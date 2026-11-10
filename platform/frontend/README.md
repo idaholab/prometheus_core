@@ -189,6 +189,8 @@ Those need a person to test by hand with a keyboard and a screen reader. Scannin
 
 ## Testing
 
+[TESTING.md](../../TESTING.md) says which kind of test a change needs, when it needs none, and how much coverage is enough. This section covers how to write and run the frontend's tests.
+
 ```bash
 npm test             # run every test once (also: make test; make check runs format-check + lint + typecheck + test)
 npm run test:watch   # rerun on save
@@ -206,8 +208,6 @@ A test file named any other way never runs, so `src/test/testFiles.test.ts` fail
 
 `make test` and `make test-coverage` install the browser the browser tests need first (`make e2e-browsers`); plain `npm test` doesn't, so after a Playwright update run `make e2e-browsers` once. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits.
 
-[TESTING.md](../../TESTING.md) says which kind of test a change needs, when it needs none, and how much coverage is enough. This section covers how to write and run the frontend's tests.
-
 ### End-to-end tests
 
 ```bash
@@ -217,7 +217,7 @@ npm run test:e2e:ui   # Playwright's UI mode, to step through a test and watch i
 
 `make test-e2e` and `make test-e2e-full` install the browser the tests need first, so a Playwright update can't leave them without one. The `npm run` commands don't; after a Playwright update, run `make e2e-browsers` once before using them.
 
-End-to-end tests use [Playwright](https://playwright.dev) and live in `e2e/` as `*.spec.ts`, apart from the Vitest suite, so `npm test` stays fast and never runs them. They load the built app in a real browser. Nothing runs behind it, so each test answers the `/api` calls it needs with `page.route`. Find elements by role and accessible name, the same way the component tests do. `e2e/login.spec.ts` is the example. Import `test` and `expect` from `e2e/fixtures.ts`, not from `@playwright/test`: each test then starts as a signed-out visitor with the sign-in calls stubbed, and fails if the app makes an `/api` call that no stub answers.
+Write an end-to-end test only for a flow that crosses the frontend and backend; [TESTING.md](../../TESTING.md#which-test-a-change-needs) says when. End-to-end tests use [Playwright](https://playwright.dev) and live in `e2e/` as `*.spec.ts`, apart from the Vitest suite, so `npm test` stays fast and never runs them. They load the built app in a real browser. Nothing runs behind it, so each test answers the `/api` calls it needs with `page.route`. Find elements by role and accessible name, the same way the component tests do. `e2e/login.spec.ts` is the example. Import `test` and `expect` from `e2e/fixtures.ts`, not from `@playwright/test`: each test then starts as a signed-out visitor with the sign-in calls stubbed, and fails if the app makes an `/api` call that no stub answers.
 
 Use only made-up credentials and data in these tests. CI uploads a failed test's screenshots and trace, including what the page showed and every request and response, and the repo is public, so anyone signed in to GitHub can download them.
 
