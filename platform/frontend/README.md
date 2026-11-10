@@ -206,7 +206,7 @@ A test file named any other way never runs, so `src/test/testFiles.test.ts` fail
 
 `make test` and `make test-coverage` install the browser the browser tests need first (`make e2e-browsers`); plain `npm test` doesn't, so after a Playwright update run `make e2e-browsers` once. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits.
 
-Not every change needs tests. Test shared components, non-trivial logic and flows that would hurt to break.
+[TESTING.md](../../TESTING.md) says which kind of test a change needs, when it needs none, and how much coverage is enough. This section covers how to write and run the frontend's tests.
 
 ### End-to-end tests
 
