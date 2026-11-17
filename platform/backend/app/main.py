@@ -35,6 +35,7 @@ from app.routers import (
     conversations,
     events,
     health,
+    interactions,
     jwks,
     sessions,
     setup,
@@ -149,8 +150,10 @@ app.include_router(artifacts.router)
 app.include_router(conversations.router)
 app.include_router(agents.router)
 app.include_router(commands.router)
+app.include_router(interactions.browser_router)
 app.include_router(admin_users.router)
 app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)
 app.include_router(agent_registry.router)
 app.include_router(workflows.router)
+app.include_router(interactions.agent_router)

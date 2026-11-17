@@ -2295,6 +2295,246 @@
         }
       }
     },
+    "/api/interactions": {
+      "get": {
+        "tags": [
+          "interactions"
+        ],
+        "summary": "List the user's pending questions",
+        "description": "The signed-in user's pending interactions across all conversations, oldest first.\n\nExpired requests are left out.",
+        "operationId": "list_interactions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "const": "pending",
+              "type": "string",
+              "description": "Which interactions to list; only `pending`.",
+              "default": "pending",
+              "title": "State"
+            },
+            "description": "Which interactions to list; only `pending`."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Interaction"
+                  },
+                  "title": "Response List Interactions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/interactions/{interaction_id}": {
+      "post": {
+        "tags": [
+          "interactions"
+        ],
+        "summary": "Accept or decline a question",
+        "description": "Record the user's answer and wake the waiting agent.\n\nAnswers 409 with the record when the request was already answered, expired or\ncancelled, so the card can show what happened.",
+        "operationId": "answer_interaction",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The interaction's id.",
+              "title": "Interaction Id"
+            },
+            "description": "The interaction's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InteractionDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Interaction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such interaction, or it belongs to another user.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such interaction",
+                    "value": {
+                      "detail": "No such interaction"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The interaction already left `pending`; the body is the record with its final state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Interaction"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -4405,6 +4645,534 @@
           }
         }
       }
+    },
+    "/v1/interactions": {
+      "post": {
+        "tags": [
+          "agent-registry"
+        ],
+        "summary": "Ask the user a yes/no question",
+        "description": "Record a question for the user of the current turn, who sees it as an Accept/Decline card.\n\nThe user comes from `X-User-Token`, so an agent can only ask the user it works for.\nPoll `GET /v1/interactions/{interaction_id}/answer` with the returned `agent_token`\nfor the answer. A request nobody answers becomes `expired` at `expires_at`.",
+        "operationId": "create_interaction",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-User-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The user identity JWT the agent received for this turn.",
+              "title": "X-User-Token"
+            },
+            "description": "The user identity JWT the agent received for this turn."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInteractionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateInteractionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified: no `X-Agent-Name` header. Also when `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing X-Agent-Name header",
+                    "value": {
+                      "detail": "Missing X-Agent-Name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The user in `X-User-Token` doesn't own `conversation_id`.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The task already has a pending interaction.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "this task already has a pending request",
+                    "value": {
+                      "detail": "this task already has a pending request"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`message` is over 16 KiB.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "message exceeds 16384 bytes",
+                    "value": {
+                      "detail": "message exceeds 16384 bytes"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`message` is empty.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "message is empty",
+                    "value": {
+                      "detail": "message is empty"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The user already has the maximum number of pending interactions.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "user already has 20 pending requests",
+                    "value": {
+                      "detail": "user already has 20 pending requests"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/interactions/{interaction_id}/answer": {
+      "get": {
+        "tags": [
+          "agent-registry"
+        ],
+        "summary": "Wait for the user's answer",
+        "description": "Long-poll for the interaction to leave `pending`.\n\nAnswers as soon as the user accepts or declines, the request expires or it is\ncancelled, with the final state. Answers 204 if it is still pending after `wait`\nseconds.",
+        "operationId": "wait_for_answer",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The interaction's id, as create returned it.",
+              "title": "Interaction Id"
+            },
+            "description": "The interaction's id, as create returned it."
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 60.0,
+              "minimum": 0,
+              "description": "Seconds to hold the request open for an answer.",
+              "default": 30.0,
+              "title": "Wait"
+            },
+            "description": "Seconds to hold the request open for an answer."
+          },
+          {
+            "name": "X-Interaction-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The `agent_token` that `POST /v1/interactions` returned.",
+              "default": "",
+              "title": "X-Interaction-Token"
+            },
+            "description": "The `agent_token` that `POST /v1/interactions` returned."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified: no `X-Agent-Name` header.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing X-Agent-Name header",
+                    "value": {
+                      "detail": "Missing X-Agent-Name header"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Still pending after `wait` seconds; poll again."
+          },
+          "404": {
+            "description": "No such interaction, or it belongs to another agent, user or `X-Interaction-Token`.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such interaction",
+                    "value": {
+                      "detail": "No such interaction"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/interactions/{interaction_id}": {
+      "delete": {
+        "tags": [
+          "agent-registry"
+        ],
+        "summary": "Withdraw a question",
+        "description": "Cancel a pending interaction, for example when the agent's task is cancelled.\n\nReturns the final state. If the user answered first, that answer stands and is\nreturned instead of `cancelled`.",
+        "operationId": "cancel_interaction",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "interaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The interaction's id, as create returned it.",
+              "title": "Interaction Id"
+            },
+            "description": "The interaction's id, as create returned it."
+          },
+          {
+            "name": "X-Interaction-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The `agent_token` that `POST /v1/interactions` returned.",
+              "default": "",
+              "title": "X-Interaction-Token"
+            },
+            "description": "The `agent_token` that `POST /v1/interactions` returned."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified: no `X-Agent-Name` header.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing X-Agent-Name header",
+                    "value": {
+                      "detail": "Missing X-Agent-Name header"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such interaction, or it belongs to another agent, user or `X-Interaction-Token`.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such interaction",
+                    "value": {
+                      "detail": "No such interaction"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5465,6 +6233,81 @@
         "title": "ConversationTasksResponse",
         "description": "Returned by ``GET /api/conversations/{id}/tasks``: the conversation's Task\nGraph as a tree of root turns, newest first. Includes finished tasks until their\nnodes expire (24 h by default); filter on ``state`` / ``is_background`` client-side.\n\n``available`` is ``False`` when Valkey is unreachable, matching ``recent``."
       },
+      "CreateInteractionRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "approval",
+            "title": "Kind",
+            "description": "What the agent asks for; only `approval`.",
+            "default": "approval"
+          },
+          "conversation_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Conversation Id",
+            "description": "The conversation of the turn the agent works for."
+          },
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Task Id",
+            "description": "The agent's A2A task; a task can have one pending interaction at a time."
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill",
+            "description": "The skill the agent is running, shown on the card.",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "The question for the user, in markdown; at most 16 KiB."
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "title": "Timeout Seconds",
+            "description": "How long the user has to answer. Clamped to between 1 s and the server maximum (`PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS`, default 3600).",
+            "default": 900.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "task_id",
+          "message"
+        ],
+        "title": "CreateInteractionRequest",
+        "description": "Body for ``POST /v1/interactions``."
+      },
+      "CreateInteractionResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The new interaction's id."
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "ISO 8601 UTC time the request expires unanswered."
+          },
+          "agent_token": {
+            "type": "string",
+            "title": "Agent Token",
+            "description": "Send as `X-Interaction-Token` to poll or cancel. Returned once; only its hash is stored."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "expires_at",
+          "agent_token"
+        ],
+        "title": "CreateInteractionResponse",
+        "description": "Returned by ``POST /v1/interactions``."
+      },
       "CreateSessionRequest": {
         "properties": {
           "profile": {
@@ -5802,6 +6645,166 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Interaction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The interaction's id, `ia_` followed by 32 hex digits."
+          },
+          "kind": {
+            "type": "string",
+            "const": "approval",
+            "title": "Kind",
+            "description": "What the agent asks for; only `approval`.",
+            "default": "approval"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id",
+            "description": "The conversation the asking agent works in."
+          },
+          "task_id": {
+            "type": "string",
+            "title": "Task Id",
+            "description": "The A2A task that asked; it has at most one pending interaction."
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Id",
+            "description": "The turn that raised the request, which places its card; null when not known."
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent",
+            "description": "The registry name of the agent that asked."
+          },
+          "skill": {
+            "type": "string",
+            "title": "Skill",
+            "description": "The skill the agent was running; empty when not given.",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "The question, in markdown."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "expired",
+              "cancelled"
+            ],
+            "title": "State",
+            "description": "`pending` until the user answers, it expires or it is cancelled."
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "description": "ISO 8601 UTC time the agent asked."
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "ISO 8601 UTC time a pending request becomes `expired`."
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At",
+            "description": "ISO 8601 UTC time the request left `pending`; null while pending."
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "timeout",
+                  "agent",
+                  "system"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By",
+            "description": "Who ended the request; null while pending."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "conversation_id",
+          "task_id",
+          "agent",
+          "message",
+          "state",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "Interaction",
+        "description": "A specialist agent's yes/no question to the user (docs/design/user-approval.md)."
+      },
+      "InteractionAnswer": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "expired",
+              "cancelled"
+            ],
+            "title": "State",
+            "description": "The interaction's state."
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "InteractionAnswer",
+        "description": "Returned by the agent's poll and cancel."
+      },
+      "InteractionDecisionRequest": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "decline"
+            ],
+            "title": "Decision",
+            "description": "The user's answer."
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "InteractionDecisionRequest",
+        "description": "Body for ``POST /api/interactions/{id}``."
       },
       "LoginResult": {
         "properties": {
@@ -6842,6 +7845,11 @@
         "description": "The session cookie set by a successful login.",
         "in": "cookie",
         "name": "prometheus_session"
+      },
+      "agentSecret": {
+        "type": "http",
+        "description": "`Bearer <AGENT_SECRET>`, the secret shared by the backend and its agents.",
+        "scheme": "bearer"
       }
     }
   },
@@ -6889,6 +7897,10 @@
     {
       "name": "conversations",
       "description": "Conversation history: list recent conversations, reopen, resume, rename and delete them."
+    },
+    {
+      "name": "interactions",
+      "description": "Questions a running agent asks the user mid-task: list the pending ones and accept or decline."
     },
     {
       "name": "admin-users",
