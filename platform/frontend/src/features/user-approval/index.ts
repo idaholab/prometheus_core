@@ -14,3 +14,5 @@
 // in this folder is internal to it.
 export { approvalStore, useApprovals } from "./store";
 export type { ApprovalEntry, ApprovalMap } from "./store";
+export { ApprovalCard } from "./ApprovalCard";
+export { ApprovalToasts } from "./ApprovalToasts";
