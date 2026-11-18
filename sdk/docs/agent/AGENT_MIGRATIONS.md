@@ -5,6 +5,35 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+### Pause a Skill for the User's Approval (`request_user_approval`)
+
+`await self.request_user_approval(context, event_queue, message=..., timeout_seconds=900)`
+pauses `_execute(...)` in place and asks the user to Accept or Decline. It returns
+`True` only on Accept; Decline, expiry and cancellation return `False`. The coroutine
+keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
+run and resumes it on the next request. The request is created through the backend's
+`/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
+default at 1 h. See "Asking the user to approve a step mid-run" in the
+[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-35..38).
+
+No migration steps. Agents that don't call it are unchanged. An agent that calls it
+needs `REGISTRY_URL` and a verified user identity for the turn; without either, or
+when the backend refuses the request, it raises `ApprovalUnavailable` rather than
+skipping the gated step silently:
+
+```python
+from prometheus_api.agent import ApprovalUnavailable
+
+try:
+    approved = await self.request_user_approval(
+        context, event_queue, message="Delete **3** stale result files?"
+    )
+except ApprovalUnavailable:
+    approved = False  # or fail the task: the user could not be asked
+if approved:
+    ...
+```
+
 ### Execution Middleware (`ExecuteHook`)
 
 The standard executor now runs execution middleware — an optional chain of hooks

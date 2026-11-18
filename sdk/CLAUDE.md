@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `prometheus_api.contract` (package top level, importable with only pydantic — no agent runtime) holds the canonical frontend ↔ client-agent wire contract (`ConversationRequest`, `ConversationResponse`, `ConversationStatus`) — the JSON payload exchanged in A2A text parts. The Prometheus platform's frontend and client-agent must import these models rather than redefining them; change them here and the change propagates to both sides. They are also re-exported from `prometheus_api.agent`.
 
 Two more shared, dependency-light top-level modules (do not copy their logic into consumers):
-- `prometheus_api.a2a_stream` — client-side consumption of A2A `message/stream` responses (SSE/NDJSON parsing, heartbeat skipping, status/background callbacks, artifact merge). Used by the platform frontend and client-agent.
+- `prometheus_api.a2a_stream` — client-side consumption of A2A `message/stream` responses (SSE/NDJSON parsing, heartbeat skipping, status/background/interaction callbacks, artifact merge). Used by the platform frontend and client-agent.
 - `prometheus_api.redis_utils` — `create_redis_client()`, the single Redis connection recipe (`REDIS_URL`/`REDIS_PASSWORD`, `decode_responses=True`, fail-fast ping, logged `None` on failure). The agent stores (`ArtifactRegistry`, `ContextStateStore`, `RedisTaskStore`) build their connections through it.
 
 Artifact-to-file resolution (cache layout, allowed local roots, fsspec downloads, inline materialization) lives in `prometheus_api.agent.artifact_resolver.ArtifactResolver`; `PrometheusAgent.get_artifact_file_path` looks the artifact up once with `ArtifactResolver.require_reference`, downloads it with `get_reference_file_path`, and links it as a lineage input.
@@ -91,6 +91,7 @@ Inside `_execute`, use the helpers rather than constructing A2A events manually:
 - `send_json_artifact(..., catalog_artifact=True)` — reusable inline JSON artifact
 - `send_conversation_message(...)` — durable chat-visible message
 - `send_input_required(missing_inputs=[MissingInput(...)])` — INPUT_REQUIRED with canonical payload. On resume the answers arrive merged into `params` with every original argument; there is no separate provided-inputs channel. The resume reuses the task's execution item (REQ-009-23) and does not re-emit the stored task (REQ-009-24 above), so a blocking caller gets the resumed work's result
+- `await request_user_approval(context, event_queue, message=..., timeout_seconds=900)` — pause `_execute` in place and ask the user Accept/Decline; returns `True` only on Accept. The request lives in the backend (`/v1/interactions`, via `agent/interactions.py`), never in Redis; the pause is a non-final `working` status tagged `metadata.interaction`. Raises `ApprovalUnavailable` if the backend can't create it (no identity, no `REGISTRY_URL`)
 - `get_input_sources(context)` — who supplied each param (`"model"` / `"user"` / `"context"`), from `inputSources` message metadata
 - `load_context_state(...)` / `save_context_state(...)` — per-`contextId` resumable state via `ContextStateStore`
 
