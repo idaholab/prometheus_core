@@ -15,6 +15,6 @@
 export { Chat } from "./Chat";
 export { ChatHistory } from "./ChatHistory";
 export { ChatTypeSelect } from "./ChatTypeSelect";
-export { chatStore, useAuthLost, useChatState } from "./store/chat";
+export { chatStore, useAuthLost, useChatState, useOpenConversationId } from "./store/chat";
 export type { ChatState } from "./store/chat";
 export { chatProfileName, useChatType } from "./useChatType";

@@ -389,3 +389,36 @@ test("finishing Setup opens Home", async () => {
   expect(await screen.findByText("Home page")).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/");
 });
+
+test("a pending approval for another conversation shows a toast that opens it on Home", async () => {
+  const user = userEvent.setup();
+  const { approvalStore } = await import("@/features/user-approval");
+  setCurrentUser(USER);
+  const router = open("/workflows");
+  await screen.findByText(/^Workflows page/);
+
+  act(() =>
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: {
+        id: "ia_1",
+        kind: "approval",
+        conversation_id: "conv-other",
+        task_id: "t1",
+        agent: "thermal-agent",
+        skill: "run",
+        message: "Delete 3 files?",
+        state: "pending",
+        created_at: "2026-12-01T00:00:00Z",
+        expires_at: "2099-12-01T00:15:00Z",
+      },
+    }),
+  );
+  const toast = await screen.findByRole("alert");
+  expect(toast).toHaveTextContent("thermal-agent asks for your approval");
+
+  await user.click(within(toast).getByRole("button", { name: "Open conversation" }));
+  expect(router.state.location.pathname).toBe("/");
+  expect(chat.store.loadConversation).toHaveBeenCalledWith("conv-other");
+  act(() => approvalStore.clear());
+});

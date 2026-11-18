@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
+import { ApprovalCard, useApprovals } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
 // ---------------------------------------------------------------------------
@@ -182,7 +183,11 @@ interface ChatProps {
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
-  const { items, awaiting, config, resumingConversationId } = useChatState();
+  const { items, awaiting, config, resumingConversationId, conversationId } = useChatState();
+  const approvals = useApprovals();
+  const approvalEntries = [...approvals.values()]
+    .filter((e) => e.interaction.conversation_id === conversationId)
+    .sort((a, b) => a.interaction.created_at.localeCompare(b.interaction.created_at));
   const maxUploadBytes = config?.max_upload_bytes || DEFAULT_MAX_UPLOAD_BYTES;
 
   const [input, setInput] = useState("");
@@ -671,6 +676,15 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
               <div ref={messageListRef} className="max-w-4xl mx-auto p-5 space-y-5">
                 {items.map((item, i) => renderItem(item, i))}
+
+                {approvalEntries.map((entry) => (
+                  <div key={entry.interaction.id} className="flex gap-2 justify-start">
+                    <AssistantAvatar />
+                    <div className="flex-1">
+                      <ApprovalCard entry={entry} />
+                    </div>
+                  </div>
+                ))}
 
                 {showLoadingDots && (
                   <div
