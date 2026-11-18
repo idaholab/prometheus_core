@@ -25,8 +25,11 @@ auditors who need to check provenance.
   ([`backend/app/routers/chat.py`](../../backend/app/routers/chat.py)). Skills with
   `requires_approval` are released by `approved` on the tool call
   ([`agents/client-agent/orchestrator/agent_loop.py`](../../agents/client-agent/orchestrator/agent_loop.py)).
-  `request_user_approval()` in the SDK returns a bool. No approval carries a
-  signature, so we have no non-repudiable evidence for licensing or audit.
+  `request_user_approval()` in the SDK returns a bool; its answer is stored as a
+  backend interaction record
+  ([Mid-Execution User Approval](user-approval.md#51-record)), which is what L3
+  will sign. No approval carries a signature, so we have no non-repudiable evidence
+  for licensing or audit.
 - The obvious fix, signing every agent invocation with the user's passkey,
   doesn't work ([section 2](#2-why-not-sign-every-agent-invocation-with-a-passkey)).
 
@@ -145,7 +148,9 @@ Approvals that this covers:
 
 - Plan approval (today's `plan_approved`)
 - Skills with `requires_approval` (today's `approved` on the tool call)
-- Mid-execution `request_user_approval()` from the SDK
+- Mid-execution `request_user_approval()` from the SDK. Its record
+  (`backend/app/services/interactions.py`) already holds the fields to sign:
+  `kind`, `message`, `task_id`, `skill`, `expires_at`.
 - Credential-plane grants (Allow once / Always allow), [Credential Plane for Agents (Design)][cred-plane]
 
 #### Which authenticator signs, given INL's IdP policy

@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| **Status** | Design, not built. Proposed 2026-11-10. |
+| **Status** | Built 2026-11-17 (branches below, not yet merged). Proposed 2026-11-10. |
 | **Approver** | Daniel Schwen |
-| **Jira** | Epic PPLT-5 (Initial Multi-Agent Workflow Orchestration); tasks PPLT-390 to PPLT-395 ([section 10](#10-implementation-plan)). PPLT-279 (passkey-signed approvals) is blocked by PPLT-390. |
+| **Jira** | Epic PPLT-5 (Initial Multi-Agent Workflow Orchestration); tasks PPLT-419 and PPLT-390 to PPLT-395 ([section 10](#10-implementation-plan)). PPLT-279 (passkey-signed approvals) is blocked by PPLT-390. |
 | **Related** | [User Proof Chain](user-proof-chain.md) (signed approvals build on this record), [Request-Scoped Agent Objects and Backend Task State][request-scoped], [background-tasks.md](../dev-docs/background-tasks.md) |
 | **Prior art** | June 2026 prototype, never merged: `prometheus_api` branch `user_approval` (commits `b0171ab`, `87bf797`, `ff2c989`) and platform branch `user_approval` (`b23ebbce`, `68f7fa7c`). See [section 3](#3-lessons-from-the-june-prototype). |
 
@@ -159,6 +159,13 @@ async def request_user_approval(
 
 ### 4.3 Pause event (A2A)
 
+The event travels specialist → client-agent → backend. `prometheus_api.a2a_stream`
+hands events tagged `metadata.interaction` to an `interaction_callback` in place of
+the status callback. The client-agent adds `skill` and `agent`, and re-emits the
+event upstream with the metadata kept. The backend's chat turn then attaches its
+`turn_id` to the record and re-announces it, so the card can sit under that turn's
+step list.
+
 A non-final status on the specialist's task:
 
 ```json
@@ -278,9 +285,10 @@ Events go to every session of the user, not only the session that started the
 turn, so a second tab or a second device can answer, and all open cards update
 together. This uses a per-user session index, `user:sids:{sub}`: a sorted set of
 the sessions that opened an event stream, scored by their latest connect. A
-session is added on every `/api/events` connect and removed on logout; one older
-than the session lifetime (`BACKEND_TOKEN_TTL_SECONDS`) is skipped and pruned,
-since its token has expired.
+session is added on every `/api/events` connect (only a session with an open
+stream can receive anything) and removed on logout; one older than the session
+lifetime (`BACKEND_TOKEN_TTL_SECONDS`) is skipped and pruned, since its token has
+expired.
 
 ## 6. Frontend
 
@@ -358,7 +366,7 @@ later.
 | --- | --- |
 | Backend | Records are in Valkey and survive. The agent's next long-poll is retried (the SDK retries with backoff until `expires_at`). SSE reconnects re-send `approval_requested` for pending records, so cards come back. |
 | Browser / tab | Same as above: cards and toasts come back from `GET /api/interactions?state=pending`. |
-| Specialist agent | The coroutine is gone, and the A2A stream to the client-agent drops. The client-agent reports the skill as failed (today's behaviour). The backend, which relays that stream, marks pending interactions for that `task_id` `cancelled` with `resolved_by = system`, and the card shows "The agent restarted; this request is no longer pending." An Accept clicked at that moment gets 409 and the same message. |
+| Specialist agent | The coroutine is gone, and the A2A stream to the client-agent drops. The client-agent reports the skill as failed (today's behaviour). The backend's A2A gateway, which relays that stream, reads the task ids from the relayed frames. When the stream ends for any reason it marks interactions still pending for those tasks `cancelled` with `resolved_by = system`, and the card shows "The agent restarted; this request is no longer pending." An Accept clicked at that moment gets 409 and the same message. |
 | client-agent | The turn is lost (today's behaviour). Specialists still waiting see their stream to the client-agent close, the A2A SDK cancels their task, and the SDK's cancel handler cancels the interaction. |
 
 Nothing is ever approved by default. An approval can't outlive its task, so a
@@ -385,7 +393,7 @@ change.
 | Another user answers | `/api/interactions/{id}` checks `claims.sub == record.user_id`. |
 | Markdown injection (scripts, tracking pixels, deceptive links) | Sanitized renderer without raw HTML; remote images are not loaded in the card; link targets are shown. |
 | Race between Accept and expiry | Atomic compare-and-set from `pending`; exactly one outcome. |
-| Approval spam from a buggy agent | One pending request per task; per-user cap on pending requests (default 20); `message` capped at 16 KiB. |
+| Approval spam from a buggy agent | One pending request per task; per-user cap on pending requests (`PROMETHEUS_INTERACTION_MAX_PENDING_PER_USER`, default 20); `message` capped at 16 KiB. |
 | The identity JWT expires during the wait | `USER_IDENTITY_TTL` defaults to 2 h, longer than the 1 h maximum timeout. Poll and cancel need agent auth plus the interaction's `agent_token` (`X-Interaction-Token`), not a fresh user JWT. |
 | Non-repudiation | Out of scope for v1. [User Proof Chain](user-proof-chain.md) step 5 signs the canonical form of this record (`kind`, `message`, `task_id`, `skill`, `expires_at`) with a passkey or IdP step-up. |
 
@@ -404,21 +412,25 @@ All tasks go under epic **PPLT-5**. Each merges on its own. The SDK helper is
 unused until the debug skill (task 5) calls it, so tasks 1–4 can merge in any
 state.
 
-| # | Jira | Task | Repo area | Depends on |
-| --- | --- | --- | --- | --- |
-| 1 | PPLT-390 | Backend: interaction record, `/v1/interactions` (create, long-poll, cancel) and `/api/interactions` (list, answer), atomic resolve, expiry, ownership checks, tests | `backend/` | – |
-| 2 | PPLT-391 | Backend: `approval_requested` / `approval_resolved` SSE events, `user:sids` index and fan-out to all of the user's sessions, re-send on reconnect, cancel on lost specialist stream; `CONTRACT.md` | `backend/` | 1 |
-| 3 | PPLT-392 | SDK: `request_user_approval(message=..., timeout_seconds=900)`: create, non-final pause event, long-poll with retry, cancel on task cancellation; base-image bump | `sdk/` | 1 |
-| 4 | PPLT-393 | Frontend: approval card (markdown, Accept/Decline, 5-minute expiry notice, read-only result line), in-app toast and browser notification for background runs, reload of pending requests | `frontend/` | 2 |
-| 5 | PPLT-394 | client-agent: relay `metadata.interaction` status events upstream with skill attribution; debug skill `request_approval_demo` on artifact-debug-agent; end-to-end Playwright test (accept, decline, expiry with a short timeout) | `agents/` | 3, 4 |
-| 6 | PPLT-395 | Docs: agent-author guide for `request_user_approval`; update `user-proof-chain.md` to point at this record | `docs/`, `sdk/docs/` | 5 |
+| # | Jira | Task | Repo area | Depends on | Branch |
+| --- | --- | --- | --- | --- | --- |
+| 0 | PPLT-419 | Backend: calling-agent identity for `/v1` routes (`trusted-name` or Istio XFCC), SPIFFE binding at registration | `backend/` | – | `feat/agent-workload-identity` |
+| 1 | PPLT-390 | Backend: interaction record, `/v1/interactions` (create, long-poll, cancel) and `/api/interactions` (list, answer), atomic resolve, expiry, ownership checks, tests. Two PRs: store, then routes | `backend/` | 0 | `feat/PPLT-390-interaction-store`, `feat/PPLT-390-interaction-routes` |
+| 2 | PPLT-391 | Backend: `approval_requested` / `approval_resolved` SSE events, `user:sids` index and fan-out to all of the user's sessions, re-send on reconnect, cancel on lost specialist stream; `CONTRACT.md` | `backend/` | 1 | `feat/PPLT-391-approval-events` |
+| 3 | PPLT-392 | SDK: `request_user_approval(message=..., timeout_seconds=900)`: create, non-final pause event, long-poll with retry, cancel on task cancellation; `a2a_stream` interaction callback; SDK 0.17.0 | `sdk/` | 1 | `feat/PPLT-392-sdk-request-user-approval` |
+| 4 | PPLT-393 | Frontend: approval card (markdown, Accept/Decline, 5-minute expiry notice, read-only result line), in-app toast and browser notification for background runs, reload of pending requests. Two PRs: store, then UI | `frontend/` | 2 | `feat/PPLT-393-approval-store`, `feat/PPLT-393-approval-ui` |
+| 5 | PPLT-394 | client-agent relay of `metadata.interaction` with skill attribution; backend attaches `turn_id`; card placement by turn; debug skill `request_approval_demo`; Playwright test (accept, decline, expiry); base-image bump once 0.17.0 is published | `agents/`, `backend/`, `frontend/` | 3, 4 | `feat/PPLT-394-approval-relay` |
+| 6 | PPLT-395 | Docs: agent-author guide (`sdk/docs/agent/GUIDE.md`); `user-proof-chain.md` points at this record; this document updated to match the build | `docs/`, `sdk/docs/` | 5 | `feat/PPLT-395-approval-docs` |
+
+The branches are stacked in the order of the table, each on the one before.
 
 ```mermaid
 flowchart LR
-  T1["1 Backend record + APIs"] --> T2["2 SSE events"]
+  T0["0 Agent identity"] --> T1["1 Backend record + APIs"]
+  T1 --> T2["2 SSE events"]
   T1 --> T3["3 SDK helper"]
   T2 --> T4["4 Frontend card + popup"]
-  T3 --> T5["5 client-agent relay + debug skill + e2e"]
+  T3 --> T5["5 Relay + debug skill + e2e"]
   T4 --> T5
   T5 --> T6["6 Docs"]
 ```
