@@ -132,6 +132,7 @@ class A2AClient:
         uploaded_files: Optional[List[Dict]] = None,
         on_status: Optional[Callable[[str], Coroutine]] = None,
         user_token: Optional[str] = None,
+        on_interaction: Optional[Callable[[Dict[str, Any]], Coroutine]] = None,
     ) -> ConversationResponse:
         """Send a message to the client-agent via A2A JSON-RPC streaming."""
         request_id = str(uuid.uuid4())
@@ -191,7 +192,7 @@ class A2AClient:
             "Authorization": f"Bearer {self.agent_secret}",
         }
 
-        result = await self._stream_request(message, headers, on_status=on_status)
+        result = await self._stream_request(message, headers, on_status=on_status, on_interaction=on_interaction)
 
         return self._parse_response(result)
 
@@ -201,8 +202,13 @@ class A2AClient:
         headers: Dict[str, str],
         *,
         on_status: Optional[Callable[[str], Coroutine]] = None,
+        on_interaction: Optional[Callable[[Dict[str, Any]], Coroutine]] = None,
     ) -> Dict[str, Any]:
-        """Stream A2A events and return a blocking-style JSON-RPC result."""
+        """Stream A2A events and return a blocking-style JSON-RPC result.
+
+        ``on_interaction`` receives the metadata of a relayed approval pause
+        (``metadata.interaction``) instead of ``on_status``.
+        """
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             async with client.stream(
                 "POST",
@@ -214,6 +220,7 @@ class A2AClient:
                 a2a_result = await consume_stream_response(
                     response,
                     status_callback=on_status,
+                    interaction_callback=on_interaction,
                 )
 
         return {"result": a2a_result}

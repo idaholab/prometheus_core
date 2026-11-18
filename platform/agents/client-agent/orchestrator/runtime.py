@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -37,7 +38,9 @@ _tools_cache = None
 _refresh_task: Optional[asyncio.Task] = None
 _refresh_lock: Optional[asyncio.Lock] = None
 _status_redis_client: Any = None
-StatusEmitter = Callable[[str], Awaitable[None]]
+#: ``emitter(message)``, or ``emitter(message, metadata)`` for a status that carries
+#: event metadata upstream (a specialist's approval pause, ``metadata.interaction``).
+StatusEmitter = Callable[..., Awaitable[None]]
 _status_emitters: ContextVar[tuple[StatusEmitter, ...]] = ContextVar(
     "status_emitters",
     default=(),
@@ -70,9 +73,20 @@ def _get_status_redis_client():
     return _status_redis_client
 
 
-async def _safe_emit_status(emitter: StatusEmitter, message: str) -> None:
+def _accepts_metadata(emitter: StatusEmitter) -> bool:
     try:
-        await emitter(message)
+        inspect.signature(emitter).bind("message", {})
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+async def _safe_emit_status(emitter: StatusEmitter, message: str, metadata: Optional[Dict[str, Any]]) -> None:
+    try:
+        if metadata and _accepts_metadata(emitter):
+            await emitter(message, metadata)
+        else:
+            await emitter(message)
     except Exception as exc:
         logger.warning("[STATUS] Failed to emit streaming status update: %s", exc)
 
@@ -81,14 +95,15 @@ async def _emit_status_to_all(
     emitters: tuple[StatusEmitter, ...],
     message: str,
     previous: Optional[asyncio.Task],
+    metadata: Optional[Dict[str, Any]] = None,
 ) -> None:
     if previous is not None:
         await previous
     for emitter in emitters:
-        await _safe_emit_status(emitter, message)
+        await _safe_emit_status(emitter, message, metadata)
 
 
-def _emit_status_update(message: str) -> None:
+def _emit_status_update(message: str, metadata: Optional[Dict[str, Any]] = None) -> None:
     emitters = _status_emitters.get()
     if not emitters:
         return
@@ -103,6 +118,7 @@ def _emit_status_update(message: str) -> None:
             emitters,
             message,
             _status_emit_tail.get(),
+            metadata,
         )
     )
     _status_emit_tail.set(task)
@@ -131,14 +147,24 @@ async def wait_for_status_stream(tasks: List[asyncio.Task]) -> None:
         await asyncio.gather(*pending, return_exceptions=True)
 
 
-def store_status_update(conversation_id: Optional[str], message: str, final: bool = False) -> None:
-    """Stream a status message for the active request and persist it in Redis."""
+def store_status_update(
+    conversation_id: Optional[str],
+    message: str,
+    final: bool = False,
+    *,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Stream a status message for the active request and persist it in Redis.
+
+    ``metadata`` rides along on the streamed status event only (it is not stored):
+    the backend reads e.g. ``metadata.interaction`` from it.
+    """
     conv_id = str(conversation_id or "").strip()
     text = str(message or "").strip()
     if not conv_id or not text:
         return
 
-    _emit_status_update(text)
+    _emit_status_update(text, metadata)
 
     try:
         status_data = {

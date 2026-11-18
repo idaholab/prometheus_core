@@ -46,7 +46,7 @@ def test_send_builds_jsonrpc_envelope(monkeypatch):
 
     captured: dict = {}
 
-    async def fake_stream_request(message, headers, *, on_status=None):
+    async def fake_stream_request(message, headers, *, on_status=None, on_interaction=None):
         captured["message"] = message
         captured["headers"] = headers
         return {"result": _canned_status_payload({"status": "completed", "message": "ok"})}
@@ -101,7 +101,7 @@ def test_send_omits_falsy_optionals(monkeypatch):
     client = A2AClient("http://agent.local", "s")
     captured: dict = {}
 
-    async def fake_stream_request(message, headers, *, on_status=None):
+    async def fake_stream_request(message, headers, *, on_status=None, on_interaction=None):
         captured["message"] = message
         return {"result": _canned_status_payload({"status": "executing", "message": "…"})}
 

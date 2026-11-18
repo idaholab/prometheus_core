@@ -646,12 +646,12 @@ describe("slash command menu", () => {
 });
 
 describe("approval_card_placement", () => {
-  const interaction = (id: string, conversationId: string): Interaction => ({
+  const interaction = (id: string, turnId: string | null): Interaction => ({
     id,
     kind: "approval",
-    conversation_id: conversationId,
+    conversation_id: "c-1",
     task_id: "t",
-    turn_id: null,
+    turn_id: turnId,
     agent: "thermal-agent",
     skill: "",
     message: `question ${id}`,
@@ -660,20 +660,33 @@ describe("approval_card_placement", () => {
     expires_at: "2026-11-17T12:15:00Z",
   });
 
-  test("the open conversation's cards follow its messages, oldest first; others are left out", () => {
+  test("a card sits under its turn's step list; others go last, oldest first", () => {
     // jsdom has no scrolling; a transcript with messages scrolls to the latest one.
     Element.prototype.scrollTo = () => {};
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_turn", "turn-1") });
     approvalStore.onRequested({
       type: "approval_requested",
-      interaction: { ...interaction("ia_later", "c-1"), created_at: "2026-11-17T12:01:00Z" },
+      interaction: { ...interaction("ia_later", null), created_at: "2026-11-17T12:01:00Z" },
     });
-    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_here", "c-1") });
-    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_other", "c-2") });
-    renderChat({ conversationId: "c-1", items: [{ id: "u1", kind: "user", text: "first" }] });
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_loose", null) });
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: { ...interaction("ia_other", null), conversation_id: "c-2" },
+    });
+    renderChat({
+      conversationId: "c-1",
+      items: [
+        { id: "u1", kind: "user", text: "first" },
+        { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
+        { id: "u2", kind: "user", text: "second" },
+      ],
+    });
 
     const text = document.body.textContent ?? "";
-    expect(text.indexOf("question ia_here")).toBeGreaterThan(text.indexOf("first"));
-    expect(text.indexOf("question ia_later")).toBeGreaterThan(text.indexOf("question ia_here"));
+    expect(text.indexOf("question ia_turn")).toBeGreaterThan(text.indexOf("Running"));
+    expect(text.indexOf("question ia_turn")).toBeLessThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_loose")).toBeGreaterThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_later")).toBeGreaterThan(text.indexOf("question ia_loose"));
     expect(screen.queryByText("question ia_other")).toBeNull();
     act(() => approvalStore.clear());
   });

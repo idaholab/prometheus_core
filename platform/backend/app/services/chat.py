@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Async callback: receives one status-line string per streamed progress event.
 OnStatus = Callable[[str], Coroutine[Any, Any, None]]
+OnInteraction = Callable[[dict[str, Any]], Coroutine[Any, Any, None]]
 
 # Follow-up depth cap (T-2): the max consecutive ``needs_info`` turns before we stop
 # looping and return a plain message. Mirrors the old ``_MAX_NEEDS_INFO_DEPTH`` (5).
@@ -330,6 +331,7 @@ async def handle_turn(
     auto_approve: bool = False,
     on_status: Optional[OnStatus] = None,
     user_token: Optional[str] = None,
+    on_interaction: Optional[OnInteraction] = None,
 ) -> ChatMessageResponse:
     """Run one non-blocking chat turn against the client-agent.
 
@@ -367,6 +369,7 @@ async def handle_turn(
         uploaded_files=uploaded_files,
         on_status=on_status,
         user_token=user_token,
+        on_interaction=on_interaction,
     )
 
     # Restore interactive mesh rendering: convert any Exodus/STL artifact to VTP +
