@@ -120,10 +120,12 @@ test("close() removes every listener and closes the source", () => {
     onTaskProgress: () => {},
     onTaskDone: () => {},
     onTurnDone: () => {},
+    onApprovalRequested: () => {},
+    onApprovalResolved: () => {},
     onOpen: () => {},
     onError: () => {},
   });
-  assert.equal(source().count(), 6);
+  assert.equal(source().count(), 8);
   close();
   assert.equal(source().count(), 0);
   assert.equal(source().closed, true);

@@ -1,0 +1,116 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+import assert from "node:assert/strict";
+import { afterEach, test, vi } from "vitest";
+import type { Interaction } from "@/lib/api/types";
+import { approvalStore } from "./store.ts";
+
+const api = vi.hoisted(() => ({
+  listPendingInteractions: vi.fn(),
+  answerInteraction: vi.fn(),
+}));
+vi.mock("@/lib/api/client", () => ({ api }));
+
+afterEach(() => {
+  approvalStore.clear();
+  vi.resetAllMocks();
+});
+
+function record(overrides: Partial<Interaction> = {}): Interaction {
+  return {
+    id: "ia_1",
+    kind: "approval",
+    conversation_id: "c-1",
+    task_id: "t-1",
+    agent: "thermal-agent",
+    skill: "run",
+    message: "Delete?",
+    state: "pending",
+    created_at: "2026-11-17T12:00:00Z",
+    expires_at: "2026-11-17T12:15:00Z",
+    ...overrides,
+  };
+}
+
+test("approval_requested adds a pending entry", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "pending");
+});
+
+test("approval_resolved updates the entry; a late re-send cannot reopen it", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "expired",
+    resolved_by: "timeout",
+  });
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "expired");
+  assert.equal(entry?.interaction.resolved_by, "timeout");
+});
+
+test("resolved events for unknown ids are ignored", () => {
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "nope",
+    state: "accepted",
+    resolved_by: "user",
+  });
+  assert.equal(approvalStore.get("nope"), undefined);
+});
+
+test("answer posts once and stores the returned record", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let release: (r: Interaction) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((r) => (release = r)));
+
+  const first = approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.answering, true);
+  await approvalStore.answer("ia_1", "decline"); // ignored while in flight
+  release(record({ state: "accepted", resolved_by: "user" }));
+  await first;
+
+  assert.equal(api.answerInteraction.mock.calls.length, 1);
+  assert.deepEqual(api.answerInteraction.mock.calls[0], ["ia_1", "accept"]);
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "accepted");
+  assert.equal(entry?.answering, false);
+});
+
+test("a 409 body (already declined elsewhere) is shown as the outcome", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockResolvedValue(record({ state: "declined", resolved_by: "user" }));
+  await approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "declined");
+});
+
+test("a failed POST keeps the request pending with an error", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockRejectedValue(new Error("network down"));
+  await approvalStore.answer("ia_1", "accept");
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "pending");
+  assert.equal(entry?.error, "network down");
+});
+
+test("reloadPending merges the server list and swallows failures", async () => {
+  api.listPendingInteractions.mockResolvedValue([record(), record({ id: "ia_2" })]);
+  await approvalStore.reloadPending();
+  assert.ok(approvalStore.get("ia_2"));
+
+  api.listPendingInteractions.mockRejectedValue(new Error("down"));
+  await approvalStore.reloadPending();
+  assert.ok(approvalStore.get("ia_1"));
+});

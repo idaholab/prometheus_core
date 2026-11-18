@@ -32,6 +32,7 @@ import type {
   CreateSessionRequest,
   SessionResponse,
   SetupStatus,
+  Interaction,
   UploadDescriptor,
   User,
   TurnStateResponse,
@@ -202,5 +203,32 @@ export const api = {
     return (
       artifact.content_url || `${API_BASE}/artifacts/${encodeURIComponent(artifact.artifact_id)}/content`
     );
+  },
+
+  // --- interactions (mid-execution user approval) ---
+  /** GET /api/interactions?state=pending — the user's pending requests, oldest first. */
+  listPendingInteractions(): Promise<Interaction[]> {
+    return request<Interaction[]>("/interactions?state=pending");
+  },
+
+  /** POST /api/interactions/{id}. Resolves with the record either way: the resolved one
+   * on success, or (409) the one that was already resolved -- another tab answered, it
+   * expired, or the agent stopped waiting -- so the card can show what happened. */
+  async answerInteraction(id: string, decision: "accept" | "decline"): Promise<Interaction> {
+    const res = await fetch(`${API_BASE}/interactions/${encodeURIComponent(id)}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+    if (res.ok || res.status === 409) return (await res.json()) as Interaction;
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      if (body && typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* non-JSON error body — keep statusText */
+    }
+    throw new ApiError(res.status, detail);
   },
 };

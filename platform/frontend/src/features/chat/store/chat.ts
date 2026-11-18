@@ -43,6 +43,7 @@ import type {
   TurnDoneEvent,
   UploadDescriptor,
 } from "@/lib/api/types";
+import { approvalStore } from "@/features/user-approval";
 import { artifactsPerTurn } from "./transcriptArtifacts";
 import { readOpenConversationId, saveOpenConversationId } from "./openConversation";
 import { newTurnId } from "./turnId";
@@ -502,10 +503,15 @@ function connect(): void {
     onTaskProgress,
     onTaskDone,
     onTurnDone,
+    onApprovalRequested: approvalStore.onRequested,
+    onApprovalResolved: approvalStore.onResolved,
     // On every (re)connect: a turn_done published while the stream was down went
-    // nowhere, so ask once where each awaited turn stands.
+    // nowhere, so ask once where each awaited turn stands. The stream re-sends
+    // pending approvals on connect; the REST reload is the documented recovery
+    // path (backend CONTRACT.md) and costs one small GET.
     onOpen: () => {
       for (const turn of [...turns.values()]) void recoverTurn(turn.id);
+      void approvalStore.reloadPending();
     },
     onError: (info) => void onStreamError(info),
   });
@@ -811,6 +817,7 @@ export const chatStore = {
    * previous one's open conversation. */
   clear(): void {
     disconnect();
+    approvalStore.clear();
     awaitedTaskIds.clear();
     nextBindSeq(); // supersede an in-flight rebind
     saveOpenConversationId(null);

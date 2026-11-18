@@ -295,6 +295,17 @@ test("a stream (re)connect with no turn in flight reads nothing", async () => {
   assert.deepEqual(kinds(), []);
 });
 
+test("a stream (re)connect reloads pending approvals as well as awaited turns", async () => {
+  let listed = 0;
+  g.__chatTestApi.listPendingInteractions = async () => {
+    listed += 1;
+    return [];
+  };
+  stream().onOpen?.();
+  await tick();
+  assert.equal(listed, 1);
+});
+
 test("a send before a conversation is open shows an error and sends nothing", async () => {
   chatStore.clear(); // as before bootstrap() has created a session, or after it failed
   await chatStore.sendTurn("q");
