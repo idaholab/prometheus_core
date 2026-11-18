@@ -73,6 +73,16 @@ def _channel(sid: str) -> str:
     return f"sse:{sid}"
 
 
+def user_sids_key(user_id: str) -> str:
+    """Set of the user's sessions that have opened an event stream (for per-user fan-out)."""
+    return f"user:sids:{user_id}"
+
+
+#: How long a session stays in its user's index without a new stream. Refreshed on every
+#: ``/api/events`` connect; matches the default session-cookie lifetime.
+USER_SIDS_TTL_SECONDS = 24 * 3600
+
+
 @dataclass
 class _Relay:
     """One worker's Valkey subscription for a sid, plus the task draining it.
@@ -165,6 +175,31 @@ class EventBus:
             await self._redis.publish(_channel(sid), event.model_dump_json())
         except Exception as exc:  # noqa: BLE001 - progress is best-effort
             logger.warning("failed to publish %s event for sid=%s: %s", event.type, sid, exc)
+
+    async def add_user_session(self, user_id: str, sid: str) -> None:
+        """Record that ``sid`` belongs to ``user_id`` (called when its stream opens)."""
+        pipe = self._redis.pipeline()
+        pipe.sadd(user_sids_key(user_id), sid)
+        pipe.expire(user_sids_key(user_id), USER_SIDS_TTL_SECONDS)
+        await pipe.execute()
+
+    async def remove_user_session(self, user_id: str, sid: str) -> None:
+        """Forget ``sid`` (logout)."""
+        await self._redis.srem(user_sids_key(user_id), sid)
+
+    async def publish_to_user(self, user_id: str, event: ServerEvent) -> None:
+        """Broadcast ``event`` to every session of ``user_id``. Never raises, like :meth:`publish`.
+
+        A session whose stream is closed just doesn't receive it; anything that must not
+        be missed is also recoverable over REST (pending approvals are re-sent on connect).
+        """
+        try:
+            sids = await self._redis.smembers(user_sids_key(user_id))
+        except Exception as exc:  # noqa: BLE001 - best-effort, like publish()
+            logger.warning("failed to list sessions of user %s for %s: %s", user_id, event.type, exc)
+            return
+        for sid in sids:
+            await self.publish(str(sid), event)
 
     async def register(self, sid: str) -> "asyncio.Queue[StreamItem]":
         """Add and return a fresh bounded queue for ``sid``. Pair with :meth:`unregister`.

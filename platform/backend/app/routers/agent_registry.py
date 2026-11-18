@@ -66,6 +66,7 @@ from app.api_responses import AGENT_SECRET_RESPONSES, Responses, error
 from app.config import settings
 from app.openapi import TAG_AGENT_REGISTRY
 from app.redis_client import RedisClient, get_redis
+from app.services.interactions import InteractionStore
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +259,7 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
     response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _DROP_RESPONSE_HEADERS}
     if "text/event-stream" in content_type or "ndjson" in content_type:
         return StreamingResponse(
-            _iter_bytes(upstream),
+            _iter_bytes(upstream, InteractionStore(redis, getattr(request.app.state, "event_bus", None))),
             status_code=upstream.status_code,
             headers=response_headers,
             background=BackgroundTask(_close),
@@ -274,7 +275,69 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
         return StreamingResponse(iter([body]), status_code=upstream.status_code, headers=response_headers)
 
 
-async def _iter_bytes(upstream: httpx.Response) -> AsyncIterator[bytes]:
-    # Decoded, not raw: content-encoding is dropped from the relayed headers above.
-    async for chunk in upstream.aiter_bytes():
-        yield chunk
+async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) -> AsyncIterator[bytes]:
+    """Relay the agent's stream; when it ends, cancel approvals its tasks left pending.
+
+    Once a specialist's stream to its caller ends -- finished, failed, the agent
+    restarted, or the caller went away -- no coroutine is left to act on an answer.
+    So any request still pending for a task seen on the stream is cancelled
+    (``resolved_by=system``), and a late Accept gets 409 instead of releasing nothing.
+    """
+    sniffer = _TaskIdSniffer()
+    try:
+        # Decoded, not raw: content-encoding is dropped from the relayed headers above.
+        async for chunk in upstream.aiter_bytes():
+            sniffer.feed(chunk)
+            yield chunk
+    finally:
+        for task_id in sniffer.task_ids:
+            try:
+                await interactions.cancel_for_task(task_id, "system")
+            except Exception as exc:  # noqa: BLE001 - cleanup only
+                logger.warning("could not cancel pending approval of task %s: %s", task_id, exc)
+
+
+class _TaskIdSniffer:
+    """Collect A2A task ids from relayed SSE (``data: {...}``) or NDJSON lines.
+
+    Reads only what it needs (``result.task.id`` / ``result.statusUpdate.taskId``);
+    lines longer than ``_MAX_LINE`` (large artifacts) are skipped unparsed.
+    """
+
+    _MAX_LINE = 256 * 1024
+
+    def __init__(self) -> None:
+        self.task_ids: set[str] = set()
+        self._buf = b""
+        self._skipping = False
+
+    def feed(self, chunk: bytes) -> None:
+        self._buf += chunk
+        *lines, self._buf = self._buf.split(b"\n")
+        for line in lines:
+            if self._skipping:
+                self._skipping = False
+                continue
+            self._line(line)
+        if len(self._buf) > self._MAX_LINE:
+            self._buf = b""
+            self._skipping = True
+
+    def _line(self, line: bytes) -> None:
+        line = line.strip()
+        if line.startswith(b"data:"):
+            line = line[5:].strip()
+        if not line.startswith(b"{"):
+            return
+        try:
+            result = json.loads(line).get("result")
+        except (ValueError, AttributeError):
+            return
+        if not isinstance(result, dict):
+            return
+        task, update = result.get("task"), result.get("statusUpdate")
+        task_id = (task or {}).get("id") if isinstance(task, dict) else None
+        if task_id is None and isinstance(update, dict):
+            task_id = update.get("taskId")
+        if isinstance(task_id, str) and task_id:
+            self.task_ids.add(task_id)

@@ -94,7 +94,7 @@ browser_router = APIRouter(
 
 
 def get_interaction_store(request: Request) -> InteractionStore:
-    return InteractionStore(get_redis(request))
+    return InteractionStore(get_redis(request), getattr(request.app.state, "event_bus", None))
 
 
 def _http(exc: InteractionError) -> HTTPException:

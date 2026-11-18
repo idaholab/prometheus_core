@@ -344,7 +344,7 @@ event is a discriminated union on `type`; a heartbeat is a bare SSE **comment**
 line (`: ping`), not a JSON event.
 
 The `event:` name is the JSON `type`, so the browser can
-`addEventListener("status" | "task_progress" | "task_done" | "turn_done", …)`.
+`addEventListener("status" | "task_progress" | "task_done" | "turn_done" | "approval_requested" | "approval_resolved", …)`.
 
 **`status`** — progress for the in-flight turn. `history` is the accumulated,
 consecutive-duplicate-suppressed list of status lines for this turn (drives the running
@@ -379,6 +379,26 @@ acts only on the `turn_id` it is waiting for:
 ```
 event: turn_done
 data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b1e-…","status":"answer","response_text":"…"}}
+```
+
+**`approval_requested`** — a running agent asks the user to Accept or Decline. `interaction`
+is the full record (see [Interactions](#interactions)). Unlike the events above it goes to
+**every session of the user**, not only the turn's session, and it is re-sent right after
+`: connected` for every request still pending, so a reloaded tab or a second device gets
+its cards back:
+
+```
+event: approval_requested
+data: {"type":"approval_requested","interaction":{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"pending","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":null,"resolved_by":null}}
+```
+
+**`approval_resolved`** — the request left `pending`. Also sent to every session of the user.
+`state` is `accepted` | `declined` | `expired` | `cancelled`; `resolved_by` is `user` |
+`timeout` | `agent` (the agent cancelled) | `system` (the agent's stream ended):
+
+```
+event: approval_resolved
+data: {"type":"approval_resolved","interaction_id":"ia_7f3c…","state":"accepted","resolved_by":"user"}
 ```
 
 **heartbeat** (comment line, ignored by JSON parsers):
@@ -418,7 +438,8 @@ nobody answers by `expires_at` auto-declines (`state: expired`).
 
 ### `GET /api/interactions?state=pending` → `Interaction[]`
 
-The caller's pending requests, oldest first. Expired requests are left out.
+The caller's pending requests, oldest first. Expired requests are left out. For page
+load; the event stream re-sends the same set on every connect.
 
 ```json
 [{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"pending","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":null,"resolved_by":null}]

@@ -406,8 +406,35 @@ class TurnStateResponse(BaseModel):
     response: Optional[ChatMessageResponse] = None
 
 
+class ApprovalRequestedEvent(BaseModel):
+    """A running agent asks the user to Accept or Decline (docs/design/user-approval.md).
+
+    Sent to every session of the user when the request is created, and again on every
+    stream (re)connect while it is still pending. ``interaction`` is the full record;
+    answer with ``POST /api/interactions/{id}``."""
+
+    type: Literal["approval_requested"] = "approval_requested"
+    interaction: "Interaction"
+
+
+class ApprovalResolvedEvent(BaseModel):
+    """A request left ``pending``: answered, expired, or cancelled. Sent to every session."""
+
+    type: Literal["approval_resolved"] = "approval_resolved"
+    interaction_id: str
+    state: "InteractionState"
+    resolved_by: Optional["InteractionResolvedBy"] = None
+
+
 ServerEvent = Annotated[
-    Union[StatusEvent, TaskProgressEvent, TaskDoneEvent, TurnDoneEvent],
+    Union[
+        StatusEvent,
+        TaskProgressEvent,
+        TaskDoneEvent,
+        TurnDoneEvent,
+        ApprovalRequestedEvent,
+        ApprovalResolvedEvent,
+    ],
     Field(discriminator="type"),
 ]
 """Discriminated union of JSON SSE events.
@@ -841,3 +868,7 @@ class CommandListResponse(BaseModel):
         description="False when the client-agent could not list its commands; `commands` is then empty."
     )
     commands: list[SlashCommand] = Field(description="The slash commands, in the client-agent's order.")
+
+
+ApprovalRequestedEvent.model_rebuild()
+ApprovalResolvedEvent.model_rebuild()
