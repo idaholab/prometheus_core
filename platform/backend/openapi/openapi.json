@@ -5341,6 +5341,18 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
+                }
+              }
             }
           },
           "422": {
@@ -5559,6 +5571,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -5806,6 +5830,18 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
+                }
+              }
             }
           },
           "409": {
@@ -5986,6 +6022,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -6194,6 +6242,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -6427,6 +6487,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
