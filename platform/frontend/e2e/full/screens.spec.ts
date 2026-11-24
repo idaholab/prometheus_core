@@ -23,9 +23,12 @@
  * What a screen shows is not checked here: each screen's own behavior belongs
  * in its component tests. These tests only prove the screen opened. Most
  * screens still show placeholder data, so each one is recognized by a part of
- * its layout that no other screen has, not by its data. Admin is the exception:
- * it lists the real users, so seeing the e2e admin there also proves the
- * screen reached the backend through nginx.
+ * its layout that no other screen has, not by its data. Admin and Workflows are
+ * the exceptions. Admin lists the real users, so seeing the e2e admin there also
+ * proves the screen reached the backend through nginx. Workflows is recognized
+ * by its loaded plan: the e2e stub client-agent serves one template, so seeing
+ * its plan proves the library reached the browser, and no request is cut by
+ * the next navigation.
  *
  * Every test starts signed in as the e2e admin (global-setup.ts), who can see
  * every screen, Admin included. */
@@ -42,6 +45,8 @@ interface Screen {
   title: string;
   /** Something inside the screen that only that screen shows. */
   content: (main: Locator) => Locator;
+  /** How long to wait for `content`, when the screen loads its data slower than the default allows. */
+  contentTimeout?: number;
 }
 
 const SCREENS: Screen[] = [
@@ -55,7 +60,10 @@ const SCREENS: Screen[] = [
     link: "Workflows",
     path: "/workflows",
     title: "Workflow Console",
-    content: (main) => main.getByRole("heading", { name: "Workflow Templates" }),
+    // The loaded plan of the one template the e2e stub client-agent serves, so no template
+    // request is still in flight when the test moves on.
+    content: (main) => main.getByRole("button", { name: "Approve & Execute Pipeline" }),
+    contentTimeout: 15_000,
   },
   {
     link: "Approval Queue",
@@ -108,7 +116,7 @@ async function expectScreen(page: Page, screen: Screen) {
     "page",
   );
   await expect(page.getByRole("heading", { level: 1 }), what).toHaveText(screen.title);
-  await expect(screen.content(page.getByRole("main")), what).toBeVisible();
+  await expect(screen.content(page.getByRole("main")), what).toBeVisible({ timeout: screen.contentTimeout });
 }
 
 /**
