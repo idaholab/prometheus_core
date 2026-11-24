@@ -13,8 +13,15 @@
 /* Shared setup for every e2e spec. Import `test` and `expect` from here rather
  * than from @playwright/test, so each test starts as a signed-out visitor with
  * /api stubbed and fails if it makes a call no stub answers. */
-import { expect, test as base } from "@playwright/test";
-import type { AuthProvider, SetupStatus } from "../src/lib/api/types";
+import { expect, test as base, type Page } from "@playwright/test";
+import type {
+  AuthProvider,
+  ConfigResponse,
+  ConversationDetailResponse,
+  ConversationHistoryResponse,
+  SessionResponse,
+  SetupStatus,
+} from "../src/lib/api/types";
 
 /* Stub bodies are typed with the app's own API types, so a change to a
  * response shape fails `npm run typecheck` until the stubs match it. */
@@ -50,3 +57,50 @@ export const test = base.extend({
 });
 
 export { expect };
+
+/** What a signed-in app loads: config, a chat session, history and the event stream. */
+export async function stubSignedInApp(page: Page) {
+  await page.route("/api/config", (route) =>
+    route.fulfill({
+      json: {
+        profiles: [],
+        chat_intro: "Welcome",
+        chat_suggestion_title: "What would you like to do today?",
+        workflow_suggestions: [],
+        auto_approve_steps: false,
+        max_upload_bytes: 10_000_000,
+      } satisfies ConfigResponse,
+    }),
+  );
+  await page.route("/api/sessions", (route) =>
+    route.fulfill({
+      json: {
+        conversation_id: "conversation-1",
+        profile: "",
+        chat_intro: "Welcome",
+        chat_suggestion_title: "What would you like to do today?",
+        workflow_suggestions: [],
+        auto_approve_steps: false,
+      } satisfies SessionResponse,
+    }),
+  );
+  await page.route("/api/conversations/recent*", (route) =>
+    route.fulfill({ json: { available: true, conversations: [] } satisfies ConversationHistoryResponse }),
+  );
+  // After a reload, chat resumes the conversation this tab remembers
+  await page.route("/api/conversations/*/resume", (route) =>
+    route.fulfill({
+      json: {
+        conversation_id: "conversation-1",
+        title: "",
+        profile: "",
+        auto_approve_steps: false,
+        messages: [],
+        artifacts: [],
+      } satisfies ConversationDetailResponse,
+    }),
+  );
+  await page.route("/api/events", (route) =>
+    route.fulfill({ headers: { "content-type": "text/event-stream" }, body: "" }),
+  );
+}

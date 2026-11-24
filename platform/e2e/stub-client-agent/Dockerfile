@@ -22,6 +22,12 @@ COPY agent_card.json /app/agent_card.json
 RUN --mount=type=bind,from=samples,target=/tmp/samples \
     mkdir -p /app/samples && \
     cp /tmp/samples/part.stl /tmp/samples/model.ifc /tmp/samples/diagram.mmd /tmp/samples/results.json /app/samples/
+# The client-agent's golden workflow template (platform/agents/client-agent/tests/golden),
+# from the compose build context of that name, served as the stub's one template
+RUN --mount=type=bind,from=golden,target=/tmp/golden \
+    mkdir -p /app/workflows && \
+    cp /tmp/golden/comprehensive_material_analysis.template.json /app/workflows/
+ENV WORKFLOWS_FILE=/app/workflows/comprehensive_material_analysis.template.json
 
 # 8000: A2A (bearer auth). 8100: the sample files, for the backend to download
 EXPOSE 8000 8100

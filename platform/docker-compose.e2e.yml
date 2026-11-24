@@ -27,9 +27,11 @@ services:
   stub-client-agent:
     build:
       context: ./e2e/stub-client-agent
-      # The viewer samples the stub hands out, shared with the viewer playground
+      # The viewer samples the stub hands out, shared with the viewer playground,
+      # and the client-agent's golden workflow template the stub serves
       additional_contexts:
         samples: ./frontend/e2e/samples
+        golden: ./agents/client-agent/tests/golden
       args:
         - PROMETHEUS_API_BASE_IMAGE_REPO=${PROMETHEUS_API_BASE_IMAGE_REPO}
         - PROMETHEUS_API_BASE_IMAGE_HASH=${PROMETHEUS_API_BASE_IMAGE_HASH}
