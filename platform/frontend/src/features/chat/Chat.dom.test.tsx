@@ -49,7 +49,7 @@ vi.mock("@/lib/api/client", () => {
     api: {
       uploadFile: mocks.uploadFile,
       listCommands: mocks.listCommands,
-      artifactContentUrl: (id: string) => `/api/artifacts/${id}/content`,
+      artifactContentUrl: (a: { artifact_id: string }) => `/api/artifacts/${a.artifact_id}/content`,
     },
   };
 });
