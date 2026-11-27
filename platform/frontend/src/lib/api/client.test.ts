@@ -42,3 +42,20 @@ test("getTurn's 404 is an ApiError carrying the status", async () => {
     (err: unknown) => err instanceof ApiError && err.status === 404 && err.message === "No such turn.",
   );
 });
+
+test("artifactContentUrl uses the backend's conversation content_url as given", () => {
+  const content_url = "/api/conversations/c1/artifacts/a1/content";
+
+  assert.equal(api.artifactContentUrl({ artifact_id: "a1", content_url }), content_url);
+});
+
+test("artifactContentUrl falls back to the session route when content_url is empty or absent", () => {
+  // The backend sends "" when it knows no conversation; fixtures and samples omit it.
+  for (const artifact of [{ artifact_id: "a1", content_url: "" }, { artifact_id: "a1" }]) {
+    assert.equal(api.artifactContentUrl(artifact), "/api/artifacts/a1/content");
+  }
+});
+
+test("artifactContentUrl quotes the artifact id in the fallback", () => {
+  assert.equal(api.artifactContentUrl({ artifact_id: "a b/c?d" }), "/api/artifacts/a%20b%2Fc%3Fd/content");
+});
