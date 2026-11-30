@@ -258,7 +258,12 @@ def _log_hook_failure(point: str, context: ExecuteContext, strict: bool) -> None
             "[hook] %s failed (strict) for %s; failing the task", point, context.skill_id
         )
     else:
-        logger.warning("[hook] %s failed for %s; passing value through", point, context.skill_id)
+        logger.warning(
+            "[hook] %s failed for %s; passing value through",
+            point,
+            context.skill_id,
+            exc_info=True,
+        )
 
 
 async def run_request_hooks(
@@ -277,9 +282,12 @@ async def run_request_hooks(
         return dict(params)
     current = dict(params)
     for hook, strict in chain:
+        on_request = getattr(hook, "on_request", None)
+        if on_request is None:
+            continue  # duck-typed omission: this point simply does not run
         base = strip_reserved(current)
         try:
-            rewritten = await _await_hook(lambda: hook.on_request(context, base))
+            rewritten = await _await_hook(lambda: on_request(context, base))
         except Exception as exc:
             _log_hook_failure("on_request", context, strict)
             if strict:
@@ -288,6 +296,11 @@ async def run_request_hooks(
                 ) from exc
             continue
         if not isinstance(rewritten, dict):
+            if strict:
+                raise ExecuteHookError(
+                    f"strict execution middleware on_request returned "
+                    f"{type(rewritten).__name__} for {context.skill_id}"
+                )
             logger.warning(
                 "[hook] on_request returned %s for %s; passing params through",
                 type(rewritten).__name__,
@@ -313,8 +326,11 @@ def run_event_hooks(
         return str(message or "")
     current = str(message or "")
     for hook, strict in chain:
+        on_event = getattr(hook, "on_event", None)
+        if on_event is None:
+            continue  # duck-typed omission: this point simply does not run
         try:
-            rewritten = hook.on_event(context, current)
+            rewritten = on_event(context, current)
         except Exception as exc:
             _log_hook_failure("on_event", context, strict)
             if strict:
@@ -339,9 +355,12 @@ async def run_result_hooks(
         return dict(result)
     current = dict(result)
     for hook, strict in chain:
+        on_result = getattr(hook, "on_result", None)
+        if on_result is None:
+            continue  # duck-typed omission: this point simply does not run
         base = strip_reserved(current)
         try:
-            rewritten = await _await_hook(lambda: hook.on_result(context, base))
+            rewritten = await _await_hook(lambda: on_result(context, base))
         except Exception as exc:
             _log_hook_failure("on_result", context, strict)
             if strict:
@@ -350,6 +369,11 @@ async def run_result_hooks(
                 ) from exc
             continue
         if not isinstance(rewritten, dict):
+            if strict:
+                raise ExecuteHookError(
+                    f"strict execution middleware on_result returned "
+                    f"{type(rewritten).__name__} for {context.skill_id}"
+                )
             logger.warning(
                 "[hook] on_result returned %s for %s; passing result through",
                 type(rewritten).__name__,
@@ -371,8 +395,11 @@ async def run_error_hooks(
     must not replace the agent failure it is reporting.
     """
     for hook, _strict in chain:
+        on_error = getattr(hook, "on_error", None)
+        if on_error is None:
+            continue  # duck-typed omission: this point simply does not run
         try:
-            await _await_hook(lambda: hook.on_error(context, error))
+            await _await_hook(lambda: on_error(context, error))
         except Exception:
             logger.warning("[hook] on_error failed for %s", context.skill_id, exc_info=True)
 
@@ -390,12 +417,14 @@ async def run_task_hooks(
     """Run the chain's ``on_task`` in order with a deep-copied end-of-task snapshot.
 
     Hook errors are logged, never raised — a memory write must not fail a
-    task that already reached its final state. The snapshot's ``result`` is
-    ``copy.deepcopy``-ed so the hook can never observe or mutate the live
-    payload, and so later framework mutations of the stored dicts cannot
-    reach a retained snapshot. Snapshot construction sits inside the
-    ``try``: a copy failure (an un-deepcopyable object in the payload) must
-    not fail a task that already finalized — the hook simply does not fire.
+    task that already reached its final state. Each hook runs separately, so
+    one failing or hung hook cannot skip the rest of the chain. The
+    snapshot's ``result`` is ``copy.deepcopy``-ed so the hook can never
+    observe or mutate the live payload, and so later framework mutations of
+    the stored dicts cannot reach a retained snapshot. Snapshot construction
+    sits under its own guard: a copy failure (an un-deepcopyable object in
+    the payload) must not fail a task that already finalized — the hooks
+    simply do not fire.
     """
     if not chain:
         return
@@ -407,10 +436,17 @@ async def run_task_hooks(
             error=error,
             execution_record_id=execution_record_id,
         )
-        for hook, _strict in chain:
-            await _await_hook(lambda: hook.on_task(context, snapshot))
     except Exception:
-        logger.warning("[hook] on_task failed for %s", context.skill_id, exc_info=True)
+        logger.warning("[hook] on_task snapshot failed for %s", context.skill_id, exc_info=True)
+        return
+    for hook, _strict in chain:
+        on_task = getattr(hook, "on_task", None)
+        if on_task is None:
+            continue  # duck-typed omission: this point simply does not run
+        try:
+            await _await_hook(lambda: on_task(context, snapshot))
+        except Exception:
+            logger.warning("[hook] on_task failed for %s", context.skill_id, exc_info=True)
 
 
 def load_env_execute_hooks() -> List[Tuple[ExecuteHook, bool]]:

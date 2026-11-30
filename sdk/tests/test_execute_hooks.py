@@ -296,10 +296,23 @@ class TestRunnerUnits:
         assert result == {"input_data": "orig"}
 
     async def test_request_timeout_degrades_like_failure(self, monkeypatch):
+        """A timed-out async hook degrades like any failure (REQ-009-34, BEH-009-15)."""
         monkeypatch.setattr("prometheus_api.agent.hooks._EXECUTE_HOOK_TIMEOUT_SECONDS", 0.05)
         hook = RecordingHook(request_sleep=0.2)
         result = await run_request_hooks([(hook, False)], make_context(), {"input_data": "orig"})
         assert result == {"input_data": "orig"}
+
+    async def test_request_strict_junk_return_raises(self):
+        """A strict hook's non-dict return fails the task (REQ-009-30)."""
+        hook = RecordingHook(junk_request=True)
+        with pytest.raises(ExecuteHookError):
+            await run_request_hooks([(hook, True)], make_context(), {"input_data": "orig"})
+
+    async def test_result_strict_junk_return_raises(self):
+        """A strict hook's non-dict return fails the task (REQ-009-30)."""
+        hook = RecordingHook(junk_result=True)
+        with pytest.raises(ExecuteHookError):
+            await run_result_hooks([(hook, True)], make_context(), {"status": "success"})
 
     async def test_request_reserved_keys_never_reach_hook(self):
         seen = {}
@@ -363,6 +376,7 @@ class TestRunnerUnits:
         await run_error_hooks([(FailingObserver(), True)], make_context(), ValueError("task error"))
 
     async def test_task_snapshot_deepcopies_result(self):
+        """The on_task snapshot deep-copies the payload (REQ-009-33, BEH-009-16)."""
         result = {"status": "success", "nested": {"a": 1}}
         seen = []
         hook = RecordingHook()
@@ -403,6 +417,67 @@ class TestRunnerUnits:
             execution_record_id=None,
         )
         assert hook.snapshots == []
+
+    async def test_task_hook_failure_does_not_skip_later_hooks(self):
+        """Each on_task hook runs independently of its chain neighbours (REQ-009-33)."""
+        failing = RecordingHook(task_error=RuntimeError("telemetry down"))
+        trailing = RecordingHook()
+        await run_task_hooks(
+            [(failing, True), (trailing, False)],  # observers never abort, even strict
+            make_context(),
+            outcome="TASK_STATE_COMPLETED",
+            message="",
+            result={"status": "success"},
+            error=None,
+            execution_record_id=None,
+        )
+        assert len(failing.snapshots) == 1
+        assert len(trailing.snapshots) == 1
+
+    async def test_duck_typed_omission_skips_only_that_point(self):
+        """A hook omitting a point degrades per point instead of raising (REQ-009-29)."""
+
+        class OnlyResult:
+            async def on_result(self, context, result):
+                return {"data": "rewritten"}
+
+        hook = OnlyResult()
+        context = make_context()
+        assert await run_request_hooks([(hook, False)], context, {"input_data": "x"}) == {
+            "input_data": "x"
+        }
+        assert run_event_hooks([(hook, False)], context, "msg") == "msg"
+        assert await run_result_hooks([(hook, False)], context, {"status": "success"}) == {
+            "data": "rewritten"
+        }
+        await run_error_hooks([(hook, False)], context, ValueError("e"))
+        await run_task_hooks(
+            [(hook, False)],
+            context,
+            outcome="TASK_STATE_COMPLETED",
+            message="",
+            result={"status": "success"},
+            error=None,
+            execution_record_id=None,
+        )
+
+    async def test_duck_typed_omission_never_fails_the_chain(self):
+        """An omitted point is skipped, not failed: later hooks still run (REQ-009-29)."""
+
+        class OnlyEvent:
+            def on_event(self, context, message):
+                return message.upper()
+
+        trailing = RecordingHook(request_rewrite={"input_data": "second"})
+        # The strict registration of a partial hook treats the omission as
+        # absence, not failure.
+        result = await run_request_hooks(
+            [(OnlyEvent(), True), (trailing, False)],
+            make_context(),
+            {"input_data": "orig"},
+        )
+        assert result == {"input_data": "second"}
+        assert trailing.requests == [{"input_data": "orig"}]
 
 
 class TestTaskStateName:
@@ -465,9 +540,11 @@ class TestHookValidation:
 
 class TestEnvLoading:
     def test_unset_env_returns_empty(self):
+        """An unset env var loads no middleware (REQ-009-28)."""
         assert load_env_execute_hooks() == []
 
     def test_entries_load_in_order(self, monkeypatch):
+        """Entries load in listed order; class entries instantiate (REQ-009-28)."""
         monkeypatch.setenv(
             ENV_EXECUTE_MIDDLEWARE,
             " prometheus_api.agent.hooks:NoopExecuteHook , prometheus_api.agent.hooks:NoopExecuteHook ",
@@ -477,27 +554,32 @@ class TestEnvLoading:
         assert all(isinstance(hook, NoopExecuteHook) and not strict for hook, strict in chain)
 
     def test_blank_entries_skipped(self, monkeypatch):
+        """Blank entries between commas are skipped (REQ-009-28)."""
         monkeypatch.setenv(
             ENV_EXECUTE_MIDDLEWARE, " , prometheus_api.agent.hooks:NoopExecuteHook, "
         )
         assert len(load_env_execute_hooks()) == 1
 
     def test_missing_colon_raises(self, monkeypatch):
+        """A malformed entry raises ValueError at construction (REQ-009-28)."""
         monkeypatch.setenv(ENV_EXECUTE_MIDDLEWARE, "prometheus_api.agent.hooks.NoopExecuteHook")
         with pytest.raises(ValueError, match="module:ClassName"):
             load_env_execute_hooks()
 
     def test_unimportable_module_raises(self, monkeypatch):
+        """An unimportable module raises ValueError at construction (REQ-009-28)."""
         monkeypatch.setenv(ENV_EXECUTE_MIDDLEWARE, "not_a_real_module:Hook")
         with pytest.raises(ValueError, match="cannot import module"):
             load_env_execute_hooks()
 
     def test_missing_attribute_raises(self, monkeypatch):
+        """A missing attribute raises ValueError at construction (REQ-009-28)."""
         monkeypatch.setenv(ENV_EXECUTE_MIDDLEWARE, "prometheus_api.agent.hooks:NotAThing")
         with pytest.raises(ValueError, match="has no attribute"):
             load_env_execute_hooks()
 
     def test_wrong_shape_hook_raises(self, monkeypatch):
+        """A wrong-shape hook raises ValueError at construction (REQ-009-28)."""
         # A sync on_request would fail at call time; the loader rejects it.
         monkeypatch.setenv(ENV_EXECUTE_MIDDLEWARE, f"{__name__}:SyncRequestHook")
         with pytest.raises(ValueError, match="on_request must be an async def"):
@@ -734,6 +816,7 @@ class TestExecutorIntegration:
     async def test_on_task_success_snapshot_after_finalization(
         self, mock_context, mock_event_queue
     ):
+        """on_task fires once after finalization with the completed snapshot (REQ-009-33, BEH-009-16)."""
         hook = RecordingHook()
         executor = make_executor((hook, False), execution_record_id_fn=lambda: 42)
 
@@ -825,6 +908,39 @@ class TestExecutorIntegration:
 
         events = status_events(mock_event_queue)
         assert events[-1].status.state == TaskState.TASK_STATE_COMPLETED
+
+    async def test_on_task_fires_for_canceled_task(self, mock_context, mock_event_queue):
+        """A canceled run fires on_task with the canceled snapshot (REQ-009-33, BEH-009-16)."""
+        hook = RecordingHook()
+
+        async def execute_fn(self, params, context, event_queue):
+            await asyncio.Event().wait()  # never set: the run hangs until canceled
+
+        executor = make_executor((hook, False), execute_fn=execute_fn)
+        task = asyncio.create_task(executor.execute(mock_context, mock_event_queue))
+        # Wait until the run is parked inside _execute (its progress text has
+        # passed on_request and the working status is out), then cancel it the
+        # way tasks/cancel cancels the producer task.
+        for _ in range(100):
+            if hook.requests and status_events(mock_event_queue):
+                break
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert len(hook.snapshots) == 1
+        snapshot = hook.snapshots[0]
+        assert snapshot.outcome == "TASK_STATE_CANCELED"
+        assert snapshot.result is None
+        assert snapshot.error is None
+        # Cancellation is not a failure: on_error does not fire, and the
+        # execution path emits no FAILED status — the cancel handler owns the
+        # canceled final status.
+        assert hook.errors == []
+        assert [event.status.state for event in status_events(mock_event_queue)] == [
+            TaskState.TASK_STATE_WORKING
+        ]
 
 
 class TestAgentWiring:

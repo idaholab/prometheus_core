@@ -86,7 +86,9 @@ class RedactionMiddleware(NoopExecuteHook):
         # Hooks never see the framework's reserved keys: conversation_id,
         # skill_id, user_id, and every _-prefixed key are stripped before the
         # hook runs and re-applied afterwards — you cannot drop or forge them.
-        return {"input_data": redact(params.get("input_data", ""))}
+        # The executor replaces the params with the keys you return, so pass
+        # every other key through untouched.
+        return {**params, "input_data": redact(params.get("input_data", ""))}
 
 class MyAgent(PrometheusAgent):
     def __init__(self, **kwargs):
@@ -97,7 +99,7 @@ class MyAgent(PrometheusAgent):
 Platform-mandated middleware needs no agent code at all:
 
 ```bash
-export PROMETHEUS_AGENT_MIDDLEWARE=my_org.telemetry.TelemetryHook,my_org.memory.MemoryHook
+export PROMETHEUS_AGENT_MIDDLEWARE=my_org.telemetry:TelemetryHook,my_org.memory:MemoryHook
 ```
 
 Entries load (in order, instantiated) at agent construction, ahead of any
@@ -122,6 +124,12 @@ construction — mandatory middleware fails loudly, never silently.
 Identity failures are terminal before parameter extraction, so no `ExecuteContext`
 exists and middleware does not observe them. Replacing `create_executor()` replaces the
 standard lifecycle — and its middleware seam with it.
+
+Cancellation is observed: when a caller cancels the task (`tasks/cancel`), the run
+unwinds with `asyncio.CancelledError` and `on_task` still fires exactly once, with a
+`TASK_STATE_CANCELED` snapshot (no result, no error text — cancellation is not a
+failure, so `on_error` does not fire). The execution path emits no final status at
+that point: the cancel handler owns the canceled status.
 
 ---
 

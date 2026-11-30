@@ -449,6 +449,31 @@ class PrometheusAgentExecutor(AgentExecutor):
                     message=f"Identity verification failed: {e}",
                 )
             raise
+        except asyncio.CancelledError:
+            # tasks/cancel cancels the producer task, so execute() unwinds
+            # with CancelledError. Observers still see the run — exactly once,
+            # like any other final state: cancellation is not a failure, so
+            # on_error does not fire and the snapshot carries no error text.
+            # The canceled final status belongs to the framework's cancel
+            # handler (executor.cancel()); emitting one here would race the
+            # cancel response's own consumption of the queue.
+            logger.warning("%s execution canceled", self.agent_name)
+            if (
+                self._execute_hooks
+                and exec_context is not None
+                and tracked_queue is not None
+            ):
+                await run_task_hooks(
+                    self._execute_hooks,
+                    exec_context,
+                    outcome=tracked_queue.final_state
+                    or task_state_name(TaskState.TASK_STATE_CANCELED),
+                    message=tracked_queue.final_message,
+                    result=None,
+                    error=None,
+                    execution_record_id=record_id,
+                )
+            raise
         except Exception as e:
             logger.error(f"Error during execution: {str(e)}", exc_info=True)
             # Observers fire before the failed status: the error is known, and
