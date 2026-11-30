@@ -46,9 +46,9 @@ function duplicateKey(element: DeduplicatedElement): string {
   return `${element.type}:${resourceSignature(element)}`;
 }
 
-// Drops repeat deliveries of the same artifact. A file card and an image preview are
-// only "the same" when they name the same artifact, and the adapter makes exactly one
-// element per artifact, so there is no separate file-vs-preview rule.
+// Drops repeat deliveries of the same artifact. The adapter makes exactly one element
+// per artifact, so a file card and an image preview never share an artifact id, and
+// there is no separate file-vs-preview rule.
 export function dedupeElements<T extends DeduplicatedElement>(elements: T[]): T[] {
   const seen = new Set<string>();
 
