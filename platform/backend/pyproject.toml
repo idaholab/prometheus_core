@@ -5,14 +5,14 @@ description = "Standalone FastAPI backend (replaces Chainlit's server role)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.163.1",
+    "fastapi>=0.165.0",
     "python-multipart>=0.0.34",  # required for form-encoded POST /api/auth/login
     "uvicorn[standard]>=0.54.0",
     "pydantic-settings>=2.16.3",
-    "redis>=4.2",
+    "redis>=8.2.0",
     "httpx>=0.27.0",
     "pyjwt>=2.15.1",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.4",
     # Exodus/STL → VTP conversion for the MeshViewer (app/services/mesh/*). Headless
     # IO + filters only (no offscreen GL), but `import vtk` still links libGL, so the
     # image installs the GL/X client libs (see Dockerfile).
