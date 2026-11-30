@@ -71,12 +71,6 @@ const RAW_BUTTON_ALLOWLIST: ReadonlyArray<{ file: string; marker: string; count:
   },
   {
     file: "features/shell/Header.tsx",
-    marker: "onClick={() => setTheme(nextTheme)}",
-    count: 1,
-    why: "user menu item, not a site",
-  },
-  {
-    file: "features/shell/Header.tsx",
     marker: "onClick={onToggleSettings}",
     count: 1,
     why: "user menu item, not a site",
