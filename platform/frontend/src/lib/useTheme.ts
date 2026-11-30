@@ -125,7 +125,13 @@ function readTheme(): Theme {
   return attr === "light" ? "light" : attr === "dark" ? "dark" : getSystemTheme();
 }
 
-/** The theme in effect, for theme-aware viewers. The setter saves it as the user's choice. */
+/**
+ * The theme in effect, for theme-aware viewers. The setter saves it as the user's choice.
+ *
+ * It watches data-theme rather than the choice store: the store only changes when
+ * the choice does, while with System chosen an OS switch changes data-theme alone.
+ * data-theme is also what the CSS reads, so a viewer can't drift from the page.
+ */
 export function useTheme(): [Theme, (theme: Theme) => void] {
   const [theme, setThemeState] = useState<Theme>(() => {
     const initial = readTheme();
