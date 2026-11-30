@@ -105,6 +105,13 @@ test.each([
   expect(writeText).toHaveBeenCalledWith(code);
 });
 
+// Behavior: an empty fenced block draws an empty code block, never stray text
+// such as "[object Object]".
+test.each(["```\n```", "```bash\n```"])("an empty fenced block %j shows no text", (source) => {
+  const { container } = render(<Markdown>{source}</Markdown>);
+  expect(container.querySelector("pre")).toHaveTextContent(/^$/);
+});
+
 // Behavior: the copy button puts the block's code on the clipboard (without the
 // trailing newline), says so for two seconds, then goes back to "Copy".
 test("copying a code block puts its code on the clipboard and confirms briefly", async () => {

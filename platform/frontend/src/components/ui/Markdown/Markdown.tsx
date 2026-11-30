@@ -18,7 +18,7 @@
  * copy buttons, same table/heading styling.
  */
 
-import { isValidElement, useState, type ReactElement, type ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -28,13 +28,13 @@ type CodeProps = { children?: ReactNode; className?: string };
 /**
  * A fenced block. react-markdown wraps every fence, even a one-line one, in
  * <pre><code>, so the block is decided here, at the <pre>, and not by whether
- * the code has a newline. Inline `code` never reaches this.
+ * the code has a newline. Inline `code` never reaches this. The code is read
+ * from that inner <code>; an empty fence has no text in it.
  */
-function CodeBlock({ children }: { children?: ReactNode }) {
+function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
   const [copied, setCopied] = useState(false);
-  const inner = isValidElement(children) ? (children as ReactElement<CodeProps>) : null;
-  const className = inner?.props.className;
-  const code = String(inner?.props.children ?? children ?? "").replace(/\n$/, "");
+  const { className, children: text } = children.props;
+  const code = String(text ?? "").replace(/\n$/, "");
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code).then(() => {
@@ -60,7 +60,11 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 }
 
 const markdownComponents = {
-  pre: ({ children }: { children?: ReactNode }) => <CodeBlock>{children}</CodeBlock>,
+  // react-markdown only makes a <pre> for a code block, always with one <code>
+  // inside (raw HTML in the text stays text), so the child is that element.
+  pre: ({ children }: { children?: ReactNode }) => (
+    <CodeBlock>{children as ReactElement<CodeProps>}</CodeBlock>
+  ),
   // Inline code. Inside a fence, CodeBlock reads this element's own props and
   // draws the code itself, so this styling never applies there.
   code: ({ children, className }: CodeProps) => (
