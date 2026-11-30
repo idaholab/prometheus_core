@@ -14,7 +14,7 @@
  * localStorage; the resolved Theme goes on <html data-theme>, which the CSS and
  * the theme-aware viewers read. The inline script in index.html applies the
  * saved choice before the app loads, so keep its storage key and logic in step
- * with this file (theme.test.ts checks they agree). */
+ * with this file (useTheme.dom.test.tsx checks they agree). */
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 export type Theme = "light" | "dark";
