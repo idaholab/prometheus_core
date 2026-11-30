@@ -15,7 +15,6 @@ export type DeduplicatedElement = {
   type?: string;
   name?: string;
   url?: string;
-  path?: string;
   props?: Record<string, unknown>;
 };
 
