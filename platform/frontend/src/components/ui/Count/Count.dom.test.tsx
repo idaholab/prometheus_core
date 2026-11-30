@@ -18,13 +18,12 @@ import { Count } from "./Count.tsx";
 // Behavior: given a count and a noun, the label uses the singular for exactly
 // one and the plural (noun + "s" unless given) for anything else, zero included.
 test.each([
-  [0, undefined, "0 members"],
-  [1, undefined, "1 member"],
-  [2, undefined, "2 members"],
-  [1, "people", "1 person"],
-  [3, "people", "3 people"],
-])("count %i with plural %s reads %s", (count, plural, text) => {
-  const noun = plural === "people" ? "person" : "member";
+  [0, "member", undefined, "0 members"],
+  [1, "member", undefined, "1 member"],
+  [2, "member", undefined, "2 members"],
+  [1, "person", "people", "1 person"],
+  [3, "person", "people", "3 people"],
+])("count %i of %s (plural %s) reads %s", (count, noun, plural, text) => {
   render(<Count count={count} noun={noun} plural={plural} />);
   expect(screen.getByText(text)).toBeInTheDocument();
 });

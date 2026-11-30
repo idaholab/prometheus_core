@@ -44,19 +44,22 @@ test("a text button is named by its label, an icon-only one by ariaLabel, and ic
 
 // Behavior: an icon sits before the label unless iconPosition is right.
 test.each([
-  ["left", ["icon", "Go"]],
-  ["right", ["Go", "icon"]],
-] as const)("with iconPosition %s, the icon comes on that side of the label", (iconPosition, order) => {
-  render(<Button label="Go" icon={<Bell />} iconPosition={iconPosition} />);
+  ["left", Node.DOCUMENT_POSITION_PRECEDING],
+  ["right", Node.DOCUMENT_POSITION_FOLLOWING],
+] as const)("with iconPosition %s, the icon comes on that side of the label", (iconPosition, side) => {
+  render(<Button label="Go" icon={<Bell data-testid="icon" />} iconPosition={iconPosition} />);
 
-  const parts = [...screen.getByRole("button", { name: "Go" }).childNodes].map((node) =>
-    node.textContent === "Go" ? "Go" : "icon",
+  // The label is a bare text node, so find it among the button's children
+  const label = [...screen.getByRole("button", { name: "Go" }).childNodes].find(
+    (node) => node.nodeType === Node.TEXT_NODE,
   );
-  expect(parts).toEqual(order);
+  expect(label?.compareDocumentPosition(screen.getByTestId("icon"))).toBe(side);
 });
 
 // Behavior: an icon-only button's tooltip repeats its name, so sighted users
-// see what it does; text buttons need none.
+// see what it does; text buttons need none. DaisyUI draws the tooltip from the
+// wrapper's data-tip, so that attribute is what there is to check here; whether
+// it shows on hover and focus is a browser check.
 test("an icon-only button's tooltip repeats its name", () => {
   render(
     <>
@@ -100,6 +103,7 @@ test("active marks it pressed; loading marks it busy and disabled", () => {
   expect(screen.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: "Italic" })).not.toHaveAttribute("aria-pressed");
   const send = screen.getByRole("button", { name: "Send" });
+  expect(send).toHaveTextContent(/^Send$/);
   expect(send).toBeDisabled();
   expect(send).toHaveAttribute("aria-busy", "true");
   expect(send.querySelector('[aria-hidden="true"]')).not.toBeNull();

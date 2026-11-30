@@ -18,11 +18,20 @@ import { StatusPill, type StatusPillTone } from "./StatusPill.tsx";
 const TONES: StatusPillTone[] = ["success", "info", "progress", "warning", "error", "neutral"];
 
 // Behavior: in every tone, the pill reads exactly its label. The coloured dot
-// is hidden from screen readers, so nothing else is announced.
-test.each(TONES)("in the %s tone, it reads only its label", (tone) => {
-  render(<StatusPill label="Connected" tone={tone} />);
+// is hidden from screen readers, so nothing else is announced. (The tone only
+// changes colour, which is a browser check.)
+test("in every tone, it reads only its label, with the dot hidden", () => {
+  render(
+    <>
+      {TONES.map((tone) => (
+        <StatusPill key={tone} label={`Status ${tone}`} tone={tone} />
+      ))}
+    </>,
+  );
 
-  const pill = screen.getByText("Connected");
-  expect(pill).toHaveTextContent(/^Connected$/);
-  expect(pill.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  for (const tone of TONES) {
+    const pill = screen.getByText(`Status ${tone}`);
+    expect(pill).toHaveTextContent(new RegExp(`^Status ${tone}$`));
+    expect(pill.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  }
 });
