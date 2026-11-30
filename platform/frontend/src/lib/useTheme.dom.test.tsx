@@ -172,6 +172,40 @@ test("useThemeChoice reports the choice and its setter changes it", async () => 
   expect(html).toHaveAttribute("data-theme", "light");
 });
 
+test("useTheme reports the theme in effect and follows a change to it", async () => {
+  fakeOs(false);
+  html.setAttribute("data-theme", "dark");
+  vi.resetModules();
+  const { useTheme } = await import("./useTheme");
+  const { result } = renderHook(() => useTheme());
+  expect(result.current[0]).toBe("dark");
+
+  await act(async () => html.setAttribute("data-theme", "light"));
+  expect(result.current[0]).toBe("light");
+});
+
+test("useTheme applies the OS theme when nothing has set one yet", async () => {
+  fakeOs(false);
+  vi.resetModules();
+  const { useTheme } = await import("./useTheme");
+  const { result } = renderHook(() => useTheme());
+  expect(result.current[0]).toBe("light");
+  expect(html).toHaveAttribute("data-theme", "light");
+});
+
+test("useTheme's setter saves the theme as the choice and applies it", async () => {
+  fakeOs(true);
+  const { useTheme, useThemeChoice } = await load();
+  const { result } = renderHook(() => ({ theme: useTheme(), choice: useThemeChoice() }));
+  expect(result.current.theme[0]).toBe("dark");
+
+  await act(async () => result.current.theme[1]("light"));
+  expect(localStorage.getItem("prometheus-theme")).toBe("light");
+  expect(html).toHaveAttribute("data-theme", "light");
+  expect(result.current.theme[0]).toBe("light");
+  expect(result.current.choice[0]).toBe("light");
+});
+
 const PAGES = ["../../index.html", "../../dev/viewers/index.html"];
 
 /** Runs the inline script in an HTML page's head, as the browser would before paint. */
