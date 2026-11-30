@@ -858,3 +858,45 @@ each, and two of its seven edges (three `order`, four `data`).
   }
 }
 ```
+
+## `GET /api/commands` → `CommandListResponse`
+
+The slash commands that the chat composer offers in its autocomplete
+(`app/routers/commands.py`). The backend relays the client-agent's `GET /commands` list
+live on each request. Nothing is cached or stored. The route uses the session cookie
+(OpenAPI scheme `sessionCookie`). A request without a valid session answers `401`.
+
+**Fields.** `CommandListResponse` carries `available` and `commands`. Each
+`SlashCommand` row carries:
+
+| field | meaning |
+|---|---|
+| `name` | The command's name, without the leading `/`. |
+| `usage` | How to type the command, for example `/tasks [id]`. A workflow command's usage is `/<name> [details]`. |
+| `description` | What the command does. A workflow command uses the template's `summary`, else its `display_name`. |
+| `kind` | `builtin` for a command of the orchestrator, `workflow` for a workflow template's command. |
+
+**Order.** The backend keeps the client-agent's order. The client-agent lists the
+built-in commands first, in `SUPPORTED_SLASH_COMMANDS` order
+(`agents/client-agent/orchestrator/debug_commands.py`). The workflow commands follow,
+sorted by `name`. A workflow whose slug equals a built-in command name is left out, so
+the built-in command wins.
+
+**Degrade.** When the client-agent is unreachable, answers non-2xx, or sends a malformed
+body (not JSON, not an object, or a row that fails `SlashCommand` validation), the route
+still answers `200` with `available: false` and an empty `commands`, as
+`GET /api/agents` does. The backend logs one warning.
+
+```json
+{
+  "available": true,
+  "commands": [
+    { "name": "tasks", "usage": "/tasks [id]", "description": "List tasks, or inspect one with /tasks <id>.", "kind": "builtin" },
+    { "name": "thermal_quick_check", "usage": "/thermal_quick_check [details]", "description": "Run the agent's thermal checks.", "kind": "workflow" }
+  ]
+}
+```
+
+```json
+{ "available": false, "commands": [] }
+```

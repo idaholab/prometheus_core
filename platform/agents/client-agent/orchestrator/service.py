@@ -31,7 +31,7 @@ from workflow_library.graph import workflow_template
 
 from . import runtime, task_tracking
 from .chat_flow import chat
-from .debug_commands import _is_supported_slash_command_query
+from .debug_commands import _is_supported_slash_command_query, slash_command_catalog
 from .models import ConversationRequest, ConversationResponse
 
 # Strong references to detached background orchestration tasks, so the event
@@ -203,6 +203,10 @@ class OrchestratorAgent(PrometheusAgent):
             if workflow is not None:
                 workflows.append(workflow_template(workflow, capabilities_by_skill))
         return JSONResponse({"enabled": True, "workflows": workflows, "errors": snapshot.errors})
+
+    async def _commands_endpoint(self, request: Request) -> JSONResponse:
+        """Return the slash commands for the frontend chat autocomplete."""
+        return JSONResponse({"commands": slash_command_catalog()})
 
     async def _workflow_input_form_endpoint(self, request: Request) -> JSONResponse:
         """Return unresolved required inputs for a workflow template."""
@@ -716,6 +720,7 @@ class OrchestratorAgent(PrometheusAgent):
         """Add custom orchestrator endpoints."""
         app.add_route("/uploads/stage", self._stage_upload_endpoint, methods=["POST"])
         app.add_route("/discovery/refresh", self._refresh_endpoint, methods=["POST"])
+        app.add_route("/commands", self._commands_endpoint, methods=["GET"])
         app.add_route("/workflows/catalog", self._workflow_catalog_endpoint, methods=["GET"])
         app.add_route("/workflows/templates", self._workflow_templates_endpoint, methods=["GET"])
         app.add_route("/workflows/{workflow_id}/input-form", self._workflow_input_form_endpoint, methods=["GET"])

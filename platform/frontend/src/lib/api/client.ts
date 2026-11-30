@@ -22,6 +22,7 @@ import type {
   AuthProvider,
   ChatMessageRequest,
   ChatMessageResponse,
+  CommandListResponse,
   ConfigResponse,
   ConversationDetailResponse,
   ConversationHistoryResponse,
@@ -120,6 +121,11 @@ export const api = {
   // --- config / session ---
   getConfig(): Promise<ConfigResponse> {
     return request<ConfigResponse>("/config");
+  },
+
+  /** GET /api/commands — the slash commands the chat composer offers. */
+  listCommands(): Promise<CommandListResponse> {
+    return request<CommandListResponse>("/commands");
   },
 
   createSession(profile?: string, bindSeq?: number): Promise<SessionResponse> {

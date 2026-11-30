@@ -34,6 +34,8 @@ from prometheus_api.contract import (  # noqa: F401
 
 # The longest time GET /workflows/templates on the client-agent may take.
 WORKFLOW_TEMPLATES_TIMEOUT_S = 10.0
+# The longest time GET /commands on the client-agent may take.
+COMMANDS_TIMEOUT_S = 5.0
 
 
 def response_from_payload(data: Dict[str, Any]) -> ConversationResponse:
@@ -89,18 +91,26 @@ class A2AClient:
             raise ValueError("Upload staging response did not include upload_id")
         return payload
 
-    async def list_workflow_templates(self) -> Dict[str, Any]:
-        """Return the client-agent's compiled workflow library (``GET /workflows/templates``)."""
-        async with httpx.AsyncClient(timeout=WORKFLOW_TEMPLATES_TIMEOUT_S) as client:
+    async def _get_object(self, path: str, timeout: float, what: str) -> Dict[str, Any]:
+        """GET ``path`` on the client-agent with the agent secret; the body must be a JSON object."""
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(
-                f"{self.agent_url}/workflows/templates",
+                f"{self.agent_url}{path}",
                 headers={"Authorization": f"Bearer {self.agent_secret}"},
             )
             response.raise_for_status()
             payload = response.json()
         if not isinstance(payload, dict):
-            raise ValueError("Workflow templates response is not a JSON object")
+            raise ValueError(f"{what} response is not a JSON object")
         return payload
+
+    async def list_workflow_templates(self) -> Dict[str, Any]:
+        """Return the client-agent's compiled workflow library (``GET /workflows/templates``)."""
+        return await self._get_object("/workflows/templates", WORKFLOW_TEMPLATES_TIMEOUT_S, "Workflow templates")
+
+    async def list_commands(self) -> Dict[str, Any]:
+        """Return the client-agent's slash command list, the body of its ``GET /commands``."""
+        return await self._get_object("/commands", COMMANDS_TIMEOUT_S, "Command list")
 
     async def _file_chunks(self, file_path: Path, chunk_size: int = 1024 * 1024):
         with Path(file_path).open("rb") as stream:

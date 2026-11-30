@@ -112,6 +112,21 @@ def test_agent_status_lists_every_registered_agent_as_reachable(backend_base_url
     assert all(row["registered_at"] for row in rows.values())
 
 
+def test_commands_relays_the_client_agent_list(backend_base_url, env_test_file):
+    """GET /api/commands on the real stack: the backend reaches the client-agent's
+    GET /commands with the real AGENT_SECRET and relays its list. The unit tests fake
+    both sides of that call, so this is the one check that the path and the bearer agree."""
+    name, value = _session_cookie(env_test_file)
+
+    resp = httpx.get(f"{backend_base_url}/api/commands", cookies={name: value}, timeout=30)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["available"] is True, "the backend could not list the client-agent's commands"
+    builtins = {row["name"] for row in body["commands"] if row["kind"] == "builtin"}
+    assert {"help", "agents", "tasks", "workflows"} <= builtins
+
+
 def test_agent_status_refuses_a_request_without_a_session(backend_base_url):
     resp = httpx.get(f"{backend_base_url}/api/agents", timeout=15)
 

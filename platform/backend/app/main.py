@@ -30,6 +30,7 @@ from app.routers import (
     artifacts,
     auth,
     chat,
+    commands,
     config,
     conversations,
     events,
@@ -147,6 +148,7 @@ app.include_router(uploads.router)
 app.include_router(artifacts.router)
 app.include_router(conversations.router)
 app.include_router(agents.router)
+app.include_router(commands.router)
 app.include_router(admin_users.router)
 app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)
