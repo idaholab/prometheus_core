@@ -20,12 +20,13 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.crypto import EncryptionError
 from app.db import get_session_factory
-from app.openapi import API_DESCRIPTION, API_TITLE, API_VERSION, TAGS
+from app.openapi import API_DESCRIPTION, API_LICENSE, API_TITLE, API_VERSION, TAGS, operation_id
 from app.routers import (
     admin_keys,
     admin_oidc,
     admin_users,
     agent_registry,
+    agents,
     artifacts,
     auth,
     chat,
@@ -100,7 +101,9 @@ app = FastAPI(
     title=API_TITLE,
     version=API_VERSION,
     description=API_DESCRIPTION,
+    license_info=API_LICENSE,
     openapi_tags=TAGS,
+    generate_unique_id_function=operation_id,
     lifespan=lifespan,
 )
 
@@ -142,6 +145,7 @@ app.include_router(events.router)
 app.include_router(uploads.router)
 app.include_router(artifacts.router)
 app.include_router(conversations.router)
+app.include_router(agents.router)
 app.include_router(admin_users.router)
 app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)

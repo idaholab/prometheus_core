@@ -14,7 +14,7 @@ The frontend is a standalone FastAPI **`backend/`** service (its own JSON/SSE co
 
 - Design: `plan.md` (reconstructed brief + ordered work plan) and `backend/CONTRACT.md` (frozen wire contract).
 - Ordered steps + live status: `tasks/README.md` — steps 00–09 done (skeleton, contract, auth/sessions, lifted utils, chat turn, SSE events, uploads, artifacts content proxy + `render_hint`, conversation history, docker/compose/nginx); only 10 (end-to-end verify) still pending. The `backend` service is in the root `docker-compose.yml` (host port 8600 → container 8000), built from `backend/Dockerfile` on a pinned uv/Python image, with `prometheus_api` installed from the checked-out `../sdk` via the `sdk` and `certs` named build contexts (not FROM the prometheus_api base image, so `PROMETHEUS_API_BASE_IMAGE_*` and `LOCAL_SDK` don't affect it); it comes up with `make up` regardless of `PROFILE`.
-- `backend/` is `uv`-managed Python 3.13: `uv run pytest`, `uv run ruff check`, `uv run mypy app/` (see `backend/README.md`). The backend owns its own contract in `app/contract.py` — do not couple it to `prometheus_api` base-image types on the wire. It no longer migrates itself at startup, so a local run needs an explicit `uv run alembic upgrade head` first.
+- `backend/` is `uv`-managed Python 3.13: `uv run pytest`, `uv run ruff check`, `uv run mypy app/` (see `backend/README.md`). A route change also regenerates `openapi/openapi.json` and follows "Documenting a route" there, which `cd backend/openapi && npm run lint` checks. The backend owns its own contract in `app/contract.py` — do not couple it to `prometheus_api` base-image types on the wire. It no longer migrates itself at startup, so a local run needs an explicit `uv run alembic upgrade head` first.
 - **The backend holds no per-session state in memory.** Sessions (`session:{sid}`), logout markers (`revoked:sid:{sid}`) and the SSE event bus (pub/sub on `sse:{sid}`) are all in Valkey, so a restart no longer forks conversations and `BACKEND_WORKERS` > 1 is valid — default 1; see the *Multi-worker* section of `backend/README.md`. `SessionState` is a **frozen snapshot**: change session state through a `SessionStore` coroutine, never by assigning to a field.
 
 ## Top-level commands (root Makefile)
@@ -54,13 +54,15 @@ make install     # npm install
 make dev         # npm run dev -- --port 5150   (Vite dev server, hot reload)
 make build       # npm run build                (production bundle → dist/)
 make lint        # npm run lint                 (eslint)
+make format      # npm run format               (Prettier; make format-check only checks, as CI does)
 make typecheck   # npm run typecheck            (tsc)
 make test        # npm test                     (Vitest unit and component tests)
+make test-coverage # npm run test:coverage      (the same, with a coverage report, as CI runs it)
 make test-e2e    # npm run test:e2e             (Playwright end-to-end tests, headless Chromium)
-make check       # lint + typecheck + test      (not the end-to-end tests)
+make check       # format-check + lint + typecheck + test (not the end-to-end tests)
 ```
 
-The end-to-end tests need a browser first (`npx playwright install chromium`); CI runs them in the `platform: frontend e2e` job.
+The end-to-end tests need a browser; `make test-e2e` installs the one the current Playwright needs (`make e2e-browsers` on its own). CI runs them in the `platform: frontend e2e` job.
 
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
@@ -99,7 +101,7 @@ The backend consumes the client-agent's A2A `message/stream` and re-emits status
 1. **Registry**: each agent `POST`s `/v1/agents` at startup; the client-agent reads `GET /v1/agents`. Registrations live in one Valkey hash (`prometheus:agent-registry`), so they survive a backend restart; a re-registering agent overwrites its own entry.
 2. **Gateway**: the client-agent sends A2A JSON-RPC to `POST /a2a/{agent_name}`; the backend forwards it to the agent's card URL with the agent's registered `static_headers` (Bearer `AGENT_SECRET`) and streams SSE/NDJSON back unchanged.
 
-Every registry route requires `Authorization: Bearer <AGENT_SECRET>`. Every agent (client-agent included) `depends_on` a healthy backend; the backend does not depend on the client-agent. The client-agent still fetches each agent's `/.well-known/agent.json` for full per-skill metadata (`inputSchema` etc.). If you change capability metadata, verify both paths.
+Every route in `agent_registry.py` requires `Authorization: Bearer <AGENT_SECRET>`; they are service-to-service. The browser reads the same registry through `backend/app/routers/agents.py` (`GET /api/agents`, `GET /api/agents/{agent_name}`), which uses the session cookie instead and adds a live `reachable` probe of each agent's `/healthz` (`backend/CONTRACT.md`, "Agents"). `backend/app/agent_store.py` owns the hash key and its decoding for both. Every agent (client-agent included) `depends_on` a healthy backend; the backend does not depend on the client-agent. The client-agent still fetches each agent's `/.well-known/agent.json` for full per-skill metadata (`inputSchema` etc.). If you change capability metadata, verify both paths.
 
 ### Agents
 
@@ -146,7 +148,7 @@ All services share the `agent-network` bridge. No service sets `container_name`,
 - **Don't edit `docker-compose.agents.yml`** — it's regenerated by `make generate` from the per-agent compose files. Edit the per-agent file instead, then re-run.
 - **Every agent's compose service needs a healthcheck** probing the base class's health endpoint on the container port (`/healthz`) (copy the block from any existing agent or `agent-template/`). `tests/infrastructure/test_healthchecks.py` enforces it, and `make up` waits on it. The health endpoint does not reflect registry registration — that's what `make check` checks.
 - **Keep Dockerfiles cache-friendly.** Order layers least to most volatile, install dependencies from the lockfile in their own layer, `COPY` only what the image uses, and keep a `.dockerignore` (with `**/` patterns) in every build context. A new module in an agent needs its own `COPY` line, after the dependency install. See "Container images" in the root `STANDARDS.md`.
-- The React `frontend/` uses **ESLint + TypeScript** (`npm run lint`, `npm run typecheck`). The Python `backend/` and agents use **Ruff** + **mypy** (`uv run ruff check`, `uv run mypy app/`). Match the toolchain of whichever tree you touch.
+- The React `frontend/` uses **Prettier + ESLint + TypeScript** (`npm run format`, `npm run lint`, `npm run typecheck`); CI fails unformatted files, and Markdown is not formatted. The Python `backend/` and agents use **Ruff** + **mypy** (`uv run ruff check`, `uv run mypy app/`). Match the toolchain of whichever tree you touch.
 - Tests are split: `tests/` (infra/integration of the whole stack), `backend/tests/` (backend units + contract), `frontend/src/**/*.test.{ts,tsx}` (React unit and component tests, next to the code they test), `agents/<name>/tests/` (per-agent unit tests). The infra suite uses the `integration` pytest marker for tests that need running containers.
 - Agents choose semantic model flavors in code; deployment configuration must not override that choice.
 
