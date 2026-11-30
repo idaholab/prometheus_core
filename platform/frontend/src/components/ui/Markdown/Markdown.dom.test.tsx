@@ -88,6 +88,23 @@ test("inline code has no copy button", () => {
   expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
 });
 
+// Behavior: any fenced block is a code block with a copy button, even one line
+// long (a one-line command is the most common thing to copy), and it renders
+// one code area, not one nested in another.
+test.each([
+  ["one line", "```bash\nmake check\n```", "make check"],
+  ["two lines", "```bash\nnpm ci\nmake check\n```", "npm ci\nmake check"],
+  ["no language", "```\nmake check\n```", "make check"],
+])("a fenced block of %s gets a copy button", async (_, source, code) => {
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const { container } = render(<Markdown>{source}</Markdown>);
+
+  expect(container.querySelectorAll("pre")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Copy code" }));
+  expect(writeText).toHaveBeenCalledWith(code);
+});
+
 // Behavior: the copy button puts the block's code on the clipboard (without the
 // trailing newline), says so for two seconds, then goes back to "Copy".
 test("copying a code block puts its code on the clipboard and confirms briefly", async () => {

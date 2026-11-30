@@ -18,19 +18,23 @@
  * copy buttons, same table/heading styling.
  */
 
-import { useState } from "react";
+import { isValidElement, useState, type ReactElement, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-function CodeBlock({ children, className }: { children?: React.ReactNode; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const code = String(children).replace(/\n$/, "");
-  const isBlock = code.includes("\n");
+type CodeProps = { children?: ReactNode; className?: string };
 
-  if (!isBlock) {
-    return <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>;
-  }
+/**
+ * A fenced block. react-markdown wraps every fence, even a one-line one, in
+ * <pre><code>, so the block is decided here, at the <pre>, and not by whether
+ * the code has a newline. Inline `code` never reaches this.
+ */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const inner = isValidElement(children) ? (children as ReactElement<CodeProps>) : null;
+  const className = inner?.props.className;
+  const code = String(inner?.props.children ?? children ?? "").replace(/\n$/, "");
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code).then(() => {
@@ -56,8 +60,11 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
 }
 
 const markdownComponents = {
-  code: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
-    <CodeBlock className={className}>{children}</CodeBlock>
+  pre: ({ children }: { children?: ReactNode }) => <CodeBlock>{children}</CodeBlock>,
+  // Inline code. Inside a fence, CodeBlock reads this element's own props and
+  // draws the code itself, so this styling never applies there.
+  code: ({ children, className }: CodeProps) => (
+    <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>
   ),
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="overflow-x-auto my-2">
