@@ -148,8 +148,9 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
       </button>
 
       {/* Date by default; the options menu takes its place on hover/focus. The
-          slot is pinned to the menu button's height (h-6) so the swap never
-          changes the row's height. */}
+          slot has a fixed height (h-4) so the swap never changes the row's
+          height; the taller menu button overflows it but stays inside the
+          row's padding. */}
       <div className="flex h-4 shrink-0 items-center">
         <span className="pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
           {relativeDay(conversation.timestamp)}
