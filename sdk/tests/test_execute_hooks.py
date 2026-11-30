@@ -479,6 +479,22 @@ class TestRunnerUnits:
         assert result == {"input_data": "second"}
         assert trailing.requests == [{"input_data": "orig"}]
 
+    async def test_result_duck_typed_omission_never_fails_the_chain(self):
+        """A hook omitting on_result is skipped, not failed: later hooks still run (REQ-009-29)."""
+
+        class OnlyRequest:
+            async def on_request(self, context, params):
+                return params
+
+        trailing = RecordingHook(result_rewrite={"data": "second"})
+        result = await run_result_hooks(
+            [(OnlyRequest(), True), (trailing, False)],  # the strict partial omits on_result
+            make_context(),
+            {"status": "orig"},
+        )
+        assert result == {"data": "second"}
+        assert trailing.results == [{"status": "orig"}]
+
 
 class TestTaskStateName:
     def test_string_state_passes_through(self):

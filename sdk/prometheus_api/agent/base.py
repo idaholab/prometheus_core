@@ -458,11 +458,7 @@ class PrometheusAgentExecutor(AgentExecutor):
             # handler (executor.cancel()); emitting one here would race the
             # cancel response's own consumption of the queue.
             logger.warning("%s execution canceled", self.agent_name)
-            if (
-                self._execute_hooks
-                and exec_context is not None
-                and tracked_queue is not None
-            ):
+            if self._execute_hooks and exec_context is not None and tracked_queue is not None:
                 await run_task_hooks(
                     self._execute_hooks,
                     exec_context,
