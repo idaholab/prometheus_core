@@ -121,8 +121,8 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
 
   return (
     <div
-      className={`group flex items-center rounded-md py-1.5 pl-3 pr-2 ${
-        active ? "border border-primary bg-primary/15" : "hover:bg-base-300"
+      className={`group flex items-center rounded-md border py-1.5 pl-3 pr-2 ${
+        active ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"
       }`}
     >
       <button
@@ -147,36 +147,40 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
         )}
       </button>
 
-      {/* Date by default; the options menu takes its place on hover/focus. */}
-      <span className="shrink-0 pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
-        {relativeDay(conversation.timestamp)}
-      </span>
-      <details
-        ref={detailsRef}
-        className="dropdown dropdown-end hidden group-hover:block group-focus-within:block"
-      >
-        <summary className="btn btn-ghost btn-xs btn-square" aria-label="Chat options">
-          <MoreVertical size={14} />
-        </summary>
-        <ul className="dropdown-content menu menu-sm menu-panel z-10 w-32">
-          <li>
-            <button
-              onClick={() => {
-                closeMenu();
-                setTitle(label);
-                setRenaming(true);
-              }}
-            >
-              <Pencil size={13} /> Rename
-            </button>
-          </li>
-          <li>
-            <button className="text-error" onClick={() => void handleDelete()}>
-              <Trash2 size={13} /> Delete
-            </button>
-          </li>
-        </ul>
-      </details>
+      {/* Date by default; the options menu takes its place on hover/focus. The
+          slot is pinned to the menu button's height (h-6) so the swap never
+          changes the row's height. */}
+      <div className="flex h-4 shrink-0 items-center">
+        <span className="pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
+          {relativeDay(conversation.timestamp)}
+        </span>
+        <details
+          ref={detailsRef}
+          className="dropdown dropdown-end hidden group-hover:block group-focus-within:block"
+        >
+          <summary className="btn btn-ghost btn-xs btn-square" aria-label="Chat options">
+            <MoreVertical size={14} />
+          </summary>
+          <ul className="dropdown-content menu menu-sm menu-panel z-10 w-32">
+            <li>
+              <button
+                onClick={() => {
+                  closeMenu();
+                  setTitle(label);
+                  setRenaming(true);
+                }}
+              >
+                <Pencil size={13} /> Rename
+              </button>
+            </li>
+            <li>
+              <button className="text-error" onClick={() => void handleDelete()}>
+                <Trash2 size={13} /> Delete
+              </button>
+            </li>
+          </ul>
+        </details>
+      </div>
       {error && <p className="text-error text-xs px-1">{error}</p>}
     </div>
   );
