@@ -102,16 +102,19 @@ test("arrow keys wrap around, and Home and End jump to the ends", async () => {
   }
 });
 
-// Behavior: other keys do nothing, so typing never changes the tab.
+// Behavior: keys other than the arrows, Home and End don't move between tabs.
+// Typing and Up/Down report nothing; Enter and Space press the focused tab,
+// which only reports the tab that's already selected.
 test("other keys don't change the tab", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Tabs tabs={TABS} selected="inputs" onChange={onChange} label="Details" />);
 
   tab("Inputs").focus();
-  await user.keyboard("a{ArrowDown}{Enter}");
+  await user.keyboard("a{ArrowDown}{ArrowUp}");
+  expect(onChange).not.toHaveBeenCalled();
 
-  expect(onChange).not.toHaveBeenCalledWith("overview");
-  expect(onChange).not.toHaveBeenCalledWith("history");
+  await user.keyboard("{Enter} ");
+  expect(onChange.mock.calls.map(([id]) => id)).toEqual(["inputs", "inputs"]);
   expect(tab("Inputs")).toHaveFocus();
 });

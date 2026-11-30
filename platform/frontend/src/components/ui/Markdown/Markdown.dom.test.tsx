@@ -20,6 +20,7 @@ import { Markdown } from "./Markdown.tsx";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 // Behavior: headings keep their level, so the reply has a real outline, and a
@@ -58,18 +59,30 @@ test("links open in a new tab, with noopener and noreferrer", () => {
 });
 
 // Behavior: raw HTML in the text is shown as text, never run or rendered, so a
-// reply can't inject markup or script into the page.
-test("raw HTML in the text is not rendered as markup", () => {
-  const { container } = render(<Markdown>{'Hi <img src="x" onerror="alert(1)"> <b>bold</b>'}</Markdown>);
+// reply can't inject markup or script into the page, and nothing the agent
+// wrote is silently dropped.
+test("raw HTML in the text is shown as text, not rendered as markup", () => {
+  const { container } = render(
+    <Markdown>{'Hi <img src="x" onerror="alert(1)"> and <b>bold</b><script>alert(2)</script>'}</Markdown>,
+  );
 
-  expect(container.querySelector("img")).toBeNull();
-  expect(container.querySelector("b")).toBeNull();
-  expect(container.querySelector("script")).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(container.querySelector("b, script")).toBeNull();
+  expect(container).toHaveTextContent('<img src="x" onerror="alert(1)">');
+  expect(container).toHaveTextContent("<b>bold</b>");
 });
 
-// Behavior: inline code stays in the sentence with no copy button; a fenced
-// block gets one.
-test("inline code has no copy button; a code block has one", () => {
+// Behavior: a javascript: link is never clickable as script; the link text
+// stays, but its address is emptied.
+test("a javascript: link loses its address", () => {
+  render(<Markdown>{"Click [here](javascript:alert(1))"}</Markdown>);
+
+  const link = screen.getByText("here").closest("a");
+  expect(link?.getAttribute("href") ?? "").not.toMatch(/javascript:/i);
+});
+
+// Behavior: inline code stays in the sentence with no copy button.
+test("inline code has no copy button", () => {
   render(<Markdown>{"Run `make check` first."}</Markdown>);
   expect(screen.getByText("make check").tagName).toBe("CODE");
   expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
@@ -84,6 +97,8 @@ test("copying a code block puts its code on the clipboard and confirms briefly",
   render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
 
   const copy = screen.getByRole("button", { name: "Copy code" });
+  // The confirmation is only an icon swap (the button's name stays "Copy
+  // code"), so the icon's lucide class is the one thing there is to check.
   const icon = () => copy.querySelector("svg")?.getAttribute("class") ?? "";
   expect(icon()).toMatch(/lucide-copy/);
 

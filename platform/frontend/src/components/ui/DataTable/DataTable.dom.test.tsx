@@ -11,9 +11,9 @@
 // SPDX-License-Identifier: MIT
 
 /* DataTable as a user meets it: headers and rows, sorting by clicking a header,
- * search and filters, and the messages for an empty or filtered-out table.
- * Its height cap and how it scrolls inside a narrow page are visual checks for
- * the browser, not this file. */
+ * search and filters, the messages for an empty or filtered-out table, and its
+ * height cap. How it scrolls inside a narrow page, and right-aligned columns,
+ * are visual checks for the browser, not this file. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
@@ -180,6 +180,17 @@ test("uses its own empty and no-match messages when none are given", () => {
 test("a row whose value is empty doesn't match a filter", () => {
   render(table({ columnFilters: { seen: "2026-10-05" } }));
   expect(names()).toEqual(["Elena Rostova"]);
+});
+
+// Behavior: maxHeight caps the scrolling area's height, so a long table scrolls
+// under its sticky header; without it the table grows to fit its rows.
+test("maxHeight caps the scrolling area's height, and only when given", () => {
+  const { rerender } = render(table({ maxHeight: "20rem" }));
+  const scroller = () => screen.getByRole("table", { name: "People" }).parentElement!;
+  expect(scroller()).toHaveStyle({ maxHeight: "20rem" });
+
+  rerender(table());
+  expect(scroller().style.maxHeight).toBe("");
 });
 
 // Behavior: without rowId, rows are keyed by position, and sorting still keeps

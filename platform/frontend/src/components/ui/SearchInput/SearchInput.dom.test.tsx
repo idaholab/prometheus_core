@@ -20,11 +20,11 @@ import { SearchInput } from "./SearchInput.tsx";
 // Behavior: it's a search box named by its label, with its placeholder, and
 // the search icon is hidden from screen readers.
 test("is a search box named by its label, with a placeholder and a hidden icon", () => {
-  render(<SearchInput placeholder="Search files" label="Search the files" />);
+  const { container } = render(<SearchInput placeholder="Search files" label="Search the files" />);
 
   const box = screen.getByRole("searchbox", { name: "Search the files" });
   expect(box).toHaveAttribute("placeholder", "Search files");
-  expect(box.parentElement?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
 
 // Behavior: without a value it keeps its own text as the user types.
