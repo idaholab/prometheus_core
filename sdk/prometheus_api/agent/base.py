@@ -364,7 +364,7 @@ class PrometheusAgentExecutor(AgentExecutor):
                         context_id=event_context_id(context),
                         task_id=context_task_id(context),
                         skill_id=str(params.get("skill_id") or ""),
-                        user_id=str(params.get("user_id") or ""),
+                        user_id=identity.user_id,
                     )
                     params = await run_request_hooks(self._execute_hooks, exec_context, params)
                     agent_queue = _HookedEventQueue(
