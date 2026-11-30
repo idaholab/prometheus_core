@@ -118,7 +118,7 @@ def status_event_message_text(event: Any) -> str:
 
     Only a single-text-part status message counts: heartbeats and most
     framework statuses carry no message, and structured (multi-part or
-    non-text) messages are not rewriteable progress text, so both return ''.
+    non-text) messages are not rewritable progress text, so both return ''.
     """
     status = getattr(event, "status", None)
     message = getattr(status, "message", None) if status is not None else None
