@@ -167,7 +167,7 @@ class _HookedEventQueue(_TrackedEventQueue):
     (initial task, working status, automatic finalization) — which use the
     outer queue — never reach ``on_event``; only the agent's own progress
     does. Message-less events (heartbeats) and structured messages carry no
-    single rewriteable text and pass through untouched.
+    single rewritable text and pass through untouched.
     """
 
     def __init__(
