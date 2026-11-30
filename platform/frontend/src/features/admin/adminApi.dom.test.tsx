@@ -188,6 +188,41 @@ describe("prefetchAdminUsers", () => {
     });
     expect(calls()).toEqual(["GET /api/admin/users"]);
   });
+
+  // Behavior: given the users list is still loading (Admin prefetched it), when
+  // the session ends and the cache is dropped, then the load ends quietly: no
+  // unhandled rejection (Vitest fails the run on one), no console error, and
+  // nothing left in the cache, even when the late reply arrives. RTK Query 2.15
+  // aborts a request whose cache entry is reset mid-flight, so this guards
+  // logout during a slow load.
+  test("ends quietly when the cache is dropped while it is still loading", async () => {
+    let reply: (response: Response) => void = () => {};
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          reply = resolve;
+        }),
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      prefetchAdminUsers();
+      await vi.waitFor(() => expect(calls()).toEqual(["GET /api/admin/users"]));
+
+      appStore.dispatch(adminApi.util.resetApiState());
+      reply(
+        new Response(JSON.stringify([{ id: "u1", username: "someone" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(adminApi.endpoints.listAdminUsers.select()(appStore.getState()).data).toBeUndefined();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
 });
 
 describe("errorMessage", () => {
