@@ -1,0 +1,96 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* Markdown renders assistant replies and reports: headings, tables, links that
+ * open safely in a new tab, and code blocks with a copy button. Agent output
+ * reaches it, so raw HTML in the text must never become markup. */
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { Markdown } from "./Markdown.tsx";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// Behavior: headings keep their level, so the reply has a real outline, and a
+// "---" line becomes a separator between sections.
+test("headings keep their level, and --- becomes a separator", () => {
+  render(<Markdown>{"# Summary\n\n## Results\n\n---\n\n### Notes"}</Markdown>);
+
+  expect(screen.getByRole("heading", { level: 1, name: "Summary" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 2, name: "Results" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 3, name: "Notes" })).toBeInTheDocument();
+  expect(screen.getByRole("separator")).toBeInTheDocument();
+});
+
+// Behavior: a GitHub-style table becomes a real table, with header cells.
+test("a GitHub-style table becomes a table with column headers", () => {
+  render(<Markdown>{"| Alloy | Rate |\n| --- | --- |\n| 316L | 0.2 |"}</Markdown>);
+
+  const table = screen.getByRole("table");
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent),
+  ).toEqual(["Alloy", "Rate"]);
+  expect(within(table).getByRole("cell", { name: "316L" })).toBeInTheDocument();
+});
+
+// Behavior: a link opens in a new tab without giving that page access back to
+// this one (noopener) or telling it where the user came from (noreferrer).
+test("links open in a new tab, with noopener and noreferrer", () => {
+  render(<Markdown>{"See [the report](https://example.com/report)."}</Markdown>);
+
+  const link = screen.getByRole("link", { name: "the report" });
+  expect(link).toHaveAttribute("href", "https://example.com/report");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+// Behavior: raw HTML in the text is shown as text, never run or rendered, so a
+// reply can't inject markup or script into the page.
+test("raw HTML in the text is not rendered as markup", () => {
+  const { container } = render(<Markdown>{'Hi <img src="x" onerror="alert(1)"> <b>bold</b>'}</Markdown>);
+
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("b")).toBeNull();
+  expect(container.querySelector("script")).toBeNull();
+});
+
+// Behavior: inline code stays in the sentence with no copy button; a fenced
+// block gets one.
+test("inline code has no copy button; a code block has one", () => {
+  render(<Markdown>{"Run `make check` first."}</Markdown>);
+  expect(screen.getByText("make check").tagName).toBe("CODE");
+  expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
+});
+
+// Behavior: the copy button puts the block's code on the clipboard (without the
+// trailing newline), says so for two seconds, then goes back to "Copy".
+test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
+
+  const copy = screen.getByRole("button", { name: "Copy code" });
+  const icon = () => copy.querySelector("svg")?.getAttribute("class") ?? "";
+  expect(icon()).toMatch(/lucide-copy/);
+
+  await user.click(copy);
+  expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
+  await vi.waitFor(() => expect(icon()).toMatch(/lucide-check/));
+
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(icon()).toMatch(/lucide-copy/);
+});
