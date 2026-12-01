@@ -922,6 +922,30 @@ def test_mesh_props_route_422s_when_conversion_raises(monkeypatch, tmp_path, cap
     assert [r.levelno for r in caplog.records if r.name == service.logger.name] == [logging.ERROR]
 
 
+def test_mesh_props_route_422s_an_unreadable_mesh_with_one_warning(monkeypatch, tmp_path, caplog):
+    """#520's guard raises for a file VTK reads as empty; on demand that is the 422 and
+    one warning line, not a traceback."""
+    import logging
+
+    from app.services.mesh.exceptions import InvalidExodusFileError
+
+    _stub_resolver(monkeypatch, tmp_path)
+    monkeypatch.setattr(service.settings, "mesh_cache_dir", str(tmp_path / "cache"), raising=False)
+
+    async def _invalid(*_a, **_k):
+        raise InvalidExodusFileError("No geometry read from mesh.exo")
+
+    monkeypatch.setattr(service, "_convert_offloop", _invalid)
+    _patch_catalog(monkeypatch, {"m1": _MESH})
+
+    with caplog.at_level(logging.WARNING, logger=service.logger.name):
+        resp = _authed_client(monkeypatch, tmp_path / "cache").get("/api/conversations/c1/artifacts/m1/mesh")
+
+    assert resp.status_code == 422
+    records = [r for r in caplog.records if r.name == service.logger.name]
+    assert [(r.levelno, r.exc_info) for r in records] == [(logging.WARNING, None)]
+
+
 def test_vtp_route_never_serves_the_source_index(monkeypatch, tmp_path):
     index = tmp_path / ".index"
     index.mkdir()

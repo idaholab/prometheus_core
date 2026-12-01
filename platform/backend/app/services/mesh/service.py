@@ -464,11 +464,16 @@ async def _convert_and_index(
     """The shared task's body: convert, then record the source index entry.
 
     It writes the index itself, so a conversion whose every caller gave up is still a
-    hit next time. It never raises: an unexpected error is logged and becomes ``None``
-    (the route's 422), and nothing is left for asyncio to report as unretrieved.
+    hit next time. It never raises: an error becomes ``None`` (the route's 422), and
+    nothing is left for asyncio to report as unretrieved. A file that isn't a readable
+    mesh is an expected outcome, logged as one warning line; anything else is logged
+    with its traceback.
     """
     try:
         props = await _enrich_one(artifact, uri, cache_root)
+    except ConverterError as exc:
+        logger.warning("mesh: %r is not convertible: %s", uri, exc)
+        return None
     except Exception:
         logger.exception("mesh: conversion of %r failed", uri)
         return None
@@ -539,11 +544,6 @@ async def enrich_mesh_artifact_dicts(artifacts: list[dict[str, Any]]) -> None:
     for ident, artifact in to_convert.items():
         try:
             body = await mesh_props(artifact)
-        except ConverterError as exc:
-            # An expected outcome for a file that isn't a readable mesh: one line, no
-            # traceback. The artifact stays a download card.
-            logger.warning("mesh: artifact %s is not convertible: %s", ident, exc)
-            continue
         except Exception:
             logger.exception("mesh enrichment failed for artifact %s", ident)
             continue
