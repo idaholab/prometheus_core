@@ -11,6 +11,9 @@
 # in docker-compose.deeplynx.yml), so the file_downloader worker copies files
 # directly from the local filesystem instead of hitting the Nexus API.
 
+x-host-gateway: &host-gateway
+  - "prometheus.host.internal:host-gateway"
+
 x-insight-worker-env: &insight-worker-env
   LITELLM_LOCAL_MODEL_COST_MAP: "True"
   RABBITMQ_HOST: insight-rabbitmq
@@ -34,6 +37,7 @@ x-insight-worker-common: &insight-worker-common
       condition: service_healthy
     deeplynx-postgres:
       condition: service_healthy
+  extra_hosts: *host-gateway
   networks:
     - agent-network
 
@@ -47,10 +51,10 @@ x-insight-worker-storage: &insight-worker-storage
     - insight_storage:/data/insight
 
 volumes:
-  # Reuse the DeepLynx server's home volume (defined in docker-compose.deeplynx.yml)
-  # so Insight workers can read files the server wrote at /home/nexus/data.
-  deeplynx-data:
-    external: true
+  # Reuse the DeepLynx server's home volume (defined in docker-compose.deeplynx.yml
+  # as deeplynx-data). Don't redeclare it here — Compose merges volume definitions,
+  # and redeclaring it with external: true would conflict with the anonymous
+  # definition in the DeepLynx file.
   # Insight's own scratch space for processed artifacts (chunks, images, etc.)
   insight_storage:
   # Insight's RabbitMQ message store. Separate from the platform Valkey.
@@ -94,6 +98,7 @@ services:
       # Share with deeplynx-server so local-datasource files resolve.
       - deeplynx-data:/home/nexus
       - insight_storage:/data/insight
+    extra_hosts: *host-gateway
     networks:
       - agent-network
     healthcheck:
@@ -127,6 +132,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    extra_hosts: *host-gateway
     networks:
       - agent-network
     restart: unless-stopped
@@ -218,7 +224,3 @@ services:
     volumes:
       - insight_storage:/data/insight
 
-networks:
-  agent-network:
-    external: true
-    name: ${COMPOSE_PROJECT_NAME:-prometheus_platform}_agent-network
