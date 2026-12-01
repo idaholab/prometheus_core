@@ -37,7 +37,13 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal, Optional, Union, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+
+# Any JSON value, including null. Pydantic writes ``Optional[Any]`` as
+# ``anyOf: [{}, {type: null}]``, and the ``{}`` branch already matches null, so that
+# anyOf says nothing. This writes the same meaning as a plain schema with a
+# description. Validation is unchanged: every value is accepted as is.
+AnyJson = Annotated[Optional[Any], WithJsonSchema({"description": "Any JSON value, or null."})]
 
 # --------------------------------------------------------------------------- #
 # Status enum
@@ -118,7 +124,7 @@ class FormField(BaseModel):
     input_type: FieldInputType = "text"
     required: bool = True
     options: Optional[list[SelectOption]] = None
-    default: Optional[Any] = None
+    default: AnyJson = None
     help: Optional[str] = None
     placeholder: Optional[str] = None
     rows: Optional[int] = None
@@ -219,6 +225,9 @@ class Citation(BaseModel):
     page: Optional[str] = None
 
 
+ArtifactDisplay = Literal["inline", "panel"]
+
+
 class ArtifactMeta(BaseModel):
     """Conversation-scoped artifact reference on our wire.
 
@@ -238,11 +247,19 @@ class ArtifactMeta(BaseModel):
     description: str = ""
     uri: Optional[str] = None
     tags: list[str] = Field(default_factory=list)
-    json_body: Optional[Any] = None  # inline only
+    json_body: AnyJson = None  # inline only
     render_hint: RenderHint = "unknown"
     citation: Optional[Citation] = None  # populated for reference/citation artifacts
     producer_agent_id: Optional[str] = None
     created_at: Optional[str] = None
+    # Where the frontend shows it: ``inline`` in the message body (default) or
+    # ``panel``, only in the side artifact panel. Set by the producing agent
+    # through ``metadata.display``; anything else is ``inline``.
+    display: ArtifactDisplay = Field(
+        default="inline",
+        description="Where to show the artifact: `inline` in the message body, or `panel`, only in the "
+        "side artifact panel.",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -266,6 +283,9 @@ class UploadDescriptor(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
+TURN_ID_PATTERN = r"^[A-Za-z0-9-]{8,64}$"
+
+
 class ChatMessageRequest(BaseModel):
     """Frontend → backend body for ``POST /api/chat/messages``.
 
@@ -281,6 +301,11 @@ class ChatMessageRequest(BaseModel):
     plan_rejected: bool = False
     workflow_id: Optional[str] = None
     upload_ids: Optional[list[UploadDescriptor]] = None
+    # Client-made id for this turn. The POST reply, the turn's ``status`` events, its
+    # ``turn_done`` event and ``GET /api/chat/turns/{turn_id}`` all carry it, so the
+    # client can settle the turn from whichever reaches it first. Minted by the server
+    # when absent.
+    turn_id: Optional[str] = Field(default=None, pattern=TURN_ID_PATTERN)
 
 
 class ChatMessageResponse(BaseModel):
@@ -307,6 +332,8 @@ class ChatMessageResponse(BaseModel):
     # status == completed | answer | recommendation
     report: Optional[str] = None
     response_text: Optional[str] = None
+    # Also set on needs_info: a turn that pauses at a follow-up form can still have
+    # produced artifacts (e.g. a workflow step published outputs, then a review gate paused).
     artifacts: Optional[list[ArtifactMeta]] = None
     recommended_materials: Optional[list[str]] = None
     follow_up_suggestions: Optional[list[str]] = None
@@ -351,8 +378,29 @@ class TaskDoneEvent(BaseModel):
     response: Optional[ChatMessageResponse] = None
 
 
+class TurnDoneEvent(BaseModel):
+    """A chat turn finished. ``response`` is the same body the turn's POST returns.
+
+    Published to every stream of the session, so a client whose POST reply was dropped
+    still settles the turn. A client settles on whichever of the two arrives first and
+    ignores ids it isn't waiting on."""
+
+    type: Literal["turn_done"] = "turn_done"
+    turn_id: str
+    response: ChatMessageResponse
+
+
+class TurnStateResponse(BaseModel):
+    """``GET /api/chat/turns/{turn_id}``: a turn's state, for a client that lost track of it
+    (POST failed at the network level, or its event stream reconnected)."""
+
+    turn_id: str
+    state: Literal["running", "done"]
+    response: Optional[ChatMessageResponse] = None
+
+
 ServerEvent = Annotated[
-    Union[StatusEvent, TaskProgressEvent, TaskDoneEvent],
+    Union[StatusEvent, TaskProgressEvent, TaskDoneEvent, TurnDoneEvent],
     Field(discriminator="type"),
 ]
 """Discriminated union of JSON SSE events.
@@ -552,3 +600,59 @@ class CreateSessionRequest(BaseModel):
 
     profile: Optional[str] = None
     bind_seq: Optional[int] = None
+
+
+# --------------------------------------------------------------------------- #
+# Agent status (GET /api/agents, GET /api/agents/{agent_name})
+# --------------------------------------------------------------------------- #
+
+
+class AgentSkillSummary(BaseModel):
+    """One skill of a registered agent's card. ``inputSchema`` and the other card
+    fields are dropped; a skill without ``tags`` has ``[]``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(description="The skill's id in the agent card.")
+    name: str = Field(default="", description="The skill's display name.")
+    description: str = Field(default="", description="What the skill does, from the agent card.")
+    tags: list[str] = Field(default_factory=list, description="The skill's tags; `[]` if the card lists none.")
+
+
+class AgentStatus(BaseModel):
+    """One agent registry entry and its live reachability.
+
+    ``agent_name`` is the registry key. ``registered_at`` is the ISO 8601 UTC time of
+    the agent's last registration, ``None`` for an entry stored before the backend
+    recorded it. ``reachable`` is true when the agent's ``GET /healthz`` answered 2xx
+    within 2 s when the probes finished, at ``checked_at``. ``checked_at`` has the same
+    meaning on both routes: each list row carries the list's ``checked_at``.
+    ``static_headers`` and the card ``url`` are never returned.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    agent_name: str = Field(description="The agent's name in the registry, used in its routes.")
+    name: str = Field(default="", description="The display name from the agent card.")
+    description: str = Field(default="", description="What the agent does, from the agent card.")
+    version: str = Field(default="", description="The agent card's version.")
+    registered_at: Optional[str] = Field(
+        default=None,
+        description="ISO 8601 UTC time of the agent's last registration; null for an entry stored before "
+        "the backend recorded it.",
+    )
+    reachable: bool = Field(description="Whether the agent's `GET /healthz` answered 2xx within 2 s.")
+    checked_at: str = Field(description="ISO 8601 UTC time the reachability probes finished.")
+    skills: list[AgentSkillSummary] = Field(default_factory=list, description="The skills on the agent card.")
+
+
+class AgentListResponse(BaseModel):
+    """Returned by ``GET /api/agents``, sorted by ``agent_name``.
+
+    ``available`` is ``False`` when Valkey is unreachable: the endpoint degrades to an
+    empty list with a 200, as ``GET /api/conversations/recent`` does.
+    """
+
+    available: bool = Field(description="False when the registry (Valkey) is unreachable; `agents` is then empty.")
+    checked_at: str = Field(description="ISO 8601 UTC time the reachability probes finished.")
+    agents: list[AgentStatus] = Field(default_factory=list, description="The registered agents, by `agent_name`.")

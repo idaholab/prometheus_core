@@ -47,6 +47,11 @@ x-common-env: &common-env
 x-host-gateway: &host-gateway
   - "prometheus.host.internal:host-gateway"
 
+# The ports below are published on every interface, as Docker does by default.
+# PUBLISH_ADDR (an IP, e.g. 127.0.0.1) publishes them on that address only, so
+# other machines can't reach them (`make up-e2e` sets it). It must be in each
+# `ports:` entry: YAML anchors can't build part of a string.
+
 x-build-args: &prometheus-api-build-args
   PROMETHEUS_API_BASE_IMAGE_REPO: ${PROMETHEUS_API_BASE_IMAGE_REPO:-ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel}
   PROMETHEUS_API_BASE_IMAGE_HASH: ${PROMETHEUS_API_BASE_IMAGE_HASH:-}
@@ -71,13 +76,15 @@ services:
   # PostgreSQL — persistent store for the backend's admin plane (local users,
   # OIDC provider config, RS256 signing keys).
   admin-db:
-    image: postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+    image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: ${ADMIN_DB_PASSWORD}
-      POSTGRES_DB: admin
+      POSTGRES_DB: prometheus
+    ports:
+      - "127.0.0.1:${ADMIN_DB_LOCAL_PORT:-5432}:5432"
     volumes:
-      - admin-db-data:/var/lib/postgresql/data
+      - admin-db-data:/var/lib/postgresql
     networks:
       - agent-network
     healthcheck:
@@ -90,10 +97,10 @@ services:
   # Valkey for Redis-compatible shared state (conversations, status, artifacts).
   # The service name stays "redis" so existing REDIS_URL values keep working.
   redis:
-    image: valkey/valkey-bundle:9.1.3@sha256:dd30c59c2b2a598e83308095220a31d6d93d64c40a839c702cb1e98c8e220660
+    image: valkey/valkey-bundle:9.2.0@sha256:cc210fe648eea982a9b3d76c429859ca150e2b653aa9b3cd81e58c9b49940404
     command: ["valkey-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
     ports:
-      - "${REDIS_LOCAL_PORT:-6379}:6379"
+      - "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${REDIS_LOCAL_PORT:-6379}:6379"
     networks:
       - agent-network
     volumes:
@@ -151,7 +158,7 @@ services:
     extra_hosts: *host-gateway
     ports:
       # Keep the default in sync with BACKEND_PORT in the Makefile (make check)
-      - "${BACKEND_PORT:-8600}:8000"
+      - "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${BACKEND_PORT:-8600}:8000"
     networks:
       - agent-network
     environment:
@@ -171,7 +178,7 @@ services:
       USER_IDENTITY_TTL: ${USER_IDENTITY_TTL:-7200}
       # Admin plane (local users, OIDC provider config, signing keys) --
       # backend-only, never forwarded to agents.
-      ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:-postgresql+asyncpg://admin:${ADMIN_DB_PASSWORD}@admin-db:5432/admin}
+      ADMIN_DATABASE_URL: ${ADMIN_DATABASE_URL:-postgresql+asyncpg://admin:${ADMIN_DB_PASSWORD}@admin-db:5432/prometheus}
       ADMIN_DB_ENCRYPTION_KEY: ${ADMIN_DB_ENCRYPTION_KEY:-}
       # Base URL for the OIDC redirect_uri sent to identity providers -- must
       # be the origin the BROWSER actually uses (e.g. the Vite dev server at
@@ -227,9 +234,13 @@ services:
       additional_contexts:
         certs: ../common/certs
     extra_hosts: *host-gateway
+    # Run as the developer's own UID (the Makefile exports HOST_UID/HOST_GID from
+    # `id`): Vite writes into the bind-mounted ./frontend, which is owned by them,
+    # not by the image's `node` user (1000). Falls back to 1000 when they're unset.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     ports:
       # Keep the default in sync with FRONTEND_DEV_PORT in the Makefile (make check)
-      - "${FRONTEND_DEV_PORT:-5150}:5150"
+      - "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${FRONTEND_DEV_PORT:-5150}:5150"
     networks:
       - agent-network
     environment:
@@ -258,14 +269,14 @@ services:
     extra_hosts: *host-gateway
     ports:
       # Keep the default in sync with FRONTEND_PROD_PORT in the Makefile (make check)
-      - "${FRONTEND_PROD_PORT:-8080}:8080"
+      - "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${FRONTEND_PROD_PORT:-8080}:8080"
     networks:
       - agent-network
     depends_on:
       backend:
         condition: service_healthy
     # Probes nginx's own /healthz, not /api/, so a slow backend doesn't mark the
-    # frontend unhealthy. nginx:alpine ships busybox wget, not python.
+    # frontend unhealthy. nginx-unprivileged:alpine ships busybox wget, not python.
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 15s

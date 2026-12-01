@@ -28,7 +28,7 @@ element/artifact classification and hands the frontend `render_hint`s.
 
 | status | meaning | key fields |
 |---|---|---|
-| `needs_info` | follow-up questions for the user | `followup_questions` |
+| `needs_info` | follow-up questions for the user | `followup_questions`, `artifacts` (outputs produced before the turn paused) |
 | `plan_ready` | plan awaiting approval | `plan`, `auto_approve` |
 | `executing` | plan execution in progress | `message` |
 | `completed` | multi-step plan finished | `report`, `artifacts`, `recommended_materials`, `follow_up_suggestions` |
@@ -105,6 +105,18 @@ Mirrors the args `A2AClient.send()` accepts. `conversation_id` is **not** here.
 }
 ```
 
+`turn_id` (optional, `^[A-Za-z0-9-]{8,64}$`) names the turn; the client makes a fresh
+UUID per send. The response, the turn's `status` events, its `turn_done` event and
+`GET /api/chat/turns/{turn_id}` all carry it. Without it the server mints one. A
+`turn_id` this session already used gets `409` and does not run the agent again.
+
+**Delivery.** A finished turn reaches the client two ways with the same body: the POST
+reply and a `turn_done` event on `/api/events`. The client settles the turn on whichever
+arrives first and ignores the other, so a proxy that drops a long-held POST doesn't
+leave the page waiting. If the event stream was down too, the client reads
+`GET /api/chat/turns/{turn_id}` once when the stream reconnects (or when the POST fails at
+the network level). Nothing polls.
+
 A follow-up submission reuses the same endpoint with `followup_answers` populated
 (keys are `FormField.id`s):
 
@@ -122,7 +134,9 @@ Plan approval / rejection:
 
 One model covers every `status`; only the status-relevant fields are populated.
 
-**`needs_info`** — `followup_questions` is a list of normalized `FormField`s:
+**`needs_info`** — `followup_questions` is a list of normalized `FormField`s. `artifacts`
+(omitted when empty) holds outputs the turn produced before it paused at the form, shaped
+as in `completed`:
 
 ```json
 {
@@ -153,6 +167,16 @@ One model covers every `status`; only the status-relevant fields are populated.
         { "label": "SS316", "value": "SS316" },
         { "label": "SS347", "value": "ss347" }
       ]
+    }
+  ],
+  "artifacts": [
+    {
+      "artifact_id": "art-7",
+      "name": "criterion_status.png",
+      "mime_type": "image/png",
+      "description": "Criterion status chart",
+      "tags": [],
+      "render_hint": "image"
     }
   ]
 }
@@ -255,6 +279,21 @@ The classifier lives in `classify_render_hint` / `to_artifact_meta`
 (`app/services/artifacts.py`); the frontend may override using the raw
 `mime_type` / `json_type` / `tags` fields.
 
+### Artifact `display`
+
+`ArtifactMeta.display` says *where* the frontend shows an artifact; `render_hint`
+still says *how*. It mirrors the `ArtifactDisplay` `Literal` in `app/contract.py`.
+
+| `display` | where it appears |
+|---|---|
+| `inline` (default) | in the assistant message body, and in the side artifact panel |
+| `panel` | only in the side artifact panel; a newly arrived one opens there |
+
+The producing agent chooses it with `metadata.display` on the artifact
+(`to_artifact_meta` reads it); a missing or unrecognized value is `inline`, so
+an agent that never sets it renders exactly as before. Use `panel` for large
+results the reply only names, such as a generated input file or a run archive.
+
 For `reference` artifacts, `ArtifactMeta.citation` carries `{source, section, page}`
 (lifted from the raw artifact `metadata`) so the frontend can render a citation card:
 
@@ -272,6 +311,25 @@ For `reference` artifacts, `ArtifactMeta.citation` carries `{source, section, pa
 
 ---
 
+## `GET /api/chat/turns/{turn_id}`
+
+A turn's state, scoped to the caller's session: `404` for a turn this session never
+started, one that expired (a finished turn's result is kept for an hour), one whose
+worker stopped mid-turn, or another session's. A running turn's state is a 60 s lease that
+its worker renews every 20 s, so a turn whose worker died reads `404` within a minute.
+
+```json
+{ "turn_id": "7f9c2b1e-…", "state": "running", "response": null }
+{ "turn_id": "7f9c2b1e-…", "state": "done", "response": { "turn_id": "7f9c2b1e-…", "status": "answer", "response_text": "…" } }
+```
+
+Read it once when the client lost track of a turn (see **Delivery** above). If it says
+`running`, read it once more after the lease (60 s): a live turn still answers `running`
+and its `turn_done` is still coming; a turn whose worker died now answers `404`. Don't poll
+it: `turn_done` is the normal path.
+
+---
+
 ## `GET /api/events` — Server-Sent Events
 
 Per-session SSE stream (task 05). Session is identified by the auth JWT. Each JSON
@@ -279,7 +337,7 @@ event is a discriminated union on `type`; a heartbeat is a bare SSE **comment**
 line (`: ping`), not a JSON event.
 
 The `event:` name is the JSON `type`, so the browser can
-`addEventListener("status" | "task_progress" | "task_done", …)`.
+`addEventListener("status" | "task_progress" | "task_done" | "turn_done", …)`.
 
 **`status`** — progress for the in-flight turn. `history` is the accumulated,
 consecutive-duplicate-suppressed list of status lines for this turn (drives the running
@@ -305,6 +363,15 @@ carry a human-readable `message` and a null `response`:
 event: task_done
 data: {"type":"task_done","task_id":"bg-42","state":"completed","response":{"turn_id":"bg-42","status":"completed","report":"…"}}
 data: {"type":"task_done","task_id":"bg-43","state":"failed","message":"Background task ended (failed).","response":null}
+```
+
+**`turn_done`** — a chat turn finished. `response` is the same `ChatMessageResponse` its
+POST returned (including an `error` one). Sent to every stream of the session; a client
+acts only on the `turn_id` it is waiting for:
+
+```
+event: turn_done
+data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b1e-…","status":"answer","response_text":"…"}}
 ```
 
 **heartbeat** (comment line, ignored by JSON parsers):
@@ -475,6 +542,116 @@ the serving agent; the client-agent does not record it yet, so it is `null`.
         }
       ]
     }
+  ]
+}
+```
+
+## Agents
+
+A read view of the agent registry for the browser (`app/routers/agents.py`). The
+registry is the Valkey hash `prometheus:agent-registry` that `POST /v1/agents` writes.
+These routes use the session cookie (OpenAPI scheme `sessionCookie`), not the
+`AGENT_SECRET` bearer token of the `/v1/agents` routes. A request without a valid
+session answers `401`. The card `url` and the `static_headers` never reach this wire.
+
+**Row fields.** Each row carries the card's `name`, `description`, `version` and `skills`.
+A skill keeps only `id`, `name`, `description` and `tags`; a missing string is `""` and
+missing `tags` are `[]`. `registered_at` is the ISO 8601 UTC time of the agent's last
+registration, with a `+00:00` suffix. It is `null` for an entry stored before the backend
+recorded it. `GET /v1/agents` does not return `registered_at`. An `agent_name` is one path
+segment: `POST /v1/agents` rejects a name with a `/` with `422`.
+
+**Malformed entries.** A malformed card field does not fail the request. Each field is
+checked on its own: a `name`, `description` or `version` that is not a string is `""`, a
+skill that fails validation (for example, without an `id`, or with `tags` that are not
+strings) is dropped on its own, and `skills` that is not a list is `[]`. The other fields
+and skills stay, and the backend logs one warning per agent. An entry that a hand edit of
+Valkey broke (a value that is not a JSON object, a card that is not an object, a `url` that
+is not a string or that httpx cannot parse) also keeps its row, keyed by its hash field,
+with empty card fields and `reachable: false`. `GET /v1/agents` returns it too.
+
+**Reachability.** `reachable` is computed live on each request. It is true when
+`GET /healthz` on the origin of the card `url` answers 2xx within 2 s. It shows only that
+the agent's HTTP server answers: the SDK's `/healthz` returns a fixed `ok`, so an agent can
+be `reachable` while its A2A calls fail. Read it as "process up", not "agent working". The
+probes of a list request run concurrently, at most 32 at a time per backend worker across
+all requests; a probe that cannot start within the 2 s bound counts as unreachable.
+Nothing is cached or stored. `checked_at` is the
+ISO 8601 UTC time at which the probes finished, with a `+00:00` suffix.
+
+**Probe target.** The probe drops the card `url`'s path, query and fragment, because the SDK
+serves `/healthz` at the root of the agent's app and the JSON-RPC route at the card `url`'s
+path. An agent behind a path-routing gateway (`http://gw/agents/x/`) is therefore probed at
+the gateway's `/healthz`.
+
+**Probe safety.** The backend probes only an `http` or `https` card `url`, and never one
+whose host resolves to a link-local or cloud metadata address; such a row is
+`reachable: false`. Compose service names and private addresses are probed, because the
+in-tree agents run there. The registry is the trust boundary: whoever holds `AGENT_SECRET`
+chooses the card `url`.
+
+**Registry reset.** Every launch and restart target (`make up`, `make restart`, `ng-*`)
+runs `make clear-agent-registry`, which deletes `prometheus:agent-registry`. An agent that
+the reset removes is absent from both routes until it registers again (GitHub #321). A
+re-registration overwrites the entry, so `registered_at` moves to the new registration
+time.
+
+### `GET /api/agents` → `AgentListResponse`
+
+Every registered agent, sorted by `agent_name`. The list's `checked_at` is the time the
+probes finished, and every row carries the same `checked_at`. When Valkey is unreachable,
+the route still answers `200` with `available: false` and an empty `agents`, as
+`GET /api/conversations/recent` does.
+
+```json
+{
+  "available": true,
+  "checked_at": "2026-11-09T14:05:12.481203+00:00",
+  "agents": [
+    {
+      "agent_name": "alpha-agent",
+      "name": "Alpha Agent",
+      "description": "Thermal analysis.",
+      "version": "1.2.0",
+      "registered_at": "2026-11-01T08:30:00+00:00",
+      "reachable": true,
+      "checked_at": "2026-11-09T14:05:12.481203+00:00",
+      "skills": [
+        { "id": "analyze_thermal", "name": "Analyze thermal", "description": "Runs a thermal analysis.", "tags": ["thermal"] }
+      ]
+    },
+    {
+      "agent_name": "beta-agent",
+      "name": "Beta Agent",
+      "description": "Summaries.",
+      "version": "0.3.1",
+      "registered_at": null,
+      "reachable": false,
+      "checked_at": "2026-11-09T14:05:12.481203+00:00",
+      "skills": [{ "id": "summarize", "name": "", "description": "", "tags": [] }]
+    }
+  ]
+}
+```
+
+### `GET /api/agents/{agent_name}` → `AgentStatus`
+
+One registered agent, probed live. Its `checked_at` is the time its probe finished. An
+unknown `agent_name` answers `404` with `{"detail": "Agent '<name>' is not registered"}`.
+When Valkey is unreachable, the route answers `503` with
+`{"detail": "Agent registry is unavailable"}`.
+
+```json
+{
+  "agent_name": "alpha-agent",
+  "name": "Alpha Agent",
+  "description": "Thermal analysis.",
+  "version": "1.2.0",
+  "registered_at": "2026-11-01T08:30:00+00:00",
+  "reachable": true,
+  "checked_at": "2026-11-09T14:05:12.481203+00:00",
+  "skills": [
+    { "id": "analyze_thermal", "name": "Analyze thermal", "description": "Runs a thermal analysis.", "tags": ["thermal"] }
   ]
 }
 ```

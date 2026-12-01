@@ -500,7 +500,7 @@ gh auth login
 #### Built locally
 
 {.small}
-The `prometheus_api` base image is built from `sdk/` in your clone, and DeepLynx runs with the platform. Two lines in `platform/.env`:
+The `prometheus_api` base image is built from `sdk/` in your clone, and DeepLynx runs with the platform. The first `make up` asks for both (Enter, Enter), and writes two lines in `platform/.env`:
 
 ```bash {.xs}
 LOCAL_SDK=true
@@ -1082,7 +1082,7 @@ On GitHub-hosted runners, for PRs to `devel` and `main` and the merge queue:
 {.sm}
 | Workflow | Does |
 |---|---|
-| `test.yml` | gitleaks, ruff, copyright markings, `uv lock --check`, image pins, hadolint + shellcheck, SDK/template/agent/backend/frontend tests, Docker builds, `compose config`, a full `make up`, slides up to date |
+| `test.yml` | gitleaks, ruff, copyright markings, `uv lock --check`, image pins, hadolint + shellcheck, SDK/template/agent/backend/frontend tests, Docker builds, `compose config`, a full `make up`, slides build and their index pages up to date |
 | `lint-workflows.yml` | actionlint + zizmor on `.github/` changes |
 | codecov | **100% of changed lines covered**, project coverage may not drop |
 

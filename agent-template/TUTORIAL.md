@@ -40,6 +40,7 @@ Every agent starts from a small project template:
 - **uv** — the package manager used across the platform. Install with `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - **Docker Desktop** (or Podman) — only needed for Steps 6–9
 - **Git** — for cloning and version control
+- **The platform's `.env`** — the platform's first `make up` asks whether to build the base image from `../sdk` (`LOCAL_SDK`, Enter = yes) and whether to run a local DeepLynx (`LOCAL_DEEPLYNX`, Enter = yes); `setup_agent.py` copies both answers into your agent's `.env`. Run the platform's `make up` before you scaffold, so there is a `platform/.env` to copy from, and so the DeepLynx key it writes exists.
 
 ---
 
@@ -828,6 +829,21 @@ INFO:prometheus_api.agent.base:Loaded agent card: My Agent v1.0.0
 INFO:prometheus_api.agent.base:Starting HTTP server on 0.0.0.0:8000
 ```
 
+**DeepLynx, when the platform runs it locally (`LOCAL_DEEPLYNX=true`):** `setup_agent.py`
+copies `DEEPLYNX_BASE_URL=http://deeplynx-server:5000/api/v1` into your `.env`. That
+name only resolves inside Docker's network, so run on the host, the agent starts (the
+settings are valid) and the first skill call, which writes its execution record to
+DeepLynx, cannot reach it. Before `python agent.py`, point it at the port the platform
+publishes on your machine (on the loopback address only):
+
+```bash
+export DEEPLYNX_BASE_URL=http://localhost:5000/api/v1
+```
+
+Put that after the `export $(grep ...)` line, since the line from `.env` would
+otherwise overwrite it. (Use `DEEPLYNX_SERVER_PORT` from the platform's `.env` if you
+changed it.)
+
 If the target agent is running in Docker, start it in external network mode so
 `localhost:8000` reaches the container; see the
 [template README run instructions](README.md#run-it).
@@ -921,6 +937,8 @@ Registration retries with exponential backoff (default: 10 attempts, up to 30 se
 2. Fill in your `.env` with the same `AGENT_SECRET`, `REDIS_PASSWORD`, `LLM_CONFIG_PROFILE`, `LLM_API_KEY` and `DEEPLYNX_*` values that the platform uses (`python setup_agent.py --env-only <agent-dir>` copies them from `platform/.env`). In external mode, set `REGISTRY_URL=http://prometheus.host.internal:8600`.
 3. Start your agent: `make up`
 4. Verify registration: `curl -s -H "Authorization: Bearer $AGENT_SECRET" http://localhost:8600/v1/agents | python -m json.tool` (replace `8600` with `BACKEND_PORT` from the platform's `.env`). Your agent's name should appear in the list.
+
+> **Troubleshooting:** If the platform's agent status (`GET /api/agents`) shows your agent with `reachable: false`, check the URL that your agent registered. The backend calls that URL from inside its container. Use the compose service name, or `prometheus.host.internal` in external port mode. Do not use `localhost`: inside the backend container, `localhost` is the backend itself.
 
 If you need the agent to restart automatically when the platform does, add it to the platform team's infrastructure configuration or document the startup order for your deployment environment.
 

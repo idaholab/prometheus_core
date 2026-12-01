@@ -46,9 +46,8 @@ for the schema, ownership model, and authoring rules.
 
 ```bash
 cd platform
-python3 scripts/init_env.py   # creates .env, generates all secrets
-# Set LLM_CONFIG_PROFILE (required, no default) and LLM_API_KEY for that provider
-make up
+make up   # creates .env, generates all secrets, asks for the LLM profile and key,
+          # and whether to build the base image and run DeepLynx locally (Enter: yes)
 ```
 
 ### Local development
@@ -68,8 +67,9 @@ From `frontend/`:
 make dev        # Start the Vite dev server (port 5150)
 make build      # Production bundle → dist/
 make lint       # eslint
+make format     # Prettier (make format-check to only check)
 make typecheck  # tsc
-make check      # lint + typecheck
+make check      # format-check + lint + typecheck + test
 ```
 
 ## Configuration
@@ -119,6 +119,8 @@ The client-agent maintains conversation state in Redis. Each turn can:
 
 ### File upload
 
+To attach files to a message, click the paperclip button. You can also drop files from the desktop onto the chat composer.
+
 Uploads are sent to the backend; the frontend renders each type with the matching viewer:
 
 - `.e` / `.exo` (Exodus) -- rendered client-side with MeshViewer (VTK.js)
@@ -130,7 +132,7 @@ Uploads are sent to the backend; the frontend renders each type with the matchin
 
 ### Viewers and custom elements
 
-React viewers live in `frontend/src/viewers/`; some custom-element JSX remains in `frontend/public/elements/`. They are driven by the backend's artifact/event payloads (no Chainlit `cl.CustomElement` coupling):
+React viewers live in `frontend/src/features/artifacts/viewers/`; some custom-element JSX remains in `frontend/public/elements/`. They are driven by the backend's artifact/event payloads (no Chainlit `cl.CustomElement` coupling):
 
 | Component | Purpose |
 |-----------|---------|
