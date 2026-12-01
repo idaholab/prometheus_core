@@ -51,8 +51,9 @@ def convert_exodus(request: ConvertRequest, cache_root: Optional[Path] = None) -
     """Convert an Exodus II file to web-friendly VTP.
 
     When ``cache_root`` is given, the output directory is ``cache_root/<dataset_id>``
-    and an already-converted dataset (``manifest.json`` present) is reused without
-    re-running VTK.
+    and an already-converted dataset (``manifest.json`` present and ``meta.json``
+    reporting nodes) is reused without re-running VTK; an entry with no nodes is
+    converted again.
     """
     dataset_id = compute_dataset_id(request.input_path, asdict(request))
 
