@@ -204,12 +204,10 @@ ifneq ($(AGENT_COMPOSE_FILES),)
 COMPOSE_FILES += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
-COMPOSE_FILES += -f docker-compose.deeplynx.yml
-endif
-# Include the Insight stack only when both LOCAL_DEEPLYNX and DEEPLYNX_INSIGHT
-# are true: Insight extends the DeepLynx services (database, server, volumes).
+COMPOSE_FILES_NG += -f docker-compose.deeplynx.yml
 ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
-COMPOSE_FILES += -f docker-compose.deeplynx-insight.yml
+COMPOSE_FILES_NG += -f docker-compose.deeplynx-insight.yml
+endif
 endif
 # Automatically include docker-compose.override.yml if present (local dev overrides).
 ifneq ($(wildcard docker-compose.override.yml),)
