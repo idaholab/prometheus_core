@@ -777,28 +777,30 @@ InteractionResolvedBy = Literal["user", "timeout", "agent", "system"]
 
 
 class Interaction(BaseModel):
-    """A specialist agent's yes/no question to the user (docs/design/user-approval.md).
+    """A specialist agent's yes/no question to the user (docs/design/user-approval.md)."""
 
-    ``message`` is markdown. Timestamps are ISO-8601 UTC. ``turn_id``, when known,
-    places the card in the turn that raised it.
-    """
-
-    id: str
-    kind: Literal["approval"] = "approval"
-    conversation_id: str
-    task_id: str
-    turn_id: Optional[str] = None
-    agent: str
-    skill: str = ""
-    message: str
-    state: InteractionState
-    created_at: str
-    expires_at: str
-    resolved_at: Optional[str] = None
-    resolved_by: Optional[InteractionResolvedBy] = None
+    id: str = Field(description="The interaction's id, `ia_` followed by 32 hex digits.")
+    kind: Literal["approval"] = Field(default="approval", description="What the agent asks for; only `approval`.")
+    conversation_id: str = Field(description="The conversation the asking agent works in.")
+    task_id: str = Field(description="The A2A task that asked; it has at most one pending interaction.")
+    turn_id: Optional[str] = Field(
+        default=None, description="The turn that raised the request, which places its card; null when not known."
+    )
+    agent: str = Field(description="The registry name of the agent that asked.")
+    skill: str = Field(default="", description="The skill the agent was running; empty when not given.")
+    message: str = Field(description="The question, in markdown.")
+    state: InteractionState = Field(description="`pending` until the user answers, it expires or it is cancelled.")
+    created_at: str = Field(description="ISO 8601 UTC time the agent asked.")
+    expires_at: str = Field(description="ISO 8601 UTC time a pending request becomes `expired`.")
+    resolved_at: Optional[str] = Field(
+        default=None, description="ISO 8601 UTC time the request left `pending`; null while pending."
+    )
+    resolved_by: Optional[InteractionResolvedBy] = Field(
+        default=None, description="Who ended the request; null while pending."
+    )
 
 
 class InteractionDecisionRequest(BaseModel):
     """Body for ``POST /api/interactions/{id}``."""
 
-    decision: Literal["accept", "decline"]
+    decision: Literal["accept", "decline"] = Field(description="The user's answer.")
