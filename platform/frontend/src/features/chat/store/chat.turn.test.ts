@@ -20,7 +20,7 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { EventStreamHandlers } from "@/lib/api/events";
 import type { ChatMessageRequest, ChatMessageResponse } from "@/lib/api/types";
-import { MAX_RECHECKS, TURN_LEASE_MS, chatStore, useChatState as tapChatState } from "./chat.ts";
+import { TURN_LEASE_MS, chatStore, useChatState as tapChatState } from "./chat.ts";
 
 vi.mock("react", () => ({
   useSyncExternalStore: (_sub: unknown, get: () => unknown) => {
@@ -136,6 +136,17 @@ beforeEach(async () => {
 });
 afterEach(() => chatStore.clear());
 
+/** Make every turn lookup fail and record it, for a test that expects none: the default
+ * `getTurn` rejection is swallowed by the store, so it alone would not catch a stray one. */
+function recordLookups(): string[] {
+  const looked: string[] = [];
+  getTurn = async (t) => {
+    looked.push(t);
+    throw new Error("unexpected lookup");
+  };
+  return looked;
+}
+
 /** Send `text` and return its turn id. */
 async function send(text: string): Promise<string> {
   void chatStore.sendTurn(text);
@@ -230,23 +241,33 @@ test("a 409 (turn id already sent) keeps waiting for the running copy's turn_don
 });
 
 test("a backend error reply is shown as is, with no lookup", async () => {
+  const looked = recordLookups();
   await send("q");
   sends[0].reply.reject(new ApiError(422, "bad request"));
   await tick();
+  assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), ["user:q", "error"]);
   assert.equal(readState().awaiting, false);
 });
 
 test("a stream reconnect asks once where the awaited turn stands", async () => {
   const id = await send("q");
-  getTurn = async () => ({ turn_id: id, state: "running" });
+  const looked: string[] = [];
+  getTurn = async (t) => {
+    looked.push(t);
+    return { turn_id: id, state: "running" };
+  };
   sends[0].reply.reject(new TypeError("Failed to fetch"));
   await tick();
   assert.equal(readState().awaiting, true);
 
-  getTurn = async () => ({ turn_id: id, state: "done", response: answer(id, "a") });
+  getTurn = async (t) => {
+    looked.push(t);
+    return { turn_id: id, state: "done", response: answer(id, "a") };
+  };
   stream().onOpen?.();
   await tick();
+  assert.deepEqual(looked, [id, id], "the failed POST's lookup, then one on reconnect");
   assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
   assert.equal(readState().awaiting, false);
 });
@@ -267,8 +288,10 @@ test("a reconnect lookup that reads 404 while the POST is in flight leaves the t
 });
 
 test("a stream (re)connect with no turn in flight reads nothing", async () => {
-  stream().onOpen?.(); // getTurn would reject the test
+  const looked = recordLookups();
+  stream().onOpen?.();
   await tick();
+  assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
 });
 
@@ -389,7 +412,7 @@ test("re-checks are capped: a live turn answering 'running' again isn't polled",
     await flush();
     await vi.advanceTimersByTimeAsync(10 * TURN_LEASE_MS);
     await flush();
-    assert.equal(looked.length, 1 + MAX_RECHECKS, "one lookup, the capped re-checks, nothing more");
+    assert.equal(looked.length, 3, "one lookup after the failed POST, then two re-checks, nothing more");
     assert.equal(readState().awaiting, true);
 
     stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
@@ -685,8 +708,10 @@ test("after suspendForReauth the old turn is no longer awaited", async () => {
   const handlers = stream();
   chatStore.suspendForReauth();
   assert.equal(readState().awaiting, false);
-  handlers.onOpen?.(); // a late reconnect of the old stream: getTurn would reject the test
+  const looked = recordLookups();
+  handlers.onOpen?.(); // a late reconnect of the old stream
   await tick();
+  assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
 });
 
