@@ -655,7 +655,12 @@ async function post(body: ChatMessageRequest): Promise<void> {
   // ends (see `settle`). The backend guards its session writes the same way
   // (`services/chat.py`).
   const conversationId = state.conversationId;
-  if (conversationId === null) return;
+  if (conversationId === null) {
+    // Before bootstrap has opened a conversation (or after it failed): the user's bubble is
+    // already shown and the draft cleared, so say why nothing was sent.
+    appendError("Error communicating with agent: no conversation is open yet.");
+    return;
+  }
   const turn: AwaitedTurn = {
     id: turnId,
     conversationId,

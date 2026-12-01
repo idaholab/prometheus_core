@@ -272,6 +272,14 @@ test("a stream (re)connect with no turn in flight reads nothing", async () => {
   assert.deepEqual(kinds(), []);
 });
 
+test("a send before a conversation is open shows an error and sends nothing", async () => {
+  chatStore.clear(); // as before bootstrap() has created a session, or after it failed
+  await chatStore.sendTurn("q");
+  assert.equal(sends.length, 0);
+  assert.deepEqual(kinds(), ["user:q", "error"]);
+  assert.equal(readState().awaiting, false);
+});
+
 test("another turn's turn_done (another tab) is ignored", async () => {
   await send("q");
   stream().onTurnDone?.({
