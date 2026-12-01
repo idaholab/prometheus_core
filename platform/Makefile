@@ -118,6 +118,14 @@ LOCAL_DEEPLYNX ?= false
 DEEPLYNX_SERVER_PORT ?= 5000
 DEEPLYNX_DEP := $(if $(filter true,$(LOCAL_DEEPLYNX)),deeplynx-setup,)
 
+
+# Set DEEPLYNX_INSIGHT=true to also start the DeepLynx Insight stack
+# (docker-compose.deeplynx-insight.yml), which provides document ingestion and
+# RAG query on top of the local DeepLynx. Requires LOCAL_DEEPLYNX=true: Insight
+# builds from ./deeplynx.insight and connects to the DeepLynx database and
+# server. Only for local use and CI. Default: false.
+DEEPLYNX_INSIGHT ?= false
+
 # Publish the client-agent port for host-driven full-system tests without
 # changing the runtime API surface. The system-test suite itself never starts
 # or reconfigures Docker.
@@ -198,6 +206,11 @@ endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES += -f docker-compose.deeplynx.yml
 endif
+# Include the Insight stack only when both LOCAL_DEEPLYNX and DEEPLYNX_INSIGHT
+# are true: Insight extends the DeepLynx services (database, server, volumes).
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES += -f docker-compose.deeplynx-insight.yml
+endif
 # Automatically include docker-compose.override.yml if present (local dev overrides).
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES += -f docker-compose.override.yml
@@ -216,6 +229,9 @@ COMPOSE_FILES_NG += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES_NG += -f docker-compose.deeplynx.yml
+endif
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES_NG += -f docker-compose.deeplynx-insight.yml
 endif
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES_NG += -f docker-compose.override.yml

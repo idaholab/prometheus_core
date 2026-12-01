@@ -1,0 +1,224 @@
+# DeepLynx Insight (document ingestion and RAG query) for the locally running
+# DeepLynx stack. The Makefile adds this file when LOCAL_DEEPLYNX=true AND
+# DEEPLYNX_INSIGHT=true.
+#
+# Insight services build from ./deeplynx.insight, so this file MUST be composed
+# alongside docker-compose.deeplynx.yml: the Insight services depend on the
+# DeepLynx database (same deeplynx schema) and share the DeepLynx file volume
+# so the file_downloader worker can read files DeepLynx stored.
+#
+# Authentication to DeepLynx is disabled (DISABLE_BACKEND_AUTHENTICATION=true
+# in docker-compose.deeplynx.yml), so the file_downloader worker copies files
+# directly from the local filesystem instead of hitting the Nexus API.
+
+x-insight-worker-env: &insight-worker-env
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"
+  RABBITMQ_HOST: insight-rabbitmq
+  PG_HOST: deeplynx-postgres
+  PG_PORT: "5432"
+  PG_USER: postgres
+  PG_PASSWORD: ${DEEPLYNX_DB_PASSWORD:?run make init-env}
+  PG_DBNAME: deeplynx
+  NEXUS_API_URL: http://deeplynx-server:5000/api
+  NEXT_PUBLIC_API_VERSION: v2
+  NEXUS_FILE_BASE: /home/nexus/data
+
+x-insight-worker-common: &insight-worker-common
+  build:
+    context: ./deeplynx.insight
+    dockerfile: Dockerfiles/Dockerfile.runner.production
+  env_file:
+    - ./deeplynx.insight/.env
+  depends_on:
+    insight-rabbitmq:
+      condition: service_healthy
+    deeplynx-postgres:
+      condition: service_healthy
+  networks:
+    - agent-network
+
+x-insight-worker-storage: &insight-worker-storage
+  <<: *insight-worker-common
+  volumes:
+    # Share with deeplynx-server so the file_downloader can read local files.
+    # The server mounts deeplynx-data at /home/nexus; Insight mirrors the mount
+    # so source_uri paths that the server sees resolve inside the worker.
+    - deeplynx-data:/home/nexus
+    - insight_storage:/data/insight
+
+volumes:
+  # Reuse the DeepLynx server's home volume (defined in docker-compose.deeplynx.yml)
+  # so Insight workers can read files the server wrote at /home/nexus/data.
+  deeplynx-data:
+    external: true
+  # Insight's own scratch space for processed artifacts (chunks, images, etc.)
+  insight_storage:
+  # Insight's RabbitMQ message store. Separate from the platform Valkey.
+  insight-rabbitmq-data:
+
+services:
+
+  # Insight's FastAPI service. DeepLynx's server points INSIGHT_FASTAPI_URL
+  # here at http://insight-fastapi:5009, so uploads from the UI are enqueued.
+  insight-fastapi:
+    build:
+      context: ./deeplynx.insight
+      dockerfile: Dockerfiles/Dockerfile.fastapi.production
+    command:
+      ["uvicorn", "app.fastapi.main:app", "--host", "0.0.0.0", "--port", "5009"]
+    env_file:
+      - ./deeplynx.insight/.env
+    environment:
+      - LITELLM_LOCAL_MODEL_COST_MAP=True
+      - RABBITMQ_HOST=insight-rabbitmq
+      # Reuse the DeepLynx database: Insight queries deeplynx.records and
+      # writes embeddings to dl_vector.embeddings on the same database.
+      - PG_HOST=deeplynx-postgres
+      - PG_PORT=5432
+      - PG_USER=postgres
+      - PG_PASSWORD=${DEEPLYNX_DB_PASSWORD:?run make init-env}
+      - PG_DBNAME=deeplynx
+      # Tell Insight where the DeepLynx API lives so it can fetch file URIs
+      # and record metadata (file_type, datasource_type, org/project IDs).
+      - NEXUS_API_URL=http://deeplynx-server:5000/api
+      - NEXT_PUBLIC_API_VERSION=v2
+      # DeepLynx stores files at /home/nexus/data in its container; the
+      # file_downloader worker resolves local datasource URIs against this base.
+      - NEXUS_FILE_BASE=/home/nexus/data
+    depends_on:
+      insight-rabbitmq:
+        condition: service_healthy
+      deeplynx-postgres:
+        condition: service_healthy
+    volumes:
+      # Share with deeplynx-server so local-datasource files resolve.
+      - deeplynx-data:/home/nexus
+      - insight_storage:/data/insight
+    networks:
+      - agent-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5009/docs"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # RabbitMQ for passing messages between FastAPI and the Insight workers.
+  # Separate from the DeepLynx stack and the platform's Valkey.
+  insight-rabbitmq:
+    build:
+      context: ./deeplynx.insight
+      dockerfile: Dockerfiles/Dockerfile.rabbitmq.production
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+      - "15692:15692"
+    env_file:
+      - ./deeplynx.insight/.env
+    environment:
+      - RABBITMQ_DEFAULT_USER=admin
+      - RABBITMQ_DEFAULT_PASS=admin
+    volumes:
+      - insight-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # --- Insight workers ---
+  # Each pipeline stage runs as its own single-worker container. Scale
+  # individual workers for more throughput:
+  #   docker compose up --scale insight-worker-img-to-text=5
+
+  insight-worker-file-downloader:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: file_downloader
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "file_downloader"]
+
+  insight-worker-pdf-to-img:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: pdf_to_img
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "pdf_to_img"]
+
+  insight-worker-image-file-to-image:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: image_file_to_image
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "image_file_to_image"]
+
+  insight-worker-img-to-text:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: img_to_text
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "img_to_text"]
+
+  insight-worker-txt-to-text:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: txt_to_text
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "txt_to_text"]
+
+  insight-worker-text-to-chunks:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: text_to_chunks
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "text_to_chunks"]
+
+  insight-worker-html-to-chunks:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: html_to_chunks
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "html_to_chunks"]
+
+  insight-worker-docx-to-chunks:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: docx_to_chunks
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "docx_to_chunks"]
+
+  insight-worker-tracking-service:
+    <<: *insight-worker-storage
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: tracking_service
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "tracking_service"]
+
+  insight-worker-ontology-to-vectors:
+    <<: *insight-worker-common
+    environment:
+      <<: *insight-worker-env
+      WORKER_NAME: ontology_to_vectors
+    command:
+      ["python", "-m", "app.rabbitmq.runner", "--worker", "ontology_to_vectors"]
+    volumes:
+      - insight_storage:/data/insight
+
+networks:
+  agent-network:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME:-prometheus_platform}_agent-network
