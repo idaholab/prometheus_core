@@ -172,6 +172,8 @@ Environment overrides:
 | `PROMETHEUS_MESH_CACHE_DIR` | `mesh_cache_dir` |
 | `PROMETHEUS_MESH_WORKERS` | `mesh_workers` (default 2) |
 | `PROMETHEUS_MESH_TIMEOUT_SECONDS` | `mesh_timeout_seconds` (default 120) |
+| `PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS` | `interaction_max_timeout_seconds` (default 3600) |
+| `PROMETHEUS_INTERACTION_MAX_PENDING_PER_USER` | `interaction_max_pending_per_user` (default 20) |
 | `BACKEND_WORKERS` | uvicorn worker count (read by `docker-entrypoint.sh`, not `config.py`; default 1) |
 
 Default host port is **8600** (wired into compose/nginx in task 09).

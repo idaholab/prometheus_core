@@ -184,6 +184,7 @@ async def verify_user_token(token: str) -> Optional[str]:
     if key is None:
         key = os.environ.get("USER_IDENTITY_PRIVATE_KEY") or None
         if key is not None:
+            from cryptography.exceptions import UnsupportedAlgorithm
             from cryptography.hazmat.primitives import serialization
 
             try:
@@ -193,7 +194,7 @@ async def verify_user_token(token: str) -> Optional[str]:
                     .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
                     .decode()
                 )
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
                 logger.warning("USER_IDENTITY_PRIVATE_KEY is not a usable PEM key: %s", exc)
                 return None
     if key is None:
@@ -207,7 +208,7 @@ async def verify_user_token(token: str) -> Optional[str]:
             audience=aud,
             options={"require": ["sub", "exp", "iat", "iss", "aud"]},
         )
-    except jwt.InvalidTokenError:
+    except jwt.PyJWTError:  # InvalidKeyError (a non-RSA key) is not an InvalidTokenError
         return None
     sub = claims.get("sub")
     return str(sub) if sub else None

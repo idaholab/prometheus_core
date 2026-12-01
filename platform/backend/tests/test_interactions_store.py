@@ -31,6 +31,40 @@ def store(fake_redis) -> InteractionStore:
     return InteractionStore(fake_redis)
 
 
+@pytest.fixture
+def on_first_poll(fake_redis, monkeypatch):
+    """Run a hook at ``wait()``'s first ``get_message``, after it subscribed and read.
+
+    Returns the list of ``(timeout, message)`` pairs each poll saw, so a test can show
+    that the wait woke on the notification rather than on its timer.
+    """
+    polls: list[tuple[float, Any]] = []
+    hooks: list[Any] = []
+    real_pubsub = fake_redis.pubsub
+
+    def pubsub(*args: Any, **kwargs: Any) -> Any:
+        ps = real_pubsub(*args, **kwargs)
+        real_get_message = ps.get_message
+
+        async def get_message(*, timeout: float, **kw: Any) -> Any:
+            if not polls and hooks:
+                await hooks[0]()
+            msg = await real_get_message(timeout=timeout, **kw)
+            polls.append((timeout, msg))
+            return msg
+
+        ps.get_message = get_message
+        return ps
+
+    monkeypatch.setattr(fake_redis, "pubsub", pubsub)
+
+    def install(hook: Any) -> list[tuple[float, Any]]:
+        hooks.append(hook)
+        return polls
+
+    return install
+
+
 async def test_task_can_ask_again_after_resolution(store):
     first = await store.create(**_args())
     await store.answer(first.record.id, user_id="alice", accept=True)
@@ -59,19 +93,17 @@ def _args(**overrides: Any) -> dict[str, Any]:
     }
 
 
-async def test_long_poll_wakes_on_answer(store):
+async def test_long_poll_wakes_on_answer(store, on_first_poll):
     created = await store.create(**_args())
 
-    async def answer_soon() -> None:
-        await asyncio.sleep(0.05)
+    async def answer() -> None:
         await store.answer(created.record.id, user_id="alice", accept=False)
 
-    task = asyncio.create_task(answer_soon())
-    started = asyncio.get_running_loop().time()
+    polls = on_first_poll(answer)
     record = await store.wait(created.record.id, 5)
-    await task
     assert record.state == "declined"
-    assert asyncio.get_running_loop().time() - started < 2
+    # The notification ended the wait, not the 5 s timer.
+    assert polls and polls[-1][1] is not None
 
 
 async def test_long_poll_times_out_pending(store):
@@ -93,10 +125,20 @@ async def test_expired_on_read(store, monkeypatch):
     assert await store.list_pending("alice") == []
 
 
-async def test_long_poll_returns_expired_at_expiry(store):
+async def test_long_poll_returns_expired_at_expiry(store, monkeypatch, on_first_poll):
     created = await store.create(**_args(timeout_seconds=1))
+    expires = datetime.fromisoformat(created.record.expires_at.replace("Z", "+00:00"))
+    clock = [expires - timedelta(seconds=0.05)]
+    monkeypatch.setattr(ia, "_now", lambda: clock[0])
+
+    async def pass_expiry() -> None:
+        clock[0] = expires + timedelta(seconds=1)
+
+    polls = on_first_poll(pass_expiry)
     record = await store.wait(created.record.id, 5)
     assert record.state == "expired"
+    # The wait is bounded by the expiry (0.05 s left), not by the 5 s the caller asked for.
+    assert polls and max(timeout for timeout, _ in polls) <= 0.05
 
 
 async def test_accept_racing_cancel_has_one_winner(interleaving_redis):
@@ -144,17 +186,84 @@ async def test_second_pending_request_for_a_task_is_refused(store):
     assert exc.value.status == 409
 
 
-async def test_guard_vanishing_between_set_and_get_is_refused(store, fake_redis, monkeypatch):
-    """SET NX lost to a guard that expired before the follow-up GET: refuse, don't guess."""
-    real_set = fake_redis.set
+async def test_guard_naming_an_expired_request_is_taken_over(store, monkeypatch):
+    """The check expires the old request, whose resolve drops the guard; create retries."""
+    first = await store.create(**_args(timeout_seconds=1))
+    later = datetime.now(timezone.utc) + timedelta(seconds=2)
+    monkeypatch.setattr(ia, "_now", lambda: later)
 
-    async def set_loses(key: str, *args: Any, nx: bool = False, **kwargs: Any) -> Any:
-        return None if nx else await real_set(key, *args, **kwargs)
+    second = await store.create(**_args())
+    old = await store.get(first.record.id)
+    assert old is not None and old.record.state == "expired"
+    assert [r.id for r in await store.list_pending("alice")] == [second.record.id]
 
-    monkeypatch.setattr(fake_redis, "set", set_loses)
-    with pytest.raises(InteractionError) as exc:
+
+async def test_seq_counts_a_tasks_requests(store):
+    first = await store.create(**_args())
+    await store.answer(first.record.id, user_id="alice", accept=True)
+    second = await store.create(**_args())
+    assert [(await store.get(c.record.id)).seq for c in (first, second)] == [1, 2]  # type: ignore[union-attr]
+
+
+async def test_create_gives_up_when_the_guard_keeps_changing(store, monkeypatch):
+    from redis.exceptions import WatchError
+
+    monkeypatch.setattr(ia, "_WATCH_RETRIES", 0)
+    with pytest.raises(WatchError):
         await store.create(**_args())
-    assert exc.value.status == 409
+
+
+async def test_resolve_keeps_a_guard_that_names_another_request(store, fake_redis):
+    first = await store.create(**_args())
+    await fake_redis.set(ia.task_pending_key("task-1"), "ia_newer")
+    await store.resolve(first.record.id, "cancelled", "system")
+    assert await fake_redis.get(ia.task_pending_key("task-1")) == "ia_newer"
+
+
+# --------------------------------------------------------------------------- #
+# Concurrent creates (interleaving_redis yields before every command)
+# --------------------------------------------------------------------------- #
+
+
+async def _create_or_status(store: InteractionStore, **overrides: Any) -> str | int:
+    try:
+        return (await store.create(**_args(**overrides))).record.id
+    except InteractionError as exc:
+        return exc.status
+
+
+async def test_concurrent_creates_for_one_task_leave_one_pending(interleaving_redis):
+    store = InteractionStore(interleaving_redis)
+    results = await asyncio.gather(_create_or_status(store), _create_or_status(store))
+    assert sorted(results, key=str) == sorted([409, *[r for r in results if isinstance(r, str)]], key=str)
+    pending = await store.list_pending("alice")
+    assert len(pending) == 1
+    assert await interleaving_redis.get(ia.task_pending_key("task-1")) == pending[0].id
+
+
+async def test_concurrent_creates_cannot_pass_the_user_cap(interleaving_redis, monkeypatch):
+    monkeypatch.setattr(ia, "MAX_PENDING_PER_USER", 2)
+    store = InteractionStore(interleaving_redis)
+    await store.create(**_args(task_id="t0"))
+    results = await asyncio.gather(*(_create_or_status(store, task_id=f"t{i}") for i in range(1, 4)))
+    assert sorted(r for r in results if isinstance(r, int)) == [429, 429]
+    assert len(await store.list_pending("alice")) == 2
+
+
+@pytest.mark.parametrize("head_start", range(8))
+async def test_create_after_resolve_keeps_its_guard(interleaving_redis, head_start):
+    """A create landing while the previous request resolves must not lose its guard."""
+    store = InteractionStore(interleaving_redis)
+    first = await store.create(**_args())
+
+    async def create_later() -> str | int:
+        for _ in range(head_start):
+            await asyncio.sleep(0)
+        return await _create_or_status(store)
+
+    _, second = await asyncio.gather(store.answer(first.record.id, user_id="alice", accept=True), create_later())
+    guard = await interleaving_redis.get(ia.task_pending_key("task-1"))
+    assert guard == (second if isinstance(second, str) else None)
 
 
 async def test_stale_task_guard_is_taken_over(store, fake_redis):
@@ -275,17 +384,16 @@ async def test_wait_on_resolved_returns_at_once(store):
     assert record.state == "accepted"
 
 
-async def test_wait_on_record_deleted_mid_wait_is_404(store, fake_redis):
+async def test_wait_on_record_deleted_mid_wait_is_404(store, fake_redis, on_first_poll):
     created = await store.create(**_args())
     rid = created.record.id
 
-    async def delete_soon() -> None:
-        await asyncio.sleep(0.05)
+    async def delete() -> None:
         await fake_redis.delete(ia.record_key(rid))
         await fake_redis.publish(ia.resolved_channel(rid), "cancelled")
 
-    task = asyncio.create_task(delete_soon())
+    polls = on_first_poll(delete)
     with pytest.raises(InteractionError) as exc:
         await store.wait(rid, 5)
-    await task
     assert exc.value.status == 404
+    assert polls  # the record was there at wait()'s first read; the 404 is the mid-wait one

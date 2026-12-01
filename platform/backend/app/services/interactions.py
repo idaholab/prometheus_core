@@ -17,12 +17,15 @@ Design: ``docs/design/user-approval.md``. Keys (all in Valkey, behind the backen
 - ``interaction:{id}`` -- hash with the record's fields. TTL = ``expires_at`` + 24 h,
   so an answered record stays readable for the conversation history.
 - ``user:interactions:{sub}`` -- set of the user's *pending* ids.
-- ``task:interaction:{task_id}`` -- the task's one pending id (``SET NX`` guard).
+- ``task:interaction:{task_id}`` -- the task's one pending id (guard).
+- ``task:interaction-seq:{task_id}`` -- the task's approval counter, stored as the record's ``seq``.
 - ``interaction:{id}:resolved`` -- pub/sub channel; one message when the record
   leaves ``pending``. Long-polls wait on it.
 
-Every state change is a ``WATCH``/``MULTI`` compare-and-set from ``pending``, so an
-Accept racing the expiry has exactly one winner. Expiry is lazy: any read of a
+Every write is a ``WATCH``/``MULTI`` transaction. A create claims the task guard,
+checks the user's cap and writes the record in one, so a guard always has its record.
+Every state change is a compare-and-set from ``pending``, so an Accept racing the
+expiry has exactly one winner. Expiry is lazy: any read of a
 pending record past ``expires_at`` resolves it to ``expired`` first, so agent and
 backend clocks never have to agree.
 """
@@ -41,14 +44,15 @@ from typing import Any, Optional, cast
 from redis.exceptions import WatchError
 from redis.typing import FieldT
 
+from app.config import settings
 from app.contract import Interaction, InteractionResolvedBy, InteractionState
 from app.redis_client import RedisClient, close_pubsub
 
 logger = logging.getLogger(__name__)
 
 MAX_MESSAGE_BYTES = 16 * 1024
-MAX_PENDING_PER_USER = 20
-MAX_TIMEOUT_SECONDS = 3600.0
+MAX_PENDING_PER_USER = settings.interaction_max_pending_per_user
+MAX_TIMEOUT_SECONDS = float(settings.interaction_max_timeout_seconds)
 MIN_TIMEOUT_SECONDS = 1.0
 MAX_WAIT_SECONDS = 60.0
 RETENTION_SECONDS = 24 * 3600
@@ -69,6 +73,10 @@ def user_pending_key(user_id: str) -> str:
 
 def task_pending_key(task_id: str) -> str:
     return f"task:interaction:{task_id}"
+
+
+def task_seq_key(task_id: str) -> str:
+    return f"task:interaction-seq:{task_id}"
 
 
 def _now() -> datetime:
@@ -133,7 +141,7 @@ def _from_hash(raw: dict[str, Any]) -> StoredInteraction:
         record=record,
         user_id=str(raw["user_id"]),
         agent_token_hash=str(raw["agent_token_hash"]),
-        seq=int(raw.get("seq", 1)),
+        seq=int(raw["seq"]),
     )
 
 
@@ -159,8 +167,6 @@ class InteractionStore:
         if not message.strip():
             raise InteractionError(422, "message is empty")
         await self._expire_stale(user_id)
-        if await self._redis.scard(user_pending_key(user_id)) >= MAX_PENDING_PER_USER:
-            raise InteractionError(429, f"user already has {MAX_PENDING_PER_USER} pending requests")
 
         timeout = min(max(float(timeout_seconds), MIN_TIMEOUT_SECONDS), MAX_TIMEOUT_SECONDS)
         now = _now()
@@ -168,38 +174,51 @@ class InteractionStore:
         interaction_id = "ia_" + secrets.token_hex(16)
         agent_token = secrets.token_urlsafe(32)
         ttl = int(timeout) + RETENTION_SECONDS
+        task_key, user_key, seq_key = task_pending_key(task_id), user_pending_key(user_id), task_seq_key(task_id)
 
-        # One pending request per task. The guard lives as long as the request could.
-        if not await self._redis.set(task_pending_key(task_id), interaction_id, nx=True, ex=int(timeout) + 60):
-            current = await self._redis.get(task_pending_key(task_id))
-            if current is None or await self._pending_or_none(str(current)) is not None:
-                raise InteractionError(409, "this task already has a pending request")
-            # The previous request was resolved but its guard outlived it; take over.
-            await self._redis.set(task_pending_key(task_id), interaction_id, ex=int(timeout) + 60)
-
-        seq = int(await self._redis.incr(f"task:interaction-seq:{task_id}"))
-        await self._redis.expire(f"task:interaction-seq:{task_id}", ttl)
-        stored = StoredInteraction(
-            record=Interaction(
-                id=interaction_id,
-                conversation_id=conversation_id,
-                task_id=task_id,
-                agent=agent,
-                skill=skill,
-                message=message,
-                state="pending",
-                created_at=_iso(now),
-                expires_at=_iso(expires),
-            ),
-            user_id=user_id,
-            agent_token_hash=hash_token(agent_token),
-            seq=seq,
-        )
-        pipe = self._redis.pipeline(transaction=True)
-        pipe.hset(record_key(interaction_id), mapping=_to_hash(stored))
-        pipe.expire(record_key(interaction_id), ttl)
-        pipe.sadd(user_pending_key(user_id), interaction_id)
-        await pipe.execute()
+        async with self._redis.pipeline(transaction=True) as pipe:
+            for _ in range(_WATCH_RETRIES):
+                try:
+                    await pipe.watch(task_key, user_key, seq_key)
+                    # One pending request per task. A guard naming a resolved request
+                    # outlived its resolve; the transaction takes it over. If the check
+                    # expires the named request, its resolve drops the guard and the
+                    # WATCH makes this attempt retry.
+                    current = await pipe.get(task_key)
+                    if current is not None and await self._pending_or_none(str(current)) is not None:
+                        raise InteractionError(409, "this task already has a pending request")
+                    if await pipe.scard(user_key) >= MAX_PENDING_PER_USER:
+                        raise InteractionError(429, f"user already has {MAX_PENDING_PER_USER} pending requests")
+                    seq = int(await pipe.get(seq_key) or 0) + 1
+                    stored = StoredInteraction(
+                        record=Interaction(
+                            id=interaction_id,
+                            conversation_id=conversation_id,
+                            task_id=task_id,
+                            agent=agent,
+                            skill=skill,
+                            message=message,
+                            state="pending",
+                            created_at=_iso(now),
+                            expires_at=_iso(expires),
+                        ),
+                        user_id=user_id,
+                        agent_token_hash=hash_token(agent_token),
+                        seq=seq,
+                    )
+                    pipe.multi()
+                    # The guard lives as long as the request could.
+                    pipe.set(task_key, interaction_id, ex=int(timeout) + 60)
+                    pipe.set(seq_key, seq, ex=ttl)
+                    pipe.hset(record_key(interaction_id), mapping=_to_hash(stored))
+                    pipe.expire(record_key(interaction_id), ttl)
+                    pipe.sadd(user_key, interaction_id)
+                    await pipe.execute()
+                    break
+                except WatchError:
+                    continue
+            else:
+                raise WatchError(f"{task_key} kept changing; gave up after {_WATCH_RETRIES} attempts")
         logger.info("Interaction %s created by %s for task %s", interaction_id, agent, task_id)
         return Created(record=stored.record, agent_token=agent_token)
 
@@ -268,10 +287,17 @@ class InteractionStore:
                     if current.record.state != "pending":
                         await pipe.unwatch()
                         raise NotPending(current.record)
+                    # Drop the task guard in the same transaction, and only while it
+                    # still names this request: a create that took it over keeps it.
+                    task_key = task_pending_key(current.record.task_id)
+                    await pipe.watch(task_key)
+                    owns_guard = await pipe.get(task_key) == interaction_id
                     resolved_at = _iso(_now())
                     pipe.multi()
                     pipe.hset(key, mapping={"state": state, "resolved_at": resolved_at, "resolved_by": by})
                     pipe.srem(user_pending_key(current.user_id), interaction_id)
+                    if owns_guard:
+                        pipe.delete(task_key)
                     await pipe.execute()
                     break
                 except WatchError:
@@ -279,9 +305,6 @@ class InteractionStore:
             else:
                 raise WatchError(f"{key} kept changing; gave up after {_WATCH_RETRIES} attempts")
 
-        task_key = task_pending_key(current.record.task_id)
-        if await self._redis.get(task_key) == interaction_id:
-            await self._redis.delete(task_key)
         await self._redis.publish(resolved_channel(interaction_id), state)
         logger.info("Interaction %s %s (%s)", interaction_id, state, by)
         record = current.record.model_copy(update={"state": state, "resolved_at": resolved_at, "resolved_by": by})

@@ -312,3 +312,19 @@ class _SessionContext:
 
     async def __aexit__(self, *exc):
         return False
+
+
+async def test_verify_with_a_non_rsa_env_key_rejects_instead_of_raising(monkeypatch, rsa_private_key_pem):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    monkeypatch.setenv("USER_IDENTITY_PRIVATE_KEY", rsa_private_key_pem)
+    token = await identity.mint_for_user("alice")
+    assert token is not None
+    ec_pem = (
+        ec.generate_private_key(ec.SECP256R1())
+        .private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        .decode()
+    )
+    monkeypatch.setenv("USER_IDENTITY_PRIVATE_KEY", ec_pem)
+    assert await identity.verify_user_token(token) is None
