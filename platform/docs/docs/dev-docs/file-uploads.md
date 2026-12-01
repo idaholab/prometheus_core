@@ -124,10 +124,24 @@ Example: `artifact-debug-agent`'s SVG-to-PNG converter receives `artifact_id=<Pr
 
 When the user uploads a file **and** references an earlier conversation artifact in the same query (e.g. "Run this input with the mesh you generated earlier"), both artifacts appear in the unified artifact list.  The newly-uploaded file is distinguished only by the ephemeral description prefix.  The planner reads the full context and selects the appropriate artifact IDs for each skill parameter via `set_extracted_params`.
 
+## Upload preview
+
+The client-agent records the save status of each attached file, so the chat can show it under the user message.
+
+- `file_upload_handler.upload_files_to_deeplynx()` returns one result per attached file, in file order: the file's `ArtifactReference`, or `None` when its save failed.
+- `file_upload_handler.upload_records(files, results)` returns one record per attached file: `{name, mime_type, size_bytes, artifact_id, saved}`. It pairs each file with its result by position, not by name, so two files with the same name each keep their own outcome. A file with no result counts as not saved. The records keep the order in which the user attached the files. The record leaves out the staging token, because the save consumes it.
+- `_handle_uploaded_files()` builds the records on every exit path, also when DeepLynx is not configured.
+- The response carries the records in `message_metadata["uploads"]`.
+- `chat_flow` writes the records on the turn's user entry in `conversation:{id}` as `uploads`, when it creates the entry. A new turn stores that entry when the turn starts, so a reopened conversation shows its uploads even when a background turn does not finish. A reply to a form or a question stores its entry later, with the turn's reply.
+
+The backend shapes the records into `UploadStatus` entries. A live turn gets them in `ChatMessageResponse.uploads`, on every status that the client-agent answers. `uploads` is `null` for a supported slash command and for a rejected conversation owner, which the client-agent answers before it handles the files. It is also `null` on the `error` that the backend makes itself when the client-agent call fails. A reopened conversation gets them in `ConversationMessage.uploads` of the user turn. Each saved entry carries the `ArtifactMeta` of its catalog entry for the thumbnail and the viewer. An upload renders only on its user turn, never as a response artifact: `artifacts` and `new_artifacts` still leave uploads out. `platform/backend/CONTRACT.md` is the canonical description of these fields.
+
 ## Error handling
 
 - If DeepLynx is not configured (`ConnectionConfig.from_env()` raises), the upload is skipped with a warning/status update and the artifact IDs list is empty.
 - If an individual file upload fails, the warning is logged and the remaining files continue to upload.
+- A file that DeepLynx did not save still gets an upload record, with `saved: false` and `artifact_id: null`. The chat shows it as "not saved" under the user message.
+- If the chat request fails, or the response carries no upload records, the chat shows each upload line of that turn as "status unknown". The client cannot tell which files DeepLynx saved, so it does not show "not saved".
 - Description inference failures fall back to `"User-uploaded <label>: <filename>"`.
 - If files were received but not stored, `_handle_uploaded_files()` adds transient `received_files` summaries to the request context so the planner can accurately say the files were received but are not available as stored artifacts.
 - `merge_artifacts_into_context()` drops both `newly_uploaded_artifact_ids` and `received_files` at the start of later turns.

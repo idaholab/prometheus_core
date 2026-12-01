@@ -42,9 +42,11 @@ import type {
   TaskProgressEvent,
   TurnDoneEvent,
   UploadDescriptor,
+  UploadStatus,
 } from "@/lib/api/types";
 import { approvalStore } from "@/features/user-approval";
 import { artifactsPerTurn } from "./transcriptArtifacts";
+import { pendingUploadLines, restoredUploadLines, settleUploadLines, type UploadLine } from "./uploadLines";
 import { readOpenConversationId, saveOpenConversationId } from "./openConversation";
 import { newTurnId } from "./turnId";
 
@@ -56,6 +58,8 @@ interface BaseItem {
 export interface UserItem extends BaseItem {
   kind: "user";
   text: string;
+  /** One line per file attached to this turn (see `uploadLines.ts`). */
+  uploads: UploadLine[];
 }
 export interface AssistantItem extends BaseItem {
   kind: "assistant";
@@ -122,6 +126,10 @@ export interface ChatState {
    * is gone. Watched by `useAuthLost()` so the UI can prompt for re-login
    * instead of sitting there silently receiving nothing. */
   authLost: boolean;
+  /** A request that the Artifacts panel open one artifact, set by `openArtifact()`.
+   * `seq` grows with every request, so asking for the same id twice still reads as
+   * a new request. */
+  artifactRequest: { id: string; seq: number } | null;
 }
 
 const initialState: ChatState = {
@@ -134,6 +142,7 @@ const initialState: ChatState = {
   autoApprove: false,
   historyVersion: 0,
   authLost: false,
+  artifactRequest: null,
 };
 
 let state: ChatState = initialState;
@@ -210,7 +219,7 @@ function itemsFromTranscript(messages: ConversationMessage[], artifacts: Artifac
   const perTurn = artifactsPerTurn(messages, artifacts);
   return messages.map((m, i) =>
     m.role === "user"
-      ? { id: nextId("user"), kind: "user", text: m.content }
+      ? { id: nextId("user"), kind: "user", text: m.content, uploads: restoredUploadLines(m.uploads ?? []) }
       : assistantItem(m.content, perTurn[i]),
   );
 }
@@ -317,6 +326,18 @@ function applyResponse(res: ChatMessageResponse): void {
       break;
     }
   }
+}
+
+/** Settle the upload lines of the user item `itemId` from its turn's records
+ * (`null` when the request failed). */
+function settleUploads(itemId: string, uploads: UploadStatus[] | null | undefined): void {
+  setItems((items) =>
+    items.map((it) =>
+      it.id === itemId && it.kind === "user"
+        ? { ...it, uploads: settleUploadLines(it.uploads, uploads) }
+        : it,
+    ),
+  );
 }
 
 function appendError(text: string): void {
@@ -531,6 +552,8 @@ interface AwaitedTurn {
   rechecksLeft: number;
   /** Its one pending re-check, if any (see `scheduleRecheck`). */
   recheck: ReturnType<typeof setTimeout> | null;
+  /** The user item whose upload lines this turn settles, if it carried files. */
+  uploadItemId?: string;
 }
 
 /**
@@ -574,6 +597,9 @@ function settle(turnId: string, res: ChatMessageResponse): boolean {
   // it, and that turn must find its conversation's slot free.
   endWait(turn);
   if (state.conversationId === turn.conversationId) {
+    // Every way a turn ends comes through here (its POST reply, `turn_done`, a lookup, an
+    // error), so its upload lines settle here too: from the records, or to `unknown`.
+    if (turn.uploadItemId) settleUploads(turn.uploadItemId, res.uploads);
     applyResponse(res);
   } else {
     // Its conversation isn't on screen: the reply is persisted and shows when it is
@@ -656,7 +682,7 @@ function scheduleRecheck(turnId: string): void {
 /** Start a turn in the conversation on screen. Callers return early while it already has
  * one (`awaiting`): a second would take its slot, and the first one's reply would be
  * dropped. Other conversations' turns are unaffected. */
-async function post(body: ChatMessageRequest): Promise<void> {
+async function post(body: ChatMessageRequest, uploadItemId?: string): Promise<void> {
   const turnId = newTurnId();
   // The turn belongs to the conversation it was sent from, whatever is on screen when it
   // ends (see `settle`). The backend guards its session writes the same way
@@ -666,6 +692,7 @@ async function post(body: ChatMessageRequest): Promise<void> {
     // Before bootstrap has opened a conversation (or after it failed): the user's bubble is
     // already shown and the draft cleared, so say why nothing was sent.
     appendError("Error communicating with agent: no conversation is open yet.");
+    if (uploadItemId) settleUploads(uploadItemId, null);
     return;
   }
   const turn: AwaitedTurn = {
@@ -674,6 +701,7 @@ async function post(body: ChatMessageRequest): Promise<void> {
     postPending: true,
     rechecksLeft: MAX_RECHECKS,
     recheck: null,
+    uploadItemId,
   };
   turns.set(conversationId, turn);
   set({});
@@ -703,8 +731,17 @@ function onTurnDone(e: TurnDoneEvent): void {
 async function sendTurn(query: string, uploads: UploadDescriptor[] = []): Promise<void> {
   const text = query.trim();
   if (state.awaiting || (!text && uploads.length === 0)) return;
-  setItems((items) => [...items, { id: nextId("user"), kind: "user", text: text || "(uploaded file)" }]);
-  await post({ query: text, upload_ids: uploads.length ? uploads : null });
+  const item: UserItem = {
+    id: nextId("user"),
+    kind: "user",
+    text: text || "(uploaded file)",
+    uploads: pendingUploadLines(uploads),
+  };
+  setItems((items) => [...items, item]);
+  await post(
+    { query: text, upload_ids: uploads.length ? uploads : null },
+    uploads.length ? item.id : undefined,
+  );
 }
 
 /** Answer a needs_info form (keys are FormField.id). */
@@ -741,6 +778,13 @@ function stop(): void {
   if (!turn) return;
   finalizeTurnProgress(turn.id);
   endWait(turn);
+  // Its reply is dropped from now on, so its upload lines can't learn their records.
+  if (turn.uploadItemId) settleUploads(turn.uploadItemId, null);
+}
+
+/** Ask the Artifacts panel to open the artifact `id` (an upload line's click). */
+function openArtifact(id: string): void {
+  set({ artifactRequest: { id, seq: (state.artifactRequest?.seq ?? 0) + 1 } });
 }
 
 /** New chat: fresh conversation_id + cleared transcript (no full reload). */
@@ -796,6 +840,7 @@ export const chatStore = {
   submitFollowup,
   decidePlan,
   stop,
+  openArtifact,
   reset,
   /** Auth expired mid-session: tear the stream down and let the UI fall back to
    * Login, but **keep** the remembered conversation id so signing back in

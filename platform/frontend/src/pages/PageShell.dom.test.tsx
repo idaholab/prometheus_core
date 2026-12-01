@@ -18,7 +18,11 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
 
-vi.mock("@/features/chat", () => ({ Chat: () => <p>Chat</p>, useChatState: () => ({ items: [] }) }));
+vi.mock("@/features/chat", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/chat")>()),
+  Chat: () => <p>Chat</p>,
+  useChatState: () => ({ items: [] }),
+}));
 vi.mock("@/features/admin/AdminUsers", () => ({ AdminUsers: () => <p>Users panel</p> }));
 vi.mock("@/features/admin/AdminSigningKeys", () => ({ AdminSigningKeys: () => <p>Signing Keys panel</p> }));
 vi.mock("@/features/admin/AdminOidcProviders", () => ({

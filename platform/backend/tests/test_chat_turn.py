@@ -30,6 +30,7 @@ from fastapi.testclient import TestClient
 from app.a2a_client import ConversationResponse
 from app.contract import ChatMessageResponse, ChatStatus
 from app.services import chat as chat_service
+from app.services.artifacts import shape_uploads
 from app.sessions import SessionStore
 
 SID = "sid-1"
@@ -197,6 +198,152 @@ async def test_map_needs_info_skips_catalog_write_after_rebind(session_store):
     )
     assert mapped.status == ChatStatus.NEEDS_INFO.value
     assert (await _stored(session_store)).artifacts == [{"artifact_id": "c2-art"}]
+
+
+@pytest.mark.parametrize(
+    "status_fields",
+    [
+        pytest.param({"status": "completed", "report": "done"}, id="completed"),
+        pytest.param({"status": "needs_info", "message": "m", "followup_questions": []}, id="needs_info"),
+    ],
+)
+async def test_live_turn_carries_upload_status(session_store, status_fields):
+    """A turn reports each upload's save status, with the saved one's catalog entry,
+    and keeps the upload itself out of the turn's artifacts."""
+    await _seed(session_store)
+    upload = {
+        "artifact_id": "up-1",
+        "name": "photo.png",
+        "mime_type": "image/png",
+        "metadata": {"source": "user-upload"},
+    }
+    response = _resp(
+        **status_fields,
+        artifacts=[upload],
+        new_artifacts=[upload],
+        message_metadata={
+            "uploads": [
+                {
+                    "name": "photo.png",
+                    "mime_type": "image/png",
+                    "size_bytes": 2048,
+                    "artifact_id": "up-1",
+                    "saved": True,
+                },
+                {"name": "notes.txt", "mime_type": "text/plain", "size_bytes": 12, "saved": False},
+                {"mime_type": "image/png", "saved": True},  # malformed: no name
+            ]
+        },
+    )
+
+    mapped = await chat_service.map_response(
+        response, "t1", session_store, SID, conversation_id="c1", auto_approve=False
+    )
+
+    assert mapped.artifacts is None
+    assert mapped.uploads is not None and [u.name for u in mapped.uploads] == ["photo.png", "notes.txt"]
+    saved, failed = mapped.uploads
+    assert saved.saved is True and saved.artifact_id == "up-1" and saved.size_bytes == 2048
+    assert saved.artifact is not None
+    assert saved.artifact.artifact_id == "up-1"
+    assert saved.artifact.render_hint == "image"
+    assert failed.saved is False and failed.artifact_id is None and failed.artifact is None
+
+
+_SAVED_UPLOAD_RECORD = {
+    "name": "photo.png",
+    "mime_type": "image/png",
+    "size_bytes": 2048,
+    "artifact_id": "up-1",
+    "saved": True,
+}
+_UPLOAD_ENTRY = {
+    "artifact_id": "up-1",
+    "name": "photo.png",
+    "mime_type": "image/png",
+    "metadata": {"source": "user-upload"},
+}
+
+
+@pytest.mark.parametrize(
+    "status_fields",
+    [
+        pytest.param(
+            {"status": "backgrounded", "message_metadata": {"task_id": "task-42", "uploads": [_SAVED_UPLOAD_RECORD]}},
+            id="backgrounded",
+        ),
+        pytest.param(
+            {"status": "plan_ready", "plan": {"steps": ["a"]}, "message_metadata": {"uploads": [_SAVED_UPLOAD_RECORD]}},
+            id="plan_ready",
+        ),
+    ],
+)
+async def test_non_artifact_turn_persists_the_upload_catalog(session_store, status_fields):
+    """Every status persists the catalog, so a saved upload's content resolves in the
+    session on a backgrounded or plan-ready turn too."""
+    await _seed(session_store)
+    response = _resp(**status_fields, artifacts=[_UPLOAD_ENTRY])
+
+    mapped = await chat_service.map_response(
+        response, "t1", session_store, SID, conversation_id="c1", auto_approve=False
+    )
+
+    assert mapped.uploads is not None and len(mapped.uploads) == 1
+    saved = mapped.uploads[0]
+    assert saved.saved is True and saved.artifact is not None
+    assert saved.artifact.artifact_id == "up-1"
+    assert saved.artifact.render_hint == "image"
+    assert [a["artifact_id"] for a in (await _stored(session_store)).artifacts] == ["up-1"]
+
+
+@pytest.mark.parametrize("status", ["backgrounded", "plan_ready", "executing", "error", "completed"])
+async def test_every_status_persists_the_catalog_and_an_empty_one_wipes_nothing(session_store, status):
+    """map_response writes the catalog once, for every status (no list of the statuses
+    whose branch happens to write it); an empty catalog leaves the stored one alone."""
+    await session_store.reset(SID, "c1", artifacts=[{"artifact_id": "earlier"}])
+
+    await chat_service.map_response(
+        _resp(status=status, artifacts=[]), "t1", session_store, SID, conversation_id="c1", auto_approve=False
+    )
+    assert (await _stored(session_store)).artifacts == [{"artifact_id": "earlier"}]
+
+    mapped = await chat_service.map_response(
+        _resp(status=status, artifacts=[_UPLOAD_ENTRY]),
+        "t2",
+        session_store,
+        SID,
+        conversation_id="c1",
+        auto_approve=False,
+    )
+    assert mapped.uploads is None
+    assert [a["artifact_id"] for a in (await _stored(session_store)).artifacts] == ["up-1"]
+
+
+def test_a_not_saved_upload_never_carries_a_catalog_artifact():
+    record = {**_SAVED_UPLOAD_RECORD, "saved": False}
+
+    (upload,) = shape_uploads([record], [_UPLOAD_ENTRY], conversation_id="c1")
+
+    assert upload.saved is False and upload.artifact is None
+
+
+async def test_saved_upload_missing_from_catalog_keeps_saved_without_artifact(session_store):
+    await _seed(session_store)
+    response = _resp(
+        status="completed",
+        report="done",
+        artifacts=[{"artifact_id": "other", "name": "result.json", "mime_type": "application/json"}],
+        message_metadata={"uploads": [_SAVED_UPLOAD_RECORD]},
+    )
+
+    mapped = await chat_service.map_response(
+        response, "t1", session_store, SID, conversation_id="c1", auto_approve=False
+    )
+
+    assert mapped.uploads is not None and len(mapped.uploads) == 1
+    upload = mapped.uploads[0]
+    assert upload.saved is True and upload.artifact_id == "up-1"
+    assert upload.artifact is None
 
 
 async def test_map_plan_ready_carries_auto_approve(session_store):

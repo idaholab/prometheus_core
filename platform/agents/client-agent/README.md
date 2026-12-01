@@ -310,7 +310,8 @@ Major classes/functions:
 - `UploadedFile`: Pydantic model for frontend-uploaded file payloads.
 - `mime_type_label(mime_type, filename="")`: Produces human-readable file type text.
 - `infer_file_descriptions(query, uploaded_files, llm)`: Uses the LLM to describe uploaded files for artifact metadata.
-- `upload_files_to_deeplynx(agent, uploaded_files, descriptions, context, event_queue, storage_config)`: Stores uploaded files and registers artifact references.
+- `upload_files_to_deeplynx(agent, uploaded_files, descriptions, context, event_queue, storage_config)`: Stores uploaded files and registers artifact references. Returns one result per file, in file order: the file's artifact reference, or `None` when its save failed.
+- `upload_records(files, results)`: Returns one record per attached file, in the order the user attached them. Each file pairs with its own result, by position; a file with no result counts as not saved. `chat_flow` writes the records on the turn's user history entry as `uploads` when it creates the entry.
 
 ### `param_schema.py`
 

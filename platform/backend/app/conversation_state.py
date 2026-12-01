@@ -109,7 +109,7 @@ class ConversationStateClient:
         turns. This keeps only entries with a ``role`` of ``user``/``assistant``
         and non-empty ``content``, in stored order (time order: the client-agent
         interleaves concurrent turns by timestamp), as ``{role, content, timestamp,
-        artifact_ids}``.
+        artifact_ids, uploads}``.
 
         Consecutive entries of the same turn with the same role *and* identical
         content collapse to one. The client-agent logs each answer twice — once as
@@ -118,11 +118,14 @@ class ConversationStateClient:
         duplicated. Only *adjacent* repeats of *one* turn (same ``turn_id``, or both
         untagged) are dropped: a genuinely repeated answer later in the conversation,
         or two turns that both answer "Done.", still show up. A collapsed entry keeps
-        the ``artifact_ids`` of both copies.
+        the ``artifact_ids`` and the ``uploads`` of both copies.
 
         ``artifact_ids`` are the artifacts that turn produced, stamped on the reply by
         the client-agent (``conversation_store.stamp_turn_artifacts``). A restored turn
-        renders exactly these; a turn stored before the stamp existed has none.
+        renders exactly these; a turn stored before the stamp existed has none. A user
+        entry has no ``artifact_ids``; its ``uploads`` holds the raw upload records of the
+        files the user attached, saved or not, which the client-agent writes when it creates
+        the entry. The caller shapes them against the catalog.
         """
         conv = self.get_conversation(conv_id)
         if not conv:
@@ -139,10 +142,14 @@ class ConversationStateClient:
                 continue
             text = str(content)
             ids = [str(i) for i in entry.get("artifact_ids") or [] if i]
+            raw_uploads = entry.get("uploads") if role == "user" else None
+            uploads = [u for u in raw_uploads if isinstance(u, dict)] if isinstance(raw_uploads, list) else []
             turn = str(entry.get("turn_id") or "legacy")
             if messages and turns[-1] == turn and messages[-1]["role"] == role and messages[-1]["content"] == text:
                 kept = messages[-1]["artifact_ids"]
                 kept.extend(i for i in ids if i not in kept)
+                kept_uploads = messages[-1]["uploads"]
+                kept_uploads.extend(u for u in uploads if u not in kept_uploads)
                 continue
             turns.append(turn)
             messages.append(
@@ -151,6 +158,7 @@ class ConversationStateClient:
                     "content": text,
                     "timestamp": entry.get("timestamp", ""),
                     "artifact_ids": ids,
+                    "uploads": uploads,
                 }
             )
         return messages

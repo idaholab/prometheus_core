@@ -6026,6 +6026,21 @@
               }
             ],
             "title": "Task Id"
+          },
+          "uploads": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/UploadStatus"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploads",
+            "description": "The files the user attached to this turn, saved or not, on every status; null when the turn carried no files."
           }
         },
         "type": "object",
@@ -6274,6 +6289,14 @@
             },
             "type": "array",
             "title": "Artifact Ids"
+          },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/UploadStatus"
+            },
+            "type": "array",
+            "title": "Uploads",
+            "description": "The files the user attached to this turn, saved or not. Empty on assistant turns."
           }
         },
         "type": "object",
@@ -7567,6 +7590,68 @@
         ],
         "title": "UploadDescriptor",
         "description": "Returned by ``POST /api/uploads``; echoed back in the next chat request."
+      },
+      "UploadStatus": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The file name the user attached, for display only."
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "description": "The file's MIME type, or empty when unknown.",
+            "default": ""
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes",
+            "description": "The file size in bytes, or null when unknown."
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved",
+            "description": "Whether DeepLynx saved the file."
+          },
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id",
+            "description": "The saved file's artifact id in the conversation catalog; null when not saved."
+          },
+          "artifact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved file's catalog entry, for the thumbnail and the viewer; null when not saved or when the catalog does not hold it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "saved"
+        ],
+        "title": "UploadStatus",
+        "description": "One file the user attached to a turn, and whether DeepLynx saved it."
       },
       "User": {
         "properties": {

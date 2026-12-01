@@ -368,6 +368,9 @@ class OrchestratorAgent(PrometheusAgent):
         or the one the user sent meanwhile) registers into the same catalog. With no
         turn (a slash command, the "running in the background" notice) it is empty;
         a detached turn's finisher owns everything it produced.
+
+        ``message_metadata.uploads`` lists the files the user attached to *turn*,
+        saved or not; ``chat_flow`` also wrote them on the turn's user entry.
         """
         response_payload = response.model_dump(exclude_none=True)
         try:
@@ -395,6 +398,11 @@ class OrchestratorAgent(PrometheusAgent):
                 record_turn_artifacts(conversation_id, turn.turn_id, [ref.artifact_id for ref in produced])
             except Exception as exc:
                 print(f"[WARN] Failed to record this turn's artifacts: {exc}")
+        if turn is not None and turn.uploads:
+            response_payload["message_metadata"] = {
+                **(response_payload.get("message_metadata") or {}),
+                "uploads": list(turn.uploads),
+            }
         return response_payload
 
     def _produced_artifacts(
@@ -432,13 +440,16 @@ class OrchestratorAgent(PrometheusAgent):
         ``chat()`` as ``newly_uploaded_artifact_ids``, and
         ``agent_loop.upload_note`` names them in the user message or in the
         reply to a pending call.
-        Always returns (possibly empty); never raises.
+        Always returns (possibly empty); never raises. Every exit path that had
+        files records one upload record per file on the current turn (see
+        ``file_upload_handler.upload_records``).
         """
         from file_upload_handler import (
             UploadedFile,
             infer_file_descriptions,
             mime_type_label,
             upload_files_to_deeplynx,
+            upload_records,
         )
 
         raw_uploads = request_payload.pop("uploaded_files", None) or []
@@ -465,6 +476,11 @@ class OrchestratorAgent(PrometheusAgent):
                 print(f"[WARN] Failed to emit upload status update: {exc}")
             runtime.store_status_update(conversation_id, message)
 
+        def record_uploads(results: List[Optional[ArtifactReference]]) -> None:
+            turn = task_tracking.current_turn()
+            if turn is not None:
+                turn.uploads = upload_records(uploaded_files, results)
+
         received_summaries = [
             {
                 "name": f.name,
@@ -481,6 +497,7 @@ class OrchestratorAgent(PrometheusAgent):
         except Exception as exc:
             print(f"[WARN] DeepLynx storage is unavailable; uploaded files will not be stored: {exc}")
             request_payload["received_files"] = received_summaries
+            record_uploads([])
             msg = f"Received {len(uploaded_files)} uploaded file(s), but DeepLynx storage is not configured."
             await emit_upload_status(msg)
             return []
@@ -506,7 +523,7 @@ class OrchestratorAgent(PrometheusAgent):
             from prometheus_api.agent.identity import current_user_id as _current_user_id
 
             _upload_user_id = _current_user_id() or None
-            refs = await upload_files_to_deeplynx(
+            results = await upload_files_to_deeplynx(
                 self,
                 uploaded_files,
                 descriptions,
@@ -517,7 +534,10 @@ class OrchestratorAgent(PrometheusAgent):
             )
         except Exception as exc:
             print(f"[WARN] Uploaded file persistence failed: {exc}")
-            refs = []
+            results = []
+
+        record_uploads(results)
+        refs = [r for r in results if r is not None]
 
         if not refs:
             request_payload["received_files"] = received_summaries
@@ -526,9 +546,8 @@ class OrchestratorAgent(PrometheusAgent):
             return []
 
         if len(refs) < len(uploaded_files):
-            uploaded_names = {str(getattr(ref, "name", "") or "") for ref in refs}
             request_payload["received_files"] = [
-                item for item in received_summaries if item["name"] not in uploaded_names
+                item for item, result in zip(received_summaries, results) if result is None
             ]
             failed = len(uploaded_files) - len(refs)
             msg = f"{failed} of {len(uploaded_files)} file(s) could not be saved to DeepLynx."
@@ -673,6 +692,10 @@ class OrchestratorAgent(PrometheusAgent):
         root_id = task_tracking.ensure_background_root()
         self._spawn_background_finisher(chat_task, conversation_id, root_id, turn)
         runtime.store_status_update(conversation_id, "Task is now running in the background.", final=True)
+        notice_metadata: Dict[str, Any] = {"task_id": root_id} if root_id else {}
+        if turn is not None and turn.uploads:
+            # The notice has no turn, so it carries the uploads itself.
+            notice_metadata["uploads"] = list(turn.uploads)
         backgrounded = ConversationResponse(
             conversation_id=conversation_id,
             status="backgrounded",
@@ -680,7 +703,7 @@ class OrchestratorAgent(PrometheusAgent):
                 "This is taking a while, so it's now running in the background. "
                 "I'll post the result here when it's ready — use /tasks to check progress."
             ),
-            message_metadata={"task_id": root_id} if root_id else None,
+            message_metadata=notice_metadata or None,
         )
         # No turn: the notice writes no history entry, and the finisher's response
         # is the one that created this turn's outputs, so it carries all of them.

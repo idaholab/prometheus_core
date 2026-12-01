@@ -117,6 +117,20 @@ export interface UploadDescriptor {
   size_bytes: number;
 }
 
+/** One file the user attached to a turn, and whether DeepLynx saved it. Mirrors
+ * `UploadStatus` in backend/app/contract.py. */
+export interface UploadStatus {
+  name: string;
+  mime_type: string;
+  size_bytes?: number | null;
+  saved: boolean;
+  /** Set only when saved. */
+  artifact_id?: string | null;
+  /** The shaped catalog entry, for the thumbnail and the viewer; `null` when the
+   * file was not saved or the catalog does not hold it. */
+  artifact?: ArtifactMeta | null;
+}
+
 // --- chat request / response ------------------------------------------------
 
 export interface ChatMessageRequest {
@@ -148,6 +162,8 @@ export interface ChatMessageResponse {
   follow_up_suggestions?: string[] | null;
   // backgrounded
   task_id?: string | null;
+  // every status, when the turn carried files; never part of `artifacts`
+  uploads?: UploadStatus[] | null;
 }
 
 // --- SSE events (discriminated on `type`) -----------------------------------
@@ -403,6 +419,8 @@ export interface ConversationMessage {
   timestamp: string;
   /** Ids of the artifacts this turn produced, resolved in the detail's `artifacts`. */
   artifact_ids: string[];
+  /** The files the user attached to this turn, saved or not. User turns only. */
+  uploads: UploadStatus[];
 }
 
 export interface ConversationDetailResponse {

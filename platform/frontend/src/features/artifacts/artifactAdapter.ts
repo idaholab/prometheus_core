@@ -217,6 +217,14 @@ export function isPanelOnly(artifact: Pick<ArtifactMeta, "display">): boolean {
   return artifact.display === "panel";
 }
 
+/** Render hints with an in-panel viewer; others open the raw file in a tab. */
+const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf"]);
+
+/** True when the artifact's `render_hint` has a viewer in the side panel. */
+export function canOpenInPanel(artifact: ArtifactMeta): boolean {
+  return PANEL_VIEWABLE.has(artifact.render_hint);
+}
+
 /** The artifacts a message renders in its body: everything not panel-only. */
 export function inlineArtifacts(artifacts: ArtifactMeta[]): ArtifactMeta[] {
   return artifacts.filter((artifact) => !isPanelOnly(artifact));
