@@ -376,7 +376,9 @@ above, this section wins.
 - **`PrometheusRequest` is generic** in the agent type, so
   `PrometheusRequest[ThermalAgent]` types `self.agent`.
 - **Every wrapper** raises `RequestClosedError` once `execute()` has returned
-  or raised.
+  or raised. The request's `event_queue` is a proxy that refuses events the
+  same way, so a helper already in flight at close (a `run_worker` poll loop,
+  a `send_deeplynx_artifact` upload) can't write into the finished stream.
 - `identity`, `user_id` and `execution_record_id` are properties over the
   existing `ContextVar`s.
 - Code: [`sdk/prometheus_api/agent/request.py`](../../../sdk/prometheus_api/agent/request.py);

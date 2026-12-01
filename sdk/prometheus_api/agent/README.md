@@ -63,8 +63,8 @@ class MyAgent(PrometheusRequestAgent):
 
 `self.agent` is the long-lived agent. Request helpers keep the agent helper's
 name and arguments minus `context`, `event_queue` and `conversation_id`. After
-`execute()` returns, the request is closed and any further helper call raises
-`RequestClosedError`. Nothing on the request survives an `INPUT_REQUIRED` pause.
+`execute()` returns or raises, the request is closed: any further helper call,
+and any event a still-running helper enqueues, raises `RequestClosedError`. Nothing on the request survives an `INPUT_REQUIRED` pause.
 
 To enable streaming (`SendStreamingMessage`), set
 `"capabilities": {"streaming": true}` in `agent_card.json`.

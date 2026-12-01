@@ -1,11 +1,11 @@
 # 009 — Agent execution, events, and workers
 
 status: implemented
-sources: docs/agent/GUIDE.md, prometheus_api/agent/base.py, prometheus_api/agent/events.py, prometheus_api/agent/hooks.py, prometheus_api/agent/worker.py, tests/test_agent.py, tests/test_a2a_payloads.py, tests/test_execute_hooks.py
+sources: docs/agent/GUIDE.md, prometheus_api/agent/base.py, prometheus_api/agent/events.py, prometheus_api/agent/hooks.py, prometheus_api/agent/request.py, prometheus_api/agent/worker.py, tests/test_agent.py, tests/test_a2a_payloads.py, tests/test_execute_hooks.py, tests/test_request.py
 depends-on: none
 
 ## Purpose
-Define the standard A2A task lifecycle for Prometheus agents, including parameter extraction, status/finalization, heartbeats, background hints, cancellation, and blocking-work offload.
+Define the standard A2A task lifecycle for Prometheus agents, including parameter extraction, status/finalization, heartbeats, background hints, cancellation, blocking-work offload, and the optional request-scoped agent surface (`PrometheusRequestAgent` / `PrometheusRequest`).
 
 ## Requirements
 - REQ-009-01: `PrometheusAgentExecutor._extract_params(...)` MUST parse JSON object text as params, wrap JSON non-objects as `{"value": ...}`, wrap invalid JSON/plain text as `{"message": text}`, and return `{}` for empty input.
@@ -44,7 +44,7 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - REQ-009-34: Async hook calls MUST be awaited under a 10-second ceiling, a timeout behaving like any other hook failure. With no middleware configured, execution MUST proceed exactly as it would without the seam (no interception work).
 - REQ-009-39: `PrometheusRequestAgent` (a `PrometheusAgent` subclass) MUST raise `TypeError` at construction unless its `request_class` is a `PrometheusRequest` subclass. Its `_execute(...)` MUST build one new `request_class(agent, params, context, event_queue)` per call, await its `execute()` and return the result, so the executor lifecycle (REQ-009-04 to REQ-009-34) is unchanged. Agents that override `PrometheusAgent._execute(...)` MUST keep working.
 - REQ-009-40: Each public `PrometheusAgent` helper that takes `context`, `event_queue` or `conversation_id`, plus `get_credential`, `identity_metadata`, `current_user_id` and `pending_hint`, MUST have a `PrometheusRequest` method of the same name with the same remaining parameters and defaults, which forwards to the agent helper with the request's context, event queue and conversation ID filled in. `load_context_state` and `save_context_state` are not wrapped yet.
-- REQ-009-41: After `execute()` returns or raises, the request MUST be closed: every wrapper call MUST raise `RequestClosedError`.
+- REQ-009-41: After `execute()` returns or raises, the request MUST be closed: every wrapper call MUST raise `RequestClosedError`, and so MUST every event enqueued on the request's `event_queue`, including by a helper that was already running when the request closed.
 - REQ-009-42: `PrometheusRequest` MUST expose `agent`, `params`, `context`, `event_queue`, `task_id` and `conversation_id` (from the context) as attributes, and `identity`, `user_id` and `execution_record_id` as properties over the active request's verified identity and execution record.
 
 ## Behavior

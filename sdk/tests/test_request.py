@@ -64,6 +64,7 @@ def _without(signature: inspect.Signature, names: set) -> list:
 
 
 def test_every_request_helper_has_a_wrapper():
+    """Covers REQ-009-40: every agent request helper has a same-named, same-argument wrapper."""
     helpers = _wrapped_helpers()
     assert "send_status_update" in helpers and "get_artifact_file_path" in helpers
     for name, agent_signature in helpers.items():
@@ -89,6 +90,7 @@ class _EchoAgent(PrometheusRequestAgent):
 
 
 def test_agent_dispatches_to_a_new_request_per_call():
+    """Covers REQ-009-39: ``_execute`` builds a request and returns its ``execute()`` result."""
     agent = _EchoAgent(agent_name="Echo")
     queue = AsyncMock(spec=EventQueue)
 
@@ -99,6 +101,8 @@ def test_agent_dispatches_to_a_new_request_per_call():
 
 
 def test_concurrent_requests_do_not_share_state():
+    """Covers BEH-009-19: concurrent requests each keep their own state on ``self``."""
+
     class SlowRequest(PrometheusRequest[Any]):
         async def execute(self) -> Dict[str, Any]:
             self.value = self.params["v"]
@@ -120,6 +124,8 @@ def test_concurrent_requests_do_not_share_state():
 
 
 def test_missing_request_class_fails_at_construction():
+    """Covers REQ-009-39: a missing request_class raises TypeError at construction."""
+
     class NoRequestAgent(PrometheusRequestAgent):
         pass
 
@@ -128,6 +134,8 @@ def test_missing_request_class_fails_at_construction():
 
 
 def test_request_class_must_be_a_prometheus_request():
+    """Covers REQ-009-39: a non-PrometheusRequest request_class raises TypeError."""
+
     class WrongAgent(PrometheusRequestAgent):
         request_class = dict  # type: ignore[assignment]
 
@@ -136,6 +144,8 @@ def test_request_class_must_be_a_prometheus_request():
 
 
 def test_base_execute_raises_not_implemented():
+    """Covers REQ-009-39: the base ``execute()`` must be overridden."""
+
     class EmptyAgent(PrometheusRequestAgent):
         request_class = PrometheusRequest
 
@@ -145,6 +155,7 @@ def test_base_execute_raises_not_implemented():
 
 
 def test_request_is_closed_after_execute_returns():
+    """Covers REQ-009-41 and BEH-009-20: helpers refuse a request kept past ``execute()``."""
     kept: list = []
 
     class KeepRequest(PrometheusRequest[Any]):
@@ -164,6 +175,7 @@ def test_request_is_closed_after_execute_returns():
 
 
 def test_request_is_closed_after_execute_raises():
+    """Covers REQ-009-41: the request is closed when ``execute()`` raises, too."""
     kept: list = []
 
     class FailRequest(PrometheusRequest[Any]):
@@ -183,6 +195,7 @@ def test_request_is_closed_after_execute_raises():
 
 
 def test_wrappers_fill_in_context_queue_and_conversation():
+    """Covers REQ-009-40: wrappers fill in the context, event queue and conversation ID."""
     agent = PrometheusAgent(agent_name="Plain")
     agent.send_status_update = AsyncMock()  # type: ignore[method-assign]
     agent.send_json_artifact = AsyncMock(return_value="a-1")  # type: ignore[method-assign]
@@ -202,13 +215,13 @@ def test_wrappers_fill_in_context_queue_and_conversation():
 
     agent.send_status_update.assert_awaited_once_with(
         context,
-        queue,
+        request.event_queue,
         state=TaskState.TASK_STATE_WORKING,
         final=False,
         message="hi",
         metadata=None,
     )
-    assert agent.send_json_artifact.await_args.args == (context, queue)
+    assert agent.send_json_artifact.await_args.args == (context, request.event_queue)
     assert agent.send_json_artifact.await_args.kwargs["payload"] == {"k": 1}
     agent.resolve_artifact_reference.assert_called_once_with("conv-1", "a-9")
     assert agent.get_artifact_file_path.await_args.kwargs["context"] is context
@@ -216,6 +229,7 @@ def test_wrappers_fill_in_context_queue_and_conversation():
 
 
 def test_identity_and_execution_record_properties():
+    """Covers REQ-009-42: identity, user ID and execution record are request properties."""
     agent = PrometheusAgent(agent_name="Plain")
     request: PrometheusRequest[Any] = PrometheusRequest(
         agent, {}, _context(), AsyncMock(spec=EventQueue)
@@ -260,6 +274,7 @@ def _call_wrapper(request: PrometheusRequest[Any], name: str) -> tuple:
 
 @pytest.mark.parametrize("name", sorted(_wrapped_helpers()))
 def test_every_wrapper_forwards_all_arguments(name):
+    """Covers REQ-009-40: each wrapper forwards every argument and the return value."""
     agent = PrometheusAgent(agent_name="Plain")
     returned = object()
     helper = getattr(PrometheusAgent, name)
@@ -279,7 +294,7 @@ def test_every_wrapper_forwards_all_arguments(name):
         args = (agent, *args)
     received = inspect.signature(helper).bind(*args, **mock.call_args.kwargs).arguments
     received.pop("self", None)
-    filled = {"context": context, "event_queue": queue, "conversation_id": "conv-1"}
+    filled = {"context": context, "event_queue": request.event_queue, "conversation_id": "conv-1"}
     for param in _BOUND & received.keys():
         assert received.pop(param) == filled[param], param
     assert received == expected
@@ -287,6 +302,7 @@ def test_every_wrapper_forwards_all_arguments(name):
 
 @pytest.mark.parametrize("name", sorted(_wrapped_helpers()))
 def test_every_wrapper_refuses_a_closed_request(name):
+    """Covers REQ-009-41: each wrapper raises RequestClosedError on a closed request."""
     agent = MagicMock(spec=PrometheusAgent)
     request: PrometheusRequest[Any] = PrometheusRequest(
         agent, {}, _context(), AsyncMock(spec=EventQueue)
@@ -296,3 +312,51 @@ def test_every_wrapper_refuses_a_closed_request(name):
     with pytest.raises(RequestClosedError):
         _call_wrapper(request, name)
     assert not agent.method_calls
+
+
+def test_event_queue_forwards_until_closed():
+    """Covers REQ-009-41: the request's event queue forwards events only while open."""
+    queue = AsyncMock(spec=EventQueue)
+    request: PrometheusRequest[Any] = PrometheusRequest(
+        PrometheusAgent(agent_name="Plain"), {}, _context(), queue
+    )
+    event = object()
+
+    asyncio.run(request.event_queue.enqueue_event(event))
+    queue.enqueue_event.assert_awaited_once_with(event)
+
+    request.close()
+    with pytest.raises(RequestClosedError):
+        asyncio.run(request.event_queue.enqueue_event(object()))
+    queue.enqueue_event.assert_awaited_once()
+
+
+def test_in_flight_helper_cannot_write_after_execute_returns():
+    """Covers BEH-009-20: a helper already running when ``execute()`` returns writes nothing."""
+    release = asyncio.Event()
+    leftover: list = []
+
+    class LeakyAgent(PrometheusRequestAgent):
+        request_class = PrometheusRequest
+
+        async def send_status_update(self, context, event_queue, *args, **kwargs):
+            await release.wait()  # e.g. an upload still in progress
+            await super().send_status_update(context, event_queue, *args, **kwargs)
+
+    class LeakyRequest(PrometheusRequest[Any]):
+        async def execute(self) -> Dict[str, Any]:
+            leftover.append(asyncio.create_task(self.send_status_update(message="late")))
+            await asyncio.sleep(0)  # the helper passes its entry check
+            return {}
+
+    LeakyAgent.request_class = LeakyRequest
+    queue = AsyncMock(spec=EventQueue)
+
+    async def run() -> None:
+        await LeakyAgent(agent_name="Leaky")._execute({}, _context(), queue)
+        release.set()
+        with pytest.raises(RequestClosedError):
+            await leftover[0]
+
+    asyncio.run(run())
+    queue.enqueue_event.assert_not_awaited()

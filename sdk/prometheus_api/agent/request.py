@@ -55,7 +55,28 @@ AgentT = TypeVar("AgentT", bound=PrometheusAgent)
 
 
 class RequestClosedError(RuntimeError):
-    """A request helper was called after the request's ``execute()`` returned."""
+    """A request helper was called after the request's ``execute()`` returned or raised."""
+
+
+class _RequestEventQueue(EventQueue):
+    """The request's event queue: refuses every event once the request is closed.
+
+    Helpers check the request only when they are entered, so a helper that is
+    still in flight when ``execute()`` finishes (a ``run_worker`` poll loop, a
+    ``send_deeplynx_artifact`` upload) would otherwise still write into the
+    finished stream. Routing every event through this queue closes that gap.
+    """
+
+    def __init__(self, request: "PrometheusRequest[Any]", event_queue: EventQueue) -> None:
+        self._request = request
+        self._event_queue = event_queue
+
+    async def enqueue_event(self, event: Any) -> None:
+        self._request._check_open()
+        await self._event_queue.enqueue_event(event)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._event_queue, name)
 
 
 class PrometheusRequest(Generic[AgentT]):
@@ -66,7 +87,8 @@ class PrometheusRequest(Generic[AgentT]):
             caches) belong there, never on the request.
         params: Parameters extracted from the A2A message.
         context: The A2A request context of this request.
-        event_queue: The event queue of this request.
+        event_queue: The event queue of this request. It refuses events with
+            :class:`RequestClosedError` once the request is closed.
         task_id: The A2A task ID (stable across an INPUT_REQUIRED resume).
         conversation_id: The A2A context ID (the conversation).
 
@@ -91,7 +113,7 @@ class PrometheusRequest(Generic[AgentT]):
         self.agent = agent
         self.params = params
         self.context = context
-        self.event_queue = event_queue
+        self.event_queue: EventQueue = _RequestEventQueue(self, event_queue)
         self.task_id = context_task_id(context)
         self.conversation_id = event_context_id(context)
         self._closed = False
@@ -105,14 +127,14 @@ class PrometheusRequest(Generic[AgentT]):
         raise NotImplementedError("Subclasses must implement execute()")
 
     def close(self) -> None:
-        """Mark the request finished; every helper call afterwards raises."""
+        """Mark the request finished; every helper call and event afterwards raises."""
         self._closed = True
 
     def _check_open(self) -> None:
         if self._closed:
             raise RequestClosedError(
                 f"{type(self).__name__} for task {self.task_id!r} is closed; "
-                "its execute() has already returned"
+                "its execute() has already finished"
             )
 
     # -- request-scoped values ------------------------------------------------
