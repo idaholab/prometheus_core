@@ -38,7 +38,7 @@ conversation-scoped content route reads the artifact from there.
 
 It skips one step of the SDK's request lifecycle: the execution record every agent
 writes to DeepLynx before it runs. The e2e stack has no DeepLynx, and the stub
-stores nothing, so there's nothing to record. PPLT-389 will decide how test stacks
+stores only its sample artifacts' catalog entries, so there's nothing to record. PPLT-389 will decide how test stacks
 should do this; until then the stub replaces create_executor. Everything else (A2A
 parsing, bearer auth, the identity token, streaming, finalization) is the SDK's own.
 """

@@ -19,6 +19,7 @@
  */
 
 import type {
+  ArtifactMeta,
   AuthProvider,
   ChatMessageRequest,
   ChatMessageResponse,
@@ -197,7 +198,7 @@ export const api = {
    * target. The backend's `content_url` when it sent one (conversation-scoped, so it
    * keeps working when another tab rebinds the shared session), else the older
    * session-scoped route. */
-  artifactContentUrl(artifact: { artifact_id: string; content_url?: string }): string {
+  artifactContentUrl(artifact: Pick<ArtifactMeta, "artifact_id" | "content_url">): string {
     return (
       artifact.content_url || `${API_BASE}/artifacts/${encodeURIComponent(artifact.artifact_id)}/content`
     );

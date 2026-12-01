@@ -369,7 +369,9 @@ async def test_content_streams_file_uri(monkeypatch, session_store, tmp_path):
     assert resp.content == b"%PDF-1.4 fake"
 
 
-async def test_content_502_when_resolve_fails(monkeypatch, session_store):
+async def test_content_502_when_resolve_fails(monkeypatch, session_store, caplog):
+    import logging
+
     async def _fail(uri, *, cache_dir, artifact=None, artifact_id=None):
         return None
 
@@ -379,10 +381,14 @@ async def test_content_502_when_resolve_fails(monkeypatch, session_store):
         session_store,
         artifacts=[{"artifact_id": "a1", "name": "x", "uri": "https://store/a1?sig=SENTINEL-token"}],
     )
-    resp = client.get("/api/artifacts/a1/content")
+    with caplog.at_level(logging.WARNING, logger="app.routers.artifacts"):
+        resp = client.get("/api/artifacts/a1/content")
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Could not fetch the artifact's content."
     assert "SENTINEL" not in resp.text
+    # The log names the artifact and the URI's scheme, never the URI itself.
+    assert "SENTINEL" not in caplog.text
+    assert "artifact a1: could not resolve its https URI" in caplog.text
 
 
 async def test_content_404_when_in_catalog_but_no_content(monkeypatch, session_store):
@@ -552,7 +558,9 @@ def test_shaped_artifacts_name_their_conversation_content_route():
     assert meta.content_url == "/api/conversations/c%201/artifacts/a%20b/content"
 
 
-async def test_conversation_content_404s_when_valkey_is_down(monkeypatch, session_store):
+async def test_conversation_content_404s_when_valkey_is_down(monkeypatch, session_store, caplog):
+    import logging
+
     from app.routers import artifacts as artifacts_router
 
     down = _CatalogClient(owned={("alice", "c1")}, catalogs={"c1": {"a1": _PLOT}})
@@ -560,7 +568,10 @@ async def test_conversation_content_404s_when_valkey_is_down(monkeypatch, sessio
     monkeypatch.setattr(artifacts_router, "ConversationStateClient", lambda _url: down)
     client = await _authed_client(monkeypatch, session_store)
 
-    assert client.get("/api/conversations/c1/artifacts/a1/content").status_code == 404
+    with caplog.at_level(logging.WARNING, logger="app.routers.artifacts"):
+        assert client.get("/api/conversations/c1/artifacts/a1/content").status_code == 404
+    # The 404 can't say why, so the log does.
+    assert "artifact a1 of c1: Valkey unavailable" in caplog.text
 
 
 @pytest.mark.parametrize("owned", [{("alice", "c1")}, set()], ids=["owner", "bound-session"])

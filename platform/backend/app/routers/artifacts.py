@@ -25,7 +25,7 @@ stays until no client builds its URL.
 
 Both are auth-required, resolve the artifact's URI to local bytes via
 ``uri_resolver.resolve_to_local_path`` (``file://`` / ``http(s)://`` / ``deeplynx://``),
-and streams the file with the correct ``Content-Type`` and an ``inline`` disposition.
+and stream the file with the correct ``Content-Type`` and an ``inline`` disposition.
 For inline-only artifacts (``json_body`` / text, no URI) it serializes the content
 via :func:`app.services.artifacts.artifact_download_payload`.
 
@@ -99,10 +99,12 @@ def _lookup(conversation_id: str, artifact_id: str, user_id: str, bound: bool) -
     """
     client = _client()
     if not client.available:
+        # Logged because the 404 can't say that Valkey, not the id, failed.
+        logger.warning("artifact %s of %s: Valkey unavailable", artifact_id, conversation_id)
         return None
     # ``bound`` skips the ownership check. That is sound only because a session's
     # conversation id is server-minted or set by an ownership-checked resume; see
-    # ``SessionStore.reset``, which every binding goes through.
+    # ``SessionStore.reset`` and ``SessionStore.ensure_conversation``, the only binders.
     if not bound and not client.owns(user_id, conversation_id):
         return None
     # A soft-deleted conversation answers 404 everywhere else (``_owned_meta``), and
@@ -227,8 +229,9 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         )
         if local_path is None or not local_path.exists():
             shutil.rmtree(cache_dir, ignore_errors=True)
-            # The URI can carry a token (a presigned URL), so it goes to the log only.
-            logger.warning("artifact %s: could not resolve %r", artifact_id, uri)
+            # The URI can carry a token (a presigned URL), so neither the response nor the
+            # log shows it; the scheme tells a deeplynx:// failure from an http(s):// one.
+            logger.warning("artifact %s: could not resolve its %s URI", artifact_id, uri.split(":", 1)[0])
             raise HTTPException(
                 status_code=http_status.HTTP_502_BAD_GATEWAY,
                 detail="Could not fetch the artifact's content.",
