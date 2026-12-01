@@ -199,6 +199,19 @@ class Settings(BaseSettings):
         "mesh-timeout-seconds",
     )
 
+    # Mid-execution approval (app/services/interactions.py): the longest an agent may
+    # wait for an answer, and how many unanswered requests one user may have at once.
+    interaction_max_timeout_seconds: int = _positive_int(
+        (os.environ.get("PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS") or "").strip()
+        or data.get("interaction-max-timeout-seconds", 3600),
+        "interaction-max-timeout-seconds",
+    )
+    interaction_max_pending_per_user: int = _positive_int(
+        (os.environ.get("PROMETHEUS_INTERACTION_MAX_PENDING_PER_USER") or "").strip()
+        or data.get("interaction-max-pending-per-user", 20),
+        "interaction-max-pending-per-user",
+    )
+
     # Behavior
     debug: bool = data.get("debug", False)
     auto_approve_steps: bool = data.get("auto-approve-steps", False)
