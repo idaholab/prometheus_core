@@ -470,6 +470,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   };
 
   const handleSend = (content = input.trim()) => {
+    // One turn at a time (the store refuses too); keep the draft until this one ends.
+    if (awaiting) return;
     if (!content && !readyDescriptors.length) return;
     if (uploadingCount > 0) return;
     followLatestRef.current = true;
@@ -573,7 +575,14 @@ export function Chat({ scrollContainerRef }: ChatProps) {
               {item.followUpSuggestions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {item.followUpSuggestions.map((s) => (
-                    <Button key={s} outline size="xs" label={s} onClick={() => handleSend(s)} />
+                    <Button
+                      key={s}
+                      outline
+                      size="xs"
+                      label={s}
+                      disabled={awaiting}
+                      onClick={() => handleSend(s)}
+                    />
                   ))}
                 </div>
               )}

@@ -114,8 +114,9 @@ UUID per send. The response, the turn's `status` events, its `turn_done` event a
 reply and a `turn_done` event on `/api/events`. The client settles the turn on whichever
 arrives first and ignores the other, so a proxy that drops a long-held POST doesn't
 leave the page waiting. If the event stream was down too, the client reads
-`GET /api/chat/turns/{turn_id}` once when the stream reconnects (or when the POST fails at
-the network level). Nothing polls.
+`GET /api/chat/turns/{turn_id}` once when the stream reconnects, or when the POST fails at
+the network level, with a gateway `502`/`503`/`504`, or with `409` for a turn id already
+sent. Nothing polls.
 
 A follow-up submission reuses the same endpoint with `followup_answers` populated
 (keys are `FormField.id`s):
@@ -311,7 +312,7 @@ For `reference` artifacts, `ArtifactMeta.citation` carries `{source, section, pa
 
 ---
 
-## `GET /api/chat/turns/{turn_id}`
+## `GET /api/chat/turns/{turn_id}` → `TurnStateResponse`
 
 A turn's state, scoped to the caller's session: `404` for a turn this session never
 started, one that expired (a finished turn's result is kept for an hour), one whose
@@ -324,9 +325,14 @@ its worker renews every 20 s, so a turn whose worker died reads `404` within a m
 ```
 
 Read it once when the client lost track of a turn (see **Delivery** above). If it says
-`running`, read it once more after the lease (60 s): a live turn still answers `running`
-and its `turn_done` is still coming; a turn whose worker died now answers `404`. Don't poll
-it: `turn_done` is the normal path.
+`running`, or the read itself fails, read it again after the lease (60 s): a live turn
+still answers `running` and its `turn_done` is still coming; a turn whose worker died now
+answers `404`. The web client does this at most twice per turn. Don't poll it: `turn_done`
+is the normal path.
+
+While the turn's POST is still in flight, `404` can also mean "not started yet": the POST
+validates the request before the turn starts. A client that reads `404` then waits for the
+POST reply rather than ending the turn.
 
 ---
 
