@@ -114,8 +114,9 @@ UUID per send. The response, the turn's `status` events, its `turn_done` event a
 reply and a `turn_done` event on `/api/events`. The client settles the turn on whichever
 arrives first and ignores the other, so a proxy that drops a long-held POST doesn't
 leave the page waiting. If the event stream was down too, the client reads
-`GET /api/chat/turns/{turn_id}` once when the stream reconnects (or when the POST fails at
-the network level). Nothing polls.
+`GET /api/chat/turns/{turn_id}` once when the stream reconnects, or when the POST fails at
+the network level, with a gateway `502`/`503`/`504`, or with `409` for a turn id already
+sent. Nothing polls.
 
 A follow-up submission reuses the same endpoint with `followup_answers` populated
 (keys are `FormField.id`s):
@@ -311,7 +312,7 @@ For `reference` artifacts, `ArtifactMeta.citation` carries `{source, section, pa
 
 ---
 
-## `GET /api/chat/turns/{turn_id}`
+## `GET /api/chat/turns/{turn_id}` → `TurnStateResponse`
 
 A turn's state, scoped to the caller's session: `404` for a turn this session never
 started, one that expired (a finished turn's result is kept for an hour), one whose

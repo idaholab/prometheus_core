@@ -383,7 +383,7 @@ function onTaskDone(e: TaskDoneEvent): void {
  * Shared by `loadConversation()` (sidebar click) and `bootstrap()` (recovering
  * the open conversation after a reload) so the two cannot drift apart. */
 async function applyResume(conversationId: string, seq: number): Promise<void> {
-  // Same staleness discipline as `post()`: a resume superseded by a newer rebind
+  // Same staleness discipline as `settle()`: a resume superseded by a newer rebind
   // (another resume, or a New chat) must not apply its transcript, and must not
   // clear the newer one's spinner. The server applies the same ordering to the
   // session binding itself via `bind_seq`.
