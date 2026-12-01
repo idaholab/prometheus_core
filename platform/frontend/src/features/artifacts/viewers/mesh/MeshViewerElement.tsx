@@ -25,10 +25,6 @@
  *     ConvertRequest but never read — everything is surface geometry.
  *   - Per-block visibility toggling isn't possible; the VTP output has no
  *     per-cell block ID, and block selection only happens at conversion time.
- *
- * TODO: useTheme() below does its own dark-mode MutationObserver instead of
- * using the app's real theme source — same TODO as the IFC viewer had before
- * it was ported; swap once confirmed (Recoil atom / DaisyUI data-theme).
  */
 
 import { useEffect, useRef, useState, useCallback } from "react";
@@ -38,6 +34,7 @@ import MeshViewer, { MeshViewerHandles } from "./MeshViewer";
 import MeshViewerControls, { VariableOption } from "./MeshViewerControls";
 import type { ColorPreset, PickResult } from "./MeshViewerEngine";
 import type { ViewerProps } from "@/features/artifacts/elements";
+import { useTheme } from "@/lib/useTheme";
 
 type MeshProps = {
   datasetId?: string;
@@ -60,30 +57,6 @@ type MeshProps = {
   initialColorPreset?: ColorPreset;
 };
 
-function useTheme() {
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof document === "undefined") return true;
-    const html = document.documentElement;
-    if (html.classList.contains("dark")) return true;
-    if (html.getAttribute("data-theme") === "dark") return true;
-    return !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  });
-
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      const html = document.documentElement;
-      setIsDark(html.classList.contains("dark") || html.getAttribute("data-theme") === "dark");
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "data-theme"],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  return isDark;
-}
-
 export function MeshViewerElement({ element }: ViewerProps) {
   const props = (element as { props?: MeshProps }).props ?? {};
   const datasetId = props.datasetId ?? "mesh";
@@ -95,7 +68,8 @@ export function MeshViewerElement({ element }: ViewerProps) {
   const showControls = props.showControls ?? true;
   const allowPicking = props.allowPicking ?? true;
 
-  const isDark = useTheme();
+  const [theme] = useTheme();
+  const isDark = theme === "dark";
   const meshRef = useRef<MeshViewerHandles>(null);
   const viewerContainerRef = useRef<HTMLDivElement>(null);
 

@@ -16,6 +16,7 @@ import ReactDOM from "react-dom/client";
 import { installSampleFetch } from "./sampleFetch";
 import type { ViewerCase } from "./viewerCase";
 import { ViewerPlayground } from "./ViewerPlayground";
+import { startThemeSync } from "@/lib/useTheme";
 import "@/index.css";
 
 // One module per cases/*.case.ts, shown in file-name order.
@@ -24,6 +25,7 @@ const cases = Object.keys(modules)
   .sort()
   .map((file) => modules[file].default);
 
+startThemeSync();
 installSampleFetch(Object.assign({}, ...cases.map((c) => c.files)));
 
 ReactDOM.createRoot(document.getElementById("root")!).render(<ViewerPlayground cases={cases} />);

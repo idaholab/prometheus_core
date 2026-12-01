@@ -82,7 +82,7 @@ vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
 
-// jsdom has no matchMedia; the header's theme toggle reads it.
+// jsdom has no matchMedia; the header's theme picker reads it.
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 
 const { setCurrentUser } = await import("@/features/auth");
