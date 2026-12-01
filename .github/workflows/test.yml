@@ -258,7 +258,13 @@ jobs:
           kubectl --context k3d-prometheus run smoke --restart=Never \
             --image=k3d-prometheus-registry.localhost:5001/smoke:ci -- true
           kubectl --context k3d-prometheus wait --for=jsonpath='{.status.phase}'=Succeeded \
-            pod/smoke --timeout=120s
+            pod/smoke --timeout=120s || {
+            # Dump the pod's state at the moment it timed out, before anything else can change it
+            date -u
+            kubectl --context k3d-prometheus describe pod smoke || true
+            kubectl --context k3d-prometheus get events -A --sort-by=.lastTimestamp || true
+            exit 1
+          }
       - name: Check the ingress port
         # Traefik answers 404 until something is deployed; any response means 8080 reaches it
         run: |
@@ -295,26 +301,29 @@ jobs:
           kubectl --context k3d-prometheus describe pod smoke || true
       - name: Collect diagnostics
         if: ${{ failure() }}
-        # Cluster, node and host state for a failed run. This job's log is sometimes lost when it
-        # fails at "Check the registry", so the same output is uploaded below. Time-boxed to stay
-        # inside the job's 5 minute limit
-        timeout-minutes: 1
+        # Cluster, node and host state for a failed run. Each command is printed as it finishes,
+        # and the same output is uploaded below, because this job's log is sometimes lost when
+        # it fails at "Check the registry". Time-boxed to stay inside the job's 5 minute limit
+        timeout-minutes: 2
         run: |
           out="$RUNNER_TEMP/diag"
           mkdir -p "$out"
           node=k3d-prometheus-server-0
           registry=k3d-prometheus-registry.localhost
           kc=(kubectl --context k3d-prometheus)
-          # Appends a command and its output to the section's file. Each command is limited to 10
-          # seconds and none can fail the step, so a hung or failing one doesn't hide the rest
+          # Runs a command with a 10 second limit, then appends it and its output to the section's
+          # file (for the artifact) and prints it to the log right away, so a step that is cut
+          # short still leaves what it got through. None can fail the step
           run() {
             local section="$1"
             shift
+            echo "::group::$section: $*"
             {
-              echo "\$ $*"
+              echo "\$ $(date -u +%T) $*"
               timeout 10 "$@" 2>&1 || echo "(exit $?)"
               echo
-            } >> "$out/$section.txt"
+            } | tee -a "$out/$section.txt"
+            echo "::endgroup::"
           }
 
           # Why the smoke pod isn't running: its events, and what the node's containerd can pull
@@ -322,6 +331,11 @@ jobs:
           run cluster "${kc[@]}" describe pod smoke
           run cluster "${kc[@]}" get events -A --sort-by=.lastTimestamp
           run cluster "${kc[@]}" describe nodes
+          # Whether the cluster's own services were healthy: DNS, ingress and the storage provisioner
+          for app in kube-dns traefik local-path-provisioner; do
+            run cluster "${kc[@]}" logs -n kube-system -l "k8s-app=$app" --all-containers --tail=100
+          done
+          run cluster "${kc[@]}" logs -n kube-system -l app.kubernetes.io/name=traefik --tail=100
           run node docker exec "$node" crictl pull "$registry:5001/smoke:ci"
           run node docker exec "$node" crictl images
           run node docker exec "$node" crictl pods
@@ -331,8 +345,8 @@ jobs:
           # host; try both from the node to see which one it can reach
           run node docker exec "$node" wget -qO- -T 5 "http://$registry:5000/v2/_catalog"
           run node docker exec "$node" wget -qO- -T 5 "http://$registry:5001/v2/_catalog"
-          run node-log docker logs --timestamps "$node"
-          run registry-log docker logs --timestamps "$registry"
+          run node-log docker logs --timestamps --tail 500 "$node"
+          run registry-log docker logs --timestamps --tail 200 "$registry"
 
           run docker docker ps --all --format 'table {{.Names}}\t{{.Status}}\t{{.Image}}\t{{.Ports}}'
           run docker docker stats --no-stream
@@ -357,12 +371,6 @@ jobs:
           run host sudo -n dmesg -T --level=err,warn,crit,alert,emerg
           run host sudo -n journalctl --no-pager -n 150 -u docker -u containerd
 
-          # The files hold everything; the log gets the end of each
-          for f in "$out"/*.txt; do
-            echo "::group::$(basename "$f")"
-            tail -n 300 "$f"
-            echo "::endgroup::"
-          done
       - name: Upload diagnostics
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
