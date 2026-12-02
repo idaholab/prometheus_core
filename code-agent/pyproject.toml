@@ -1,7 +1,7 @@
 [project]
 name = "code-agent-agent"
 version = "0.1.0"
-description = "A specialized agent for code"
+description = "Writes and changes code with Claude Code via the Claude Agent SDK"
 requires-python = ">=3.12"
 dependencies = [
     # List only packages YOUR agent code imports directly.
@@ -10,10 +10,10 @@ dependencies = [
     # base Docker image — do NOT list them here, or you'll install a second,
     # possibly conflicting copy.
     #
-    # Examples:
-    #   "anthropic>=0.18.0",   # if you call Claude directly
-    #   "httpx>=0.26.0",       # if you call external HTTP APIs
-    #   "numpy>=1.26.0",       # if you use NumPy
+    # Pinned exactly: the wheel bundles the Claude Code CLI the agent drives.
+    # The Dockerfile installs only this package (--no-deps); its dependencies
+    # (anyio, jsonschema, mcp, sniffio) come from the base image.
+    "claude-agent-sdk==0.2.189",
 ]
 
 [dependency-groups]

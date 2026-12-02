@@ -1,0 +1,11 @@
+# Untracked build and cache output that never belongs in the returned patch.
+# Applied by workspace.collect_change in addition to the repo's .gitignore.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.venv/
+node_modules/
+.DS_Store

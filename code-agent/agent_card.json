@@ -1,16 +1,17 @@
 {
   "name": "Code Agent",
-  "description": "A specialized agent for code",
+  "description": "Writes and changes code with Claude Code (Claude Agent SDK) in an isolated workspace.",
   "version": "1.0.0",
   "capabilities": {
-    "streaming": false,
+    "streaming": true,
     "pushNotifications": false
   },
   "skills": [
     {
       "id": "write_code",
       "name": "Write Code",
-      "description": "Implements a coding goal in a repository: adds features, fixes bugs, refactors, or writes tests. Works in an isolated workspace, iterates until the acceptance criteria are met (e.g. tests pass) or the budget is exhausted, and returns a summary of what changed, a diff or branch reference, test results, and cost. Long-running: returns a task that moves through working -> completed / failed / input-required. Best given a clear outcome rather than step-by-step instructions. Not suited to: deployments, infrastructure changes, or tasks requiring access to production systems.",
+      "description": "Implements a coding goal with Claude Code: adds features, fixes bugs, refactors, or writes tests. Works autonomously in an isolated workspace (empty, or a clone of a public https git repo), runs commands such as tests to check the acceptance criteria, and returns a summary, the list of changed files, a diff preview, the full patch as an artifact, and cost. Long-running. Best given a clear outcome rather than step-by-step instructions.",
+      "usage_notes": "Use for writing or changing code. Not for deployments, infrastructure changes, private repositories, or anything needing production access.",
       "tags": [
         "code",
         "software-engineering",
@@ -24,73 +25,79 @@
         "Refactor the billing module to remove the circular import with orders."
       ],
       "requires_approval": false,
-      "expected_duration_seconds": 30,
-      "type": "object",
-      "required": [
-        "goal"
-      ],
-      "properties": {
-        "goal": {
-          "type": "string",
-          "description": "What should be achieved, stated as an outcome."
-        },
-        "repo": {
-          "type": "object",
-          "description": "Where to work. If omitted, the agent uses an empty scratch workspace.",
-          "properties": {
-            "url": {
+      "expected_duration_seconds": 600,
+      "output_format": "JSON with keys: status, summary, files_changed, diffstat, diff_preview, diff_truncated, patch_artifact {artifact_id, uri}, base_commit, repo, stop_reason, session_id, num_turns, cost_usd, duration_ms, usage, model; error on failure",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "What should be achieved, stated as an outcome."
+          },
+          "repo": {
+            "type": "object",
+            "description": "Public https git repository to start from. If omitted, the agent uses an empty scratch workspace.",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "https:// clone URL."
+              },
+              "ref": {
+                "type": "string",
+                "description": "Branch, tag, or commit to start from."
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "items": {
               "type": "string"
             },
-            "ref": {
-              "type": "string",
-              "description": "Branch, tag, or commit to start from."
-            }
+            "description": "Checks that define done, e.g. 'pytest passes', 'no new lint errors'."
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Things to avoid, e.g. 'don't modify public API', 'no new dependencies'."
+          },
+          "output": {
+            "type": "string",
+            "enum": [
+              "diff"
+            ],
+            "default": "diff",
+            "description": "How the change is returned. Only 'diff' (a patch artifact) is supported so far."
+          },
+          "budget": {
+            "type": "object",
+            "properties": {
+              "max_turns": {
+                "type": "integer",
+                "default": 30,
+                "description": "Maximum model turns."
+              },
+              "max_cost_usd": {
+                "type": "number",
+                "default": 5,
+                "description": "Maximum model spend in USD."
+              },
+              "timeout_seconds": {
+                "type": "integer",
+                "default": 1800,
+                "description": "Wall-clock limit."
+              }
+            },
+            "description": "Limits for this run. The run stops when any is reached."
           }
         },
-        "acceptance_criteria": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Checks that define done, e.g. 'pytest passes', 'no new lint errors'."
-        },
-        "constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Things to avoid, e.g. 'don't modify public API', 'no new dependencies'."
-        },
-        "output": {
-          "type": "string",
-          "enum": [
-            "diff",
-            "branch",
-            "pull_request"
-          ],
-          "default": "diff"
-        },
-        "budget": {
-          "type": "object",
-          "properties": {
-            "max_turns": {
-              "type": "integer",
-              "default": 30
-            },
-            "max_cost_usd": {
-              "type": "number",
-              "default": 5
-            },
-            "timeout_seconds": {
-              "type": "integer",
-              "default": 1800
-            }
-          }
-        },
-        "session_id": {
-          "type": "string",
-          "description": "Resume a previous run for follow-up work. A2A's contextId can map to this."
-        }
+        "required": [
+          "goal"
+        ]
       }
     }
   ]

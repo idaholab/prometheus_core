@@ -78,7 +78,10 @@ services:
       USER_WORKER_MAX: ${USER_WORKER_MAX:-}
       USER_WORKER_IDLE_TTL: ${USER_WORKER_IDLE_TTL:-}
 
-      # Add your own agent-specific variables here (and in .env):
+      # Code agent (see .env.example). CODE_AGENT_RUN_AS and
+      # CODE_AGENT_WORKSPACE_ROOT are fixed by the Dockerfile.
+      CODE_AGENT_MODEL_ALIAS: ${CODE_AGENT_MODEL_ALIAS:-}
+      CODE_AGENT_KEEP_WORKSPACES: ${CODE_AGENT_KEEP_WORKSPACES:-}
       PYTHONDONTWRITEBYTECODE: 1
     # /healthz is served by the PrometheusAgent base class once uvicorn is up.
     # It does not cover registration, which retries in the background.
