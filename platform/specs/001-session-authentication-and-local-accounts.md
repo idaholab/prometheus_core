@@ -1,8 +1,8 @@
 # 001 - Session authentication and local accounts
 
 status: implemented
-sources: backend/app/security.py, backend/app/passwords.py, backend/app/sessions.py, backend/app/routers/setup.py, backend/app/routers/auth.py, backend/app/routers/admin_users.py, backend/app/db/models.py, backend/app/main.py (lifespan jwt_secret check), backend/tests/test_setup.py, backend/tests/test_auth.py, backend/tests/test_admin_users.py
-depends-on: none
+sources: backend/app/security.py, backend/app/passwords.py, backend/app/config.py (jwt_secret, cookie_secure, token_ttl_seconds), backend/app/routers/setup.py, backend/app/routers/auth.py, backend/app/routers/admin_users.py, backend/app/db/models.py, backend/app/main.py (lifespan jwt_secret check), backend/tests/test_setup.py, backend/tests/test_auth.py, backend/tests/test_admin_users.py, backend/tests/test_passwords.py, backend/tests/test_config.py, backend/tests/test_multi_worker.py
+depends-on: 005
 
 ## Purpose
 
@@ -16,16 +16,17 @@ per turn for agents (spec 003).
 ## Requirements
 
 - PLT-REQ-001-01: The session cookie MUST be a JWT signed with HS256 using
-  `settings.jwt_secret` (`BACKEND_JWT_SECRET`, falling back to
-  `CHAINLIT_AUTH_SECRET`), carrying `sub` (username), `role`, `provider`,
-  `sid`, `iat`, and `exp`.
-- PLT-REQ-001-02: The app MUST refuse to start (raise at lifespan startup) if
-  neither `BACKEND_JWT_SECRET` nor `CHAINLIT_AUTH_SECRET` is set.
+  `settings.jwt_secret` (`BACKEND_JWT_SECRET`, else `jwt-secret` in
+  `config.yml`; `CHAINLIT_AUTH_SECRET` is no longer read), carrying `sub`
+  (username), `role`, `provider`, `sid`, `iat`, and `exp`.
+- PLT-REQ-001-02: The app MUST refuse to start (raise at lifespan startup) when
+  `jwt_secret` is empty or still the `.env.example` placeholder (starts with
+  `change-me`).
 - PLT-REQ-001-03: `issue_token()` MUST raise `RuntimeError` rather than sign a
   token with an empty key.
 - PLT-REQ-001-04: `set_session_cookie()` MUST set the cookie httpOnly,
-  `SameSite=Lax`, `secure` mirroring `not settings.debug`, and `max_age`
-  equal to `settings.token_ttl_seconds`.
+  `SameSite=Lax`, `path=/`, `max_age` equal to `settings.token_ttl_seconds`,
+  and `secure` from `settings.cookie_secure`.
 - PLT-REQ-001-05: `GET /api/setup/status` MUST report `needs_setup=true` iff the
   `users` table has zero rows.
 - PLT-REQ-001-06: `POST /api/setup/bootstrap` MUST succeed only while `users` is
@@ -36,15 +37,19 @@ per turn for agents (spec 003).
   transaction-scoped advisory lock (`pg_advisory_xact_lock`) before its
   empty-table check, so two concurrent first requests cannot both create an
   admin account.
-- PLT-REQ-001-08: `POST /api/auth/login` MUST accept both `application/json` and
-  form-encoded `{username, password}` bodies and MUST 422 when either field
-  is missing or blank.
+- PLT-REQ-001-08: `POST /api/auth/login` MUST accept `{username, password}` as
+  `application/json`, `application/x-www-form-urlencoded` or
+  `multipart/form-data`, MUST 422 `username and password required` when
+  either is missing, blank or not a string, and MUST 401 `Invalid
+  credentials` on a failed check.
 - PLT-REQ-001-09: Local password authentication MUST verify against a bcrypt
   hash (`app.passwords.verify_password`) and MUST fail for a matched but
   `is_active=False` row.
-- PLT-REQ-001-10: `POST /api/auth/logout` MUST clear the session cookie and MUST
-  revoke the session's `sid` (`revoke_session`) so a retained cookie is
-  rejected before its natural `exp`.
+- PLT-REQ-001-10: `POST /api/auth/logout` MUST clear the session cookie, drop the
+  session's state (spec 005), and revoke its `sid` by writing
+  `revoked:sid:{sid}` to Valkey with a TTL of the token's remaining lifetime,
+  so a retained cookie is rejected on every worker before its `exp`; a Valkey
+  failure MUST still clear the cookie and answer 200.
 - PLT-REQ-001-11: `GET /api/auth/me` MUST 401 when no session cookie is present,
   the cookie fails verification, or its `sid` has been revoked.
 - PLT-REQ-001-12: Every `/api/admin/*` route MUST 403 unless the caller's
@@ -53,14 +58,21 @@ per turn for agents (spec 003).
   delete that would leave zero active (`role="admin"`, `is_active=True`)
   accounts.
 - PLT-REQ-001-14: `POST /api/admin/users` MUST create only local
-  (`provider="credentials"`) accounts, MUST reject (422) a missing
-  username/password, and MUST reject (409) a duplicate username.
+  (`provider="credentials"`) accounts and answer 201, MUST reject (422) a
+  missing username/password or a role other than `admin`/`user`, and MUST
+  reject (409) a duplicate username.
 - PLT-REQ-001-15: `PATCH /api/admin/users/{id}` MUST apply only the fields
   present in the request body (partial update) and MUST 422 on an invalid
   `role`.
 - PLT-REQ-001-16: A role or `is_active` change made through the admin API MUST
   NOT retroactively invalidate an already-issued session JWT — it takes
   effect on that account's next login.
+- PLT-REQ-001-17: `settings.cookie_secure` MUST be a non-blank
+  `BACKEND_COOKIE_SECURE` (or `cookie-secure`; `1/true/yes/on` is true) when
+  set, else true for an `https://` `BACKEND_PUBLIC_URL` and false for an
+  `http://` one, else `not debug`.
+- PLT-REQ-001-18: The revocation check MUST fail open: a Valkey error counts as
+  not revoked, so a Valkey outage does not 401 every logged-in user.
 
 ## Behavior
 
@@ -82,16 +94,16 @@ per turn for agents (spec 003).
 - `app.security.issue_token(user: User, sid: str | None = None) -> str`
 - `app.security.verify_token(token: str) -> TokenClaims`
 - `app.security.set_session_cookie(response, token) -> None`
-- `app.security.current_claims`, `app.security.current_user`, `app.security.require_admin` (FastAPI dependencies)
-- `app.security.revoke_session(sid, exp) -> None`, `app.security.is_revoked(sid) -> bool`
-- `app.security.PasswordIdentityProvider`
-- Env: `BACKEND_JWT_SECRET`, `CHAINLIT_AUTH_SECRET`, `BACKEND_COOKIE_NAME`, `BACKEND_TOKEN_TTL_SECONDS`
+- `app.security.current_claims` (async), `app.security.current_user`, `app.security.require_admin` (FastAPI dependencies)
+- `async app.security.revoke_session(redis, sid, exp) -> None`, `async app.security.is_revoked(redis, sid) -> bool`
+- `app.security.PasswordIdentityProvider`, `app.passwords.hash_password`, `app.passwords.verify_password`
+- Valkey: `revoked:sid:{sid}` (STRING, TTL = token's remaining lifetime)
+- Env: `BACKEND_JWT_SECRET`, `BACKEND_COOKIE_NAME` (default `prometheus_session`), `BACKEND_TOKEN_TTL_SECONDS` (default 86400), `BACKEND_COOKIE_SECURE`
 
 ## Constraints
 
-- The session store and the revoked-`sid` set are process-local in-memory
-  state; both are lost on backend restart (single-replica deployment
-  assumption, documented in `app/sessions.py` and `app/security.py`).
+- Session state (spec 005) and the revoked-`sid` markers live in Valkey, so
+  they survive a backend restart and are shared by every worker.
 - No CSRF token exists; the app relies on `SameSite=Lax` plus the absence of
   state-changing `GET` routes.
 - Only local accounts can be *created* through `POST /api/admin/users`;
@@ -116,3 +128,11 @@ per turn for agents (spec 003).
 - No migration path exists for the old `config.yml`-defined `local-users`
   list into this table — an operator upgrading must recreate those accounts
   through the setup wizard or admin API.
+- Cookie attributes (httpOnly, `SameSite`, `max_age`) are not asserted by any
+  test; only the `cookie_secure` derivation is. PLT-BEH-001-05 is tested at
+  the provider, not through the login route.
+- `PATCH /api/admin/users/{id}` with an invalid `role` (PLT-REQ-001-15) is
+  untested; only `POST` is. The logout path when Valkey fails (part of
+  PLT-REQ-001-10) is untested.
+- No test yet: PLT-REQ-001-03, PLT-REQ-001-04, PLT-REQ-001-07,
+  PLT-REQ-001-16, PLT-BEH-001-06.
