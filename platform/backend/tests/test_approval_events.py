@@ -87,6 +87,37 @@ async def test_removed_session_gets_nothing(fake_redis, event_bus):
     assert queue.empty()
 
 
+async def test_fan_out_survives_an_unreadable_session_index(fake_redis, event_bus, monkeypatch, caplog):
+    async def _boom(key):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(fake_redis, "smembers", _boom)
+    event = ApprovalResolvedEvent(interaction_id="ia_1", state="accepted", resolved_by="user")
+    await event_bus.publish_to_user("alice", event)
+    assert "failed to list sessions of user alice" in caplog.text
+
+
+async def test_events_route_opens_the_stream_when_the_session_index_fails(event_bus, monkeypatch, caplog):
+    from starlette.requests import Request
+
+    from app.main import app
+    from app.routers.events import events
+    from app.security import TokenClaims
+
+    async def _boom(user_id, sid):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(event_bus, "add_user_session", _boom)
+    request = Request({"type": "http", "method": "GET", "headers": [], "app": app})
+    claims = TokenClaims(sub="alice", role="user", sid="sid-1", exp=0)
+
+    response = await events(request, claims)
+    assert response.media_type == "text/event-stream"
+    assert "could not index sid=sid-1 for user fan-out" in caplog.text
+    assert event_bus.local_listener_count("sid-1") == 1
+    await event_bus.unregister("sid-1", next(iter(event_bus._subscribers["sid-1"])))
+
+
 def test_logout_removes_the_session_from_the_index(fake_redis, monkeypatch):
     monkeypatch.setattr(settings, "jwt_secret", "test-secret")
     from app.main import app
@@ -140,6 +171,33 @@ async def test_stream_resends_pending_requests_after_connect(monkeypatch, fake_r
     await stream.aclose()
 
 
+async def test_stream_still_opens_when_pending_requests_cannot_be_read(
+    monkeypatch, fake_redis, event_bus, session_store, caplog
+):
+    from starlette.requests import Request
+
+    from app.routers.events import _event_stream
+
+    async def _empty_subscribe(redis, conversation_id):
+        return
+        yield  # pragma: no cover
+
+    async def _boom(self, user_id):
+        raise ConnectionError("valkey down")
+
+    async def _disconnected() -> dict[str, str]:
+        return {"type": "http.disconnect"}
+
+    monkeypatch.setattr(task_events, "subscribe", _empty_subscribe)
+    monkeypatch.setattr(InteractionStore, "list_pending", _boom)
+
+    request = Request({"type": "http", "method": "GET", "headers": []}, _disconnected)
+    queue = await event_bus.register("sid-1")
+    frames = [f async for f in _event_stream(request, event_bus, session_store, "sid-1", fake_redis, queue, "alice")]
+    assert frames == [": connected\n\n"]
+    assert "could not re-send pending approvals for sid=sid-1" in caplog.text
+
+
 # --------------------------------------------------------------------------- #
 # Lost specialist stream
 # --------------------------------------------------------------------------- #
@@ -156,6 +214,8 @@ def test_sniffer_reads_task_ids_across_chunks():
     sniffer.feed(frame[10:])
     sniffer.feed(b'{"jsonrpc":"2.0","result":{"statusUpdate":{"taskId":"t-2"}}}\n')
     sniffer.feed(b": ping\n\ndata: not json\n\n")
+    sniffer.feed(b"data: {broken\n")
+    sniffer.feed(b'data: {"result": ["not", "an", "object"]}\n')
     assert sniffer.task_ids == {"t-1", "t-2"}
 
 
@@ -203,3 +263,21 @@ def test_dropped_specialist_stream_cancels_its_pending_request(proxied_agent):
     stored = asyncio.run(store.get(created["record"].id))
     assert stored is not None
     assert (stored.record.state, stored.record.resolved_by) == ("cancelled", "system")
+
+
+def test_failed_cancel_on_a_dropped_stream_is_only_logged(proxied_agent, monkeypatch, caplog):
+    from app.main import app
+
+    async def _boom(self, task_id, resolved_by):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(InteractionStore, "cancel_for_task", _boom)
+    auth = {"Authorization": f"Bearer {SECRET}"}
+    client = TestClient(app)
+    reg = {"agent_name": "thermal-agent", "agent_card_params": {"url": "http://thermal-agent:8000/"}}
+    assert client.post("/v1/agents", json=reg, headers=auth).status_code == 200
+
+    message = {"jsonrpc": "2.0", "id": "1", "method": "SendStreamingMessage", "params": {}}
+    with pytest.raises(httpx.ReadError):  # the stream's own error, not the cleanup's
+        client.post("/a2a/thermal-agent", json=message, headers=auth)
+    assert "could not cancel pending approval of task task-1" in caplog.text
