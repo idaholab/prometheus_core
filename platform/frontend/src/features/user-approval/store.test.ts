@@ -105,6 +105,66 @@ test("a failed POST keeps the request pending with an error", async () => {
   assert.equal(entry?.error, "network down");
 });
 
+test("a failed POST that isn't an Error shows a generic message", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockRejectedValue("boom");
+  await approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.error, "Could not send your answer.");
+});
+
+test("a resolution that lands while the POST is in flight is kept on failure", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let fail: (e: Error) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  const answering = approvalStore.answer("ia_1", "accept");
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "expired",
+    resolved_by: "timeout",
+  });
+  fail(new Error("network down"));
+  await answering;
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "expired");
+  assert.equal(entry?.interaction.resolved_by, "timeout");
+});
+
+test("a failed POST after the store was cleared restores the card with the error", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let fail: (e: Error) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  const answering = approvalStore.answer("ia_1", "accept");
+  approvalStore.clear();
+  fail(new Error("network down"));
+  await answering;
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "pending");
+  assert.equal(entry?.error, "network down");
+});
+
+test("a re-sent pending request keeps an answer in flight", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockReturnValue(new Promise(() => {}));
+  void approvalStore.answer("ia_1", "accept");
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1")?.answering, true);
+});
+
+test("a resolved record keeps its own resolved_at", () => {
+  approvalStore.onRequested({
+    type: "approval_requested",
+    interaction: record({ state: "accepted", resolved_at: "2026-11-17T12:05:00Z" }),
+  });
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "accepted",
+    resolved_by: "user",
+  });
+  assert.equal(approvalStore.get("ia_1")?.interaction.resolved_at, "2026-11-17T12:05:00Z");
+});
+
 test("reloadPending merges the server list and swallows failures", async () => {
   api.listPendingInteractions.mockResolvedValue([record(), record({ id: "ia_2" })]);
   await approvalStore.reloadPending();
