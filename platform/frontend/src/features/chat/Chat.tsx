@@ -681,7 +681,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             <span className="loading loading-spinner w-16 h-16 text-primary" />
             <p className="text-lg text-base-content/70">Loading conversation&hellip;</p>
           </div>
-        ) : !hasMessages ? (
+        ) : !hasMessages && approvalEntries.length === 0 ? (
+          // An approval card replaces the welcome screen, so a pending request is never hidden
           <WelcomeScreen onSelect={(text) => handleSend(text)} />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">

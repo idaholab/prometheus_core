@@ -690,4 +690,19 @@ describe("approval_card_placement", () => {
     expect(screen.queryByText("question ia_other")).toBeNull();
     act(() => approvalStore.clear());
   });
+
+  test("a card on an empty conversation replaces the welcome screen", () => {
+    Element.prototype.scrollTo = () => {};
+    renderChat({ conversationId: "c-1" });
+    const welcome = screen.getByRole("heading", { level: 2 }).textContent;
+
+    act(() =>
+      approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_new", null) }),
+    );
+    expect(screen.getByText("question ia_new")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: welcome ?? "" })).toBeNull();
+
+    act(() => approvalStore.clear());
+    expect(screen.getByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
+  });
 });
