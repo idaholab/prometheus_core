@@ -209,6 +209,65 @@ async def test_needs_a_user_identity(backend, agent, context, event_queue):
         await agent.request_user_approval(context, event_queue, message="ok?")
 
 
+async def test_sends_the_skill_from_the_request_message(backend, agent, context, event_queue):
+    from a2a.types import Message
+
+    context.message = Message(message_id="m1")
+    context.message.metadata.update({"skillId": "run_transient"})
+    backend.answers = ["accepted"]
+    assert await _ask(agent, context, event_queue) is True
+    (create,) = backend.by_method("POST")
+    assert json.loads(create.content)["skill"] == "run_transient"
+
+
+async def test_needs_a_registry_url(backend, agent, context, event_queue, monkeypatch):
+    monkeypatch.setenv("REGISTRY_URL", " ")
+    with pytest.raises(ApprovalUnavailable, match="REGISTRY_URL"):
+        await _ask(agent, context, event_queue)
+    assert backend.requests == []
+
+
+async def test_unreachable_backend_raises_approval_unavailable(
+    agent, context, event_queue, monkeypatch
+):
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    transport = httpx.MockTransport(down)
+    monkeypatch.setattr(
+        InteractionsClient,
+        "_client",
+        lambda self, timeout=None: httpx.AsyncClient(transport=transport),
+    )
+    monkeypatch.setenv("REGISTRY_URL", BASE)
+    with pytest.raises(ApprovalUnavailable, match="unreachable"):
+        await _ask(agent, context, event_queue)
+    event_queue.enqueue_event.assert_not_called()
+
+
+async def test_a_failed_cancel_is_only_logged(monkeypatch, caplog):
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    transport = httpx.MockTransport(down)
+    monkeypatch.setattr(
+        InteractionsClient,
+        "_client",
+        lambda self, timeout=None: httpx.AsyncClient(transport=transport),
+    )
+    client = InteractionsClient(BASE, agent_name="a", agent_secret="s")
+    with caplog.at_level("DEBUG", logger=interactions_mod.logger.name):
+        await client.cancel(CreatedInteraction(id="ia_1", expires_at="", agent_token="tok"))
+    assert "approval ia_1: cancel failed" in caplog.text
+
+
+async def test_client_uses_the_given_or_default_timeout():
+    client = InteractionsClient(BASE, agent_name="a", agent_secret="s", timeout=7.0)
+    async with client._client() as default, client._client(timeout=40.0) as long_poll:
+        assert default.timeout.read == 7.0
+        assert long_poll.timeout.read == 40.0
+
+
 async def test_poll_4xx_means_cancelled(backend):
     backend.answers = [404]
     client = InteractionsClient(BASE, agent_name="a", agent_secret="s")
