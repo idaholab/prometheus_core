@@ -38,3 +38,14 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 ignore = ["E501"]
+
+[tool.coverage.run]
+source = ["."]
+relative_files = true
+omit = ["tests/*", ".venv/*"]
+
+[tool.coverage.report]
+# Entry points only start the server or exec the CLI.
+exclude_also = ['if __name__ == "__main__":']
+fail_under = 100
+precision = 2

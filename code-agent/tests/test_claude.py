@@ -16,15 +16,17 @@ launcher and workspace git handling."""
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
 from prometheus_api.llm_client import LLMConfig, LLMConfigError
 
 import cli_launcher
+import workspace as workspace_module
 from claude_endpoint import ClaudeEndpoint, endpoint_from_litellm_params, resolve_claude_endpoint
 from claude_runner import Budget, build_options, build_prompt, describe_tool_use, run_session
-from workspace import collect_change, create_workspace
+from workspace import WorkspaceError, collect_change, create_workspace, validate_repo
 
 ENDPOINT = ClaudeEndpoint(base_url="https://llm.example", auth_token="tok", model="claude-x")
 
@@ -277,3 +279,108 @@ async def test_change_ignores_repo_controlled_diff_drivers(tmp_path):
 
     assert "+x" in change.patch
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input", "expected"),
+    [
+        ("Grep", {"pattern": "TODO"}, "Grep: TODO"),
+        ("Agent", {"description": "review"}, "Agent: review"),
+        ("Other", {"x": 1}, 'Other: {"x": 1}'),
+        ("Bash", {}, "Bash"),
+    ],
+)
+def test_describe_tool_use_per_tool(name, tool_input, expected):
+    assert describe_tool_use(ToolUseBlock(id="1", name=name, input=tool_input)) == expected
+
+
+def test_launcher_main_requires_real_cli(monkeypatch):
+    monkeypatch.delenv("CODE_AGENT_REAL_CLI", raising=False)
+
+    with pytest.raises(SystemExit, match="CODE_AGENT_REAL_CLI"):
+        cli_launcher.main()
+
+
+def test_launcher_main_drops_privileges_when_root(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli_launcher.sys, "argv", ["launcher", "--print"])
+    monkeypatch.setenv("CODE_AGENT_REAL_CLI", "/opt/claude")
+    monkeypatch.setenv("CODE_AGENT_RUN_AS", "coder")
+    monkeypatch.setenv("AGENT_SECRET", "s")
+    monkeypatch.setattr(cli_launcher.os, "getuid", lambda: 0)
+    monkeypatch.setattr(cli_launcher, "drop_privileges", lambda user: calls.append(("drop", user)))
+    monkeypatch.setattr(
+        cli_launcher.os, "execve", lambda path, argv, env: calls.append((path, argv, env))
+    )
+
+    cli_launcher.main()
+
+    assert calls[0] == ("drop", "coder")
+    path, argv, env = calls[1]
+    assert (path, argv) == ("/opt/claude", ["/opt/claude", "--print"])
+    assert "AGENT_SECRET" not in env
+
+
+def test_drop_privileges_switches_to_user(monkeypatch):
+    calls = []
+    entry = SimpleNamespace(pw_uid=10001, pw_gid=10002)
+    monkeypatch.setattr(cli_launcher.pwd, "getpwnam", lambda user: entry)
+    for name in ("setgroups", "setgid", "setuid"):
+        monkeypatch.setattr(
+            cli_launcher.os, name, lambda value, name=name: calls.append((name, value))
+        )
+
+    cli_launcher.drop_privileges("coder")
+
+    assert calls == [("setgroups", []), ("setgid", 10002), ("setuid", 10001)]
+
+
+async def test_workspace_replaces_stale_dir_and_chowns_to_owner(tmp_path, monkeypatch):
+    stale = tmp_path / "t" / "leftover"
+    stale.mkdir(parents=True)
+    chowned = []
+    monkeypatch.setattr(workspace_module.shutil, "chown", lambda p, u, g: chowned.append(Path(p)))
+    users = []
+    real_git = workspace_module._git
+
+    async def git_as(*args, user=None, **kwargs):
+        users.append(user)
+        return await real_git(*args, **kwargs)
+
+    monkeypatch.setattr(workspace_module, "_git", git_as)
+
+    workspace = await create_workspace(tmp_path, "t", url=None, ref=None, owner="coder")
+
+    assert not stale.exists()
+    assert set(chowned) == {workspace.root, workspace.home, workspace.home / "tmp"}
+    assert users and set(users) == {"coder"}
+    assert workspace.owner == "coder"
+
+
+async def test_workspace_clones_and_checks_out_ref(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_git(*args, **kwargs):
+        calls.append(args)
+        return "abc123\n" if args[0] == "rev-parse" else ""
+
+    monkeypatch.setattr(workspace_module, "_git", fake_git)
+
+    workspace = await create_workspace(tmp_path, "t", url="https://h/r.git", ref="v1")
+
+    assert calls[0][:3] == ("clone", "--quiet", "--")
+    assert calls[1] == ("checkout", "--quiet", "--detach", "v1")
+    assert workspace.base_commit == "abc123"
+
+
+async def test_git_timeout_kills_the_process(tmp_path, monkeypatch):
+    monkeypatch.setattr(workspace_module, "GIT_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(workspace_module, "_GIT_BASE", ["sh", "-c", "sleep 5", "git"])
+
+    with pytest.raises(WorkspaceError, match="timed out"):
+        await workspace_module._git("status", home=tmp_path)
+
+
+def test_empty_repo_means_scratch_workspace():
+    assert validate_repo({}) == (None, None)
+    assert validate_repo({"url": "https://h/r", "ref": "main"}) == ("https://h/r", "main")

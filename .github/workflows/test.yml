@@ -81,6 +81,7 @@ jobs:
             platform/scripts:../tests
             platform/agents
             agent-template
+            code-agent
             common/speccheck
           )
           failed=()
@@ -1730,6 +1731,9 @@ jobs:
           - agent: agent-template
             path: agent-template/agent_template
             flag: template-agent
+          - agent: code-agent
+            path: code-agent
+            flag: code-agent
     defaults:
       run:
         working-directory: ${{ matrix.path }}
