@@ -1,0 +1,93 @@
+services:
+  code-agent-agent:
+    build:
+      context: .
+      args:
+        # Default to using the latest prometheus_api base image. Override using an env var
+        # only for resolving transient incompatibilities.
+        PROMETHEUS_API_BASE_IMAGE_REPO: ${PROMETHEUS_API_BASE_IMAGE_REPO:-ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel}
+        PROMETHEUS_API_BASE_IMAGE_HASH: ${PROMETHEUS_API_BASE_IMAGE_HASH:-latest}
+        # Corporate proxy settings (optional — leave empty if not behind a proxy).
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+    extra_hosts:
+      - "prometheus.host.internal:host-gateway"
+    networks:
+      - agent-network
+    environment:
+      AGENT_PORT: ${AGENT_PORT:-8000}
+      # The agent registers http://{container hostname}:{AGENT_PORT}; Docker
+      # Compose sets the hostname to the service name, which resolves on
+      # agent-network. docker-compose.net_external.yml sets EXTERNAL_AGENT_URL
+      # when EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT are set.
+
+      AGENT_SECRET: ${AGENT_SECRET}
+      AGENT_SECRET_REQUIRED: ${AGENT_SECRET_REQUIRED:-true}
+      # The platform backend is the agent registry and A2A gateway. The SDK
+      # reads its registry token from LITELLM_MASTER_KEY (a legacy name); the
+      # backend accepts AGENT_SECRET.
+      REGISTRY_URL: ${REGISTRY_URL:-http://backend:8000}
+      LITELLM_MASTER_KEY: ${AGENT_SECRET}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+      # Multi-user identity (RS256 only). This agent only ever verifies who is
+      # calling it -- it never mints a token, so it never needs a private key.
+      # Set JWKS_URL (recommended) or USER_IDENTITY_PUBLIC_KEY, not both.
+      # Defaults to the platform backend's own JWKS endpoint, reachable by
+      # container name when joining the platform's Docker network (the
+      # default -- see EXTERNAL_AGENT_HOST above); override for external mode
+      # or a genuinely third-party deployment (see .env.example).
+      JWKS_URL: ${JWKS_URL:-http://backend:8000/.well-known/jwks.json}
+      USER_IDENTITY_PUBLIC_KEY: ${USER_IDENTITY_PUBLIC_KEY:-}
+      USER_IDENTITY_ISS: ${USER_IDENTITY_ISS:-prometheus-platform}
+      USER_IDENTITY_AUD: ${USER_IDENTITY_AUD:-prometheus-agents}
+      USER_IDENTITY_REQUIRED: ${USER_IDENTITY_REQUIRED:-true}
+
+      # DeepLynx configuration required by standard agent execution.
+      DEEPLYNX_BASE_URL: ${DEEPLYNX_BASE_URL:-}
+      DEEPLYNX_KEY: ${DEEPLYNX_KEY:-}
+      DEEPLYNX_SECRET: ${DEEPLYNX_SECRET:-}
+      DEEPLYNX_JWT_TOKEN: ${DEEPLYNX_JWT_TOKEN:-}
+      DEEPLYNX_ORG_ID: ${DEEPLYNX_ORG_ID:-}
+      DEEPLYNX_PROJECT_ID: ${DEEPLYNX_PROJECT_ID:-}
+      DEEPLYNX_DATA_SOURCE_ID: ${DEEPLYNX_DATA_SOURCE_ID:-}
+
+      # LLM configuration. The profile maps the semantic flavors the agent asks
+      # for in code onto concrete provider models. There is no default: use the
+      # platform's profile (setup_agent.py copies it). Every profile reads its
+      # provider key from LLM_API_KEY. There is deliberately no
+      # MODEL_NAME here -- picking the model is the agent's job, not the
+      # deployment's.
+      LLM_CONFIG_PROFILE: ${LLM_CONFIG_PROFILE:?set LLM_CONFIG_PROFILE in .env}
+      LLM_CONFIG_FILE: ${LLM_CONFIG_FILE:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      MLFLOW_API_KEY: ${MLFLOW_API_KEY:-}
+
+      # Optional runtime tuning. Forwarded as empty when unset; prometheus_api
+      # treats empty as "use the default", so the defaults are defined in one
+      # place only (there and not here). See .env.example for what each does.
+      CREDENTIAL_BROKER: ${CREDENTIAL_BROKER:-}
+      REGISTRY_MAX_RETRIES: ${REGISTRY_MAX_RETRIES:-}
+      PROMETHEUS_TASK_STORE: ${PROMETHEUS_TASK_STORE:-}
+      AGENT_CONTEXT_TTL_SECONDS: ${AGENT_CONTEXT_TTL_SECONDS:-}
+      ARTIFACT_REGISTRY_TTL_SECONDS: ${ARTIFACT_REGISTRY_TTL_SECONDS:-}
+      TASK_STORE_TTL_SECONDS: ${TASK_STORE_TTL_SECONDS:-}
+      USER_WORKER_MAX: ${USER_WORKER_MAX:-}
+      USER_WORKER_IDLE_TTL: ${USER_WORKER_IDLE_TTL:-}
+
+      # Add your own agent-specific variables here (and in .env):
+      PYTHONDONTWRITEBYTECODE: 1
+    # /healthz is served by the PrometheusAgent base class once uvicorn is up.
+    # It does not cover registration, which retries in the background.
+    # The platform requires this on every agent in agents/*/docker-compose.yml.
+    # Reads AGENT_PORT inside the container, so it follows an override.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://localhost:%s/healthz' % os.environ.get('AGENT_PORT', '8000'))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped

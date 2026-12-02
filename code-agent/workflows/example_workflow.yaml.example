@@ -1,0 +1,30 @@
+id: code-agent.example_workflow
+name: Code Example Workflow
+version: "1.0.0"
+description: Example agent-owned workflow for Code. Rename this file to .yaml to publish it.
+inputs:
+  required:
+    - input_data
+  optional: []
+execution:
+  mode: sequential
+  max_concurrency: 1
+  on_error: fail_fast
+steps:
+  - id: run_primary_skill
+    skill_id: code_analysis
+    is_final: true
+    params:
+      input_data:
+        from: input.input_data
+outputs:
+  final:
+    from: step.run_primary_skill.result
+metadata:
+  requires_approval: false
+  estimated_duration_seconds: 30
+  owner: code-agent
+ui:
+  category: Code
+  display_name: Code Example Workflow
+  summary: Example workflow that invokes the primary Code skill.
