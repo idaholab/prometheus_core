@@ -21,6 +21,7 @@ installed (the container), never breaking the offline suite.
 
 import asyncio
 import json
+import logging
 import pickle
 import types
 from concurrent import futures
@@ -31,6 +32,7 @@ from fastapi.testclient import TestClient
 
 from app import uri_resolver
 from app.services.mesh import service
+from app.services.mesh.exceptions import ConverterError
 
 
 # --------------------------------------------------------------------------- #
@@ -273,15 +275,16 @@ async def test_convert_offloop_times_out_and_kills_the_pool(monkeypatch, tmp_pat
 
 
 async def test_a_queued_conversion_does_not_time_out_while_it_waits(monkeypatch, tmp_path):
-    """A one-worker pool runs jobs one after another. Each conversion takes 0.15 s and the
-    budget is 0.2 s, so a second job's clock must start when it gets the worker, not
-    when it is submitted: otherwise it times out queued and the pool is killed."""
+    """A one-worker pool runs jobs one after another. Each conversion takes 0.5 s and the
+    budget is 0.8 s, so a second job's clock must start when it gets the worker, not
+    when it is submitted: otherwise it times out queued (1.0 s > 0.8 s) and the pool is
+    killed. Counted from when it gets the worker, it passes with 0.3 s to spare."""
     monkeypatch.setattr(service.settings, "mesh_workers", 1, raising=False)
-    monkeypatch.setattr(service.settings, "mesh_timeout_seconds", 0.2, raising=False)
+    monkeypatch.setattr(service.settings, "mesh_timeout_seconds", 0.8, raising=False)
     monkeypatch.setattr(service, "_slots", service.weakref.WeakKeyDictionary())
 
     class _OneWorker(_FakeExecutor):
-        """Each submitted job finishes 0.15 s after the previous one, like a real
+        """Each submitted job finishes 0.5 s after the previous one, like a real
         single-worker pool working through its queue."""
 
         def __init__(self) -> None:
@@ -290,7 +293,7 @@ async def test_a_queued_conversion_does_not_time_out_while_it_waits(monkeypatch,
 
         def submit(self, fn, *args):
             loop = asyncio.get_running_loop()
-            self._free_at = max(self._free_at, loop.time()) + 0.15
+            self._free_at = max(self._free_at, loop.time()) + 0.5
             future: futures.Future = futures.Future()
             future.set_running_or_notify_cancel()
             loop.call_at(self._free_at, future.set_result, (f"ds{len(self.submitted)}", {}, {}))
@@ -703,6 +706,7 @@ async def test_an_unreadable_exodus_turn_degrades_to_a_download_with_one_warning
     assert [r.levelno for r in records] == [logging.WARNING]
     assert records[0].exc_info is None
     assert "not convertible" in records[0].getMessage()
+    assert "artifact bad " in records[0].getMessage()
     # The error crosses the process-pool boundary in production, so it must pickle.
     assert isinstance(pickle.loads(pickle.dumps(InvalidExodusFileError("x"))), InvalidExodusFileError)
 
@@ -785,6 +789,26 @@ async def test_concurrent_mesh_props_share_one_conversion(monkeypatch, tmp_path)
     assert all(r is not None and r["datasetId"] == _DATASET for r in results)
 
 
+async def test_one_unkeyed_uri_read_by_two_readers_converts_twice(monkeypatch, tmp_path):
+    """Name and MIME type pick the reader when the URI has no extension, so two artifacts
+    sharing one file:// URI may need STL and Exodus. Neither may get the other's props."""
+    _stub_resolver(monkeypatch, tmp_path)
+    calls: list[str] = []
+    gate = asyncio.Event()
+    _fake_cached_convert(monkeypatch, tmp_path, calls, gate=gate)
+    uri = "file:///out/result"
+    stl = {**_MESH, "artifact_id": "s1", "name": "part.stl", "mime_type": "model/stl", "uri": uri}
+    exo = {**_MESH, "artifact_id": "e1", "name": "field.e", "uri": uri}
+
+    pending = [asyncio.create_task(service.mesh_props(a)) for a in (stl, exo)]
+    while len(calls) < 1:  # the first conversion has reached the gate
+        await asyncio.sleep(0)
+    gate.set()
+    await asyncio.gather(*pending)
+
+    assert calls == [uri, uri]
+
+
 async def test_a_cancelled_caller_does_not_cancel_the_conversion(monkeypatch, tmp_path):
     _stub_resolver(monkeypatch, tmp_path)
     calls: list[str] = []
@@ -802,6 +826,43 @@ async def test_a_cancelled_caller_does_not_cancel_the_conversion(monkeypatch, tm
     assert (tmp_path / "cache" / _DATASET / "manifest.json").is_file()
     # The task, not the gone caller, records the index entry, so the next view is a hit.
     assert len(list((tmp_path / "cache" / ".index").glob("*.json"))) == 1
+
+
+@pytest.mark.parametrize(
+    ("convert_error", "level", "text"),
+    [
+        (ConverterError("not a mesh"), logging.WARNING, "artifact m1 is not convertible"),
+        (RuntimeError("boom"), logging.ERROR, "conversion of artifact m1 failed"),
+        (None, logging.WARNING, "could not resolve the https URI of artifact m1"),
+    ],
+)
+async def test_a_failed_conversion_logs_the_artifact_id_not_the_uri(
+    monkeypatch, tmp_path, caplog, convert_error, level, text
+):
+    """An http(s):// URI can be a presigned URL that carries a token."""
+    secret_uri = "https://bucket.example/mesh.e?X-Amz-Signature=secret"
+    if convert_error is None:
+
+        async def _unresolvable(*_a, **_k):
+            return None
+
+        monkeypatch.setattr(uri_resolver, "resolve_to_local_path", _unresolvable)
+    else:
+        _stub_resolver(monkeypatch, tmp_path)
+
+        async def _fail(*_a, **_k):
+            raise convert_error
+
+        monkeypatch.setattr(service, "_convert_offloop", _fail)
+    monkeypatch.setattr(service.settings, "mesh_cache_dir", str(tmp_path / "cache"), raising=False)
+
+    with caplog.at_level(logging.WARNING, logger=service.logger.name):
+        assert await service.mesh_props({**_MESH, "uri": secret_uri}) is None
+
+    records = [r for r in caplog.records if r.name == service.logger.name]
+    assert [r.levelno for r in records] == [level]
+    assert text in records[0].getMessage()
+    assert "secret" not in caplog.text
 
 
 async def test_a_file_source_is_never_indexed(monkeypatch, tmp_path):

@@ -92,6 +92,11 @@ export interface ArtifactMeta {
    * backend knows no conversation, and absent on fixtures and samples; both fall back
    * to the session-scoped route. */
   content_url?: string;
+  /** For a mesh artifact with a URI: where to fetch its MeshViewer props, converted on
+   * first request. Empty for any other artifact, for a mesh without a URI, and when the
+   * backend knows no conversation; the client then uses `json_body`, else offers a
+   * download. Absent on fixtures and samples. */
+  mesh_url?: string;
   citation?: Citation | null;
   producer_agent_id?: string | null;
   created_at?: string | null;

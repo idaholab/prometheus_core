@@ -447,8 +447,10 @@ async def mesh_props(artifact: dict[str, Any]) -> Optional[dict[str, Any]]:
         if props is not None:
             return props
 
-    # Without a key, concurrent requests for one URI still share a conversion.
-    flight = key or f"uri:{uri}"
+    # Without a key, concurrent requests for one URI and reader still share a conversion.
+    # The reader is part of the flight key for the reason it is part of _source_key.
+    kind = _mesh_kind(str(artifact.get("name") or ""), uri, _normalize_mime(artifact.get("mime_type")))
+    flight = key or f"uri:{kind}|{uri}"
     task = _inflight.get(flight)
     if task is None:
         task = asyncio.create_task(_convert_and_index(artifact, uri, cache_root, key))
@@ -469,13 +471,15 @@ async def _convert_and_index(
     mesh is an expected outcome, logged as one warning line; anything else is logged
     with its traceback.
     """
+    # The artifact id, not the URI: an http(s):// URI can be a presigned URL with a token.
+    ident = artifact_identity(artifact)
     try:
         props = await _enrich_one(artifact, uri, cache_root)
     except ConverterError as exc:
-        logger.warning("mesh: %r is not convertible: %s", uri, exc)
+        logger.warning("mesh: artifact %s is not convertible: %s", ident, exc)
         return None
     except Exception:
-        logger.exception("mesh: conversion of %r failed", uri)
+        logger.exception("mesh: conversion of artifact %s failed", ident)
         return None
     if props is not None and key is not None:
         await asyncio.to_thread(_write_index, cache_root, key, str(props["datasetId"]))
@@ -494,7 +498,7 @@ async def _enrich_one(artifact: dict[str, Any], uri: str, cache_root: Path) -> O
             uri, cache_dir=download_dir, artifact=artifact, artifact_id=ident
         )
         if local_path is None or not local_path.exists():
-            logger.warning("mesh: could not resolve %r for artifact %s", uri, ident)
+            logger.warning("mesh: could not resolve the %s URI of artifact %s", uri.split(":", 1)[0], ident)
             return None
         converted = await _convert_offloop(local_path, cache_root, name, uri, mime, ident=ident)
         if converted is None:

@@ -258,8 +258,9 @@ class ArtifactMeta(BaseModel):
     )
     mesh_url: str = Field(
         default="",
-        description="For a mesh artifact: where to fetch its MeshViewer props, converted on first request "
-        "(`GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`). Empty otherwise.",
+        description="For a mesh artifact with a URI: where to fetch its MeshViewer props, converted on first request "
+        "(`GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`). Empty for any other artifact, "
+        "for a mesh without a URI, and when the backend knows no conversation; the client then uses `json_body`.",
     )
     citation: Optional[Citation] = None  # populated for reference/citation artifacts
     producer_agent_id: Optional[str] = None
