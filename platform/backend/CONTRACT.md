@@ -216,6 +216,7 @@ as in `completed`:
       "json_type": null,
       "description": "Steady-state temperature field",
       "uri": "deeplynx://…",
+      "content_url": "/api/conversations/c-8f2a…/artifacts/art-9/content",
       "tags": ["mesh", "thermal"],
       "json_body": null,
       "render_hint": "mesh",
@@ -395,12 +396,26 @@ data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b
 
 ---
 
-## `GET /api/artifacts/{artifact_id}/content`
+## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/content`
 
 Resolves `deeplynx://` / remote URIs and streams the artifact bytes with the
-correct `Content-Type` (task 07). Replaces the frontend's old
-`_render_pdf_artifact` / `_render_remote_file_artifact` / `_render_download_artifact`
-download paths.
+correct `Content-Type` (task 07). `ArtifactMeta.content_url` names this route; the
+frontend fetches from there. `content_url` is empty when the backend knows no
+conversation, and the frontend then uses the session-scoped route below.
+
+The caller must own the conversation (`user:convs:{user}`) or have their session
+bound to it. The artifact is read from that conversation's catalog
+(`artifacts:conv:{id}:by_id`), not from the session, so it stays reachable when
+another tab of the same login opens a different conversation. Any miss (not
+readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
+can't tell the cases apart.
+
+## `GET /api/artifacts/{artifact_id}/content`
+
+The older, session-scoped route: it looks the id up in the session's catalog, which
+follows whichever conversation the login bound last. It is removed, together with the
+frontend's fallback to it, once the client-agent's ingest matches the registry
+(`text_body`-only artifacts); see idaholab/prometheus_core#525.
 
 ## Chat history
 
@@ -489,8 +504,10 @@ Body: `{ "title": "New title" }` (rejects empty/whitespace-only with 422). Sets
 ### `DELETE /api/conversations/{id}` → `204 No Content`
 
 Soft delete: sets `conv:meta:{id}.hidden`, which excludes the conversation from
-`recent`. `GET /api/conversations/{id}` and `/resume` then answer `404`, so a tab
-that still remembers the id starts a clean chat instead of reopening it. The
+`recent`. `GET /api/conversations/{id}`, `/resume` and
+`GET /api/conversations/{id}/artifacts/{artifact_id}/content` then answer `404`, so a
+tab that still remembers the id starts a clean chat instead of reopening it, and its
+artifacts stop serving bytes. The
 underlying `conversation:{id}` document (and its artifacts) are left untouched.
 
 ### `GET /api/conversations/{id}/tasks` → `ConversationTasksResponse`

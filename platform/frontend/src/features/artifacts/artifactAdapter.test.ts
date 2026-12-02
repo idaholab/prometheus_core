@@ -75,3 +75,11 @@ test("the stamped artifact id wins over a manifest's own artifact_id", () => {
 
   assert.equal(element.props?.artifact_id, "wire-id");
 });
+
+test("an artifact's content_url wins over the session-scoped route", () => {
+  const element = artifactToElement(
+    jsonArtifact({ json_body: null, content_url: "/api/conversations/c1/artifacts/art-1/content" }),
+  );
+
+  assert.equal(element.props?.url, "/api/conversations/c1/artifacts/art-1/content");
+});
