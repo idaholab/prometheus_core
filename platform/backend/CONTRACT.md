@@ -396,6 +396,55 @@ data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b
 
 ---
 
+## Interactions
+
+Questions a running agent asks the user mid-task (`docs/design/user-approval.md`). The only
+kind is `approval`: a markdown `message` and two answers, Accept and Decline. A request
+nobody answers by `expires_at` auto-declines (`state: expired`).
+
+`Interaction`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | `ia_…` |
+| `kind` | `"approval"` | |
+| `conversation_id`, `task_id` | string | `task_id` is the specialist's A2A task |
+| `turn_id` | string \| null | The turn the request belongs to, when known |
+| `agent`, `skill` | string | Who is asking |
+| `message` | string | Markdown, at most 16 KiB. Render without raw HTML. |
+| `state` | `pending` \| `accepted` \| `declined` \| `expired` \| `cancelled` | |
+| `created_at`, `expires_at`, `resolved_at` | ISO-8601 UTC string | `resolved_at` is null while pending |
+| `resolved_by` | `user` \| `timeout` \| `agent` \| `system` \| null | null while pending; `agent` when the agent cancelled, `system` when the agent's stream ended |
+
+### `GET /api/interactions?state=pending` → `Interaction[]`
+
+The caller's pending requests, oldest first. Expired requests are left out.
+
+```json
+[{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"pending","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":null,"resolved_by":null}]
+```
+
+### `POST /api/interactions/{id}` → `Interaction`
+
+Request — `InteractionDecisionRequest`:
+
+```json
+{"decision": "accept"}
+```
+
+`decision` is `accept` | `decline`. Returns the resolved record.
+
+- `404` — no such request, or it belongs to another user (`{"detail": "No such interaction"}`).
+- `409` — the request already left `pending` (another tab answered, it expired, or the
+  agent stopped waiting). The body is the `Interaction` with its actual `state`, not a
+  `{detail}` error, so the card can show what happened:
+
+```json
+{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"expired","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":"2026-11-10T22:21:04Z","resolved_by":"timeout"}
+```
+
+---
+
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/content`
 
 Resolves `deeplynx://` / remote URIs and streams the artifact bytes with the

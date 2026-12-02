@@ -179,6 +179,13 @@ async def test_create_rejects_oversized_and_empty_messages(store):
     assert exc.value.status == 422
 
 
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf"), float("-inf")])
+async def test_create_rejects_a_timeout_that_is_not_finite(store, timeout):
+    with pytest.raises(InteractionError) as exc:
+        await store.create(**_args(timeout_seconds=timeout))
+    assert (exc.value.status, exc.value.detail) == (422, "timeout_seconds must be a finite number")
+
+
 async def test_second_pending_request_for_a_task_is_refused(store):
     await store.create(**_args())
     with pytest.raises(InteractionError) as exc:

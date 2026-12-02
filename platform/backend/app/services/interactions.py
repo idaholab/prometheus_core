@@ -36,6 +36,7 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import math
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -166,6 +167,9 @@ class InteractionStore:
             raise InteractionError(413, f"message exceeds {MAX_MESSAGE_BYTES} bytes")
         if not message.strip():
             raise InteractionError(422, "message is empty")
+        if not math.isfinite(timeout_seconds):
+            # json.loads accepts NaN, and NaN passes the clamp below.
+            raise InteractionError(422, "timeout_seconds must be a finite number")
         await self._expire_stale(user_id)
 
         timeout = min(max(float(timeout_seconds), MIN_TIMEOUT_SECONDS), MAX_TIMEOUT_SECONDS)

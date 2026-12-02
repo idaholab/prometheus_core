@@ -72,7 +72,7 @@ _CALLER_403: Responses = error(
     "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
     "No agent is registered for this workload identity",
 )
-_AGENT_CALLER_RESPONSES: Responses = {**_agent_401(_CALLER_401, "Missing X-Agent-Name header"), **_CALLER_403}
+_AGENT_CALLER_RESPONSES: Responses = {**_agent_401(_CALLER_401, "Missing x-agent-name header"), **_CALLER_403}
 _NO_INTERACTION: Responses = error(
     404,
     "No such interaction, or it belongs to another agent, user or `X-Interaction-Token`.",
@@ -155,13 +155,18 @@ _INTERACTION_ID = Annotated[str, Path(description="The interaction's id, as crea
     responses={
         **_agent_401(
             f"{_CALLER_401} Also when `X-User-Token` is missing or isn't a valid identity token for this turn.",
-            "Missing X-Agent-Name header",
+            "Missing x-agent-name header",
             "Missing or invalid user identity token",
         ),
         **error(404, "The user in `X-User-Token` doesn't own `conversation_id`.", "No such conversation"),
         **error(409, "The task already has a pending interaction.", "this task already has a pending request"),
         **error(413, "`message` is over 16 KiB.", "message exceeds 16384 bytes"),
-        **error(422, "`message` is empty.", "message is empty"),
+        **error(
+            422,
+            "`message` is empty, or `timeout_seconds` is NaN or infinite.",
+            "message is empty",
+            "timeout_seconds must be a finite number",
+        ),
         **error(
             429,
             "The user already has the maximum number of pending interactions.",

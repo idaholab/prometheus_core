@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -128,6 +129,16 @@ def test_create_clamps_timeout(client, alice_token):
     created = create(client, alice_token, timeout_seconds=99999)
     expires = datetime.fromisoformat(created["expires_at"].replace("Z", "+00:00"))
     assert expires - datetime.now(timezone.utc) <= timedelta(seconds=ia.MAX_TIMEOUT_SECONDS)
+
+
+def test_create_rejects_a_nan_timeout(client, alice_token):
+    # json.loads accepts the literal NaN; it must answer 422, not 500.
+    raw = json.dumps(body(timeout_seconds=float("nan")))
+    assert "NaN" in raw
+    headers = {**agent_headers(alice_token), "Content-Type": "application/json"}
+    resp = client.post("/v1/interactions", content=raw, headers=headers)
+    assert resp.status_code == 422
+    assert resp.json() == {"detail": "timeout_seconds must be a finite number"}
 
 
 def test_create_caps_message_size(client, alice_token):
