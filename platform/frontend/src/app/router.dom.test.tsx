@@ -34,6 +34,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
 }));
 const chat = vi.hoisted(() => ({
   authLost: false,
+  openConversationId: null as string | null,
   store: {
     bootstrap: vi.fn(),
     connect: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("@/features/chat/store/chat", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/chat/store/chat")>()),
   chatStore: chat.store,
   useAuthLost: () => chat.authLost,
+  useOpenConversationId: () => chat.openConversationId,
 }));
 
 // Stand-ins for the heavier pages. Workflows counts its mounts, so a test can
@@ -101,6 +103,7 @@ function open(url: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   chat.authLost = false;
+  chat.openConversationId = null;
   pages.workflowsMounts = 0;
   pages.registryThrows = false;
   setCurrentUser(null);
@@ -420,5 +423,38 @@ test("a pending approval for another conversation shows a toast that opens it on
   await user.click(within(toast).getByRole("button", { name: "Open conversation" }));
   expect(router.state.location.pathname).toBe("/");
   expect(chat.store.loadConversation).toHaveBeenCalledWith("conv-other");
+  act(() => approvalStore.clear());
+});
+
+test("a toast for the conversation already open just goes Home, without reloading it", async () => {
+  const user = userEvent.setup();
+  const { approvalStore } = await import("@/features/user-approval");
+  setCurrentUser(USER);
+  chat.openConversationId = "conv-open";
+  const router = open("/workflows");
+  await screen.findByText(/^Workflows page/);
+
+  act(() =>
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: {
+        id: "ia_2",
+        kind: "approval",
+        conversation_id: "conv-open",
+        task_id: "t1",
+        agent: "thermal-agent",
+        skill: "run",
+        message: "Delete 3 files?",
+        state: "pending",
+        created_at: "2026-12-01T00:00:00Z",
+        expires_at: "2099-12-01T00:15:00Z",
+      },
+    }),
+  );
+  await user.click(
+    within(await screen.findByRole("alert")).getByRole("button", { name: "Open conversation" }),
+  );
+  expect(router.state.location.pathname).toBe("/");
+  expect(chat.store.loadConversation).not.toHaveBeenCalled();
   act(() => approvalStore.clear());
 });
