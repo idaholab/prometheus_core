@@ -17,7 +17,7 @@ import { createRef } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { ConfigResponse, UploadDescriptor } from "@/lib/api/types";
+import type { CommandListResponse, ConfigResponse, SlashCommand, UploadDescriptor } from "@/lib/api/types";
 import type { ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
 
@@ -26,11 +26,13 @@ type ComposerState = Pick<ChatState, "items" | "awaiting" | "config" | "resuming
 const mocks = vi.hoisted(() => ({
   state: {} as ComposerState,
   uploadFile: vi.fn<(file: File) => Promise<UploadDescriptor>>(),
+  listCommands: vi.fn<() => Promise<CommandListResponse>>(),
+  sendTurn: vi.fn(),
 }));
 
 vi.mock("./store/chat", () => ({
   useChatState: () => mocks.state,
-  chatStore: { sendTurn: vi.fn(), stop: vi.fn(), submitFollowup: vi.fn(), decidePlan: vi.fn() },
+  chatStore: { sendTurn: mocks.sendTurn, stop: vi.fn(), submitFollowup: vi.fn(), decidePlan: vi.fn() },
 }));
 vi.mock("@/lib/api/client", () => {
   class StubApiError extends Error {
@@ -44,7 +46,11 @@ vi.mock("@/lib/api/client", () => {
   }
   return {
     ApiError: StubApiError,
-    api: { uploadFile: mocks.uploadFile, artifactContentUrl: (id: string) => `/api/artifacts/${id}/content` },
+    api: {
+      uploadFile: mocks.uploadFile,
+      listCommands: mocks.listCommands,
+      artifactContentUrl: (id: string) => `/api/artifacts/${id}/content`,
+    },
   };
 });
 
@@ -397,5 +403,226 @@ describe("needs_info_renders_turn_artifacts", () => {
     expect(document.querySelector('img[src="/api/artifacts/inline/content"]')).not.toBeNull();
     expect(document.querySelector('img[src="/api/artifacts/side/content"]')).toBeNull();
     expect(screen.queryByText("side.png")).toBeNull();
+  });
+});
+
+describe("slash command menu", () => {
+  // Made-up commands; "/he" matches help and heat-report, in this order.
+  const SLASH_COMMANDS: SlashCommand[] = [
+    { name: "help", usage: "/help", description: "List the commands", kind: "builtin" },
+    { name: "tasks", usage: "/tasks [id]", description: "Show the running tasks", kind: "builtin" },
+    {
+      name: "heat-report",
+      usage: "/heat-report",
+      description: "Run the heat report workflow",
+      kind: "workflow",
+    },
+  ];
+
+  const slashMenu = () => screen.getByRole("listbox", { name: "Slash commands" });
+  const querySlashMenu = () => screen.queryByRole("listbox", { name: "Slash commands" });
+  /** The menu's options, once the fetched list has rendered. */
+  const findSlashOptions = () => within(slashMenu()).findAllByRole("option");
+
+  /** Renders the chat with SLASH_COMMANDS behind api.listCommands; returns the user-event user. */
+  function renderSlashChat(commands: SlashCommand[] = SLASH_COMMANDS) {
+    mocks.listCommands.mockResolvedValue({ available: true, commands });
+    const user = userEvent.setup();
+    renderChat();
+    return user;
+  }
+
+  /** Types `text` into the Message textbox; user-event keys such as `{Enter}` work too. */
+  const typeMessage = (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(composer(), text);
+
+  beforeEach(() => {
+    mocks.listCommands.mockReset();
+    mocks.sendTurn.mockReset();
+  });
+
+  describe("slash_menu_keyboard", () => {
+    test("typing / opens the listbox with every command's usage and description", async () => {
+      const user = renderSlashChat();
+
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+
+      expect(mocks.listCommands).toHaveBeenCalledOnce();
+      expect(composer()).toHaveAttribute("aria-controls", slashMenu().id);
+      expect(options).toHaveLength(SLASH_COMMANDS.length);
+      SLASH_COMMANDS.forEach((command, i) => {
+        expect(within(options[i]).getByText(command.usage)).toBeInTheDocument();
+        expect(within(options[i]).getByText(command.description)).toBeInTheDocument();
+      });
+    });
+
+    test("ArrowDown then Enter sets the input to the second command and a space, and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{ArrowDown}");
+
+      expect(options[1]).toHaveAttribute("aria-selected", "true");
+      expect(options[0]).toHaveAttribute("aria-selected", "false");
+      expect(composer()).toHaveAttribute("aria-activedescendant", options[1].id);
+
+      await user.keyboard("{Enter}");
+
+      expect(composer()).toHaveValue("/tasks ");
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("/he then Tab completes the input to /help and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/he");
+      expect(await findSlashOptions()).toHaveLength(2);
+
+      await user.keyboard("{Tab}");
+
+      expect(composer()).toHaveValue("/help ");
+      expect(composer()).toHaveFocus();
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("Enter on a fully typed command sends it, ignoring case, without completing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/Help");
+      expect(await findSlashOptions()).toHaveLength(1);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/Help", []);
+    });
+
+    test("Tab on a fully typed command still completes it and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/help");
+      await findSlashOptions();
+
+      await user.keyboard("{Tab}");
+
+      expect(composer()).toHaveValue("/help ");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("Esc hides the listbox and the next Enter sends /he", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/he");
+      await findSlashOptions();
+
+      await user.keyboard("{Escape}");
+
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(composer()).toHaveValue("/he");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/he", []);
+    });
+  });
+
+  describe("slash_menu_click_and_states", () => {
+    const UNAVAILABLE_TEXT = "Commands are unavailable. Type / again to retry, or press Enter to send.";
+    /** The menu's status line beside the listbox: loading, unavailable or no match. */
+    const slashStatus = () => screen.getByRole("status");
+
+    test("a pending command list shows the loading text and Enter sends /", async () => {
+      mocks.listCommands.mockReturnValue(new Promise<CommandListResponse>(() => {}));
+      const user = userEvent.setup();
+      renderChat();
+
+      await typeMessage(user, "/");
+
+      expect(slashStatus()).toHaveTextContent("Loading commands…");
+      expect(slashMenu()).toHaveAttribute("aria-busy", "true");
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/", []);
+    });
+
+    test("an unavailable command list shows the unavailable text and Enter sends /", async () => {
+      mocks.listCommands.mockResolvedValue({ available: false, commands: [] });
+      const user = userEvent.setup();
+      renderChat();
+
+      await typeMessage(user, "/");
+
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/", []);
+    });
+
+    test("/zz shows the no-match text and Enter sends /zz", async () => {
+      const user = renderSlashChat();
+
+      await typeMessage(user, "/zz");
+
+      expect(await screen.findByText("No matching commands.")).toBe(slashStatus());
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/zz", []);
+    });
+
+    test("a mouse press on /agents sets the input to /agents and a space, and the textarea keeps focus", async () => {
+      // Last in the list, so the pressed option is not the active one.
+      const commands: SlashCommand[] = [
+        ...SLASH_COMMANDS,
+        { name: "agents", usage: "/agents", description: "List the agents", kind: "builtin" },
+      ];
+      const user = renderSlashChat(commands);
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      const agents = options[commands.length - 1];
+      expect(within(agents).getByText("/agents")).toBeInTheDocument();
+      expect(agents).toHaveAttribute("aria-selected", "false");
+
+      // Press only: user-event moves focus on mousedown unless the menu prevents it.
+      await user.pointer({ keys: "[MouseLeft>]", target: agents });
+
+      expect(composer()).toHaveValue("/agents ");
+      expect(composer()).toHaveFocus();
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("a / typed again after an unavailable list fetches the commands again and shows them", async () => {
+      mocks.listCommands.mockResolvedValueOnce({ available: false, commands: [] });
+      const user = userEvent.setup();
+      renderChat();
+      await typeMessage(user, "/");
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+
+      await user.clear(composer());
+      mocks.listCommands.mockResolvedValueOnce({ available: true, commands: SLASH_COMMANDS });
+      await typeMessage(user, "/");
+
+      expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
+      expect(mocks.listCommands).toHaveBeenCalledTimes(2);
+      expect(slashStatus()).toBeEmptyDOMElement();
+    });
+
+    test("Shift+Enter with an active option neither completes the input nor sends", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{Shift>}{Enter}{/Shift}");
+
+      expect(composer()).toHaveValue("/\n");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
   });
 });

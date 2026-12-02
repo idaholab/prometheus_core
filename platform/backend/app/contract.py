@@ -804,3 +804,33 @@ class InteractionDecisionRequest(BaseModel):
     """Body for ``POST /api/interactions/{id}``."""
 
     decision: Literal["accept", "decline"] = Field(description="The user's answer.")
+
+
+# --------------------------------------------------------------------------- #
+# Slash commands (GET /api/commands)
+# --------------------------------------------------------------------------- #
+
+
+class SlashCommand(BaseModel):
+    """One slash command the chat composer offers, from the client-agent's list."""
+
+    name: str = Field(description="The command's name, without the leading `/`.")
+    usage: str = Field(description="How to type the command, such as `/tasks [id]`.")
+    description: str = Field(description="What the command does.")
+    kind: Literal["builtin", "workflow"] = Field(
+        description="`builtin` for a command of the orchestrator, `workflow` for a workflow template's command."
+    )
+
+
+class CommandListResponse(BaseModel):
+    """Returned by ``GET /api/commands``, in the client-agent's order.
+
+    ``available`` is ``False`` when the client-agent is unreachable, answers non-2xx, or
+    sends a malformed list: the endpoint degrades to an empty list with a 200, as
+    ``GET /api/agents`` does.
+    """
+
+    available: bool = Field(
+        description="False when the client-agent could not list its commands; `commands` is then empty."
+    )
+    commands: list[SlashCommand] = Field(description="The slash commands, in the client-agent's order.")

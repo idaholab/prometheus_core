@@ -129,6 +129,7 @@ Major methods:
 - `_on_shutdown()`: Cancels the background refresh task.
 - `lifespan(app)`: Starlette lifespan wrapper used by the base agent.
 - `_refresh_endpoint(request)`: Manually refreshes discovery/capability/workflow state.
+- `_commands_endpoint(request)`: `GET /commands` returns `{"commands": [...]}`, the built-in and workflow slash commands for the frontend chat autocomplete (`slash_command_catalog()`).
 - `_workflow_catalog_endpoint(request)`: Returns workflow catalog cards for the frontend picker.
 - `_workflow_input_form_endpoint(request)`: Builds the unresolved input form for a workflow template.
 - `_workflow_start_endpoint(request)`: Starts a conversation turn from a workflow catalog selection.
@@ -387,7 +388,7 @@ semantics, a new artifact-binding mode, or workflow-template support.
 1. Add YAML under `workflows/`.
 2. Ensure required skills exist in discovered capabilities.
 3. Update or add workflow tests under `tests/test_workflow_library.py`.
-4. Verify `/workflows/catalog` and `/workflows/{workflow_id}/input-form`.
+4. Verify `/workflows/catalog`, `/workflows/{workflow_id}/input-form`, and the workflow's row in `/commands`.
 
 ### Change orchestration behavior
 
