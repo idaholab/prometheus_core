@@ -1,11 +1,11 @@
 # 009 — Agent execution, events, and workers
 
 status: implemented
-sources: docs/agent/GUIDE.md, prometheus_api/agent/base.py, prometheus_api/agent/events.py, prometheus_api/agent/hooks.py, prometheus_api/agent/worker.py, tests/test_agent.py, tests/test_a2a_payloads.py, tests/test_execute_hooks.py
+sources: docs/agent/GUIDE.md, prometheus_api/agent/base.py, prometheus_api/agent/events.py, prometheus_api/agent/hooks.py, prometheus_api/agent/request.py, prometheus_api/agent/worker.py, tests/test_agent.py, tests/test_a2a_payloads.py, tests/test_execute_hooks.py, tests/test_request.py
 depends-on: none
 
 ## Purpose
-Define the standard A2A task lifecycle for Prometheus agents, including parameter extraction, status/finalization, heartbeats, background hints, cancellation, and blocking-work offload.
+Define the standard A2A task lifecycle for Prometheus agents, including parameter extraction, status/finalization, heartbeats, background hints, cancellation, blocking-work offload, and the optional request-scoped agent surface (`PrometheusRequestAgent` / `PrometheusRequest`).
 
 ## Requirements
 - REQ-009-01: `PrometheusAgentExecutor._extract_params(...)` MUST parse JSON object text as params, wrap JSON non-objects as `{"value": ...}`, wrap invalid JSON/plain text as `{"message": text}`, and return `{}` for empty input.
@@ -42,6 +42,10 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - REQ-009-32: `on_result` MUST run on the payload `_execute(...)` returned, before automatic finalization, so the finalized status carries the rewritten result. Reserved-key and failure rules follow REQ-009-30.
 - REQ-009-33: The observing points MUST NOT alter a task's outcome, not even when strict: `on_error` MUST fire on task failure (before the failed status), and `on_task` MUST fire exactly once per executor run — after finalization, or when the run unwinds from cancellation — with a deep-copied snapshot — the final task state's canonical proto name (a canceled run that reached no final status reports `TASK_STATE_CANCELED`), the final status message text, a deep copy of the final payload (`None` on failure or cancellation), the failure text (`None` otherwise), and a best-effort execution-record ID. An observer failure or an un-deepcopyable payload MUST be logged and MUST NOT affect the task's outcome or status.
 - REQ-009-34: Async hook calls MUST be awaited under a 10-second ceiling, a timeout behaving like any other hook failure. With no middleware configured, execution MUST proceed exactly as it would without the seam (no interception work).
+- REQ-009-39: `PrometheusRequestAgent` (a `PrometheusAgent` subclass) MUST raise `TypeError` at construction unless its `request_class` is a `PrometheusRequest` subclass. Its `_execute(...)` MUST build one new `request_class(agent, params, context, event_queue)` per call, await its `execute()` and return the result, so the executor lifecycle (REQ-009-04 to REQ-009-34) is unchanged. Agents that override `PrometheusAgent._execute(...)` MUST keep working.
+- REQ-009-40: Each public `PrometheusAgent` helper that takes `context`, `event_queue` or `conversation_id`, plus `get_credential`, `identity_metadata`, `current_user_id` and `pending_hint`, MUST have a `PrometheusRequest` method of the same name with the same remaining parameters and defaults, which forwards to the agent helper with the request's context, event queue and conversation ID filled in. `load_context_state` and `save_context_state` are not wrapped yet.
+- REQ-009-41: After `execute()` returns or raises, the request MUST be closed: every wrapper call MUST raise `RequestClosedError`, and so MUST every event enqueued on the request's `event_queue`, including by a helper that was already running when the request closed.
+- REQ-009-42: `PrometheusRequest` MUST expose `agent`, `params`, `context`, `event_queue`, `task_id` and `conversation_id` (from the context) as attributes, and `identity`, `user_id` and `execution_record_id` as properties over the active request's verified identity and execution record.
 
 ## Behavior
 - BEH-009-01: GIVEN a slow `_execute(...)` and a short heartbeat interval WHEN execution runs THEN at least one silent non-final heartbeat is emitted before the final completed event.
@@ -60,6 +64,8 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - BEH-009-14: GIVEN an `input_to` edge that already exists, as when a resumed task or a second concurrent fetch in one run fetches the same input, WHEN linking is refused THEN the edge is found, counted as linked, and no failure is logged.
 - BEH-009-15: GIVEN a chain of rewriting hooks WHEN execution runs THEN each hook observes the previous hook's output, reserved keys never reach the hooks yet always reach `_execute(...)`, and a hook that raises, times out, or returns junk leaves the entering value in place unless it was registered strict.
 - BEH-009-16: GIVEN middleware registered WHEN the task finishes THEN `on_task` fires exactly once with the state the task ended in (including an agent-emitted `TASK_STATE_INPUT_REQUIRED` final, or `TASK_STATE_CANCELED` when the run is canceled), and a failing observer or an un-deepcopyable payload leaves the task's outcome and statuses untouched.
+- BEH-009-19: GIVEN two concurrent requests to one `PrometheusRequestAgent` WHEN each stores a value on its request's `self` THEN each returns its own value.
+- BEH-009-20: GIVEN a request object kept beyond its `execute()` (for example by a leftover background task) WHEN it calls any helper THEN `RequestClosedError` is raised and nothing is written to the finished stream.
 
 ## Interfaces
 - `MissingInput` is owned by spec 010.
@@ -76,6 +82,9 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - `PrometheusAgent.send_status_update(context, event_queue, state: TaskState = TaskState.working, final: bool = False, message: str | None = None, metadata: dict | None = None) -> None`
 - `PrometheusAgent.declare_long_running(context, event_queue, *, estimate_seconds: float | None = None, message: str | None = None, metadata: dict | None = None) -> None`
 - `PrometheusAgent.run_worker(worker: PrometheusWorker, context: RequestContext, event_queue: EventQueue, *, poll_interval: float = 0.5) -> dict[str, Any]`
+- `PrometheusRequestAgent(PrometheusAgent)` with `request_class: type[PrometheusRequest]`
+- `PrometheusRequest[AgentT](agent: AgentT, params: dict[str, Any], context: RequestContext, event_queue: EventQueue)`; override `execute() -> dict[str, Any]`; `close() -> None`; helpers per REQ-009-29 (e.g. `send_status_update(state=..., final=..., message=..., metadata=...)`, `resolve_artifact_reference(artifact_id)`, `llm_client(**kwargs)`)
+- `RequestClosedError(RuntimeError)`
 - `PrometheusWorker(mailbox_size: int = 256)`
 - `PrometheusWorker.drain() -> list[Any]`, `cancel() -> None`, `cancelled -> bool`
 - `PrometheusWorker.emit_status_update(message: str | None = None, *, state: TaskState = TaskState.working, metadata: dict | None = None) -> None`

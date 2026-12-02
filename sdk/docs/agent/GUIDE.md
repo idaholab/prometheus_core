@@ -198,6 +198,47 @@ Unhandled exceptions from `_execute` are caught by the base class, which emits a
 
 ---
 
+## Request-Scoped Alternative: `PrometheusRequest`
+
+Instead of overriding `_execute`, an agent can subclass `PrometheusRequestAgent`
+and put its work in a `PrometheusRequest` subclass. Each A2A request gets a new
+request object, so per-request values can live on `self` without leaking into
+concurrent requests, and helpers need no `context` or `event_queue`:
+
+```python
+from prometheus_api.agent import PrometheusRequest, PrometheusRequestAgent
+
+
+class ThermalRequest(PrometheusRequest["ThermalAgent"]):
+    async def execute(self) -> dict:
+        await self.send_status_update(message="Loading mesh")
+        mesh = await self.get_artifact_file_path(self.params["mesh_id"])
+        return {"message": f"Analyzed {mesh.name}", "user": self.user_id}
+
+
+class ThermalAgent(PrometheusRequestAgent):
+    request_class = ThermalRequest  # models, clients and caches stay on the agent
+```
+
+- `execute()` follows the same contract as `_execute` above (return a dict;
+  exceptions produce a `failed` status). The executor lifecycle is unchanged.
+- `self.agent`, `self.params`, `self.context`, `self.event_queue`,
+  `self.task_id` and `self.conversation_id` are attributes; `self.identity`,
+  `self.user_id` and `self.execution_record_id` are properties.
+- Each request helper has the agent helper's name and arguments, minus
+  `context`, `event_queue` and `conversation_id`. `load_context_state` and
+  `save_context_state` are not wrapped yet.
+- When `execute()` returns or raises, the request is closed. Any later helper
+  call, and any event a still-running helper enqueues, raises
+  `RequestClosedError`, so a leftover background task cannot write into the
+  finished stream.
+- Nothing on the request survives an `INPUT_REQUIRED` pause; the resume is a
+  new request object.
+
+See spec 009, REQ-009-39 to REQ-009-42.
+
+---
+
 ## Agent Card and Skill Routing
 
 ### `agent_card.json` structure
