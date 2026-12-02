@@ -100,7 +100,7 @@ sequenceDiagram
   participant BE as Backend
   participant UI as Browser
   SA->>BE: POST /v1/interactions {task_id, conversation_id, message, timeout}
-  BE-->>SA: {interaction_id, expires_at}
+  BE-->>SA: {id, expires_at, agent_token}
   SA-->>CA: status WORKING (non-final), metadata.interaction = {id, kind, message, expires_at}
   CA-->>BE: relay the status upstream with skill attribution
   BE-->>UI: SSE approval_requested {interaction_id, message, expires_at, agent, skill}
@@ -221,15 +221,31 @@ stateDiagram-v2
 
 ### 5.2 Agent-facing routes (`/v1/interactions`)
 
-Authenticated like the other agent routes: Bearer `AGENT_SECRET` today, mTLS
-later (ADR-005), **plus** the user identity JWT the agent received for this
-turn. The backend takes `user_id` from that JWT and checks that it owns
-`conversation_id`, so an agent can only ask the user it is working for.
+Authenticated like the other agent routes, with Bearer `AGENT_SECRET`, plus the
+calling agent's identity (PPLT-419, `backend/app/agent_identity.py`):
+
+- `AGENT_IDENTITY_SOURCE=trusted-name` (Docker Compose, the default): the agent
+  names itself in `X-Agent-Name`.
+- `AGENT_IDENTITY_SOURCE=istio` (Kubernetes with Istio sidecars): the backend reads
+  the SPIFFE ID from the sidecar's `x-forwarded-client-cert` and looks the agent up
+  in the registry, which bound that ID at registration. The request's own name is
+  ignored.
+
+Create also needs the user identity JWT the agent received for this turn
+(`X-User-Token`). The backend verifies it against its own signing keys, takes
+`user_id` from it, and checks that the user owns `conversation_id`, so an agent can
+only ask the user it is working for. A setup without user identity is not
+supported; create fails with 401.
+
+Create returns a random `agent_token`, and the backend stores only its hash. Poll and
+cancel need the creating agent **and** that token (`X-Interaction-Token`). So only
+the task that asked can read or cancel the answer, even though one agent serves many
+tasks.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/interactions` | Create. Body `{kind, conversation_id, task_id, skill, message, timeout_seconds}`. Returns `{id, expires_at}`. `timeout_seconds` is clamped to a server maximum (default 3600). |
-| `GET /v1/interactions/{id}/answer?wait=30` | Long-poll. `200 {state}` once the record leaves `pending`; `204` after `wait` seconds while still pending. Only the creating agent may read it. |
+| `POST /v1/interactions` | Create. Body `{kind, conversation_id, task_id, skill, message, timeout_seconds}`. Returns `{id, expires_at, agent_token}`. `timeout_seconds` is clamped to a server maximum (`PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS`, default 3600). |
+| `GET /v1/interactions/{id}/answer?wait=30` | Long-poll (`wait` ≤ 60). `200 {state}` once the record leaves `pending`; `204` after `wait` seconds while still pending. Only the creating agent, with its `agent_token`, may read it; anyone else gets 404. |
 | `DELETE /v1/interactions/{id}` | Cancel (task cancelled or coroutine cancelled). |
 
 The long-poll waits on a per-id Valkey pub/sub notification inside the backend,
@@ -364,12 +380,13 @@ change.
 | Concern | Handling |
 | --- | --- |
 | An agent asks a user it isn't working for | The create call needs the turn's user identity JWT; the backend checks that the user owns `conversation_id`. |
-| Another agent reads or cancels the request | Answer and cancel routes check that the caller is the creating agent. |
+| Another agent reads or cancels the request | Poll and cancel check that the caller is the creating agent (from the Istio certificate in Kubernetes) and that it presents the request's `agent_token`. |
+| One agent impersonates another | In `istio` mode the agent name comes from the mTLS identity bound at registration, never from the request. In `trusted-name` mode (compose) any agent can claim any name, and the per-request `agent_token` is the only guard. |
 | Another user answers | `/api/interactions/{id}` checks `claims.sub == record.user_id`. |
 | Markdown injection (scripts, tracking pixels, deceptive links) | Sanitized renderer without raw HTML; remote images are not loaded in the card; link targets are shown. |
 | Race between Accept and expiry | Atomic compare-and-set from `pending`; exactly one outcome. |
 | Approval spam from a buggy agent | One pending request per task; per-user cap on pending requests (default 20); `message` capped at 16 KiB. |
-| The identity JWT expires during the wait | `USER_IDENTITY_TTL` defaults to 2 h, longer than the 1 h maximum timeout. Polls after create need agent auth plus the `interaction_id`, not a fresh user JWT. |
+| The identity JWT expires during the wait | `USER_IDENTITY_TTL` defaults to 2 h, longer than the 1 h maximum timeout. Poll and cancel need agent auth plus the interaction's `agent_token` (`X-Interaction-Token`), not a fresh user JWT. |
 | Non-repudiation | Out of scope for v1. [User Proof Chain](user-proof-chain.md) step 5 signs the canonical form of this record (`kind`, `message`, `task_id`, `skill`, `expires_at`) with a passkey or IdP step-up. |
 
 ## 9. Open questions
