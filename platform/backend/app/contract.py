@@ -423,7 +423,7 @@ class ApprovalResolvedEvent(BaseModel):
     type: Literal["approval_resolved"] = "approval_resolved"
     interaction_id: str
     state: "InteractionState"
-    resolved_by: Optional["InteractionResolvedBy"] = None
+    resolved_by: "InteractionResolvedBy"
 
 
 ServerEvent = Annotated[

@@ -385,7 +385,8 @@ data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b
 is the full record (see [Interactions](#interactions)). Unlike the events above it goes to
 **every session of the user**, not only the turn's session, and it is re-sent right after
 `: connected` for every request still pending, so a reloaded tab or a second device gets
-its cards back:
+its cards back. The same request can arrive more than once (by fan-out and by that
+re-send), so key each card by `interaction.id`:
 
 ```
 event: approval_requested

@@ -53,6 +53,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional, cast
 
+import anyio
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -278,10 +279,13 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
 async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) -> AsyncIterator[bytes]:
     """Relay the agent's stream; when it ends, cancel approvals its tasks left pending.
 
-    Once a specialist's stream to its caller ends -- finished, failed, the agent
-    restarted, or the caller went away -- no coroutine is left to act on an answer.
-    So any request still pending for a task seen on the stream is cancelled
-    (``resolved_by=system``), and a late Accept gets 409 instead of releasing nothing.
+    Once a specialist's stream to its caller ends, an answer can no longer change the
+    caller's outcome. If the agent finished, failed or restarted, no coroutine is left
+    to act on the answer. If the caller went away, the a2a-sdk keeps the specialist's
+    task running in the background, but nothing reads its result any more. Either way
+    a request still pending for a task seen on the stream is cancelled
+    (``resolved_by=system``), and a late Accept gets 409 instead of a card that does
+    nothing.
     """
     sniffer = _TaskIdSniffer()
     try:
@@ -290,11 +294,14 @@ async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) 
             sniffer.feed(chunk)
             yield chunk
     finally:
-        for task_id in sniffer.task_ids:
-            try:
-                await interactions.cancel_for_task(task_id, "system")
-            except Exception as exc:  # noqa: BLE001 - cleanup only
-                logger.warning("could not cancel pending approval of task %s: %s", task_id, exc)
+        # Shielded: when the caller disconnects, Starlette cancels this body (ASGI spec
+        # 2.3), and anyio would cancel the cleanup again at its first Valkey round trip.
+        with anyio.CancelScope(shield=True):
+            for task_id in sniffer.task_ids:
+                try:
+                    await interactions.cancel_for_task(task_id, "system")
+                except Exception as exc:  # noqa: BLE001 - cleanup only
+                    logger.warning("could not cancel pending approval of task %s: %s", task_id, exc)
 
 
 class _TaskIdSniffer:

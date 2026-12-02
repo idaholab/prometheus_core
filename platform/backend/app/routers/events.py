@@ -117,10 +117,11 @@ async def _event_stream(
         # before any real event (and so proxies flush the response headers).
         yield ": connected\n\n"
         # Pending approvals aren't replayed by the bus, so re-send them on every
-        # (re)connect: a reloaded tab or a second device gets its cards back.
+        # (re)connect: a reloaded tab or a second device gets its cards back. With the
+        # bus, a request this read finds expired is announced as resolved everywhere.
         if user_id:
             try:
-                for record in await InteractionStore(redis).list_pending(user_id):
+                for record in await InteractionStore(redis, bus).list_pending(user_id):
                     yield _sse_frame(ApprovalRequestedEvent(interaction=record))
             except Exception as exc:  # noqa: BLE001 - the page also reloads them over REST
                 logger.warning("could not re-send pending approvals for sid=%s: %s", sid, exc)

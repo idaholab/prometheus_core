@@ -164,10 +164,12 @@ async def logout(request: Request, response: Response) -> dict[str, bool]:
     if claims is not None:
         try:
             await get_store(request).drop(claims.sid)
-            await request.app.state.event_bus.remove_user_session(claims.sub, claims.sid)
             # AU-1: revoke the sid so the (still-unexpired) JWT can't be replayed. In
             # Valkey now, so the revocation is seen by every worker and survives a restart.
             await revoke_session(get_redis(request), claims.sid, claims.exp)
+            # Best-effort fan-out cleanup, after the security step so its failure can't
+            # skip the revocation; a missed one is pruned when it ages out.
+            await request.app.state.event_bus.remove_user_session(claims.sub, claims.sid)
         except Exception as exc:  # noqa: BLE001
             # Kept separate from the cookie parse above so a Valkey outage is *logged*
             # rather than silently indistinguishable from a junk cookie: the cookie is

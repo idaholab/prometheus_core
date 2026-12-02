@@ -28,7 +28,7 @@ from app.config import settings
 from app.contract import ApprovalRequestedEvent, ApprovalResolvedEvent
 from app.routers import agent_registry as registry_mod
 from app.routers.agent_registry import _TaskIdSniffer
-from app.services.interactions import InteractionStore
+from app.services.interactions import InteractionStore, record_key
 
 SECRET = "test-agent-secret"
 
@@ -48,6 +48,10 @@ def _args(**overrides: Any) -> dict[str, Any]:
 
 async def _next(queue: "asyncio.Queue[Any]") -> Any:
     return await asyncio.wait_for(queue.get(), timeout=2.0)
+
+
+# Published last; anything that wrongly reached a queue would arrive before it.
+_MARKER = ApprovalResolvedEvent(interaction_id="marker", state="accepted", resolved_by="user")
 
 
 # --------------------------------------------------------------------------- #
@@ -74,8 +78,9 @@ async def test_events_reach_every_session_of_the_user_only(fake_redis, event_bus
         assert isinstance(event, ApprovalResolvedEvent)
         assert (event.state, event.resolved_by) == ("accepted", "user")
 
-    await asyncio.sleep(0.05)
-    assert queues["bobs-tab"].empty()
+    # A fan-out that reached bob's queue would arrive before this marker.
+    await event_bus.publish("bobs-tab", _MARKER)
+    assert (await _next(queues["bobs-tab"])).interaction_id == "marker"
 
 
 async def test_removed_session_gets_nothing(fake_redis, event_bus):
@@ -83,15 +88,38 @@ async def test_removed_session_gets_nothing(fake_redis, event_bus):
     await event_bus.remove_user_session("alice", "tab-1")
     queue = await event_bus.register("tab-1")
     await InteractionStore(fake_redis, event_bus).create(**_args())
-    await asyncio.sleep(0.05)
-    assert queue.empty()
+    # A stale fan-out to the removed session would arrive before this marker.
+    await event_bus.publish("tab-1", _MARKER)
+    assert (await _next(queue)).interaction_id == "marker"
+
+
+async def test_a_session_older_than_a_session_lifetime_is_pruned(fake_redis, event_bus, monkeypatch):
+    """Sessions that end without a logout don't pile up in the index or get events."""
+    from app.services import events as events_mod
+
+    now = 1_000_000.0
+    monkeypatch.setattr(events_mod.time, "time", lambda: now)
+    await event_bus.add_user_session("alice", "old-tab")
+    queues = {sid: await event_bus.register(sid) for sid in ("old-tab", "new-tab")}
+
+    now += settings.token_ttl_seconds + 1
+    await event_bus.publish_to_user("alice", _MARKER)  # old-tab is past its lifetime: skipped
+    await event_bus.add_user_session("alice", "new-tab")  # and pruned by the next connect
+    assert await fake_redis.zrange("user:sids:alice", 0, -1) == ["new-tab"]
+
+    await event_bus.publish_to_user("alice", _MARKER)
+    assert (await _next(queues["new-tab"])).interaction_id == "marker"
+    await event_bus.publish(
+        "old-tab", ApprovalResolvedEvent(interaction_id="direct", state="accepted", resolved_by="user")
+    )
+    assert (await _next(queues["old-tab"])).interaction_id == "direct"
 
 
 async def test_fan_out_survives_an_unreadable_session_index(fake_redis, event_bus, monkeypatch, caplog):
-    async def _boom(key):
+    async def _boom(*args):
         raise ConnectionError("valkey down")
 
-    monkeypatch.setattr(fake_redis, "smembers", _boom)
+    monkeypatch.setattr(fake_redis, "zrangebyscore", _boom)
     event = ApprovalResolvedEvent(interaction_id="ia_1", state="accepted", resolved_by="user")
     await event_bus.publish_to_user("alice", event)
     assert "failed to list sessions of user alice" in caplog.text
@@ -121,7 +149,7 @@ async def test_events_route_opens_the_stream_when_the_session_index_fails(event_
 def test_logout_removes_the_session_from_the_index(fake_redis, monkeypatch):
     monkeypatch.setattr(settings, "jwt_secret", "test-secret")
     from app.main import app
-    from app.security import User, issue_token, verify_token
+    from app.security import User, is_revoked, issue_token, verify_token
 
     token = issue_token(User(identifier="alice"))
     client = TestClient(app)
@@ -129,11 +157,31 @@ def test_logout_removes_the_session_from_the_index(fake_redis, monkeypatch):
     sid = verify_token(token).sid
 
     async def _seed() -> None:
-        await fake_redis.sadd("user:sids:alice", sid, "other")
+        await fake_redis.zadd("user:sids:alice", {sid: 1.0, "other": 1.0})
 
     asyncio.run(_seed())
     assert client.post("/api/auth/logout").status_code == 200
-    assert asyncio.run(fake_redis.smembers("user:sids:alice")) == {"other"}
+    assert asyncio.run(fake_redis.zrange("user:sids:alice", 0, -1)) == ["other"]
+    assert asyncio.run(is_revoked(fake_redis, sid))
+
+
+def test_logout_revokes_even_when_the_index_cleanup_fails(fake_redis, monkeypatch, caplog):
+    """The fan-out cleanup runs after the AU-1 revocation, so its failure can't skip it."""
+    monkeypatch.setattr(settings, "jwt_secret", "test-secret")
+    from app.main import app
+    from app.security import User, is_revoked, issue_token, verify_token
+
+    async def _boom(user_id, sid):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(app.state.event_bus, "remove_user_session", _boom)
+    token = issue_token(User(identifier="alice"))
+    client = TestClient(app)
+    client.cookies.set(settings.cookie_name, token)
+    sid = verify_token(token).sid
+
+    assert client.post("/api/auth/logout").status_code == 200
+    assert asyncio.run(is_revoked(fake_redis, sid))
 
 
 # --------------------------------------------------------------------------- #
@@ -168,6 +216,48 @@ async def test_stream_resends_pending_requests_after_connect(monkeypatch, fake_r
     assert frame.startswith("event: approval_requested\n")
     assert pending.record.id in frame
     assert answered.record.id not in frame
+    await stream.aclose()
+
+
+async def test_a_request_found_expired_on_reconnect_is_announced_to_every_tab(
+    monkeypatch, fake_redis, event_bus, session_store
+):
+    from starlette.requests import Request
+
+    from app.routers.events import _event_stream
+
+    async def _empty_subscribe(redis, conversation_id):
+        return
+        yield  # pragma: no cover
+
+    async def _receive() -> dict[str, str]:
+        return {"type": "http.request"}
+
+    monkeypatch.setattr(task_events, "subscribe", _empty_subscribe)
+    created = await InteractionStore(fake_redis).create(**_args(timeout_seconds=1))
+    await fake_redis.hset(record_key(created.record.id), "expires_at", "2000-01-01T00:00:00Z")
+    await event_bus.add_user_session("alice", "other-tab")
+    other = await event_bus.register("other-tab")
+
+    queue = await event_bus.register("sid-1")
+    stream = _event_stream(
+        Request({"type": "http", "method": "GET", "headers": []}, _receive),
+        event_bus,
+        session_store,
+        "sid-1",
+        fake_redis,
+        queue,
+        "alice",
+    )
+    assert await asyncio.wait_for(stream.__anext__(), timeout=2.0) == ": connected\n\n"
+    # The re-send runs as the stream moves past `: connected`; drive it like a response would.
+    draining = asyncio.ensure_future(stream.__anext__())
+    event = await _next(other)
+    assert isinstance(event, ApprovalResolvedEvent)
+    assert (event.interaction_id, event.state, event.resolved_by) == (created.record.id, "expired", "timeout")
+    draining.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await draining
     await stream.aclose()
 
 
@@ -261,6 +351,48 @@ def test_dropped_specialist_stream_cancels_its_pending_request(proxied_agent):
         client.post("/a2a/thermal-agent", json=message, headers=auth)
 
     stored = asyncio.run(store.get(created["record"].id))
+    assert stored is not None
+    assert (stored.record.state, stored.record.resolved_by) == ("cancelled", "system")
+
+
+async def test_a_caller_disconnect_still_cancels_the_pending_request(fake_redis, monkeypatch):
+    """The caller going away cancels the relay; the cleanup must still reach Valkey.
+
+    Uvicorn reports ASGI spec 2.3, so Starlette streams the body in a task group and
+    cancels it on ``http.disconnect``. The cleanup then runs in a cancelled task, and
+    anyio delivers the cancellation again at its first await that really suspends (as
+    a Valkey round trip does; fakeredis doesn't, so each call here sleeps first)."""
+    from starlette.responses import StreamingResponse
+
+    store = InteractionStore(fake_redis)
+    created = await store.create(**_args())
+    real_cancel = InteractionStore.cancel_for_task
+
+    async def cancel_after_a_round_trip(self, task_id, by="system"):
+        await asyncio.sleep(0.01)
+        return await real_cancel(self, task_id, by)
+
+    monkeypatch.setattr(InteractionStore, "cancel_for_task", cancel_after_a_round_trip)
+
+    class Upstream:
+        async def aiter_bytes(self):
+            yield _sse({"task": {"id": "task-1", "status": {"state": "TASK_STATE_WORKING"}}})
+            await asyncio.sleep(3600)  # the specialist waits for the user
+
+    sent = asyncio.Event()
+
+    async def send(message: dict[str, Any]) -> None:
+        if message.get("body"):
+            sent.set()
+
+    async def receive() -> dict[str, str]:
+        await sent.wait()
+        return {"type": "http.disconnect"}
+
+    response = StreamingResponse(registry_mod._iter_bytes(Upstream(), InteractionStore(fake_redis)))  # type: ignore[arg-type]
+    await response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send)
+
+    stored = await store.get(created.record.id)
     assert stored is not None
     assert (stored.record.state, stored.record.resolved_by) == ("cancelled", "system")
 
