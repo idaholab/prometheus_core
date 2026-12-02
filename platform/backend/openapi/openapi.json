@@ -2070,6 +2070,93 @@
         }
       }
     },
+    "/api/commands": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "List slash commands",
+        "description": "The slash commands the chat composer offers, in the order the orchestrator lists them.\n\nWhen the command list is unavailable, answers 200 with `available: false` and no\ncommands, rather than an error.",
+        "operationId": "list_commands",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -4975,6 +5062,30 @@
         "title": "Citation",
         "description": "Source / section / page for a ``reference`` (citation) artifact.\n\nPorted from the old inline citation renderer ``_render_reference_artifact``\n(frontend/components/message_handler.py:1004), which read these from the raw\nartifact ``metadata``. The frontend's citation card formats from these fields;\nwithout them a ``reference`` artifact loses its provenance on the wire (CON-1).\n(The ``uri`` link and ``name``/``description`` the old renderer also used are\nalready top-level :class:`ArtifactMeta` fields.)"
       },
+      "CommandListResponse": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "False when the client-agent could not list its commands; `commands` is then empty."
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/SlashCommand"
+            },
+            "type": "array",
+            "title": "Commands",
+            "description": "The slash commands, in the client-agent's order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "commands"
+        ],
+        "title": "CommandListResponse",
+        "description": "Returned by ``GET /api/commands``, in the client-agent's order.\n\n``available`` is ``False`` when the client-agent is unreachable, answers non-2xx, or\nsends a malformed list: the endpoint degrades to an empty list with a 200, as\n``GET /api/agents`` does."
+      },
       "ConfigResponse": {
         "properties": {
           "profiles": {
@@ -5888,6 +5999,43 @@
           "created_at"
         ],
         "title": "SigningKeyOut"
+      },
+      "SlashCommand": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The command's name, without the leading `/`."
+          },
+          "usage": {
+            "type": "string",
+            "title": "Usage",
+            "description": "How to type the command, such as `/tasks [id]`."
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "What the command does."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "workflow"
+            ],
+            "title": "Kind",
+            "description": "`builtin` for a command of the orchestrator, `workflow` for a workflow template's command."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "usage",
+          "description",
+          "kind"
+        ],
+        "title": "SlashCommand",
+        "description": "One slash command the chat composer offers, from the client-agent's list."
       },
       "TaskNodeOut": {
         "properties": {

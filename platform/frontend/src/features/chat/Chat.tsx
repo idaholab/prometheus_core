@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -27,8 +27,10 @@ import {
 import { api } from "@/lib/api/client";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
-import type { UploadDescriptor } from "@/lib/api/types";
+import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
 import { FollowupForm } from "./FollowupForm";
+import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
+import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -194,6 +196,20 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const lastScrollTopRef = useRef(0);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
+  // Slash command menu: the list is fetched on the first `/` of this mount and
+  // again on a later `/` only after a failure.
+  const slashMenuId = useId();
+  const [commands, setCommands] = useState<SlashCommand[]>([]);
+  const [commandsState, setCommandsState] = useState<SlashMenuState>("loading");
+  const commandsRequestedRef = useRef(false);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const query = slashQuery(input);
+  const slashing = query !== null;
+  const slashMenuOpen = slashing && !slashDismissed;
+  const slashOptions = slashMenuOpen && commandsState === "ready" ? filterCommands(commands, query) : [];
+  const activeCommand: SlashCommand | undefined = slashOptions[slashActiveIndex];
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragActive, setDragActive] = useState(false);
@@ -247,6 +263,36 @@ export function Chat({ scrollContainerRef }: ChatProps) {
 
   const removeAttachment = (localId: string) =>
     setAttachments((prev) => prev.filter((a) => a.localId !== localId));
+
+  const changeInput = (value: string) => {
+    setInput(value);
+    setSlashDismissed(false);
+    setSlashActiveIndex(0);
+  };
+
+  // The trailing space of the completion closes the menu (slashQuery turns null).
+  const completeCommand = (command: SlashCommand) => changeInput(completion(command));
+
+  useEffect(() => {
+    if (!slashing || commandsRequestedRef.current) return;
+    commandsRequestedRef.current = true;
+    setCommandsState("loading");
+    const fail = () => {
+      commandsRequestedRef.current = false;
+      setCommandsState("unavailable");
+    };
+    api
+      .listCommands()
+      .then((res) => {
+        if (!res.available) {
+          fail();
+          return;
+        }
+        setCommands(res.commands);
+        setCommandsState("ready");
+      })
+      .catch(fail);
+  }, [slashing]);
 
   // Prefill the composer from a ?prompt= query param (deep-link support) — populates
   // the input only, never auto-sends. Runs once, then scrubs the param.
@@ -485,6 +531,21 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const handleStop = () => chatStore.stop();
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMenuOpen && !(e.key === "Enter" && e.shiftKey) && !e.nativeEvent.isComposing) {
+      const action = slashMenuAction(e.key, slashActiveIndex, slashOptions.length);
+      // Enter on a fully typed command sends it, as it did before the menu; Tab still completes.
+      const typedExactly =
+        e.key === "Enter" &&
+        activeCommand !== undefined &&
+        query?.toLowerCase() === activeCommand.name.toLowerCase();
+      if (action && !typedExactly) {
+        e.preventDefault();
+        if (action.type === "move") setSlashActiveIndex(action.index);
+        else if (action.type === "complete") completeCommand(slashOptions[slashActiveIndex]);
+        else setSlashDismissed(true);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
@@ -674,6 +735,18 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             onDragLeave={handleComposerDragLeave}
             onDrop={handleComposerDrop}
           >
+            {slashMenuOpen && (
+              <SlashCommandMenu
+                id={slashMenuId}
+                state={commandsState}
+                commands={slashOptions}
+                activeIndex={slashActiveIndex}
+                onSelect={(command) => {
+                  completeCommand(command);
+                  textareaRef.current?.focus();
+                }}
+              />
+            )}
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 px-3 pt-3">
                 {attachments.map((a) => (
@@ -720,10 +793,16 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 className="flex-1 bg-transparent resize-none outline-none pl-14 pr-14 py-4 text-base leading-6 placeholder:text-base-content/50 max-h-50"
                 rows={1}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => changeInput(e.target.value)}
                 onKeyDown={handleKeyDown}
+                // Close the slash command menu when focus leaves the composer; an option's
+                // mousedown keeps focus, and the next change reopens it
+                onBlur={() => setSlashDismissed(true)}
                 placeholder="Message..."
                 aria-label="Message"
+                aria-autocomplete={slashMenuOpen ? "list" : undefined}
+                aria-controls={slashMenuOpen ? slashMenuId : undefined}
+                aria-activedescendant={activeCommand ? slashOptionId(slashMenuId, activeCommand) : undefined}
                 autoFocus
                 // Until the resume returns, the server session is still bound to the
                 // PREVIOUS conversation, so a turn sent now lands in the wrong one.

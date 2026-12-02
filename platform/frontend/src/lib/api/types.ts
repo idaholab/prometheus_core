@@ -312,6 +312,26 @@ export interface ConfigResponse {
   max_upload_bytes: number;
 }
 
+// --- slash commands ---------------------------------------------------------
+
+export interface SlashCommand {
+  /** The command's name, without the leading `/`. */
+  name: string;
+  /** How to type the command, such as `/tasks [id]`. */
+  usage: string;
+  description: string;
+  kind: "builtin" | "workflow";
+}
+
+export interface CommandListResponse {
+  /**
+   * False when the client-agent could not list its commands (unreachable,
+   * non-2xx, or a malformed body); `commands` is then empty.
+   */
+  available: boolean;
+  commands: SlashCommand[];
+}
+
 // --- history ----------------------------------------------------------------
 
 export interface ConversationSummary {

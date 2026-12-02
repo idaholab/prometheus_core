@@ -24,6 +24,7 @@ import uuid
 import httpx
 import pytest
 
+from app import a2a_client as a2a_client_mod
 from app.a2a_client import WORKFLOW_TEMPLATES_TIMEOUT_S, A2AClient
 from app import task_events
 
@@ -197,6 +198,47 @@ def test_task_events_helpers():
     assert task_events.is_terminal("executing") is False
     assert task_events.is_terminal(None) is False
     assert task_events.events_channel("x") == "tasks:events:x"
+
+
+def test_list_commands_sends_bearer_get_and_returns_body(monkeypatch):
+    body = {"commands": [{"name": "help", "description": "List the commands"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # The client-agent's bearer middleware answers 401 without the shared secret.
+        if request.headers.get("Authorization") != "Bearer test-agent-secret":
+            return httpx.Response(401, json={"detail": "unauthorized"})
+        return httpx.Response(200, json=body)
+
+    seen = _templates_transport(monkeypatch, handler)
+    # A value distinct from httpx's 5.0 default, so the assertion proves the constant is applied.
+    monkeypatch.setattr(a2a_client_mod, "COMMANDS_TIMEOUT_S", 1.5)
+    client = A2AClient("http://agent.local/", "test-agent-secret")
+
+    assert _run(client.list_commands()) == body
+    assert len(seen) == 1
+    request = seen[0]
+    assert request.method == "GET"
+    assert request.url.host == "agent.local"
+    assert request.url.path == "/commands"
+    assert request.headers["Authorization"] == "Bearer test-agent-secret"
+    assert request.extensions["timeout"]["read"] == 1.5
+
+
+def test_list_commands_raises_on_error_status(monkeypatch):
+    _templates_transport(monkeypatch, lambda request: httpx.Response(503, json={"detail": "starting"}))
+    client = A2AClient("http://agent.local", "test-agent-secret")
+
+    with pytest.raises(httpx.HTTPStatusError) as excinfo:
+        _run(client.list_commands())
+    assert excinfo.value.response.status_code == 503
+
+
+def test_list_commands_rejects_non_object_body(monkeypatch):
+    _templates_transport(monkeypatch, lambda request: httpx.Response(200, json=[{"name": "help"}]))
+    client = A2AClient("http://agent.local", "test-agent-secret")
+
+    with pytest.raises(ValueError):
+        _run(client.list_commands())
 
 
 def _run(coro):

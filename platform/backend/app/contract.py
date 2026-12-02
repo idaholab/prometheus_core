@@ -766,3 +766,71 @@ class WorkflowListResponse(BaseModel):
         description="False when the workflow library is unreachable or off; `workflows` is then empty."
     )
     workflows: list[Workflow] = Field(description="The workflows, by `name`, then `workflow_id`.")
+
+
+# --------------------------------------------------------------------------- #
+# Mid-execution user approval (GET/POST /api/interactions)
+# --------------------------------------------------------------------------- #
+
+InteractionState = Literal["pending", "accepted", "declined", "expired", "cancelled"]
+InteractionResolvedBy = Literal["user", "timeout", "agent", "system"]
+
+
+class Interaction(BaseModel):
+    """A specialist agent's yes/no question to the user (docs/design/user-approval.md)."""
+
+    id: str = Field(description="The interaction's id, `ia_` followed by 32 hex digits.")
+    kind: Literal["approval"] = Field(default="approval", description="What the agent asks for; only `approval`.")
+    conversation_id: str = Field(description="The conversation the asking agent works in.")
+    task_id: str = Field(description="The A2A task that asked; it has at most one pending interaction.")
+    turn_id: Optional[str] = Field(
+        default=None, description="The turn that raised the request, which places its card; null when not known."
+    )
+    agent: str = Field(description="The registry name of the agent that asked.")
+    skill: str = Field(default="", description="The skill the agent was running; empty when not given.")
+    message: str = Field(description="The question, in markdown.")
+    state: InteractionState = Field(description="`pending` until the user answers, it expires or it is cancelled.")
+    created_at: str = Field(description="ISO 8601 UTC time the agent asked.")
+    expires_at: str = Field(description="ISO 8601 UTC time a pending request becomes `expired`.")
+    resolved_at: Optional[str] = Field(
+        default=None, description="ISO 8601 UTC time the request left `pending`; null while pending."
+    )
+    resolved_by: Optional[InteractionResolvedBy] = Field(
+        default=None, description="Who ended the request; null while pending."
+    )
+
+
+class InteractionDecisionRequest(BaseModel):
+    """Body for ``POST /api/interactions/{id}``."""
+
+    decision: Literal["accept", "decline"] = Field(description="The user's answer.")
+
+
+# --------------------------------------------------------------------------- #
+# Slash commands (GET /api/commands)
+# --------------------------------------------------------------------------- #
+
+
+class SlashCommand(BaseModel):
+    """One slash command the chat composer offers, from the client-agent's list."""
+
+    name: str = Field(description="The command's name, without the leading `/`.")
+    usage: str = Field(description="How to type the command, such as `/tasks [id]`.")
+    description: str = Field(description="What the command does.")
+    kind: Literal["builtin", "workflow"] = Field(
+        description="`builtin` for a command of the orchestrator, `workflow` for a workflow template's command."
+    )
+
+
+class CommandListResponse(BaseModel):
+    """Returned by ``GET /api/commands``, in the client-agent's order.
+
+    ``available`` is ``False`` when the client-agent is unreachable, answers non-2xx, or
+    sends a malformed list: the endpoint degrades to an empty list with a 200, as
+    ``GET /api/agents`` does.
+    """
+
+    available: bool = Field(
+        description="False when the client-agent could not list its commands; `commands` is then empty."
+    )
+    commands: list[SlashCommand] = Field(description="The slash commands, in the client-agent's order.")
