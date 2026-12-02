@@ -87,18 +87,16 @@ export function ApprovalToasts({
 }) {
   const approvals = useApprovals();
   const hidden = useTabHidden();
-  const pending = [...approvals.values()]
-    .filter((e) => e.interaction.state === "pending")
-    .map((e) => e.interaction);
+  const pendingEntries = [...approvals.values()].filter((e) => e.interaction.state === "pending");
+  const pending = pendingEntries.map((e) => e.interaction);
   const open = (i: Interaction) => onOpenConversation(i.conversation_id);
   useBrowserNotifications(pending, hidden, open);
 
-  const offscreen = pending.filter((i) => i.conversation_id !== visibleConversationId);
+  const offscreen = pendingEntries.filter((e) => e.interaction.conversation_id !== visibleConversationId);
   if (offscreen.length === 0) return null;
   return (
     <div className="toast toast-end toast-bottom z-50" aria-live="polite">
-      {offscreen.map((interaction) => {
-        const answering = approvals.get(interaction.id)?.answering ?? false;
+      {offscreen.map(({ interaction, answering }) => {
         return (
           <div
             key={interaction.id}
