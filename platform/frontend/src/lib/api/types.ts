@@ -175,14 +175,54 @@ export interface TurnDoneEvent {
   response: ChatMessageResponse;
 }
 
-export type ServerEvent = StatusEvent | TaskProgressEvent | TaskDoneEvent | TurnDoneEvent;
-
 /** `GET /api/chat/turns/{turn_id}`. */
 export interface TurnStateResponse {
   turn_id: string;
   state: "running" | "done";
   response?: ChatMessageResponse | null;
 }
+
+/** A running agent's yes/no question to the user (backend `Interaction`). */
+export type InteractionState = "pending" | "accepted" | "declined" | "expired" | "cancelled";
+export type InteractionResolvedBy = "user" | "timeout" | "agent" | "system";
+
+export interface Interaction {
+  id: string;
+  kind: "approval";
+  conversation_id: string;
+  task_id: string;
+  turn_id?: string | null;
+  agent: string;
+  skill: string;
+  /** Markdown. */
+  message: string;
+  state: InteractionState;
+  /** ISO-8601 UTC. */
+  created_at: string;
+  expires_at: string;
+  resolved_at?: string | null;
+  resolved_by?: InteractionResolvedBy | null;
+}
+
+export interface ApprovalRequestedEvent {
+  type: "approval_requested";
+  interaction: Interaction;
+}
+
+export interface ApprovalResolvedEvent {
+  type: "approval_resolved";
+  interaction_id: string;
+  state: InteractionState;
+  resolved_by: InteractionResolvedBy;
+}
+
+export type ServerEvent =
+  | StatusEvent
+  | TaskProgressEvent
+  | TaskDoneEvent
+  | ApprovalRequestedEvent
+  | ApprovalResolvedEvent
+  | TurnDoneEvent;
 
 // --- auth / session / config ------------------------------------------------
 

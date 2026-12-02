@@ -103,7 +103,7 @@ sequenceDiagram
   BE-->>SA: {id, expires_at, agent_token}
   SA-->>CA: status WORKING (non-final), metadata.interaction = {id, kind, message, expires_at}
   CA-->>BE: relay the status upstream with skill attribution
-  BE-->>UI: SSE approval_requested {interaction_id, message, expires_at, agent, skill}
+  BE-->>UI: SSE approval_requested {interaction: the full Interaction record}
   loop until answered or expired
     SA->>BE: GET /v1/interactions/{id}/answer?wait=30
     BE-->>SA: 204 still pending
@@ -271,16 +271,16 @@ Session-cookie auth like every other `/api` route. The backend checks that
 
 | Event | When | Payload |
 | --- | --- | --- |
-| `approval_requested` | The record is created, and again on every SSE (re)connect for still-pending records | `interaction_id`, `conversation_id`, `turn_id` (if known), `agent`, `skill`, `message`, `expires_at` |
+| `approval_requested` | The record is created, and again on every SSE (re)connect for still-pending records | `interaction`: the full `Interaction` record (`id`, `conversation_id`, `turn_id` if known, `agent`, `skill`, `message`, `expires_at`, ...). The same request can arrive more than once; key cards by `interaction.id`. |
 | `approval_resolved` | The record leaves `pending` | `interaction_id`, `state`, `resolved_by` |
 
 Events go to every session of the user, not only the session that started the
 turn, so a second tab or a second device can answer, and all open cards update
-together. This needs a per-user session index (`user:sids:{sub}`, maintained on
-login and logout), which doesn't exist yet; today only `user:convs:{sub}` does.
-If the index is deferred, v1 publishes to the turn's session only, and other
-sessions pick the request up through `GET /api/interactions?state=pending` on
-their next load.
+together. This uses a per-user session index, `user:sids:{sub}`: a sorted set of
+the sessions that opened an event stream, scored by their latest connect. A
+session is added on every `/api/events` connect and removed on logout; one older
+than the session lifetime (`BACKEND_TOKEN_TTL_SECONDS`) is skipped and pruned,
+since its token has expired.
 
 ## 6. Frontend
 
