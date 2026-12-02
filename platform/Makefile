@@ -192,6 +192,13 @@ ifeq ($(OPTIONAL_AGENTS),true)
 AGENT_COMPOSE_FILES += $(shell find -L agents/optional -mindepth 2 -maxdepth 2 -name docker-compose.yml 2>/dev/null | sort)
 endif
 
+# Warn if insight is included but local deeplynx is false
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+ifneq ($(LOCAL_DEEPLYNX),true)
+$(warning DEEPLYNX_INSIGHT=true but LOCAL_DEEPLYNX is not true; DeepLynx Insight will not be included. Set LOCAL_DEEPLYNX=true to enable it.)
+endif
+endif
+
 # Build the -f flags for docker compose.
 COMPOSE_FILES := -f $(COMPOSE_BASE)
 ifeq ($(PROMETHEUS_SYSTEM_TESTING),true)
