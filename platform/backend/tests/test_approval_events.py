@@ -457,3 +457,18 @@ async def test_chat_relay_callback_annotates_the_record(fake_redis, event_bus):
 
     stored = await store.get(created.record.id)
     assert stored is not None and stored.record.turn_id == "turn-3"
+
+
+async def test_chat_relay_callback_survives_a_failed_annotation(monkeypatch, caplog):
+    from starlette.requests import Request
+
+    from app.main import app
+    from app.routers.chat import _make_on_interaction
+
+    async def _boom(self, interaction_id, *, user_id, turn_id):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(InteractionStore, "annotate_turn", _boom)
+    request = Request({"type": "http", "app": app, "headers": []})
+    await _make_on_interaction(request, "alice", "turn-3")({"interaction": {"id": "ia_1"}})
+    assert "Could not attach turn turn-3 to interaction ia_1" in caplog.text
