@@ -331,6 +331,20 @@ def test_event_queue_forwards_until_closed():
     queue.enqueue_event.assert_awaited_once()
 
 
+def test_event_queue_delegates_other_attributes():
+    """The request's event queue passes everything but enqueue_event through to the wrapped queue."""
+    queue = AsyncMock(spec=EventQueue)
+    queue.is_closed = MagicMock(return_value=False)
+    request: PrometheusRequest[Any] = PrometheusRequest(
+        PrometheusAgent(agent_name="Plain"), {}, _context(), queue
+    )
+
+    assert request.event_queue.is_closed() is False
+    queue.is_closed.assert_called_once_with()
+    with pytest.raises(AttributeError):
+        request.event_queue.no_such_attribute  # noqa: B018
+
+
 def test_in_flight_helper_cannot_write_after_execute_returns():
     """Covers BEH-009-20: a helper already running when ``execute()`` returns writes nothing."""
     release = asyncio.Event()
