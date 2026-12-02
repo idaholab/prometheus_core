@@ -1,0 +1,4 @@
+# speccheck config for platform/specs. Only `speccheck lint` uses it so far:
+# no producers, no CI job, and no pytest options point at it yet.
+specs = "specs"
+id-prefix = "PLT"
