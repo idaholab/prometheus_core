@@ -28,28 +28,38 @@ export interface WorkflowPlan {
   nodes: WorkflowGraphNode[];
   wires: WorkflowGraphWire[];
   agents: number;
-  /** Display string, e.g. "3hr 40s". */
-  pipelineTime: string;
-  /** Display string, e.g. "2 Active". */
+  /** Display string, e.g. "1h 15m"; null when the template sets none, and the row is hidden. */
+  pipelineTime: string | null;
+  /** Display string, e.g. "2". */
   checkpoints: string;
+  /** The chat pauses for the user's approval before the workflow runs. */
+  requiresApproval: boolean;
   /** The plan's workflow template, e.g. "Comprehensive Material Analysis", named in Modify Plan's menu. */
   templateName: string;
+  /** Input paths as the wire sends them, the optional ones marked " (optional)". */
   inputs: string[];
   outputs: string[];
 }
 
-/** Sizes go on each element: the base layer sets span and li font-size, so it isn't inherited. */
-function FileList({ label, files }: { label: string; files: string[] }) {
+/**
+ * Sizes go on each element: the base layer sets span and li font-size, so it isn't inherited.
+ * `empty` is shown instead of the list when `files` is empty.
+ */
+function FileList({ label, files, empty }: { label: string; files: string[]; empty?: string }) {
   return (
     <div className="flex flex-col gap-2">
       <SectionLabel as="h3">{label}</SectionLabel>
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {files.map((file) => (
-          <li key={file} className="break-all text-[11px] leading-4 text-base-content">
-            • {file}
-          </li>
-        ))}
-      </ul>
+      {files.length === 0 && empty ? (
+        <p className="m-0 text-[11px] leading-4 text-base-content/60">{empty}</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {files.map((file) => (
+            <li key={file} className="break-all text-[11px] leading-4 text-base-content">
+              • {file}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -108,17 +118,25 @@ export function WorkflowPlanner({
                 {plan.agents} {plan.agents === 1 ? "Agent" : "Agents"}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Pipeline Time</dt>
-              <dd className="m-0 text-primary">{plan.pipelineTime}</dd>
-            </div>
+            {plan.pipelineTime !== null && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-base-content/60">Pipeline Time</dt>
+                <dd className="m-0 text-primary">{plan.pipelineTime}</dd>
+              </div>
+            )}
             <div className="flex justify-between gap-2">
               <dt className="text-base-content/60">Checkpoints</dt>
               <dd className="m-0 text-primary">{plan.checkpoints}</dd>
             </div>
+            {plan.requiresApproval && (
+              <div className="flex justify-between gap-2">
+                <dt className="text-base-content/60">Approval</dt>
+                <dd className="m-0 text-primary">Required before run</dd>
+              </div>
+            )}
           </dl>
         </div>
-        <FileList label="Input Requirements" files={plan.inputs} />
+        <FileList label="Input Requirements" files={plan.inputs} empty="No inputs needed" />
         <FileList label="Expected Outputs" files={plan.outputs} />
         <div className="grid gap-2.5 md:col-span-3 md:grid-cols-2 xl:grid-cols-1 xl:pt-5">
           <Button label="Approve & Execute Pipeline" variant="primary" wide />
