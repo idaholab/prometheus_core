@@ -48,7 +48,7 @@ export function resultLine(interaction: Interaction): string {
       return interaction.resolved_by === "system"
         ? "Cancelled: the agent stopped running; this request is no longer pending."
         : "Cancelled: the agent stopped waiting.";
-    default:
+    case "pending":
       return "";
   }
 }
