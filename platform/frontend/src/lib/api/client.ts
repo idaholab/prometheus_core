@@ -50,21 +50,24 @@ export class ApiError extends Error {
   }
 }
 
+/** The `ApiError` for a failed response: the backend's `detail`, else the status text. */
+async function apiError(res: Response): Promise<ApiError> {
+  let detail = res.statusText;
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === "string") detail = body.detail;
+  } catch {
+    /* non-JSON error body — keep statusText */
+  }
+  return new ApiError(res.status, detail);
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
     ...init,
   });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      if (body && typeof body.detail === "string") detail = body.detail;
-    } catch {
-      /* non-JSON error body — keep statusText */
-    }
-    throw new ApiError(res.status, detail);
-  }
+  if (!res.ok) throw await apiError(res);
   // 204/empty bodies → undefined; callers that expect a body type won't hit this.
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -222,13 +225,6 @@ export const api = {
       body: JSON.stringify({ decision }),
     });
     if (res.ok || res.status === 409) return (await res.json()) as Interaction;
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      if (body && typeof body.detail === "string") detail = body.detail;
-    } catch {
-      /* non-JSON error body — keep statusText */
-    }
-    throw new ApiError(res.status, detail);
+    throw await apiError(res);
   },
 };

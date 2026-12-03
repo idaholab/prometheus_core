@@ -507,8 +507,9 @@ function connect(): void {
     onApprovalResolved: approvalStore.onResolved,
     // On every (re)connect: a turn_done published while the stream was down went
     // nowhere, so ask once where each awaited turn stands. The stream re-sends
-    // pending approvals on connect; the REST reload is the documented recovery
-    // path (backend CONTRACT.md) and costs one small GET.
+    // pending approvals on connect; the REST reload on every connect follows
+    // docs/design/user-approval.md (section 5.3), costs one small GET and drops
+    // requests that left `pending` while the stream was down.
     onOpen: () => {
       for (const turn of [...turns.values()]) void recoverTurn(turn.id);
       void approvalStore.reloadPending();
@@ -805,6 +806,8 @@ export const chatStore = {
     // transcript, so stale items would only flash under the login screen, and
     // awaited ids from before the re-auth must not claim events after it.
     awaitedTaskIds.clear();
+    // Approvals too: the next sign-in may be another user, and connect() reloads them.
+    approvalStore.clear();
     nextBindSeq(); // supersede an in-flight rebind; its session is gone
     bootstrapGen += 1; // and an in-flight bootstrap, so it cannot mark the store ready
     bootstrapping = false;

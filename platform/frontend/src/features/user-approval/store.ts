@@ -17,6 +17,10 @@
  * chat store's event stream) and by `GET /api/interactions?state=pending` when the
  * stream opens. Both the inline card and the background toast read from here, so an
  * answer in one place — or in another tab — updates every view.
+ *
+ * Not on RTK Query: this is state of chat's event stream, which the README ("Server
+ * data") leaves in its own store. The stream is its main source, and it lives and is
+ * torn down with chat (`chatStore.clear` / `suspendForReauth` call `clear()` here).
  */
 
 import { useSyncExternalStore } from "react";
@@ -34,6 +38,9 @@ export interface ApprovalEntry {
 export type ApprovalMap = ReadonlyMap<string, ApprovalEntry>;
 
 let entries: ApprovalMap = new Map();
+/** Bumped by `clear()`, so a request started before it cannot write the previous
+ * user's records back into the emptied store. */
+let generation = 0;
 const listeners = new Set<() => void>();
 
 function commit(next: Map<string, ApprovalEntry>): void {
@@ -75,24 +82,49 @@ function onResolved(e: ApprovalResolvedEvent): void {
   commit(next);
 }
 
-/** Reload pending requests (page load, stream reopen). Never throws. */
+/** Reload pending requests (page load, stream reopen) and reconcile. Never throws.
+ *
+ * The bus does not replay events missed while the stream was down, so a request that
+ * was answered elsewhere, expired or cancelled meanwhile is only noticed by its absence
+ * here. Such an entry is dropped: the list does not say how it ended. Only entries that
+ * were pending before the GET started are dropped, so an `approval_requested` that
+ * arrives meanwhile is kept, and one with an answer in flight is left to its POST. */
 async function reloadPending(): Promise<void> {
+  const gen = generation;
+  const before = [...entries.values()]
+    .filter((e) => e.interaction.state === "pending")
+    .map((e) => e.interaction.id);
+  let pending: Interaction[];
   try {
-    for (const interaction of await api.listPendingInteractions()) upsert(interaction);
+    pending = await api.listPendingInteractions();
   } catch {
-    /* the stream re-sends pending requests on connect as well */
+    return; // the stream re-sends pending requests on connect as well
   }
+  if (gen !== generation) return;
+  for (const interaction of pending) upsert(interaction);
+  const listed = new Set(pending.map((i) => i.id));
+  const gone = before.filter((id) => {
+    const e = entries.get(id);
+    return e && e.interaction.state === "pending" && !e.answering && !listed.has(id);
+  });
+  if (gone.length === 0) return;
+  const next = new Map(entries);
+  for (const id of gone) next.delete(id);
+  commit(next);
 }
 
 async function answer(id: string, decision: "accept" | "decline"): Promise<void> {
   const current = entries.get(id);
   if (!current || current.answering || current.interaction.state !== "pending") return;
+  const gen = generation;
   commit(new Map(entries).set(id, { ...current, answering: true, error: null }));
   try {
     const record = await api.answerInteraction(id, decision);
+    if (gen !== generation) return; // signed out meanwhile
     commit(new Map(entries).set(id, { interaction: record, answering: false, error: null }));
   } catch (err) {
-    const latest = entries.get(id) ?? current;
+    const latest = entries.get(id);
+    if (gen !== generation || !latest) return;
     commit(
       new Map(entries).set(id, {
         ...latest,
@@ -104,6 +136,7 @@ async function answer(id: string, decision: "accept" | "decline"): Promise<void>
 }
 
 function clear(): void {
+  generation += 1;
   commit(new Map());
 }
 

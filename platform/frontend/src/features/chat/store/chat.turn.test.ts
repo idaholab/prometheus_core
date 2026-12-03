@@ -20,6 +20,7 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { EventStreamHandlers } from "@/lib/api/events";
 import type { ChatMessageRequest, ChatMessageResponse } from "@/lib/api/types";
+import { approvalStore } from "@/features/user-approval";
 import { TURN_LEASE_MS, chatStore, useChatState as tapChatState } from "./chat.ts";
 
 vi.mock("react", () => ({
@@ -724,6 +725,27 @@ test("after suspendForReauth the old turn is no longer awaited", async () => {
   await tick();
   assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
+});
+
+test("suspendForReauth drops approval requests, so the next sign-in starts from the server's list", async () => {
+  stream().onApprovalRequested?.({
+    type: "approval_requested",
+    interaction: {
+      id: "ia_1",
+      kind: "approval",
+      conversation_id: "conv-A",
+      task_id: "t-1",
+      agent: "thermal-agent",
+      skill: "run",
+      message: "Delete?",
+      state: "pending",
+      created_at: "2026-11-17T12:00:00Z",
+      expires_at: "2026-11-17T12:15:00Z",
+    },
+  });
+  assert.ok(approvalStore.get("ia_1"));
+  chatStore.suspendForReauth();
+  assert.equal(approvalStore.get("ia_1"), undefined);
 });
 
 test("after clear (logout) the old turn is no longer awaited", async () => {
