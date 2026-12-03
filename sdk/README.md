@@ -106,7 +106,7 @@ class AnalysisAgent(PrometheusAgent):
 | `EXTERNAL_AGENT_URL` | Full URL advertised to the registry (e.g. `http://my-host:9002`). When absent, auto-derived from the container hostname and `AGENT_PORT`. | auto |
 | `AGENT_WORKFLOWS` | Directory of JSON/YAML workflow templates inserted into the raw agent card. Relative paths resolve next to `agent_card.json`. | `workflows` |
 | `AGENT_SECRET` | Shared secret for auth | - |
-| `REGISTRY_URL` | LiteLLM registry/proxy URL used for agent registration | `http://litellm:4000` |
+| `REGISTRY_URL` | Agent registry URL (the platform backend) used for agent registration | `http://backend:8000` |
 | `REGISTRY_MAX_RETRIES` | Registration retries after the first attempt, used for both explicit `REGISTRY_URL` and the built-in fallback URL. | `10` |
 
 ### LLMClient

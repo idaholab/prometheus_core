@@ -5,6 +5,24 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+### `REGISTRY_URL` Defaults to the Platform Backend
+
+`PrometheusAgent.registry_url()` now falls back to `http://backend:8000` instead of
+`http://litellm:4000` when `REGISTRY_URL` is unset or empty. The platform has
+registered agents with the backend since 0.15.0, so an agent on the platform no
+longer needs `REGISTRY_URL` set to register.
+
+Migration steps:
+
+1. Agents on the platform: nothing to do. You can drop an explicit
+   `REGISTRY_URL=http://backend:8000`.
+2. Agents that register with their own LiteLLM proxy and relied on the old default:
+   set `REGISTRY_URL` explicitly.
+
+```bash
+REGISTRY_URL=http://litellm:4000  # only if you run your own LiteLLM registry
+```
+
 ### Execution Middleware (`ExecuteHook`)
 
 The standard executor now runs execution middleware — an optional chain of hooks
