@@ -13,40 +13,32 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { ApiError } from "@/lib/api/client";
-import { meshFailureMessage } from "./meshFetch.ts";
+import { meshFailureMessage } from "./meshApi.ts";
 
 const GENERIC = "The mesh couldn't be prepared. Try again, or download the file.";
 
 test("a conversion failure shows the backend's reason", () => {
   assert.equal(
-    meshFailureMessage(new ApiError(422, "Could not convert out.e for viewing."), false),
+    meshFailureMessage({ status: 422, message: "Could not convert out.e for viewing." }),
     "Could not convert out.e for viewing.",
   );
 });
 
-test("an ended session asks the user to sign in again", () => {
-  assert.equal(
-    meshFailureMessage(new ApiError(401, "Unauthorized"), false),
-    "Your session has ended. Sign in again to view this mesh.",
-  );
-});
-
-test("status texts and browser errors become plain words", () => {
+test("other errors become plain words", () => {
   for (const err of [
-    new ApiError(500, "Internal Server Error"),
-    new ApiError(502, ""),
-    new ApiError(422, ""),
-    new TypeError("Failed to fetch"),
-    "boom",
+    { status: 500, message: "Request failed (500)" },
+    { status: 502, message: "" },
+    { status: 422, message: "" },
+    { status: "network", message: "The server is unreachable" },
+    undefined,
   ]) {
-    assert.equal(meshFailureMessage(err, false), GENERIC, String(err));
+    assert.equal(meshFailureMessage(err), GENERIC, JSON.stringify(err));
   }
 });
 
 test("a timeout says so", () => {
   assert.equal(
-    meshFailureMessage(new DOMException("aborted", "AbortError"), true),
+    meshFailureMessage({ status: "timeout", message: "The server took too long to answer" }),
     "Preparing the mesh took too long. Try again, or download the file.",
   );
 });

@@ -12,10 +12,9 @@
 
 import { act, render, screen } from "@testing-library/react";
 import { forwardRef, useImperativeHandle } from "react";
+import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-
-const api = vi.hoisted(() => ({ meshProps: vi.fn() }));
-vi.mock("@/lib/api/client", () => ({ api, ApiError: class extends Error {} }));
+import { createAppStore, type AppStore } from "@/lib/api/store";
 
 // The real viewer needs WebGL; this one records the files it was asked to load.
 const loaded = vi.hoisted(() => [] as string[]);
@@ -35,13 +34,12 @@ vi.mock("./MeshViewer", () => ({
       setEdgeColor: () => {},
       getEngine: () => null,
     }));
-    return <div data-testid="mesh-canvas" />;
+    return <div role="img" aria-label="Mesh" />;
   }),
 }));
 
 import type { AnyElement } from "@/features/artifacts/elements";
 import { MeshViewerElement } from "./MeshViewerElement.tsx";
-import { fetchedProps } from "./meshFetch.ts";
 
 const files = [{ index: 0, timestep_index: 0, time_value: 0, filename: "surface_t0000.vtp" }];
 const fetchedBody = {
@@ -56,40 +54,57 @@ const fetchedBody = {
 const element = (props: Record<string, unknown>): AnyElement =>
   ({ id: "m1", type: "custom", name: "MeshViewer", props }) as AnyElement;
 
+const fetchMock = vi.fn<typeof fetch>();
+const answer = (body: unknown) =>
+  fetchMock.mockImplementation(() =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }),
+    ),
+  );
+
+let store: AppStore;
+const withStore = (props: Record<string, unknown>) => (
+  <Provider store={store}>
+    <MeshViewerElement element={element(props)} />
+  </Provider>
+);
+const canvas = () => screen.queryByRole("img", { name: "Mesh" });
+
 beforeEach(() => {
-  fetchedProps.clear();
-  api.meshProps.mockReset();
+  store = createAppStore();
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
   loaded.length = 0;
   vi.stubGlobal("IntersectionObserver", undefined); // load at once
 });
 afterEach(() => vi.unstubAllGlobals());
 
 test("an inline manifest renders directly, with no fetch", async () => {
-  render(<MeshViewerElement element={element({ ...fetchedBody, meshUrl: "/api/m" })} />);
+  render(withStore({ ...fetchedBody, meshUrl: "/api/m" }));
 
-  expect(await screen.findByTestId("mesh-canvas")).toBeInTheDocument();
-  expect(api.meshProps).not.toHaveBeenCalled();
+  expect(await screen.findByRole("img", { name: "Mesh" })).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("a mesh_url-only element fetches once and keeps its own title and height", async () => {
-  api.meshProps.mockResolvedValue(fetchedBody);
-  render(<MeshViewerElement element={element({ meshUrl: "/api/m", title: "out.e", height: "300px" })} />);
+  answer(fetchedBody);
+  render(withStore({ meshUrl: "/api/m", title: "out.e", height: "300px" }));
 
-  expect(await screen.findByTestId("mesh-canvas")).toBeInTheDocument();
-  expect(api.meshProps).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole("img", { name: "Mesh" })).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   // The fetched data reached the viewer...
   await act(async () => {});
   expect(loaded).toEqual(["/api/artifacts/mesh/0123456789abcdef/surface_t0000.vtp"]);
   // ...but the element's own title and height, not the server's.
   expect(screen.getByText("out.e")).toBeInTheDocument();
   expect(screen.queryByText("server title")).not.toBeInTheDocument();
-  expect(screen.getByTestId("mesh-canvas").parentElement).toHaveStyle({ height: "300px" });
+  expect(canvas()?.parentElement).toHaveStyle({ height: "300px" });
 });
 
 test("a different mesh_url starts over instead of showing the old mesh", async () => {
-  api.meshProps.mockResolvedValue(fetchedBody);
-  const { rerender } = render(<MeshViewerElement element={element({ meshUrl: "/api/m1", title: "one" })} />);
-  expect(await screen.findByTestId("mesh-canvas")).toBeInTheDocument();
+  answer(fetchedBody);
+  const { rerender } = render(withStore({ meshUrl: "/api/m1", title: "one" }));
+  expect(await screen.findByRole("img", { name: "Mesh" })).toBeInTheDocument();
 
   vi.stubGlobal(
     "IntersectionObserver",
@@ -98,10 +113,10 @@ test("a different mesh_url starts over instead of showing the old mesh", async (
       disconnect() {}
     },
   );
-  rerender(<MeshViewerElement element={element({ meshUrl: "/api/m2", title: "two" })} />);
+  rerender(withStore({ meshUrl: "/api/m2", title: "two" }));
 
   // Re-keyed: back to waiting for the new mesh to come into view, not the old viewer.
-  expect(screen.queryByTestId("mesh-canvas")).not.toBeInTheDocument();
+  expect(canvas()).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Load mesh" })).toBeInTheDocument();
-  expect(api.meshProps).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

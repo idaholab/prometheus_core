@@ -20,11 +20,10 @@
  * someone scrolls to it.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { meshManifestProps } from "@/features/artifacts/meshManifest";
 import { Button, buttonClassName } from "@/components/ui/Button";
-import { api } from "@/lib/api/client";
-import { fetchedProps, MESH_FETCH_TIMEOUT_MS, meshFailureMessage } from "./meshFetch";
+import { meshApi, meshFailureMessage, useGetMeshPropsQuery } from "./meshApi";
 import { MeshCrashBoundary } from "./MeshCrashBoundary";
 import { useNearViewport } from "./useNearViewport";
 
@@ -49,43 +48,10 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
   // container (until 5d passes that container), so a visible viewer can still be
   // "waiting": the user can start it themselves.
   const [requested, setRequested] = useState(false);
-  const near = inView || requested;
-  const [state, setState] = useState<State>(() => {
-    const cached = fetchedProps.get(meshUrl);
-    return cached ? { kind: "ready", props: cached } : { kind: "waiting" };
-  });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!near || fetchedProps.has(meshUrl)) return;
-    let live = true;
-    let timedOut = false;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, MESH_FETCH_TIMEOUT_MS);
-    setState({ kind: "loading" });
-    api.meshProps(meshUrl, controller.signal).then(
-      (body) => {
-        if (!live) return;
-        const props = meshManifestProps(body);
-        if (props) fetchedProps.set(meshUrl, props);
-        setState(
-          props ? { kind: "ready", props } : { kind: "failed", message: "The server returned no mesh data." },
-        );
-      },
-      (err: unknown) => live && setState({ kind: "failed", message: meshFailureMessage(err, timedOut) }),
-    );
-    return () => {
-      live = false;
-      clearTimeout(timer);
-      // The backend finishes the conversion anyway (it is shared and shielded).
-      controller.abort();
-    };
-  }, [near, meshUrl, attempt]);
-
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  // Props already in the cache (a remount) show at once, without waiting to be near.
+  const cached = meshApi.endpoints.getMeshProps.useQueryState(meshUrl).isSuccess;
+  const query = useGetMeshPropsQuery(meshUrl, { skip: !(inView || requested || cached) });
+  const state = stateOf(query);
 
   const download = downloadUrl && (
     <a className={buttonClassName({ variant: "ghost", size: "xs" })} href={downloadUrl} download>
@@ -124,7 +90,7 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
             {state.message}
           </span>
           <span className="flex gap-2">
-            <Button label="Retry" size="xs" outline onClick={retry} />
+            <Button label="Retry" size="xs" outline onClick={() => void query.refetch()} />
             {download}
           </span>
           {downloadUrl && (
@@ -145,4 +111,14 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
       )}
     </div>
   );
+}
+
+/** The placeholder's state from the query's. A 2xx body the viewer can't render (an
+ * error page parsed as JSON, an empty object) is a failure, so Retry stays offered. */
+function stateOf(query: ReturnType<typeof useGetMeshPropsQuery>): State {
+  if (query.isFetching) return { kind: "loading" };
+  if (query.isError) return { kind: "failed", message: meshFailureMessage(query.error) };
+  if (query.data === undefined) return { kind: "waiting" };
+  const props = meshManifestProps(query.data);
+  return props ? { kind: "ready", props } : { kind: "failed", message: "The server returned no mesh data." };
 }
