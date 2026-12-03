@@ -54,7 +54,7 @@ canonical template (in `agent_template/`) into a new directory, replacing the
 git clone git@github.com:idaholab/prometheus_core.git
 cd prometheus_core/agent-template
 python setup_agent.py                        # prompts for everything
-python setup_agent.py "Plant Analysis" ../plant-agent   # name and output dir given
+python setup_agent.py "Plant Analysis" ../../plant-agent   # name and output dir given
 ```
 
 Answer the prompts (agent name, description, slug, class name, skill, output
