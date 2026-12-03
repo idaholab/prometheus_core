@@ -348,8 +348,9 @@ conversation is open, the turn was backgrounded, or the tab was hidden), the
   the card.
 - **Browser notification** (Notification API) when the tab is hidden and the user
   has granted permission. Clicking it focuses the tab and opens the conversation.
-  The platform asks for permission the first time a request arrives while the tab
-  is visible, never on page load.
+  The platform asks for permission on the user's first Accept or Decline (on a card
+  or a toast), never on page load: Firefox and Safari show the prompt only from a
+  user gesture.
 - On `approval_resolved` the toast closes and any browser notification for that
   id is closed (`notification.close()`, tagged by `interaction_id`).
 - **No browser open:** the request waits in the backend until it expires. On the
