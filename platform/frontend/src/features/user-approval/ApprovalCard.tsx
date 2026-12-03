@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
 import type { Interaction } from "@/lib/api/types";
 import { expiryNotice, formatClock, resultLine } from "./expiry";
-import { approvalStore, type ApprovalEntry } from "./store";
+import { useAnswerApproval, type ApprovalEntry } from "./store";
 
 /** Re-renders once when the expiry notice is due — a fixed time, not a countdown. */
 function useExpiryNotice(interaction: Interaction): boolean {
@@ -38,6 +38,7 @@ function who(interaction: Interaction): string {
 export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
   const { interaction, answering, error } = entry;
   const showNotice = useExpiryNotice(interaction);
+  const answer = useAnswerApproval();
 
   if (interaction.state !== "pending") {
     return <p className="text-xs text-base-content/60">{resultLine(interaction)}</p>;
@@ -67,14 +68,14 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
           size="sm"
           label="Decline"
           disabled={answering}
-          onClick={() => void approvalStore.answer(interaction.id, "decline")}
+          onClick={() => void answer(interaction.id, "decline")}
         />
         <Button
           variant="primary"
           size="sm"
           label="Accept"
           disabled={answering}
-          onClick={() => void approvalStore.answer(interaction.id, "accept")}
+          onClick={() => void answer(interaction.id, "accept")}
         />
       </div>
     </div>

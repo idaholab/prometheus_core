@@ -115,7 +115,7 @@ async function reloadPending(): Promise<void> {
   commit(next);
 }
 
-async function answer(id: string, decision: "accept" | "decline"): Promise<void> {
+async function answer(id: string, decision: ApprovalDecision): Promise<void> {
   const current = entries.get(id);
   if (!current || current.answering || current.interaction.state !== "pending") return;
   const gen = generation;
@@ -163,4 +163,12 @@ function subscribe(cb: () => void): () => void {
 /** All known requests (pending and resolved this session). */
 export function useApprovals(): ApprovalMap {
   return useSyncExternalStore(subscribe, () => entries);
+}
+
+export type ApprovalDecision = "accept" | "decline";
+
+/** Accept or decline a request. Progress and errors show on its entry in
+ * `useApprovals()`. A hook, so components don't depend on where the records live. */
+export function useAnswerApproval(): (id: string, decision: ApprovalDecision) => Promise<void> {
+  return answer;
 }

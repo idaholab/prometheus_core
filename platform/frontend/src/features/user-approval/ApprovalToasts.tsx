@@ -15,7 +15,7 @@ import { PauseCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { Interaction } from "@/lib/api/types";
 import { formatClock } from "./expiry";
-import { approvalStore, useApprovals } from "./store";
+import { useAnswerApproval, useApprovals } from "./store";
 
 function useTabHidden(): boolean {
   const [hidden, setHidden] = useState(() => document.visibilityState === "hidden");
@@ -86,6 +86,7 @@ export function ApprovalToasts({
   onOpenConversation: (conversationId: string) => void;
 }) {
   const approvals = useApprovals();
+  const answer = useAnswerApproval();
   const hidden = useTabHidden();
   const pendingEntries = [...approvals.values()].filter((e) => e.interaction.state === "pending");
   const pending = pendingEntries.map((e) => e.interaction);
@@ -118,14 +119,14 @@ export function ApprovalToasts({
                 size="xs"
                 label="Decline"
                 disabled={answering}
-                onClick={() => void approvalStore.answer(interaction.id, "decline")}
+                onClick={() => void answer(interaction.id, "decline")}
               />
               <Button
                 variant="primary"
                 size="xs"
                 label="Accept"
                 disabled={answering}
-                onClick={() => void approvalStore.answer(interaction.id, "accept")}
+                onClick={() => void answer(interaction.id, "accept")}
               />
             </div>
           </div>

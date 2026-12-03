@@ -11,9 +11,12 @@
 // SPDX-License-Identifier: MIT
 
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Interaction } from "@/lib/api/types";
-import { approvalStore, useApprovals } from "./store.ts";
+import { approvalStore, useAnswerApproval, useApprovals } from "./store.ts";
+
+const api = vi.hoisted(() => ({ answerInteraction: vi.fn(), listPendingInteractions: vi.fn() }));
+vi.mock("@/lib/api/client", () => ({ api }));
 
 afterEach(() => approvalStore.clear());
 
@@ -45,4 +48,17 @@ test("useApprovals re-renders on every change until unmounted", () => {
   const before = renders;
   act(() => approvalStore.clear());
   expect(renders).toBe(before);
+});
+
+test("useAnswerApproval answers through the store and stays the same function across renders", async () => {
+  act(() => approvalStore.onRequested({ type: "approval_requested", interaction }));
+  api.answerInteraction.mockResolvedValue({ ...interaction, state: "accepted", resolved_by: "user" });
+  const { result, rerender } = renderHook(() => useAnswerApproval());
+  const first = result.current;
+  rerender();
+  expect(result.current).toBe(first);
+
+  await act(() => result.current("ia_1", "accept"));
+  expect(api.answerInteraction).toHaveBeenCalledWith("ia_1", "accept");
+  expect(approvalStore.get("ia_1")?.interaction.state).toBe("accepted");
 });
