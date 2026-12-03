@@ -10,12 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PauseCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
 import type { Interaction } from "@/lib/api/types";
 import { expiryNotice, formatClock, resultLine } from "./expiry";
+import { useApprovalFocusTarget } from "./focus";
+import { askNotificationPermission } from "./notifications";
 import { useAnswerApproval, type ApprovalEntry } from "./store";
 
 /** Re-renders once when the expiry notice is due — a fixed time, not a countdown. */
@@ -39,12 +41,35 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
   const { interaction, answering, error } = entry;
   const showNotice = useExpiryNotice(interaction);
   const answer = useAnswerApproval();
+  const resolved = interaction.state !== "pending";
+  // The card or its result line: what "Open conversation" focuses, and where focus
+  // goes when an answer given here collapses the card (its buttons unmount).
+  const focusTarget = useRef<HTMLDivElement>(null);
+  useApprovalFocusTarget(interaction.id, focusTarget);
+  const answeredHere = useRef(false);
+  useEffect(() => {
+    if (!resolved || !answeredHere.current) return;
+    answeredHere.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) focusTarget.current?.focus();
+  }, [resolved]);
+  const answerHere = (decision: "accept" | "decline") => {
+    askNotificationPermission();
+    answeredHere.current = true;
+    void answer(interaction.id, decision);
+  };
 
-  if (interaction.state !== "pending") {
-    return <p className="text-xs text-base-content/60">{resultLine(interaction)}</p>;
+  if (resolved) {
+    return (
+      <div ref={focusTarget} tabIndex={-1} role="status" className="text-xs text-base-content/60">
+        {resultLine(interaction)}
+      </div>
+    );
   }
   return (
     <div
+      ref={focusTarget}
+      tabIndex={-1}
       role="group"
       aria-label="Approval request"
       className="mt-2 max-w-xl space-y-3 rounded-xl border border-warning/50 bg-base-200 p-4"
@@ -68,14 +93,14 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
           size="sm"
           label="Decline"
           disabled={answering}
-          onClick={() => void answer(interaction.id, "decline")}
+          onClick={() => answerHere("decline")}
         />
         <Button
           variant="primary"
           size="sm"
           label="Accept"
           disabled={answering}
-          onClick={() => void answer(interaction.id, "accept")}
+          onClick={() => answerHere("accept")}
         />
       </div>
     </div>

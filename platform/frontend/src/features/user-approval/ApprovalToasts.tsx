@@ -15,6 +15,8 @@ import { PauseCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { Interaction } from "@/lib/api/types";
 import { formatClock } from "./expiry";
+import { requestApprovalFocus } from "./focus";
+import { askNotificationPermission } from "./notifications";
 import { useAnswerApproval, useApprovals } from "./store";
 
 function useTabHidden(): boolean {
@@ -27,25 +29,36 @@ function useTabHidden(): boolean {
   return hidden;
 }
 
+/** The message's first line without its Markdown syntax: a leading quote, heading or
+ * list marker, and bold or code marks. Everything else stays, so `my_data.csv`,
+ * `run_transient` and `x > 5` reach the toast and the notification unchanged. */
 function firstLine(markdown: string): string {
   const line = markdown.split("\n").find((l) => l.trim()) ?? "";
-  return line.replace(/[*_`#>]/g, "").trim();
+  return line
+    .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+)?/, "")
+    .replace(/\*\*|`/g, "")
+    .trim();
 }
 
-/** Browser notifications for pending requests while the tab is hidden. Permission is
- * asked the first time a request arrives while the tab is visible, never on load. */
+/** Browser notifications for pending requests while the tab is hidden, once the user
+ * has granted permission (asked on their first answer, see `notifications.ts`). */
 function useBrowserNotifications(pending: Interaction[], hidden: boolean, onOpen: (i: Interaction) => void) {
   const shown = useRef(new Map<string, Notification>());
-  const asked = useRef(false);
   const supported = typeof window !== "undefined" && "Notification" in window;
-
+  // A click calls the latest onOpen, not the one from the render that made the notification.
+  const onOpenRef = useRef(onOpen);
   useEffect(() => {
-    if (!supported || hidden || asked.current || pending.length === 0) return;
-    if (Notification.permission === "default") {
-      asked.current = true;
-      void Notification.requestPermission();
-    }
-  }, [supported, hidden, pending.length]);
+    onOpenRef.current = onOpen;
+  }, [onOpen]);
+
+  // Close what is still shown when the shell unmounts (sign-out).
+  useEffect(() => {
+    const open = shown.current;
+    return () => {
+      for (const n of open.values()) n.close();
+      open.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!supported) return;
@@ -65,12 +78,12 @@ function useBrowserNotifications(pending: Interaction[], hidden: boolean, onOpen
       });
       n.onclick = () => {
         window.focus();
-        onOpen(interaction);
+        onOpenRef.current(interaction);
         n.close();
       };
       shown.current.set(interaction.id, n);
     }
-  }, [supported, pending, hidden, onOpen]);
+  }, [supported, pending, hidden]);
 }
 
 /**
@@ -90,14 +103,35 @@ export function ApprovalToasts({
   const hidden = useTabHidden();
   const pendingEntries = [...approvals.values()].filter((e) => e.interaction.state === "pending");
   const pending = pendingEntries.map((e) => e.interaction);
-  const open = (i: Interaction) => onOpenConversation(i.conversation_id);
+  const open = (i: Interaction) => {
+    requestApprovalFocus(i.id); // the card takes focus once its conversation is on screen
+    onOpenConversation(i.conversation_id);
+  };
   useBrowserNotifications(pending, hidden, open);
 
   const offscreen = pendingEntries.filter((e) => e.interaction.conversation_id !== visibleConversationId);
+  // After an answer removes the focused toast, focus moves to the next one, so a
+  // keyboard or screen-reader user keeps their place.
+  const listRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const offscreenIds = offscreen.map((e) => e.interaction.id).join(" ");
+  useEffect(() => {
+    if (!refocus.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return; // still on the toast, or moved on
+    refocus.current = false;
+    listRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [offscreenIds]);
+  const answerHere = (id: string, decision: "accept" | "decline") => {
+    askNotificationPermission();
+    refocus.current = true;
+    void answer(id, decision);
+  };
+
   if (offscreen.length === 0) return null;
   return (
-    <div className="toast toast-end toast-bottom z-50" aria-live="polite">
-      {offscreen.map(({ interaction, answering }) => {
+    <div ref={listRef} className="toast toast-end toast-bottom z-50" aria-live="polite">
+      {offscreen.map(({ interaction, answering, error }) => {
         return (
           <div
             key={interaction.id}
@@ -112,6 +146,7 @@ export function ApprovalToasts({
             <p className="text-xs text-base-content/60">
               Auto-declines at {formatClock(interaction.expires_at)}
             </p>
+            {error && <p className="text-xs text-error">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button subtle size="xs" label="Open conversation" onClick={() => open(interaction)} />
               <Button
@@ -119,14 +154,14 @@ export function ApprovalToasts({
                 size="xs"
                 label="Decline"
                 disabled={answering}
-                onClick={() => void answer(interaction.id, "decline")}
+                onClick={() => answerHere(interaction.id, "decline")}
               />
               <Button
                 variant="primary"
                 size="xs"
                 label="Accept"
                 disabled={answering}
-                onClick={() => void answer(interaction.id, "accept")}
+                onClick={() => answerHere(interaction.id, "accept")}
               />
             </div>
           </div>
