@@ -22,9 +22,10 @@
  */
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs } from "@reduxjs/toolkit/query/react";
 
-/** An API error as screens see it: the HTTP status (or "network") and the backend's message. */
+/** An API error as screens see it: the HTTP status (or "network", or "timeout" for a
+ * request given a `timeout` that ran out) and the backend's message. */
 export interface ApiQueryError {
-  status: number | "network";
+  status: number | "network" | "timeout";
   message: string;
 }
 
@@ -68,6 +69,8 @@ export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiQueryError> 
   if (typeof status === "number") {
     return { error: { status, message: messageFrom(error.data, `Request failed (${status})`) } };
   }
+  if (status === "TIMEOUT_ERROR")
+    return { error: { status: "timeout", message: "The server took too long to answer" } };
   return { error: { status: "network", message: "The server is unreachable" } };
 };
 

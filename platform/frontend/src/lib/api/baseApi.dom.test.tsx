@@ -88,6 +88,24 @@ describe("errors", () => {
     const result = await runProbe();
     expect(result.error).toEqual({ status: "network", message: "The server is unreachable" });
   });
+
+  test("a request whose timeout runs out says so", async () => {
+    const slow = baseApi.injectEndpoints({
+      endpoints: (build) => ({
+        slow: build.query<unknown, void>({ query: () => ({ url: "/slow", timeout: 10 }) }),
+      }),
+      overrideExisting: true,
+    });
+    fetchMock.mockImplementationOnce(
+      (input) =>
+        new Promise((_resolve, reject) => {
+          const { signal } = input as Request;
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const result = await createAppStore().dispatch(slow.endpoints.slow.initiate());
+    expect(result.error).toEqual({ status: "timeout", message: "The server took too long to answer" });
+  });
 });
 
 describe("a 401", () => {
