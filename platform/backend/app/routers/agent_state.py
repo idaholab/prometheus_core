@@ -33,15 +33,16 @@ two racing resumes can't silently overwrite each other. ``DELETE`` is idempotent
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent_identity import AgentCaller, require_agent_caller
+from app.api_responses import AGENT_SECRET_RESPONSES, Responses, error
 from app.config import settings
 from app.identity import verify_user_token
-from app.openapi import TAG_AGENT_REGISTRY
+from app.openapi import AGENT_SECRET_BEARER, TAG_AGENT_REGISTRY
 from app.redis_client import RedisClient, get_redis
 from app.routers.agent_registry import require_agent_secret
 from app.services.agent_state import (
@@ -53,25 +54,69 @@ from app.services.agent_state import (
     task_key,
 )
 
-router = APIRouter(prefix="/v1/agent-state", tags=[TAG_AGENT_REGISTRY], dependencies=[Depends(require_agent_secret)])
 
-_STATE_RESPONSES: dict[int | str, dict[str, Any]] = {
-    401: {"description": "Missing or invalid agent credentials or user identity token"},
-    404: {"description": "No such conversation, or no state owned by this user, agent and conversation"},
-}
+def _router_401() -> Responses:
+    """The agent-secret 401 plus the caller and user checks every route here makes, as one entry."""
+    secret_401 = AGENT_SECRET_RESPONSES[401]
+    examples = dict(secret_401["content"]["application/json"]["examples"])
+    for i, detail in enumerate(
+        ("Missing x-agent-name header", "Missing or invalid user identity token"), len(examples) + 1
+    ):
+        examples[f"example_{i}"] = {"summary": detail, "value": {"detail": detail}}
+    description = (
+        f"{secret_401['description']} Also when the calling agent can't be identified (no `X-Agent-Name` "
+        "header), or `X-User-Token` is missing or isn't a valid identity token for this turn."
+    )
+    return {401: {**secret_401, "description": description, "content": {"application/json": {"examples": examples}}}}
+
+
+router = APIRouter(
+    prefix="/v1/agent-state",
+    tags=[TAG_AGENT_REGISTRY],
+    dependencies=[Depends(AGENT_SECRET_BEARER), Depends(require_agent_secret)],
+    responses={
+        **AGENT_SECRET_RESPONSES,
+        **_router_401(),
+        **error(
+            403,
+            "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "No agent is registered for this workload identity",
+        ),
+    },
+)
+
+_STATE_RESPONSES: Responses = error(
+    404,
+    "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state "
+    "for this user, agent and conversation. Someone else's state is reported as absent.",
+    "No such conversation",
+    "No such state",
+)
+
+_TASK_ID = Annotated[str, Path(description="The A2A task the state belongs to.")]
+_CONVERSATION_ID = Annotated[str, Path(description="The conversation the calling agent keeps state for.")]
+_IF_MATCH = Annotated[
+    Optional[str],
+    Header(description='Replace the state at this version, as the `ETag` of a read returned it, such as `"3"`.'),
+]
+_IF_NONE_MATCH = Annotated[Optional[str], Header(description="`*` to create the state; fails if it already exists.")]
 
 
 class StateBody(BaseModel):
+    """Body for a state ``PUT``."""
+
     model_config = ConfigDict(extra="forbid")
 
-    state: dict[str, Any]
+    state: dict[str, Any] = Field(description="The JSON object to store, replacing the whole previous state.")
 
 
 class StateResponse(BaseModel):
-    state: dict[str, Any]
-    version: int
-    created_at: str
-    updated_at: str
+    """A stored state record."""
+
+    state: dict[str, Any] = Field(description="The stored JSON object.")
+    version: int = Field(description="Starts at 1 and goes up by one on every write. Also sent as the `ETag`.")
+    created_at: str = Field(description="ISO 8601 UTC time the record was first written.")
+    updated_at: str = Field(description="ISO 8601 UTC time of the last write, which also restarted the TTL.")
 
 
 def get_agent_state_store(request: Request) -> AgentStateStore:
@@ -96,19 +141,26 @@ async def _owner(redis: RedisClient, caller: AgentCaller, user_token: Optional[s
     return Owner(user_id=user_id, agent=caller.name, conversation_id=conversation_id)
 
 
+_USER_TOKEN = Annotated[
+    Optional[str], Header(alias="X-User-Token", description="The user identity JWT the agent received for this turn.")
+]
+
+
 async def task_owner(
+    user_token: _USER_TOKEN = None,
+    conversation_id: Annotated[
+        str, Header(alias="X-Conversation-Id", description="The conversation of the turn the task belongs to.")
+    ] = "",
     caller: AgentCaller = Depends(require_agent_caller),
-    user_token: Optional[str] = Header(default=None, alias="X-User-Token"),
-    conversation_id: str = Header(default="", alias="X-Conversation-Id"),
     redis: RedisClient = Depends(get_redis),
 ) -> Owner:
     return await _owner(redis, caller, user_token, conversation_id)
 
 
 async def conversation_owner(
-    conversation_id: str,
+    conversation_id: _CONVERSATION_ID,
+    user_token: _USER_TOKEN = None,
     caller: AgentCaller = Depends(require_agent_caller),
-    user_token: Optional[str] = Header(default=None, alias="X-User-Token"),
     redis: RedisClient = Depends(get_redis),
 ) -> Owner:
     return await _owner(redis, caller, user_token, conversation_id)
@@ -167,11 +219,37 @@ async def _delete(store: AgentStateStore, key: str, owner: Owner) -> Response:
     return Response(status_code=204)
 
 
-_PUT_RESPONSES = {
+_PUT_RESPONSES: Responses = {
     **_STATE_RESPONSES,
-    409: {"description": "Version mismatch (or the state already exists on create)"},
-    413: {"description": "State is larger than the configured limit"},
-    428: {"description": "Neither If-None-Match: * nor If-Match was sent"},
+    **error(
+        400,
+        "Both `If-None-Match` and `If-Match` were sent, `If-None-Match` isn't `*`, or `If-Match` isn't a version.",
+        "Use either If-None-Match: * or If-Match: <version>",
+        "If-Match must be a state version",
+    ),
+    **error(
+        409,
+        "The stored version isn't the one in `If-Match`, the state already exists on create, or the record "
+        "kept changing under concurrent writes. Read it again and retry.",
+        "state is at version 2, not 1",
+        "state already exists at version 1",
+    ),
+    **error(
+        413,
+        "`state` is larger than the server's limit (`AGENT_STATE_MAX_BYTES`, default 256 KiB).",
+        "state exceeds 262144 bytes",
+    ),
+    **error(
+        428, "Neither `If-None-Match: *` nor `If-Match` was sent.", "PUT needs If-None-Match: * or If-Match: <version>"
+    ),
+}
+_DELETE_RESPONSES: Responses = {
+    **error(
+        404,
+        "The user in `X-User-Token` doesn't own the conversation or has deleted it. Absent state is not an error.",
+        "No such conversation",
+    ),
+    **error(409, "The record kept changing under concurrent writes; retry.", "agent_state:task:t-1 kept changing"),
 }
 
 
@@ -180,35 +258,54 @@ _PUT_RESPONSES = {
 # --------------------------------------------------------------------------- #
 
 
-@router.get("/tasks/{task_id}", response_model=StateResponse, responses=_STATE_RESPONSES)
+@router.get("/tasks/{task_id}", summary="Read a task's state", response_model=StateResponse, responses=_STATE_RESPONSES)
 async def get_task_state(
-    task_id: str,
+    task_id: _TASK_ID,
     response: Response,
     owner: Owner = Depends(task_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
 ) -> StateResponse:
+    """The state the calling agent saved for this task, for example before pausing at `INPUT_REQUIRED`.
+
+    Returns the version as the `ETag`; send it as `If-Match` to replace the state.
+    """
     return await _get(store, task_key(task_id), owner, response)
 
 
-@router.put("/tasks/{task_id}", response_model=StateResponse, responses=_PUT_RESPONSES)
+@router.put(
+    "/tasks/{task_id}",
+    summary="Create or replace a task's state",
+    response_model=StateResponse,
+    responses=_PUT_RESPONSES,
+)
 async def put_task_state(
-    task_id: str,
+    task_id: _TASK_ID,
     body: StateBody,
     response: Response,
+    if_match: _IF_MATCH = None,
+    if_none_match: _IF_NONE_MATCH = None,
     owner: Owner = Depends(task_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
-    if_match: Optional[str] = Header(default=None),
-    if_none_match: Optional[str] = Header(default=None),
 ) -> StateResponse:
+    """Create the task's state with `If-None-Match: *`, or replace it with `If-Match: <version>`.
+
+    A write whose version doesn't match fails with 409, so two racing resumes can't
+    overwrite each other. Every write bumps the version and restarts the TTL
+    (`AGENT_STATE_TTL_SECONDS`, default 24 h).
+    """
     return await _put(store, task_key(task_id), owner, body, response, if_match, if_none_match)
 
 
-@router.delete("/tasks/{task_id}", status_code=204, responses=_STATE_RESPONSES)
+@router.delete("/tasks/{task_id}", summary="Delete a task's state", status_code=204, responses=_DELETE_RESPONSES)
 async def delete_task_state(
-    task_id: str,
+    task_id: _TASK_ID,
     owner: Owner = Depends(task_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
 ) -> Response:
+    """Remove the task's state when the task completes, fails or is cancelled.
+
+    Idempotent: deleting absent state also answers 204.
+    """
     return await _delete(store, task_key(task_id), owner)
 
 
@@ -217,31 +314,60 @@ async def delete_task_state(
 # --------------------------------------------------------------------------- #
 
 
-@router.get("/conversations/{conversation_id}", response_model=StateResponse, responses=_STATE_RESPONSES)
+@router.get(
+    "/conversations/{conversation_id}",
+    summary="Read the agent's conversation state",
+    response_model=StateResponse,
+    responses=_STATE_RESPONSES,
+)
 async def get_conversation_state(
     response: Response,
     owner: Owner = Depends(conversation_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
 ) -> StateResponse:
+    """The state the calling agent keeps for this conversation, across its requests.
+
+    Each agent has its own record per conversation. Returns the version as the `ETag`;
+    send it as `If-Match` to replace the state.
+    """
     return await _get(store, conversation_key(owner.conversation_id, owner.agent), owner, response)
 
 
-@router.put("/conversations/{conversation_id}", response_model=StateResponse, responses=_PUT_RESPONSES)
+@router.put(
+    "/conversations/{conversation_id}",
+    summary="Create or replace the agent's conversation state",
+    response_model=StateResponse,
+    responses=_PUT_RESPONSES,
+)
 async def put_conversation_state(
     body: StateBody,
     response: Response,
+    if_match: _IF_MATCH = None,
+    if_none_match: _IF_NONE_MATCH = None,
     owner: Owner = Depends(conversation_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
-    if_match: Optional[str] = Header(default=None),
-    if_none_match: Optional[str] = Header(default=None),
 ) -> StateResponse:
+    """Create the agent's conversation state with `If-None-Match: *`, or replace it with `If-Match: <version>`.
+
+    A write whose version doesn't match fails with 409. Every write bumps the version
+    and restarts the TTL (`AGENT_STATE_TTL_SECONDS`, default 24 h).
+    """
     key = conversation_key(owner.conversation_id, owner.agent)
     return await _put(store, key, owner, body, response, if_match, if_none_match)
 
 
-@router.delete("/conversations/{conversation_id}", status_code=204, responses=_STATE_RESPONSES)
+@router.delete(
+    "/conversations/{conversation_id}",
+    summary="Delete the agent's conversation state",
+    status_code=204,
+    responses=_DELETE_RESPONSES,
+)
 async def delete_conversation_state(
     owner: Owner = Depends(conversation_owner),
     store: AgentStateStore = Depends(get_agent_state_store),
 ) -> Response:
+    """Remove the calling agent's state for this conversation.
+
+    Idempotent: deleting absent state also answers 204.
+    """
     return await _delete(store, conversation_key(owner.conversation_id, owner.agent), owner)
