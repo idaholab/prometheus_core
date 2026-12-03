@@ -604,7 +604,7 @@ conversation isn't on screen.
 | --- | --- |
 | The user clicks Accept | `True` |
 | The user clicks Decline | `False` |
-| Nobody answers within `timeout_seconds` (default 900; the backend caps it, by default at 3600) | `False` |
+| Nobody answers within `timeout_seconds` (default 900; the backend caps it, by default at 3600) | `False`, unless an Accept reached the backend just before the timeout, which still returns `True` |
 | The request is cancelled (the A2A task was cancelled, or the agent's stream ended) | `False`; a cancelled coroutine raises `CancelledError` as usual |
 
 Expiry always means Decline. If your skill needs a different fallback, handle the
@@ -624,10 +624,13 @@ Expiry always means Decline. If your skill needs a different fallback, handle th
 - **One request at a time per task.** A second call while one is pending raises
   `RuntimeError`.
 - **A failure to ask raises `ApprovalUnavailable`.** This happens when the backend
-  can't create the request: no verified user identity for the turn, no
-  `REGISTRY_URL`, or the backend refused the call. The gated step then never runs,
-  and is never skipped silently. Let it propagate unless you have a real
-  alternative.
+  can't create the request: no verified user identity for the turn, the backend at
+  `REGISTRY_URL` is unreachable or refused the call, or it sent a malformed
+  response. The error makes the failure visible, so the gated step is never
+  skipped silently. Let it propagate unless you have a real alternative.
+- **Nothing is left waiting.** If anything fails once the request exists (the task
+  is cancelled, the pause event or a poll raises), the SDK withdraws the request
+  before the error propagates, and the card shows it was cancelled.
 - **Write the message for the person approving.** Say what will happen and to what,
   with the numbers. Don't paste raw HTML: the card shows no HTML or remote images,
   and it prints every link's target next to its text.
@@ -649,7 +652,7 @@ Expiry always means Decline. If your skill needs a different fallback, handle th
    retrying through backend restarts. Heartbeats keep every stream open meanwhile.
 
 The agent never touches Valkey, and the answer never travels over A2A. Design:
-`platform/docs/design/user-approval.md` in the platform repo. The
+`platform/docs/design/user-approval.md`. The
 artifact-debug-agent's `request_approval_demo` skill is a working example.
 
 ---

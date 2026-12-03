@@ -141,7 +141,7 @@ async def request_user_approval(
 
     Declined, expired, and cancelled requests all return False. Raises
     ApprovalUnavailable if the backend can't create the request (agent
-    misconfiguration), so a gated step never runs silently unapproved.
+    misconfiguration), so a gated step is never skipped silently.
     """
 ```
 
@@ -149,9 +149,12 @@ async def request_user_approval(
   skill that wants another fallback catches it itself.
 - **One pending request per task.** A second call while one is pending raises,
   the same guard the prototype had.
-- **Cancellation.** If the A2A task is cancelled, or the coroutine is cancelled,
-  the SDK sends `DELETE /v1/interactions/{id}` (best effort), and the card shows
-  "cancelled".
+- **Cancellation.** If anything fails once the request exists (the A2A task or
+  the coroutine is cancelled, the pause event or a poll raises), the SDK sends
+  `DELETE /v1/interactions/{id}` (best effort) before the error propagates, and the
+  card shows "cancelled". It also sends it when its own timeout passes. The
+  `DELETE` returns the final state, so an answer that landed first stands: a late
+  Accept still returns `True`.
 - **Request-scoped form.** When `PrometheusRequest` lands ([Request-Scoped Agent
   Objects][request-scoped]), the call becomes
   `await req.request_user_approval(message)`. `context` and `event_queue` drop
@@ -253,7 +256,7 @@ tasks.
 | --- | --- |
 | `POST /v1/interactions` | Create. Body `{kind, conversation_id, task_id, skill, message, timeout_seconds}`. Returns `{id, expires_at, agent_token}`. `timeout_seconds` is clamped to a server maximum (`PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS`, default 3600). |
 | `GET /v1/interactions/{id}/answer?wait=30` | Long-poll (`wait` ≤ 60). `200 {state}` once the record leaves `pending`; `204` after `wait` seconds while still pending. Only the creating agent, with its `agent_token`, may read it; anyone else gets 404. |
-| `DELETE /v1/interactions/{id}` | Cancel (task cancelled or coroutine cancelled). |
+| `DELETE /v1/interactions/{id}` | Cancel (the agent's task failed or was cancelled, or its own timeout passed). Returns `{state}`: `cancelled`, or the user's answer if it landed first. |
 
 The long-poll waits on a per-id Valkey pub/sub notification inside the backend,
 with a timer as the safety net. That part is internal: Valkey stays behind the
