@@ -160,3 +160,35 @@ async def test_missing_identity_or_ids_fail_before_any_request(backend, client, 
     with pytest.raises(AgentStateError):
         await client.load(**kwargs)
     assert backend.requests == []
+
+
+def test_from_env_reads_the_agent_secret(monkeypatch):
+    monkeypatch.setenv("AGENT_SECRET", "from-env")
+    client = AgentStateClient.from_env(f"{BASE}/", agent_name="thermal-agent")
+    assert (client.base_url, client.agent_name, client.agent_secret) == (
+        BASE,
+        "thermal-agent",
+        "from-env",
+    )
+
+
+async def test_client_uses_the_configured_timeout():
+    client = AgentStateClient(BASE, agent_name="thermal-agent", agent_secret="s", timeout=3.0)
+    async with client._client() as http:
+        assert http.timeout == httpx.Timeout(3.0)
+
+
+async def test_save_rejects_a_non_dict_state_before_any_request(backend, client):
+    with pytest.raises(TypeError):
+        await client.save("conversation", [1], version=None, conversation_id=CONV, user_token=TOKEN)  # type: ignore[arg-type]
+    assert backend.requests == []
+
+
+async def test_error_without_a_json_body_reports_the_text(monkeypatch, client):
+    transport = httpx.MockTransport(lambda request: httpx.Response(502, text="Bad Gateway"))
+    monkeypatch.setattr(
+        AgentStateClient, "_client", lambda self: httpx.AsyncClient(transport=transport)
+    )
+    with pytest.raises(AgentStateError, match="Bad Gateway") as exc:
+        await client.load("conversation", conversation_id=CONV, user_token=TOKEN)
+    assert exc.value.status == 502
