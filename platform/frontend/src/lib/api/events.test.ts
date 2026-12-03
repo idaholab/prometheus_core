@@ -90,6 +90,25 @@ test("each backend event type reaches its handler, parsed", () => {
   assert.deepEqual(got[3][1], turnDone);
 });
 
+test("approval events reach their handlers, parsed; bad JSON is dropped", () => {
+  const got: [string, unknown][] = [];
+  openEventStream({
+    onApprovalRequested: (e) => got.push(["approval_requested", e]),
+    onApprovalResolved: (e) => got.push(["approval_resolved", e]),
+  });
+  const requested = { type: "approval_requested", interaction: { id: "ia_1" } };
+  const resolved = { type: "approval_resolved", interaction_id: "ia_1", state: "accepted" };
+  source().emit("approval_requested", requested);
+  source().emit("approval_resolved", resolved);
+  for (const type of ["approval_requested", "approval_resolved"]) {
+    for (const fn of source().listeners.get(type) ?? []) fn({ data: "not json" } as unknown as Event);
+  }
+  assert.deepEqual(got, [
+    ["approval_requested", requested],
+    ["approval_resolved", resolved],
+  ]);
+});
+
 test("an event whose data isn't JSON is dropped", () => {
   const got: unknown[] = [];
   openEventStream({ onTurnDone: (e) => got.push(e) });
@@ -120,10 +139,12 @@ test("close() removes every listener and closes the source", () => {
     onTaskProgress: () => {},
     onTaskDone: () => {},
     onTurnDone: () => {},
+    onApprovalRequested: () => {},
+    onApprovalResolved: () => {},
     onOpen: () => {},
     onError: () => {},
   });
-  assert.equal(source().count(), 6);
+  assert.equal(source().count(), 8);
   close();
   assert.equal(source().count(), 0);
   assert.equal(source().closed, true);

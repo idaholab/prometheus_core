@@ -23,12 +23,22 @@
  * backend events audit).
  */
 
-import type { StatusEvent, TaskDoneEvent, TaskProgressEvent, TurnDoneEvent } from "./types";
+import type {
+  ApprovalRequestedEvent,
+  ApprovalResolvedEvent,
+  StatusEvent,
+  TaskDoneEvent,
+  TaskProgressEvent,
+  TurnDoneEvent,
+} from "./types";
 
 export interface EventStreamHandlers {
   onStatus?: (e: StatusEvent) => void;
   onTaskProgress?: (e: TaskProgressEvent) => void;
   onTaskDone?: (e: TaskDoneEvent) => void;
+  /** Sent to every session of the user, and re-sent on every (re)connect while pending. */
+  onApprovalRequested?: (e: ApprovalRequestedEvent) => void;
+  onApprovalResolved?: (e: ApprovalResolvedEvent) => void;
   onTurnDone?: (e: TurnDoneEvent) => void;
   /** Fires on the first connect and on every reconnect. */
   onOpen?: () => void;
@@ -74,7 +84,18 @@ export function openEventStream(handlers: EventStreamHandlers): () => void {
     if (data) handlers.onTurnDone?.(data);
   };
 
+  const onApprovalRequested = (ev: MessageEvent) => {
+    const data = parse<ApprovalRequestedEvent>(ev);
+    if (data) handlers.onApprovalRequested?.(data);
+  };
+  const onApprovalResolved = (ev: MessageEvent) => {
+    const data = parse<ApprovalResolvedEvent>(ev);
+    if (data) handlers.onApprovalResolved?.(data);
+  };
+
   source.addEventListener("status", onStatus as EventListener);
+  source.addEventListener("approval_requested", onApprovalRequested as EventListener);
+  source.addEventListener("approval_resolved", onApprovalResolved as EventListener);
   source.addEventListener("task_progress", onTaskProgress as EventListener);
   source.addEventListener("task_done", onTaskDone as EventListener);
   source.addEventListener("turn_done", onTurnDone as EventListener);
@@ -92,6 +113,8 @@ export function openEventStream(handlers: EventStreamHandlers): () => void {
     source.removeEventListener("status", onStatus as EventListener);
     source.removeEventListener("task_progress", onTaskProgress as EventListener);
     source.removeEventListener("task_done", onTaskDone as EventListener);
+    source.removeEventListener("approval_requested", onApprovalRequested as EventListener);
+    source.removeEventListener("approval_resolved", onApprovalResolved as EventListener);
     source.removeEventListener("turn_done", onTurnDone as EventListener);
     if (handlers.onOpen) source.removeEventListener("open", handlers.onOpen);
     source.close();

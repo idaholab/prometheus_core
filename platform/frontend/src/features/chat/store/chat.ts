@@ -43,6 +43,7 @@ import type {
   TurnDoneEvent,
   UploadDescriptor,
 } from "@/lib/api/types";
+import { approvalStore } from "@/features/user-approval";
 import { artifactsPerTurn } from "./transcriptArtifacts";
 import { readOpenConversationId, saveOpenConversationId } from "./openConversation";
 import { newTurnId } from "./turnId";
@@ -502,10 +503,16 @@ function connect(): void {
     onTaskProgress,
     onTaskDone,
     onTurnDone,
+    onApprovalRequested: approvalStore.onRequested,
+    onApprovalResolved: approvalStore.onResolved,
     // On every (re)connect: a turn_done published while the stream was down went
-    // nowhere, so ask once where each awaited turn stands.
+    // nowhere, so ask once where each awaited turn stands. The stream re-sends
+    // pending approvals on connect; the REST reload on every connect follows
+    // docs/design/user-approval.md (section 5.3), costs one small GET and drops
+    // requests that left `pending` while the stream was down.
     onOpen: () => {
       for (const turn of [...turns.values()]) void recoverTurn(turn.id);
+      void approvalStore.reloadPending();
     },
     onError: (info) => void onStreamError(info),
   });
@@ -799,6 +806,8 @@ export const chatStore = {
     // transcript, so stale items would only flash under the login screen, and
     // awaited ids from before the re-auth must not claim events after it.
     awaitedTaskIds.clear();
+    // Approvals too: the next sign-in may be another user, and connect() reloads them.
+    approvalStore.clear();
     nextBindSeq(); // supersede an in-flight rebind; its session is gone
     bootstrapGen += 1; // and an in-flight bootstrap, so it cannot mark the store ready
     bootstrapping = false;
@@ -811,6 +820,7 @@ export const chatStore = {
    * previous one's open conversation. */
   clear(): void {
     disconnect();
+    approvalStore.clear();
     awaitedTaskIds.clear();
     nextBindSeq(); // supersede an in-flight rebind
     saveOpenConversationId(null);

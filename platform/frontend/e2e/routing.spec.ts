@@ -18,6 +18,7 @@ import type {
   ConfigResponse,
   ConversationDetailResponse,
   ConversationHistoryResponse,
+  Interaction,
   SessionResponse,
   User,
 } from "../src/lib/api/types";
@@ -71,6 +72,8 @@ async function stubSignedInApp(page: Page) {
   await page.route("/api/events", (route) =>
     route.fulfill({ headers: { "content-type": "text/event-stream" }, body: "" }),
   );
+  // No approval requests waiting
+  await page.route("/api/interactions*", (route) => route.fulfill({ json: [] satisfies Interaction[] }));
 }
 
 test("a page keeps its URL across a reload", async ({ page }) => {

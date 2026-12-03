@@ -32,6 +32,7 @@ import type {
   CreateSessionRequest,
   SessionResponse,
   SetupStatus,
+  Interaction,
   UploadDescriptor,
   User,
   TurnStateResponse,
@@ -49,21 +50,24 @@ export class ApiError extends Error {
   }
 }
 
+/** The `ApiError` for a failed response: the backend's `detail`, else the status text. */
+async function apiError(res: Response): Promise<ApiError> {
+  let detail = res.statusText;
+  try {
+    const body = await res.json();
+    if (body && typeof body.detail === "string") detail = body.detail;
+  } catch {
+    /* non-JSON error body — keep statusText */
+  }
+  return new ApiError(res.status, detail);
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
     ...init,
   });
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      if (body && typeof body.detail === "string") detail = body.detail;
-    } catch {
-      /* non-JSON error body — keep statusText */
-    }
-    throw new ApiError(res.status, detail);
-  }
+  if (!res.ok) throw await apiError(res);
   // 204/empty bodies → undefined; callers that expect a body type won't hit this.
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -202,5 +206,25 @@ export const api = {
     return (
       artifact.content_url || `${API_BASE}/artifacts/${encodeURIComponent(artifact.artifact_id)}/content`
     );
+  },
+
+  // --- interactions (mid-execution user approval) ---
+  /** GET /api/interactions?state=pending — the user's pending requests, oldest first. */
+  listPendingInteractions(): Promise<Interaction[]> {
+    return request<Interaction[]>("/interactions?state=pending");
+  },
+
+  /** POST /api/interactions/{id}. Resolves with the record either way: the resolved one
+   * on success, or (409) the one that was already resolved -- another tab answered, it
+   * expired, or the agent stopped waiting -- so the card can show what happened. */
+  async answerInteraction(id: string, decision: "accept" | "decline"): Promise<Interaction> {
+    const res = await fetch(`${API_BASE}/interactions/${encodeURIComponent(id)}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+    if (res.ok || res.status === 409) return (await res.json()) as Interaction;
+    throw await apiError(res);
   },
 };
