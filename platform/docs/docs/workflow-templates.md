@@ -185,7 +185,7 @@ execution:
 
 | Field | Type | Default | Allowed values | Description |
 |-------|------|---------|----------------|-------------|
-| `mode` | string | `sequential` | `sequential`, `parallel`, `dag` | Step scheduling mode. |
+| `mode` | string | `sequential` | `sequential`, `parallel`, `dag` | Step scheduling mode. In every mode, including `sequential`, a step that reads `step.<id>.*` needs `<id>` in its `depends_on` chain. List order alone does not satisfy this read. |
 | `max_concurrency` | integer | `3` | Any positive integer | Maximum ready steps to run at once in `parallel` or `dag` modes. |
 | `on_error` | string | `fail_fast` | `fail_fast`, `continue_with_partial` | Whether failures stop scheduling or allow independent work to continue. |
 
@@ -216,6 +216,10 @@ steps:
 | `is_final` | boolean | No | `false` | Marks this step as the fallback final output when `outputs.final` is not set. |
 
 Step IDs must be unique. Unknown `depends_on` references and dependency cycles are compile errors.
+A `from: step.<id>.*` binding is a compile error when `<id>` is not a step of the workflow.
+It is also a compile error when `<id>` is not a `depends_on` ancestor of the reading step.
+An ancestor is a direct or transitive dependency. This rule applies in strict and non-strict mode.
+The registry drops a workflow that does not compile and records the error.
 
 `when.not_in_context` skips the step if the named context path already exists:
 
@@ -272,7 +276,9 @@ params:
       optional: true
 ```
 
-Supported `from` roots are `input.`, `context.`, and `step.`. Optional bindings are omitted from the step
+Supported `from` roots are `input.`, `context.`, and `step.`. A `step.<id>` source must name a direct or
+transitive `depends_on` ancestor of the reading step. This rule applies in every execution mode.
+A step cannot read its own result. Optional bindings are omitted from the step
 payload when the value is missing. The executor also adds `conversation_id` to every step payload and forwards
 `context.artifacts` as `artifacts` when the step payload does not set `artifacts` explicitly.
 
@@ -307,7 +313,7 @@ outputs:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `final` | object | `{}` | Final output mapping. Only `from` is currently interpreted. |
-| `final.from` | string | -- | Step result reference, usually `step.<step_id>.result`. |
+| `final.from` | string | -- | Step result reference, usually `step.<step_id>.result`. A `step.` value must name a step of the workflow. |
 
 If `outputs.final.from` is not set, the executor returns the first `is_final: true` step result. If no step is
 marked final, it returns the last step result.
