@@ -125,3 +125,10 @@ async def test_backend_failure_raises_instead_of_empty_state(backend, agent):
     backend.force_status = 503
     with identity_scope(IDENTITY), pytest.raises(AgentStateError):
         await agent.load_context_state("conv-1")
+
+
+async def test_blank_registry_url_raises_before_any_request(backend, agent, monkeypatch):
+    monkeypatch.setenv("REGISTRY_URL", "  ")
+    with identity_scope(IDENTITY), pytest.raises(AgentStateError, match="REGISTRY_URL is not set"):
+        await agent.load_context_state("conv-1")
+    assert backend.requests == []
