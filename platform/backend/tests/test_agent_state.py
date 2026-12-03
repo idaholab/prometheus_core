@@ -110,6 +110,38 @@ def test_version_conflicts(client, tokens, url):
     assert bare.status_code == 428
 
 
+@pytest.mark.parametrize(
+    ("preconditions", "detail"),
+    [
+        ({"If-None-Match": "*", "If-Match": "1"}, "Use either If-None-Match: * or If-Match: <version>"),
+        ({"If-None-Match": '"1"'}, "Use either If-None-Match: * or If-Match: <version>"),
+        ({"If-Match": "latest"}, "If-Match must be a state version"),
+    ],
+)
+def test_malformed_preconditions_are_400(client, tokens, preconditions, detail):
+    resp = client.put(TASK_URL, json={"state": {}}, headers=h(tokens["alice"], **preconditions))
+    assert (resp.status_code, resp.json()["detail"]) == (400, detail)
+
+
+def test_weak_etag_is_accepted_as_if_match(client, tokens):
+    alice = tokens["alice"]
+    create(client, TASK_URL, alice, {"n": 1})
+    resp = client.put(TASK_URL, json={"state": {"n": 2}}, headers=h(alice, **{"If-Match": 'W/"1"'}))
+    assert (resp.status_code, resp.json()["version"]) == (200, 2)
+
+
+@pytest.mark.parametrize("url", [TASK_URL, CONV_URL])
+def test_delete_that_keeps_conflicting_is_409(client, tokens, monkeypatch, url):
+    from app.services import agent_state as store_module
+
+    alice = tokens["alice"]
+    create(client, url, alice, {"n": 1})
+    monkeypatch.setattr(store_module, "_WATCH_RETRIES", 0)
+    resp = client.delete(url, headers=h(alice))
+    assert resp.status_code == 409
+    assert "kept changing" in resp.json()["detail"]
+
+
 def test_replace_of_absent_state_is_409(client, tokens):
     resp = client.put(TASK_URL, json={"state": {}}, headers=h(tokens["alice"], **{"If-Match": "1"}))
     assert resp.status_code == 409
