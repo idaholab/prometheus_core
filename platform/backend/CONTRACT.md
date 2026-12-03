@@ -217,6 +217,7 @@ as in `completed`:
       "description": "Steady-state temperature field",
       "uri": "deeplynx://…",
       "content_url": "/api/conversations/c-8f2a…/artifacts/art-9/content",
+      "mesh_url": "/api/conversations/c-8f2a…/artifacts/art-9/mesh",
       "tags": ["mesh", "thermal"],
       "json_body": null,
       "render_hint": "mesh",
@@ -480,6 +481,52 @@ bound to it. The artifact is read from that conversation's catalog
 another tab of the same login opens a different conversation. Any miss (not
 readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
 can't tell the cases apart.
+
+## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
+
+Returns the MeshViewer props for a mesh artifact (`datasetId`, `baseUrl`, `manifest`,
+`metadata`, …: the same shape a live turn puts in `json_body`), converting the
+Exodus/STL source on first request. Mesh artifacts with a URI, in a known conversation,
+name this route in `ArtifactMeta.mesh_url`. Same access rule and 404 as the content
+route; **404** also when the artifact is not a mesh, **422** when it has no URI or can't
+be converted.
+
+```json
+{
+  "datasetId": "3f9a0c1b7d2e4a65",
+  "baseUrl": "/api/artifacts/mesh/3f9a0c1b7d2e4a65",
+  "title": "temperature_field.e",
+  "metadata": { "num_timesteps": 1, "time_values": [0.0], "nodal_variables": ["temperature"], "…": "…" },
+  "manifest": {
+    "files": [{ "index": 0, "timestep_index": 0, "time_value": 0.0, "filename": "surface_t0000.vtp" }],
+    "variables": { "point": ["temperature"], "cell": [] },
+    "…": "…"
+  },
+  "initialTimestep": 0,
+  "initialVariable": "temperature",
+  "initialColorPreset": "coolToWarm",
+  "height": "500px",
+  "showControls": true,
+  "allowPicking": true
+}
+```
+
+`initialVariable` is the first point variable, else the first cell variable, else
+`null`.
+
+`mesh_url` is empty for a mesh without a URI, and when the backend knows no
+conversation: the client then uses `json_body` if it holds the props, and otherwise
+offers the file for download. A mesh artifact may carry
+only `mesh_url`, with `json_body` null, so a client must handle both.
+
+A repeat request for a `deeplynx://` source reads the converted dataset through a
+source index in the mesh cache (`.index/`), with no download and no hashing; other
+sources are downloaded and content-hashed each time. Concurrent requests for one mesh
+share a single conversion, which finishes even if the browser disconnects. That
+sharing is per backend worker process, so with several workers two of them can still
+convert the same mesh. The VTP files themselves stay at
+`GET /api/artifacts/mesh/{dataset_id}/{filename}`, which answers **400** for a
+dot-prefixed segment, so `.index/` is never served.
 
 ## `GET /api/artifacts/{artifact_id}/content`
 
