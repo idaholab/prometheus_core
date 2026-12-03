@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -42,6 +43,7 @@ from pydantic import TypeAdapter
 
 from app import task_events
 from app.a2a_client import response_from_payload
+from app.config import settings
 from app.contract import ServerEvent, TaskDoneEvent, TaskProgressEvent
 from app.redis_client import RedisClient, close_pubsub
 from app.services.chat import map_response
@@ -71,6 +73,15 @@ StreamItem = Optional[ServerEvent]
 def _channel(sid: str) -> str:
     """Valkey pub/sub channel carrying one session's SSE events."""
     return f"sse:{sid}"
+
+
+def user_sids_key(user_id: str) -> str:
+    """The user's sessions that have opened an event stream (for per-user fan-out).
+
+    A sorted set scored by the time of each session's latest connect, so sessions that
+    ended without a logout (an expired cookie, a closed browser) are pruned once they
+    are older than a session can live."""
+    return f"user:sids:{user_id}"
 
 
 @dataclass
@@ -165,6 +176,40 @@ class EventBus:
             await self._redis.publish(_channel(sid), event.model_dump_json())
         except Exception as exc:  # noqa: BLE001 - progress is best-effort
             logger.warning("failed to publish %s event for sid=%s: %s", event.type, sid, exc)
+
+    async def add_user_session(self, user_id: str, sid: str) -> None:
+        """Record that ``sid`` belongs to ``user_id`` (called when its stream opens).
+
+        Also prunes sessions last connected longer ago than a session lifetime: their
+        token has expired, so they can't be live. The key expires with its newest entry."""
+        key = user_sids_key(user_id)
+        now = time.time()
+        ttl = settings.token_ttl_seconds
+        pipe = self._redis.pipeline()
+        pipe.zadd(key, {sid: now})
+        pipe.zremrangebyscore(key, "-inf", now - ttl)
+        pipe.expire(key, ttl)
+        await pipe.execute()
+
+    async def remove_user_session(self, user_id: str, sid: str) -> None:
+        """Forget ``sid`` (logout)."""
+        await self._redis.zrem(user_sids_key(user_id), sid)
+
+    async def publish_to_user(self, user_id: str, event: ServerEvent) -> None:
+        """Broadcast ``event`` to every session of ``user_id``. Never raises, like :meth:`publish`.
+
+        A session whose stream is closed just doesn't receive it; anything that must not
+        be missed is also recoverable over REST (pending approvals are re-sent on connect).
+        Sessions older than a session lifetime are skipped.
+        """
+        try:
+            key = user_sids_key(user_id)
+            sids = await self._redis.zrangebyscore(key, time.time() - settings.token_ttl_seconds, "+inf")
+        except Exception as exc:  # noqa: BLE001 - best-effort, like publish()
+            logger.warning("failed to list sessions of user %s for %s: %s", user_id, event.type, exc)
+            return
+        for sid in sids:
+            await self.publish(str(sid), event)
 
     async def register(self, sid: str) -> "asyncio.Queue[StreamItem]":
         """Add and return a fresh bounded queue for ``sid``. Pair with :meth:`unregister`.

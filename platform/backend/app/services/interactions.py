@@ -40,14 +40,23 @@ import math
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from redis.exceptions import WatchError
 from redis.typing import FieldT
 
 from app.config import settings
-from app.contract import Interaction, InteractionResolvedBy, InteractionState
+from app.contract import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    Interaction,
+    InteractionResolvedBy,
+    InteractionState,
+)
 from app.redis_client import RedisClient, close_pubsub
+
+if TYPE_CHECKING:
+    from app.services.events import EventBus
 
 logger = logging.getLogger(__name__)
 
@@ -147,8 +156,15 @@ def _from_hash(raw: dict[str, Any]) -> StoredInteraction:
 
 
 class InteractionStore:
-    def __init__(self, redis: RedisClient) -> None:
+    """The records, plus their SSE announcements when constructed with an ``event_bus``.
+
+    ``approval_requested`` goes to every session of the user on create;
+    ``approval_resolved`` on every state change, whoever caused it.
+    """
+
+    def __init__(self, redis: RedisClient, event_bus: Optional["EventBus"] = None) -> None:
         self._redis = redis
+        self._bus = event_bus
 
     # -- create ------------------------------------------------------------- #
 
@@ -224,6 +240,8 @@ class InteractionStore:
             else:
                 raise WatchError(f"{task_key} kept changing; gave up after {_WATCH_RETRIES} attempts")
         logger.info("Interaction %s created by %s for task %s", interaction_id, agent, task_id)
+        if self._bus is not None:
+            await self._bus.publish_to_user(user_id, ApprovalRequestedEvent(interaction=stored.record))
         return Created(record=stored.record, agent_token=agent_token)
 
     # -- read --------------------------------------------------------------- #
@@ -311,6 +329,10 @@ class InteractionStore:
 
         await self._redis.publish(resolved_channel(interaction_id), state)
         logger.info("Interaction %s %s (%s)", interaction_id, state, by)
+        if self._bus is not None:
+            await self._bus.publish_to_user(
+                current.user_id, ApprovalResolvedEvent(interaction_id=interaction_id, state=state, resolved_by=by)
+            )
         record = current.record.model_copy(update={"state": state, "resolved_at": resolved_at, "resolved_by": by})
         return StoredInteraction(record, current.user_id, current.agent_token_hash, current.seq)
 
