@@ -853,8 +853,8 @@ class PrometheusAgent:
 
     @staticmethod
     def registry_url() -> str:
-        """Return the configured LiteLLM registry URL with the agent default applied."""
-        return (os.getenv("REGISTRY_URL") or "http://litellm:4000").strip()
+        """Return the configured agent registry URL, defaulting to the platform backend."""
+        return (os.getenv("REGISTRY_URL") or "http://backend:8000").strip()
 
     def __init__(self, agent_name: str = "Agent", agent_card_path: Optional[str] = None):
         """

@@ -996,7 +996,7 @@ behavior changes, see [Prometheus Agent Migration Guide](AGENT_MIGRATIONS.md).
 | `AGENT_WORKFLOWS` | `workflows` | Directory of JSON/YAML workflow templates inserted into the raw agent card. Relative paths are resolved next to `agent_card.json`. |
 | `AGENT_SECRET` | — | Bearer token for inbound authentication |
 | `AGENT_SECRET_REQUIRED` | `true` | Reject requests without a valid `Authorization: Bearer` header. If true and `AGENT_SECRET` is unset, app startup fails fast. |
-| `REGISTRY_URL` | `http://litellm:4000` | LiteLLM gateway URL for registry registration |
+| `REGISTRY_URL` | `http://backend:8000` | Agent registry URL (the platform backend) for registration |
 | `REGISTRY_MAX_RETRIES` | `10` | Registration retries after the first attempt, used for both explicit `REGISTRY_URL` and the built-in fallback URL. |
 | `LITELLM_MASTER_KEY` | — | LiteLLM admin key |
 | `LLM_API_KEY` | — | If the agent calls Claude directly |
