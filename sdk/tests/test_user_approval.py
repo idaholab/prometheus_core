@@ -26,6 +26,7 @@ import pytest
 from a2a.server.agent_execution.context import RequestContext
 from a2a.server.events import EventQueue
 from google.protobuf.json_format import MessageToDict
+from pydantic import ValidationError
 
 from prometheus_api.agent import ApprovalUnavailable, PrometheusAgent, TaskState
 from prometheus_api.agent import interactions as interactions_mod
@@ -43,16 +44,21 @@ class FakeBackend:
         # Each poll pops one answer: a state string, an int status, or an exception.
         self.answers = answers
         self.requests: list[httpx.Request] = []
+        self.delete_state = "cancelled"
+        self.create_body: dict[str, Any] = {
+            "id": "ia_1",
+            "expires_at": "2026-11-17T12:15:00Z",
+            "agent_token": "tok",
+        }
+        self.polled = asyncio.Event()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.method == "POST":
-            return httpx.Response(
-                200,
-                json={"id": "ia_1", "expires_at": "2026-11-17T12:15:00Z", "agent_token": "tok"},
-            )
+            return httpx.Response(200, json=self.create_body)
         if request.method == "DELETE":
-            return httpx.Response(200, json={"state": "cancelled"})
+            return httpx.Response(200, json={"state": self.delete_state})
+        self.polled.set()
         answer = self.answers.pop(0) if self.answers else 204
         if isinstance(answer, Exception):
             raise answer
@@ -165,11 +171,17 @@ async def test_retries_through_backend_outage(backend, agent, context, event_que
     assert len(backend.by_method("GET")) == 3
 
 
+async def test_answer_before_the_delete_stands(backend, agent, context, event_queue):
+    """The user accepted just before the agent's own timeout (REQ-009-38)."""
+    backend.delete_state = "accepted"
+    assert await _ask(agent, context, event_queue, timeout_seconds=0.05) is True
+    assert len(backend.by_method("DELETE")) == 1
+
+
 async def test_cancellation_deletes_the_request(backend, agent, context, event_queue):
     """Covers REQ-009-38 and BEH-009-18."""
     task = asyncio.create_task(_ask(agent, context, event_queue, timeout_seconds=30))
-    while not backend.by_method("GET"):
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(backend.polled.wait(), timeout=5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -178,13 +190,37 @@ async def test_cancellation_deletes_the_request(backend, agent, context, event_q
 
 async def test_second_request_for_the_same_task_raises(backend, agent, context, event_queue):
     first = asyncio.create_task(_ask(agent, context, event_queue, timeout_seconds=30))
-    while not backend.by_method("GET"):
-        await asyncio.sleep(0.01)
+    await asyncio.wait_for(backend.polled.wait(), timeout=5)
     with pytest.raises(RuntimeError, match="already has a pending"):
-        await _ask(agent, context, event_queue)
+        await _ask(agent, context, event_queue, timeout_seconds=0.05)
     first.cancel()
     with pytest.raises(asyncio.CancelledError):
         await first
+
+
+async def test_failing_pause_event_deletes_the_request(backend, agent, context, event_queue):
+    """A strict on_event hook or a closed queue must not leave the card open."""
+    event_queue.enqueue_event.side_effect = RuntimeError("queue closed")
+    with pytest.raises(RuntimeError, match="queue closed"):
+        await _ask(agent, context, event_queue)
+    assert len(backend.by_method("DELETE")) == 1
+    assert backend.by_method("GET") == []
+
+
+async def test_malformed_poll_answer_deletes_the_request(backend, agent, context, event_queue):
+    backend.answers = ["maybe"]
+    with pytest.raises(ValidationError):
+        await _ask(agent, context, event_queue)
+    assert len(backend.by_method("DELETE")) == 1
+
+
+async def test_malformed_create_response_raises_approval_unavailable(
+    backend, agent, context, event_queue
+):
+    backend.create_body = {"id": "ia_1"}
+    with pytest.raises(ApprovalUnavailable, match="unexpected create response"):
+        await _ask(agent, context, event_queue)
+    event_queue.enqueue_event.assert_not_called()
 
 
 async def test_create_failure_raises_approval_unavailable(  # REQ-009-37
@@ -222,7 +258,7 @@ async def test_sends_the_skill_from_the_request_message(backend, agent, context,
 
 async def test_needs_a_registry_url(backend, agent, context, event_queue, monkeypatch):
     monkeypatch.setenv("REGISTRY_URL", " ")
-    with pytest.raises(ApprovalUnavailable, match="REGISTRY_URL"):
+    with pytest.raises(ApprovalUnavailable, match="REGISTRY_URL is blank"):
         await _ask(agent, context, event_queue)
     assert backend.requests == []
 
@@ -257,7 +293,8 @@ async def test_a_failed_cancel_is_only_logged(monkeypatch, caplog):
     )
     client = InteractionsClient(BASE, agent_name="a", agent_secret="s")
     with caplog.at_level("DEBUG", logger=interactions_mod.logger.name):
-        await client.cancel(CreatedInteraction(id="ia_1", expires_at="", agent_token="tok"))
+        state = await client.cancel(CreatedInteraction(id="ia_1", expires_at="", agent_token="tok"))
+    assert state is None
     assert "approval ia_1: cancel failed" in caplog.text
 
 

@@ -13,13 +13,18 @@ pauses `_execute(...)` in place and asks the user to Accept or Decline. It retur
 keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
 run and resumes it on the next request. The request is created through the backend's
 `/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
-default at 1 h. See "Asking the user to approve a step mid-run" in the
-[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-35..38).
+default at 1 h. See spec 009 (REQ-009-35..38).
 
-No migration steps. Agents that don't call it are unchanged. An agent that calls it
-needs `REGISTRY_URL` and a verified user identity for the turn; without either, or
-when the backend refuses the request, it raises `ApprovalUnavailable` rather than
-skipping the gated step silently:
+Agents that don't call it are unchanged. To adopt it:
+
+1. Point `REGISTRY_URL` at the backend (the platform compose files default it to
+   `http://backend:8000`) and set the same `AGENT_SECRET` the backend uses.
+2. Call it only on turns that carry a verified user identity. Without one, or when
+   the backend refuses or can't be reached, the call raises `ApprovalUnavailable`
+   instead of skipping the gated step silently.
+3. Catch `ApprovalUnavailable` and decide: fail the task, or treat it as a Decline.
+4. Make one request per task at a time; a second one while the first is pending
+   raises `RuntimeError`.
 
 ```python
 from prometheus_api.agent import ApprovalUnavailable

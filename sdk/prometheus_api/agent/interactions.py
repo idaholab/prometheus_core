@@ -13,8 +13,8 @@
 """Client for the backend's agent-facing interaction API (``/v1/interactions``).
 
 Used by :meth:`PrometheusAgent.request_user_approval`. The agent never touches
-Valkey: the backend owns the record and the wait (``docs/design/user-approval.md``
-in the platform repo).
+Valkey: the backend owns the record and the wait
+(``platform/docs/design/user-approval.md``).
 
 Every call sends ``Bearer <AGENT_SECRET>`` and ``X-Agent-Name``. Under Istio the
 backend ignores the name and identifies the agent from its mTLS certificate.
@@ -28,10 +28,10 @@ import asyncio
 import logging
 import os
 import time
-from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 import httpx
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -45,17 +45,26 @@ _MIN_POLL_GAP = 0.5
 class ApprovalUnavailable(RuntimeError):
     """The backend refused or couldn't create the approval request.
 
-    Raised instead of returning ``False`` so a gated step never runs, or is silently
-    skipped, because of a misconfiguration (no ``REGISTRY_URL``, no user identity,
-    wrong secret).
+    Raised instead of returning ``False``, so a misconfiguration (backend unreachable
+    or wrong at ``REGISTRY_URL``, no user identity, wrong secret) fails loudly instead
+    of silently skipping the gated step.
     """
 
 
-@dataclass(frozen=True)
-class CreatedInteraction:
+class CreatedInteraction(BaseModel):
+    """What ``POST /v1/interactions`` returns."""
+
+    model_config = ConfigDict(frozen=True)
+
     id: str
     expires_at: str
     agent_token: str
+
+
+class InteractionAnswer(BaseModel):
+    """What the poll (``200``) and cancel return: the interaction's state."""
+
+    state: Literal["pending", "accepted", "declined", "expired", "cancelled"]
 
 
 class InteractionsClient:
@@ -119,10 +128,10 @@ class InteractionsClient:
             raise ApprovalUnavailable(
                 f"backend refused the approval request ({resp.status_code}): {_detail(resp)}"
             )
-        data = resp.json()
-        return CreatedInteraction(
-            id=data["id"], expires_at=data["expires_at"], agent_token=data["agent_token"]
-        )
+        try:
+            return CreatedInteraction.model_validate_json(resp.content)
+        except ValidationError as exc:
+            raise ApprovalUnavailable(f"backend sent an unexpected create response: {exc}") from exc
 
     async def wait_for_answer(self, created: CreatedInteraction, *, deadline: float) -> str:
         """Long-poll until the request leaves ``pending``; return its final state.
@@ -130,7 +139,8 @@ class InteractionsClient:
         ``deadline`` is a ``time.monotonic()`` bound on the whole wait (the agent's own
         timeout). Connection errors and 5xx are retried with backoff until then, so a
         backend restart costs one retry. Past the deadline returns ``"expired"``; the
-        backend applies expiry on its side independently.
+        backend applies expiry on its side independently. A ``200`` whose body
+        breaks the contract raises :class:`pydantic.ValidationError`.
         """
         delay = _RETRY_INITIAL
         url = f"{self.base_url}/v1/interactions/{created.id}/answer"
@@ -154,7 +164,7 @@ class InteractionsClient:
                 await asyncio.sleep(_MIN_POLL_GAP)
                 continue
             if resp.status_code == 200:
-                return str(resp.json()["state"])
+                return InteractionAnswer.model_validate_json(resp.content).state
             if resp.status_code >= 500:
                 logger.warning(
                     "approval %s: backend %s; retrying in %.0fs",
@@ -172,16 +182,23 @@ class InteractionsClient:
             return "cancelled"
         return "expired"
 
-    async def cancel(self, created: CreatedInteraction) -> None:
-        """Best effort: tell the backend nobody is waiting any more."""
+    async def cancel(self, created: CreatedInteraction) -> Optional[str]:
+        """Best effort: tell the backend nobody is waiting any more.
+
+        Returns the final state the backend reports, which is the user's answer if
+        it landed first, or ``None`` if the cancel failed.
+        """
         try:
             async with self._client() as client:
-                await client.delete(
+                resp = await client.delete(
                     f"{self.base_url}/v1/interactions/{created.id}",
                     headers=self._headers(**{"X-Interaction-Token": created.agent_token}),
                 )
+            resp.raise_for_status()
+            return InteractionAnswer.model_validate_json(resp.content).state
         except Exception as exc:  # noqa: BLE001 - best effort
             logger.debug("approval %s: cancel failed: %s", created.id, exc)
+            return None
 
 
 def _detail(resp: httpx.Response) -> Any:

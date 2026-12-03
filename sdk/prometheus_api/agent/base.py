@@ -2103,13 +2103,17 @@ class PrometheusAgent:
         **Decline**.
 
         Declined, expired (``timeout_seconds``, default 15 min, capped by the
-        backend, by default at 1 h) and cancelled requests all return ``False``. If the task or
-        coroutine is cancelled the backend request is cancelled too.
+        backend, by default at 1 h) and cancelled requests all return ``False``. An
+        Accept that reaches the backend just before the agent's own timeout still
+        returns ``True``. If anything fails once the request exists (the task or
+        coroutine is cancelled, the pause event or a poll raises), the backend request
+        is cancelled before the error propagates.
 
         Raises:
-            ApprovalUnavailable: the backend could not create the request (no
-                ``REGISTRY_URL``, no user identity for this turn, auth failure), so a
-                gated step never runs -- or is skipped -- silently.
+            ApprovalUnavailable: the backend could not create the request (no user
+                identity for this turn, backend unreachable or wrong at
+                ``REGISTRY_URL``, auth failure). The error makes the failure visible,
+                so a gated step is never skipped silently.
             RuntimeError: a request is already pending for this task.
         """
         task_id = str(context.task_id or "")
@@ -2120,7 +2124,7 @@ class PrometheusAgent:
             raise ApprovalUnavailable("no verified user identity for this turn")
         base_url = self.registry_url()
         if not base_url:
-            raise ApprovalUnavailable("REGISTRY_URL is not set")
+            raise ApprovalUnavailable("REGISTRY_URL is blank")
 
         # The registry key the backend knows this agent by (see register_with_registry).
         agent_key = (
@@ -2143,31 +2147,34 @@ class PrometheusAgent:
                 message=message,
                 timeout_seconds=timeout_seconds,
             )
-            await emit_status_update(
-                context=context,
-                event_queue=event_queue,
-                state=TaskState.TASK_STATE_WORKING,
-                final=False,
-                message="Waiting for your approval",
-                metadata={
-                    "interaction": {
-                        "id": created.id,
-                        "kind": "approval",
-                        "message": message,
-                        "expires_at": created.expires_at,
-                    }
-                },
-            )
             try:
+                await emit_status_update(
+                    context=context,
+                    event_queue=event_queue,
+                    state=TaskState.TASK_STATE_WORKING,
+                    final=False,
+                    message="Waiting for your approval",
+                    metadata={
+                        "interaction": {
+                            "id": created.id,
+                            "kind": "approval",
+                            "message": message,
+                            "expires_at": created.expires_at,
+                        }
+                    },
+                )
                 state = await client.wait_for_answer(
                     created, deadline=time.monotonic() + float(timeout_seconds)
                 )
-            except asyncio.CancelledError:
+            except BaseException:
+                # The backend already showed the card; withdraw it so nobody answers
+                # a question nobody waits for.
                 await asyncio.shield(client.cancel(created))
                 raise
             if state == "expired":
-                # Our own bound passed; make sure the backend agrees nobody waits.
-                await client.cancel(created)
+                # Our own bound passed; withdraw the request. An answer that landed
+                # first stands, and the backend returns it instead of "cancelled".
+                state = await client.cancel(created) or state
             logger.info("Approval %s for task %s: %s", created.id, task_id, state)
             return state == "accepted"
         finally:
