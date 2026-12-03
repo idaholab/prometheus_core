@@ -209,6 +209,21 @@ class PrometheusRequest(Generic[AgentT]):
             metadata=metadata,
         )
 
+    async def request_user_approval(
+        self,
+        *,
+        message: str,
+        timeout_seconds: float = 900.0,
+    ) -> bool:
+        """See :meth:`PrometheusAgent.request_user_approval`."""
+        self._check_open()
+        return await self.agent.request_user_approval(
+            self.context,
+            self.event_queue,
+            message=message,
+            timeout_seconds=timeout_seconds,
+        )
+
     async def run_worker(
         self,
         worker: PrometheusWorker,

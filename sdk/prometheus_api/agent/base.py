@@ -22,6 +22,7 @@ import json
 import logging
 import uuid
 import asyncio
+import time
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -109,6 +110,7 @@ from .events import (
 )
 from .worker import PrometheusWorker
 from .registry import AgentRegistryClient
+from .interactions import ApprovalUnavailable, InteractionsClient
 from ..storage_client.async_client import AsyncStorageClient
 from ..storage_client.connection import ConnectionConfig
 from ..storage_client.exceptions import APIError, StorageClientError
@@ -872,6 +874,8 @@ class PrometheusAgent:
         self.agent_card_dict: Optional[Dict[str, Any]] = None  # Raw dict for registry registration
         self._resolved_agent_card_path: Optional[Path] = None
         self._custom_http_routes: List[_AgentHTTPRoute] = []
+        # Task ids with an approval request in flight (one at a time per task).
+        self._approval_tasks: set[str] = set()
         self._custom_static_endpoints: List[_AgentStaticEndpoint] = []
         self.executor: Optional[PrometheusAgentExecutor] = None
         self._execution_record_id: ContextVar[object] = ContextVar(
@@ -2078,6 +2082,103 @@ class PrometheusAgent:
             message=message,
             metadata=payload,
         )
+
+    async def request_user_approval(
+        self,
+        context: RequestContext,
+        event_queue: EventQueue,
+        *,
+        message: str,
+        timeout_seconds: float = 900.0,
+    ) -> bool:
+        """Ask the user to Accept or Decline, and wait; return ``True`` only on Accept.
+
+        Pauses ``_execute`` in place: the coroutine keeps all its state (open
+        sessions, partial results, its place in a loop) while the user decides. The
+        request is created in the backend (``POST /v1/interactions``), announced on
+        this task's stream as a non-final ``working`` status tagged
+        ``metadata.interaction`` (the stream stays open; heartbeats keep it alive),
+        and answered out of band -- this method long-polls the backend for the
+        answer. The user sees ``message`` (markdown) in a card with **Accept** and
+        **Decline**.
+
+        Declined, expired (``timeout_seconds``, default 15 min, capped by the
+        backend, by default at 1 h) and cancelled requests all return ``False``. An
+        Accept that reaches the backend just before the agent's own timeout still
+        returns ``True``. If anything fails once the request exists (the task or
+        coroutine is cancelled, the pause event or a poll raises), the backend request
+        is cancelled before the error propagates.
+
+        Raises:
+            ApprovalUnavailable: the backend could not create the request (no user
+                identity for this turn, backend unreachable or wrong at
+                ``REGISTRY_URL``, auth failure). The error makes the failure visible,
+                so a gated step is never skipped silently.
+            RuntimeError: a request is already pending for this task.
+        """
+        task_id = str(context.task_id or "")
+        if task_id in self._approval_tasks:
+            raise RuntimeError(f"task {task_id} already has a pending approval request")
+        identity = get_current_identity()
+        if identity is None or not identity.raw_token:
+            raise ApprovalUnavailable("no verified user identity for this turn")
+        base_url = self.registry_url()
+        if not base_url:
+            raise ApprovalUnavailable("REGISTRY_URL is blank")
+
+        # The registry key the backend knows this agent by (see register_with_registry).
+        agent_key = (
+            AgentRegistryClient.agent_name(self.agent_card)
+            if self.agent_card is not None
+            else self._producer_agent_id
+        )
+        client = InteractionsClient.from_env(base_url, agent_name=agent_key)
+        request_message = getattr(context, "message", None)
+        skill = ""
+        if request_message is not None:
+            skill = str(MessageToDict(request_message.metadata).get("skillId") or "")
+        self._approval_tasks.add(task_id)
+        try:
+            created = await client.create(
+                user_token=identity.raw_token,
+                conversation_id=str(context.context_id or ""),
+                task_id=task_id,
+                skill=skill,
+                message=message,
+                timeout_seconds=timeout_seconds,
+            )
+            try:
+                await emit_status_update(
+                    context=context,
+                    event_queue=event_queue,
+                    state=TaskState.TASK_STATE_WORKING,
+                    final=False,
+                    message="Waiting for your approval",
+                    metadata={
+                        "interaction": {
+                            "id": created.id,
+                            "kind": "approval",
+                            "message": message,
+                            "expires_at": created.expires_at,
+                        }
+                    },
+                )
+                state = await client.wait_for_answer(
+                    created, deadline=time.monotonic() + float(timeout_seconds)
+                )
+            except BaseException:
+                # The backend already showed the card; withdraw it so nobody answers
+                # a question nobody waits for.
+                await asyncio.shield(client.cancel(created))
+                raise
+            if state == "expired":
+                # Our own bound passed; withdraw the request. An answer that landed
+                # first stands, and the backend returns it instead of "cancelled".
+                state = await client.cancel(created) or state
+            logger.info("Approval %s for task %s: %s", created.id, task_id, state)
+            return state == "accepted"
+        finally:
+            self._approval_tasks.discard(task_id)
 
     async def run_worker(
         self,

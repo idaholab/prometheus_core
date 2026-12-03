@@ -5,6 +5,40 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+### Pause a Skill for the User's Approval (`request_user_approval`)
+
+`await self.request_user_approval(context, event_queue, message=..., timeout_seconds=900)`
+pauses `_execute(...)` in place and asks the user to Accept or Decline. It returns
+`True` only on Accept; Decline, expiry and cancellation return `False`. The coroutine
+keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
+run and resumes it on the next request. The request is created through the backend's
+`/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
+default at 1 h. See spec 009 (REQ-009-35..38).
+
+Agents that don't call it are unchanged. To adopt it:
+
+1. Point `REGISTRY_URL` at the backend (the platform compose files default it to
+   `http://backend:8000`) and set the same `AGENT_SECRET` the backend uses.
+2. Call it only on turns that carry a verified user identity. Without one, or when
+   the backend refuses or can't be reached, the call raises `ApprovalUnavailable`
+   instead of skipping the gated step silently.
+3. Catch `ApprovalUnavailable` and decide: fail the task, or treat it as a Decline.
+4. Make one request per task at a time; a second one while the first is pending
+   raises `RuntimeError`.
+
+```python
+from prometheus_api.agent import ApprovalUnavailable
+
+try:
+    approved = await self.request_user_approval(
+        context, event_queue, message="Delete **3** stale result files?"
+    )
+except ApprovalUnavailable:
+    approved = False  # or fail the task: the user could not be asked
+if approved:
+    ...
+```
+
 ### Execution Middleware (`ExecuteHook`)
 
 The standard executor now runs execution middleware — an optional chain of hooks

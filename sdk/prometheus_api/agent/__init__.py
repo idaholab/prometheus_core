@@ -53,6 +53,7 @@ from .context_state import ContextStateStore
 from ..contract import ConversationRequest, ConversationResponse, ConversationStatus
 from .task_store import RedisTaskStore
 from .registry import AgentRegistryClient
+from .interactions import ApprovalUnavailable
 from .worker import PrometheusWorker
 from .request import PrometheusRequest, PrometheusRequestAgent, RequestClosedError
 
@@ -69,6 +70,8 @@ from a2a.types import (
 )
 
 __all__ = [
+    # mid-execution user approval
+    "ApprovalUnavailable",
     # worker pool
     "UserWorkerPool",
     "WorkerHandle",
