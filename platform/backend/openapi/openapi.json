@@ -5185,8 +5185,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Get Task State",
+        "summary": "Read a task's state",
+        "description": "The state the calling agent saved for this task, for example before pausing at `INPUT_REQUIRED`.\n\nReturns the version as the `ETag`; send it as `If-Match` to replace the state.",
         "operationId": "get_task_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "task_id",
@@ -5194,8 +5200,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The A2A task the state belongs to.",
               "title": "Task Id"
-            }
+            },
+            "description": "The A2A task the state belongs to."
           },
           {
             "name": "X-User-Token",
@@ -5210,8 +5218,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           },
           {
             "name": "X-Conversation-Id",
@@ -5219,9 +5229,11 @@
             "required": false,
             "schema": {
               "type": "string",
+              "description": "The conversation of the turn the task belongs to.",
               "default": "",
               "title": "X-Conversation-Id"
-            }
+            },
+            "description": "The conversation of the turn the task belongs to."
           }
         ],
         "responses": {
@@ -5236,10 +5248,100 @@
             }
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state for this user, agent and conversation. Someone else's state is reported as absent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No such state",
+                    "value": {
+                      "detail": "No such state"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5257,8 +5359,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Put Task State",
+        "summary": "Create or replace a task's state",
+        "description": "Create the task's state with `If-None-Match: *`, or replace it with `If-Match: <version>`.\n\nA write whose version doesn't match fails with 409, so two racing resumes can't\noverwrite each other. Every write bumps the version and restarts the TTL\n(`AGENT_STATE_TTL_SECONDS`, default 24 h).",
         "operationId": "put_task_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "task_id",
@@ -5266,8 +5374,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The A2A task the state belongs to.",
               "title": "Task Id"
-            }
+            },
+            "description": "The A2A task the state belongs to."
           },
           {
             "name": "if-match",
@@ -5282,8 +5392,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Replace the state at this version, as the `ETag` of a read returned it, such as `\"3\"`.",
               "title": "If-Match"
-            }
+            },
+            "description": "Replace the state at this version, as the `ETag` of a read returned it, such as `\"3\"`."
           },
           {
             "name": "if-none-match",
@@ -5298,8 +5410,10 @@
                   "type": "null"
                 }
               ],
+              "description": "`*` to create the state; fails if it already exists.",
               "title": "If-None-Match"
-            }
+            },
+            "description": "`*` to create the state; fails if it already exists."
           },
           {
             "name": "X-User-Token",
@@ -5314,8 +5428,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           },
           {
             "name": "X-Conversation-Id",
@@ -5323,9 +5439,11 @@
             "required": false,
             "schema": {
               "type": "string",
+              "description": "The conversation of the turn the task belongs to.",
               "default": "",
               "title": "X-Conversation-Id"
-            }
+            },
+            "description": "The conversation of the turn the task belongs to."
           }
         ],
         "requestBody": {
@@ -5350,19 +5468,184 @@
             }
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state for this user, agent and conversation. Someone else's state is reported as absent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No such state",
+                    "value": {
+                      "detail": "No such state"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Both `If-None-Match` and `If-Match` were sent, `If-None-Match` isn't `*`, or `If-Match` isn't a version.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Use either If-None-Match: * or If-Match: <version>",
+                    "value": {
+                      "detail": "Use either If-None-Match: * or If-Match: <version>"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "If-Match must be a state version",
+                    "value": {
+                      "detail": "If-Match must be a state version"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Version mismatch (or the state already exists on create)"
+            "description": "The stored version isn't the one in `If-Match`, the state already exists on create, or the record kept changing under concurrent writes. Read it again and retry.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "state is at version 2, not 1",
+                    "value": {
+                      "detail": "state is at version 2, not 1"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "state already exists at version 1",
+                    "value": {
+                      "detail": "state already exists at version 1"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "413": {
-            "description": "State is larger than the configured limit"
+            "description": "`state` is larger than the server's limit (`AGENT_STATE_MAX_BYTES`, default 256 KiB).",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "state exceeds 262144 bytes",
+                    "value": {
+                      "detail": "state exceeds 262144 bytes"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "428": {
-            "description": "Neither If-None-Match: * nor If-Match was sent"
+            "description": "Neither `If-None-Match: *` nor `If-Match` was sent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "PUT needs If-None-Match: * or If-Match: <version>",
+                    "value": {
+                      "detail": "PUT needs If-None-Match: * or If-Match: <version>"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5380,8 +5663,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Delete Task State",
+        "summary": "Delete a task's state",
+        "description": "Remove the task's state when the task completes, fails or is cancelled.\n\nIdempotent: deleting absent state also answers 204.",
         "operationId": "delete_task_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "task_id",
@@ -5389,8 +5678,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The A2A task the state belongs to.",
               "title": "Task Id"
-            }
+            },
+            "description": "The A2A task the state belongs to."
           },
           {
             "name": "X-User-Token",
@@ -5405,8 +5696,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           },
           {
             "name": "X-Conversation-Id",
@@ -5414,9 +5707,11 @@
             "required": false,
             "schema": {
               "type": "string",
+              "description": "The conversation of the turn the task belongs to.",
               "default": "",
               "title": "X-Conversation-Id"
-            }
+            },
+            "description": "The conversation of the turn the task belongs to."
           }
         ],
         "responses": {
@@ -5424,10 +5719,112 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it. Absent state is not an error.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The record kept changing under concurrent writes; retry.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "agent_state:task:t-1 kept changing",
+                    "value": {
+                      "detail": "agent_state:task:t-1 kept changing"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5447,8 +5844,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Get Conversation State",
+        "summary": "Read the agent's conversation state",
+        "description": "The state the calling agent keeps for this conversation, across its requests.\n\nEach agent has its own record per conversation. Returns the version as the `ETag`;\nsend it as `If-Match` to replace the state.",
         "operationId": "get_conversation_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
@@ -5456,8 +5859,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The conversation the calling agent keeps state for.",
               "title": "Conversation Id"
-            }
+            },
+            "description": "The conversation the calling agent keeps state for."
           },
           {
             "name": "X-User-Token",
@@ -5472,8 +5877,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           }
         ],
         "responses": {
@@ -5488,10 +5895,100 @@
             }
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state for this user, agent and conversation. Someone else's state is reported as absent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No such state",
+                    "value": {
+                      "detail": "No such state"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5509,8 +6006,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Put Conversation State",
+        "summary": "Create or replace the agent's conversation state",
+        "description": "Create the agent's conversation state with `If-None-Match: *`, or replace it with `If-Match: <version>`.\n\nA write whose version doesn't match fails with 409. Every write bumps the version\nand restarts the TTL (`AGENT_STATE_TTL_SECONDS`, default 24 h).",
         "operationId": "put_conversation_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
@@ -5518,8 +6021,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The conversation the calling agent keeps state for.",
               "title": "Conversation Id"
-            }
+            },
+            "description": "The conversation the calling agent keeps state for."
           },
           {
             "name": "if-match",
@@ -5534,8 +6039,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Replace the state at this version, as the `ETag` of a read returned it, such as `\"3\"`.",
               "title": "If-Match"
-            }
+            },
+            "description": "Replace the state at this version, as the `ETag` of a read returned it, such as `\"3\"`."
           },
           {
             "name": "if-none-match",
@@ -5550,8 +6057,10 @@
                   "type": "null"
                 }
               ],
+              "description": "`*` to create the state; fails if it already exists.",
               "title": "If-None-Match"
-            }
+            },
+            "description": "`*` to create the state; fails if it already exists."
           },
           {
             "name": "X-User-Token",
@@ -5566,8 +6075,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           }
         ],
         "requestBody": {
@@ -5592,19 +6103,184 @@
             }
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state for this user, agent and conversation. Someone else's state is reported as absent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No such state",
+                    "value": {
+                      "detail": "No such state"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Both `If-None-Match` and `If-Match` were sent, `If-None-Match` isn't `*`, or `If-Match` isn't a version.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Use either If-None-Match: * or If-Match: <version>",
+                    "value": {
+                      "detail": "Use either If-None-Match: * or If-Match: <version>"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "If-Match must be a state version",
+                    "value": {
+                      "detail": "If-Match must be a state version"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Version mismatch (or the state already exists on create)"
+            "description": "The stored version isn't the one in `If-Match`, the state already exists on create, or the record kept changing under concurrent writes. Read it again and retry.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "state is at version 2, not 1",
+                    "value": {
+                      "detail": "state is at version 2, not 1"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "state already exists at version 1",
+                    "value": {
+                      "detail": "state already exists at version 1"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "413": {
-            "description": "State is larger than the configured limit"
+            "description": "`state` is larger than the server's limit (`AGENT_STATE_MAX_BYTES`, default 256 KiB).",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "state exceeds 262144 bytes",
+                    "value": {
+                      "detail": "state exceeds 262144 bytes"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "428": {
-            "description": "Neither If-None-Match: * nor If-Match was sent"
+            "description": "Neither `If-None-Match: *` nor `If-Match` was sent.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "PUT needs If-None-Match: * or If-Match: <version>",
+                    "value": {
+                      "detail": "PUT needs If-None-Match: * or If-Match: <version>"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -5622,8 +6298,14 @@
         "tags": [
           "agent-registry"
         ],
-        "summary": "Delete Conversation State",
+        "summary": "Delete the agent's conversation state",
+        "description": "Remove the calling agent's state for this conversation.\n\nIdempotent: deleting absent state also answers 204.",
         "operationId": "delete_conversation_state",
+        "security": [
+          {
+            "agentSecret": []
+          }
+        ],
         "parameters": [
           {
             "name": "conversation_id",
@@ -5631,8 +6313,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "The conversation the calling agent keeps state for.",
               "title": "Conversation Id"
-            }
+            },
+            "description": "The conversation the calling agent keeps state for."
           },
           {
             "name": "X-User-Token",
@@ -5647,8 +6331,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The user identity JWT the agent received for this turn.",
               "title": "X-User-Token"
-            }
+            },
+            "description": "The user identity JWT the agent received for this turn."
           }
         ],
         "responses": {
@@ -5656,10 +6342,112 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Missing or invalid agent credentials or user identity token"
+            "description": "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under `AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified workload identity. Also when the calling agent can't be identified (no `X-Agent-Name` header), or `X-User-Token` is missing or isn't a valid identity token for this turn.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Invalid or missing agent credentials",
+                    "value": {
+                      "detail": "Invalid or missing agent credentials"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "No verified workload identity on the request",
+                    "value": {
+                      "detail": "No verified workload identity on the request"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Missing x-agent-name header",
+                    "value": {
+                      "detail": "Missing x-agent-name header"
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Missing or invalid user identity token",
+                    "value": {
+                      "detail": "Missing or invalid user identity token"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "AGENT_SECRET is not configured on the backend",
+                    "value": {
+                      "detail": "AGENT_SECRET is not configured on the backend"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Under `AGENT_IDENTITY_SOURCE=istio`, no agent is registered for the calling workload.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No agent is registered for this workload identity",
+                    "value": {
+                      "detail": "No agent is registered for this workload identity"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "404": {
-            "description": "No such conversation, or no state owned by this user, agent and conversation"
+            "description": "The user in `X-User-Token` doesn't own the conversation or has deleted it. Absent state is not an error.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "No such conversation",
+                    "value": {
+                      "detail": "No such conversation"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The record kept changing under concurrent writes; retry.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "agent_state:task:t-1 kept changing",
+                    "value": {
+                      "detail": "agent_state:task:t-1 kept changing"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -7689,7 +8477,8 @@
           "state": {
             "additionalProperties": true,
             "type": "object",
-            "title": "State"
+            "title": "State",
+            "description": "The JSON object to store, replacing the whole previous state."
           }
         },
         "additionalProperties": false,
@@ -7697,26 +8486,31 @@
         "required": [
           "state"
         ],
-        "title": "StateBody"
+        "title": "StateBody",
+        "description": "Body for a state ``PUT``."
       },
       "StateResponse": {
         "properties": {
           "state": {
             "additionalProperties": true,
             "type": "object",
-            "title": "State"
+            "title": "State",
+            "description": "The stored JSON object."
           },
           "version": {
             "type": "integer",
-            "title": "Version"
+            "title": "Version",
+            "description": "Starts at 1 and goes up by one on every write. Also sent as the `ETag`."
           },
           "created_at": {
             "type": "string",
-            "title": "Created At"
+            "title": "Created At",
+            "description": "ISO 8601 UTC time the record was first written."
           },
           "updated_at": {
             "type": "string",
-            "title": "Updated At"
+            "title": "Updated At",
+            "description": "ISO 8601 UTC time of the last write, which also restarted the TTL."
           }
         },
         "type": "object",
@@ -7726,7 +8520,8 @@
           "created_at",
           "updated_at"
         ],
-        "title": "StateResponse"
+        "title": "StateResponse",
+        "description": "A stored state record."
       },
       "TaskNodeOut": {
         "properties": {
