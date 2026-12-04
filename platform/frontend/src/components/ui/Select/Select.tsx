@@ -49,7 +49,15 @@ export function Select<T extends string>({
           {icon}
         </span>
       )}
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value as T)}>
+      {/* DaisyUI pulls the inner select 12px left and fills it so it covers the
+          wrapper's padding; with an icon that covers half the icon, so the
+          select starts after it and lets the wrapper's fill show through. */}
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value as T)}
+        className={icon ? "ms-0 bg-transparent ps-0" : undefined}
+      >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
