@@ -79,6 +79,34 @@ test("a status tab shows only its jobs", async () => {
   expect(cards[0]).toHaveTextContent("Structural FEA · RPV Nozzle");
 });
 
+// Behavior: every placeholder job opens with its own detail, and canceling
+// one from the page marks it canceled in the list.
+test("each placeholder job opens its detail, and canceling works on them", async () => {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  };
+  const user = userEvent.setup();
+  renderPage();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "All time");
+  const details = () => within(screen.getByRole("region", { name: "Job details" }));
+
+  for (const card of within(screen.getByRole("tabpanel")).getAllByRole("button")) {
+    await user.click(card);
+    expect(details().getByRole("status")).not.toBeEmptyDOMElement();
+    expect(details().getByRole("heading", { name: "Steps" })).toBeInTheDocument();
+  }
+
+  await user.click(screen.getByRole("button", { name: /Coolant Loop CFD Sweep/ }));
+  await user.click(details().getByRole("button", { name: "Cancel job" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel job" }));
+  expect(screen.getByRole("button", { name: /Coolant Loop CFD Sweep/ })).toHaveTextContent(
+    "Canceled at step 1 of 4",
+  );
+});
+
 // Behavior: with no jobs, the page shows the empty page instead of a list.
 test("shows the empty page when there are no jobs", () => {
   renderPage(<PageJobsConsole jobs={[]} />);
