@@ -229,7 +229,9 @@ jobs:
     name: "k3d: cluster targets"
     needs: gitleaks
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    # A green run takes under 2 minutes. A failed run also needs time for "Collect diagnostics"
+    # and "Upload diagnostics": a job that hits this limit is cancelled, and its log is lost
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: platform
@@ -257,8 +259,9 @@ jobs:
           docker push -q localhost:5001/smoke:ci
           kubectl --context k3d-prometheus run smoke --restart=Never \
             --image=k3d-prometheus-registry.localhost:5001/smoke:ci -- true
+          # A green run finishes in about 10 seconds, so a pod still pending at 60 is stuck
           kubectl --context k3d-prometheus wait --for=jsonpath='{.status.phase}'=Succeeded \
-            pod/smoke --timeout=120s || {
+            pod/smoke --timeout=60s || {
             # Dump the pod's state at the moment it timed out, before anything else can change it
             date -u
             kubectl --context k3d-prometheus describe pod smoke || true
@@ -303,8 +306,8 @@ jobs:
         if: ${{ failure() }}
         # Cluster, node and host state for a failed run. Each command is printed as it finishes,
         # and the same output is uploaded below, because this job's log is sometimes lost when
-        # it fails at "Check the registry". Time-boxed to stay inside the job's 5 minute limit
-        timeout-minutes: 2
+        # it fails at "Check the registry". Time-boxed to leave the upload room inside the job's limit
+        timeout-minutes: 5
         run: |
           out="$RUNNER_TEMP/diag"
           mkdir -p "$out"
