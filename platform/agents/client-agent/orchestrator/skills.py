@@ -142,8 +142,26 @@ async def _invoke_skill_impl(
                 task_tracking.request_background()
                 runtime.store_status_update(conversation_id, f"[{skill_id}] running in the background.")
 
+            async def _interaction_callback(metadata: Dict[str, Any]) -> None:
+                # A specialist paused for the user's approval. The backend already
+                # holds the request and shows it; relay the pause upstream with the
+                # skill and agent attached so it lands in this turn. The answer goes
+                # agent <-> backend directly, never through here.
+                interaction = dict(metadata.get("interaction") or {})
+                interaction.setdefault("skill", skill_id)
+                agent = getattr(capability, "agent_name", None)
+                if agent:
+                    interaction.setdefault("agent", agent)
+                tracker.progress("Waiting for your approval")
+                runtime.store_status_update(
+                    conversation_id,
+                    f"[{skill_id}] Waiting for your approval",
+                    metadata={"interaction": interaction},
+                )
+
             invoke_params["_status_callback"] = _status_callback
             invoke_params["_background_callback"] = _background_callback
+            invoke_params["_interaction_callback"] = _interaction_callback
         missing = [param for param in required_params if not has_param_path(invoke_params, param)]
         if missing:
             if emit_status:

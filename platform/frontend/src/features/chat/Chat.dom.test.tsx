@@ -17,11 +17,21 @@ import { createRef } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { CommandListResponse, ConfigResponse, SlashCommand, UploadDescriptor } from "@/lib/api/types";
+import type {
+  CommandListResponse,
+  ConfigResponse,
+  Interaction,
+  SlashCommand,
+  UploadDescriptor,
+} from "@/lib/api/types";
+import { approvalStore } from "@/features/user-approval";
 import type { ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
 
-type ComposerState = Pick<ChatState, "items" | "awaiting" | "config" | "resumingConversationId">;
+type ComposerState = Pick<
+  ChatState,
+  "items" | "awaiting" | "config" | "resumingConversationId" | "conversationId"
+>;
 
 const mocks = vi.hoisted(() => ({
   state: {} as ComposerState,
@@ -70,7 +80,14 @@ beforeEach(() => {
 });
 
 function renderChat(state: Partial<ComposerState> = {}) {
-  mocks.state = { items: [], awaiting: false, config: null, resumingConversationId: null, ...state };
+  mocks.state = {
+    items: [],
+    awaiting: false,
+    config: null,
+    resumingConversationId: null,
+    conversationId: null,
+    ...state,
+  };
   return render(<Chat scrollContainerRef={createRef<HTMLDivElement>()} />);
 }
 
@@ -625,5 +642,67 @@ describe("slash command menu", () => {
       expect(composer()).toHaveValue("/\n");
       expect(mocks.sendTurn).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("approval_card_placement", () => {
+  const interaction = (id: string, turnId: string | null): Interaction => ({
+    id,
+    kind: "approval",
+    conversation_id: "c-1",
+    task_id: "t",
+    turn_id: turnId,
+    agent: "thermal-agent",
+    skill: "",
+    message: `question ${id}`,
+    state: "pending",
+    created_at: "2026-11-17T12:00:00Z",
+    expires_at: "2026-11-17T12:15:00Z",
+  });
+
+  test("a card sits under its turn's step list; others go last, oldest first", () => {
+    // jsdom has no scrolling; a transcript with messages scrolls to the latest one.
+    Element.prototype.scrollTo = () => {};
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_turn", "turn-1") });
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: { ...interaction("ia_later", null), created_at: "2026-11-17T12:01:00Z" },
+    });
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_loose", null) });
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: { ...interaction("ia_other", null), conversation_id: "c-2" },
+    });
+    renderChat({
+      conversationId: "c-1",
+      items: [
+        { id: "u1", kind: "user", text: "first" },
+        { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
+        { id: "u2", kind: "user", text: "second" },
+      ],
+    });
+
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("question ia_turn")).toBeGreaterThan(text.indexOf("Running"));
+    expect(text.indexOf("question ia_turn")).toBeLessThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_loose")).toBeGreaterThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_later")).toBeGreaterThan(text.indexOf("question ia_loose"));
+    expect(screen.queryByText("question ia_other")).toBeNull();
+    act(() => approvalStore.clear());
+  });
+
+  test("a card on an empty conversation replaces the welcome screen", () => {
+    Element.prototype.scrollTo = () => {};
+    renderChat({ conversationId: "c-1" });
+    const welcome = screen.getByRole("heading", { level: 2 }).textContent;
+
+    act(() =>
+      approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_new", null) }),
+    );
+    expect(screen.getByText("question ia_new")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: welcome ?? "" })).toBeNull();
+
+    act(() => approvalStore.clear());
+    expect(screen.getByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
   });
 });

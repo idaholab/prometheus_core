@@ -625,11 +625,12 @@ class OrchestratorAgent(PrometheusAgent):
 
         chat_request = ConversationRequest.model_validate(request_payload)
 
-        async def emit_chat_status(message: str) -> None:
+        async def emit_chat_status(message: str, metadata: Optional[Dict[str, Any]] = None) -> None:
             await self.send_status_update(
                 context=context,
                 event_queue=event_queue,
                 message=message,
+                metadata=metadata,
             )
 
         async def _run_chat() -> ConversationResponse:

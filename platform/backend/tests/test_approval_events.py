@@ -413,3 +413,62 @@ def test_failed_cancel_on_a_dropped_stream_is_only_logged(proxied_agent, monkeyp
     with pytest.raises(httpx.ReadError):  # the stream's own error, not the cleanup's
         client.post("/a2a/thermal-agent", json=message, headers=auth)
     assert "could not cancel pending approval of task task-1" in caplog.text
+
+
+# --------------------------------------------------------------------------- #
+# Relay from the client-agent: attach the turn (PPLT-394)
+# --------------------------------------------------------------------------- #
+
+
+async def test_annotate_turn_sets_turn_once_and_reannounces(fake_redis, event_bus):
+    await event_bus.add_user_session("alice", "tab-1")
+    store = InteractionStore(fake_redis, event_bus)
+    created = await store.create(**_args())
+    queue = await event_bus.register("tab-1")
+
+    record = await store.annotate_turn(created.record.id, user_id="alice", turn_id="turn-7")
+    assert record is not None and record.turn_id == "turn-7"
+    event = await _next(queue)
+    assert isinstance(event, ApprovalRequestedEvent) and event.interaction.turn_id == "turn-7"
+    stored = await store.get(created.record.id)
+    assert stored is not None and stored.record.turn_id == "turn-7"
+
+    # Not again, not for another user, not once resolved.
+    assert await store.annotate_turn(created.record.id, user_id="alice", turn_id="turn-8") is None
+    other = await store.create(**_args(task_id="task-2"))
+    assert await store.annotate_turn(other.record.id, user_id="bob", turn_id="t") is None
+    await store.answer(other.record.id, user_id="alice", accept=True)
+    assert await store.annotate_turn(other.record.id, user_id="alice", turn_id="t") is None
+
+
+async def test_chat_relay_callback_annotates_the_record(fake_redis, event_bus):
+    from starlette.requests import Request
+
+    from app.main import app
+    from app.routers.chat import _make_on_interaction
+
+    store = InteractionStore(fake_redis)
+    created = await store.create(**_args())
+    request = Request({"type": "http", "app": app, "headers": []})
+    on_interaction = _make_on_interaction(request, "alice", "turn-3")
+
+    await on_interaction({"interaction": {"id": created.record.id, "kind": "approval"}})
+    await on_interaction({"interaction": "garbage"})  # ignored, never raises
+
+    stored = await store.get(created.record.id)
+    assert stored is not None and stored.record.turn_id == "turn-3"
+
+
+async def test_chat_relay_callback_survives_a_failed_annotation(monkeypatch, caplog):
+    from starlette.requests import Request
+
+    from app.main import app
+    from app.routers.chat import _make_on_interaction
+
+    async def _boom(self, interaction_id, *, user_id, turn_id):
+        raise ConnectionError("valkey down")
+
+    monkeypatch.setattr(InteractionStore, "annotate_turn", _boom)
+    request = Request({"type": "http", "app": app, "headers": []})
+    await _make_on_interaction(request, "alice", "turn-3")({"interaction": {"id": "ia_1"}})
+    assert "Could not attach turn turn-3 to interaction ia_1" in caplog.text

@@ -18,9 +18,11 @@
  * stream opens. Both the inline card and the background toast read from here, so an
  * answer in one place — or in another tab — updates every view.
  *
- * Not on RTK Query: this is state of chat's event stream, which the README ("Server
- * data") leaves in its own store. The stream is its main source, and it lives and is
- * torn down with chat (`chatStore.clear` / `suspendForReauth` call `clear()` here).
+ * Not on RTK Query yet, as the README ("Server data") records: PPLT-530 moves these
+ * records into the RTK Query cache, with the events updating it, once chat has the
+ * stream-to-cache bridge (PPLT-529). Until then this store lives and is torn down with
+ * chat (`chatStore.clear` / `suspendForReauth` call `clear()` here), and components
+ * should use only this feature's hooks, so the move does not touch them.
  */
 
 import { useSyncExternalStore } from "react";
@@ -113,7 +115,7 @@ async function reloadPending(): Promise<void> {
   commit(next);
 }
 
-async function answer(id: string, decision: "accept" | "decline"): Promise<void> {
+async function answer(id: string, decision: ApprovalDecision): Promise<void> {
   const current = entries.get(id);
   if (!current || current.answering || current.interaction.state !== "pending") return;
   const gen = generation;
@@ -161,4 +163,12 @@ function subscribe(cb: () => void): () => void {
 /** All known requests (pending and resolved this session). */
 export function useApprovals(): ApprovalMap {
   return useSyncExternalStore(subscribe, () => entries);
+}
+
+export type ApprovalDecision = "accept" | "decline";
+
+/** Accept or decline a request. Progress and errors show on its entry in
+ * `useApprovals()`. A hook, so components don't depend on where the records live. */
+export function useAnswerApproval(): (id: string, decision: ApprovalDecision) => Promise<void> {
+  return answer;
 }
