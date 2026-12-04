@@ -15,13 +15,16 @@ without a browser, a container or a network should.
 | Python code that needs a real service: Valkey, Postgres, DeepLynx | **Integration** (pytest, marked `integration`) | `platform/tests/infrastructure/` | `test_integration_*.py` |
 | Frontend logic: stores, parsers, formatters | **Unit** (Vitest, `*.test.ts`, runs in Node) | Next to the file it tests | `features/chat/store/chat.test.ts` |
 | A shared frontend component in `components/ui` | **Component** (Vitest and Testing Library, `*.dom.test.tsx`, runs in jsdom) | Next to the component | `components/ui/FilterChips/FilterChips.dom.test.tsx` |
+| How a shared component looks: colors per variant and theme, hover and focus styles, sizes, overflow and wrapping | **Browser** (Vitest in headless Chromium with the app's CSS, `*.browser.test.tsx`) | Next to the component, beside its `.dom.test.tsx` | `components/ui/Button/Button.browser.test.tsx` |
 | A screen's own behavior: a filter, a form, a dialog | **Component**, of the screen as a whole | Next to the screen's main component | `features/workflows/builder/NodeInspector.dom.test.tsx` |
 | A flow that crosses the frontend and backend: sign-in, a chat reply, opening an artifact | **End-to-end** (Playwright, `*.spec.ts`) | `platform/frontend/e2e/` | `e2e/login.spec.ts` |
 
 End-to-end tests are slow and the hardest to debug, so write one only for a flow
 that a unit or component test can't prove, because the bug would be in how the
 pieces connect. A screen's behavior belongs in a component test, not an
-end-to-end test. The frontend README describes how to [write each kind of
+end-to-end test. jsdom loads no CSS, so a component test can't tell how
+something looks; check that in a browser test, by what the browser paints
+(computed colors, element sizes), never by class names. The frontend README describes how to [write each kind of
 frontend test](platform/frontend/README.md#testing) and [where code and tests
 go](platform/frontend/README.md#where-code-and-tests-go).
 
@@ -34,7 +37,9 @@ traces its tests to its specifications; follow
 
 Some changes have nothing a test could usefully check:
 
-- Layout and styling only: spacing, colors, copy, rearranged markup.
+- Layout and styling only on a screen: spacing, colors, copy, rearranged
+  markup. A styling change to a shared component in `components/ui` does get
+  a browser test, since every screen uses it.
 - Wiring that TypeScript or mypy already checks, such as passing a prop through.
 - Docs, comments, and configuration that CI already exercises.
 
