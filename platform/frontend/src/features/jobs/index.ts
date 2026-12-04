@@ -13,5 +13,5 @@
 // What the rest of the app may import from features/jobs. Anything else in this
 // folder is internal to it.
 export { LayoutJobsConsole } from "./LayoutJobsConsole";
-export { sortJobs, tabCounts, tabOf, type JobTab } from "./jobProgress";
+export { inDateRange, sortJobs, tabCounts, tabOf, type DateRange, type JobTab } from "./jobProgress";
 export type { Job } from "./types";
