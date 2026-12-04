@@ -118,3 +118,25 @@ test("other keys don't change the tab", async () => {
   expect(onChange.mock.calls.map(([id]) => id)).toEqual(["inputs", "inputs"]);
   expect(tab("Inputs")).toHaveFocus();
 });
+
+// Behavior: a tab with a count shows it beside the label, and the count is
+// part of the tab's name, so a screen reader hears "Active 4". A tab without
+// one shows only its label, and a count of 0 still shows.
+test("shows a count beside the label when given one", () => {
+  render(
+    <Tabs
+      tabs={[
+        { id: "all", label: "All", count: 17 },
+        { id: "active", label: "Active", count: 0 },
+        { id: "notes", label: "Notes" },
+      ]}
+      selected="all"
+      onChange={() => {}}
+      label="Job status"
+    />,
+  );
+
+  expect(tab("All 17")).toBeInTheDocument();
+  expect(tab("Active 0")).toBeInTheDocument();
+  expect(tab("Notes")).toHaveTextContent(/^Notes$/);
+});
