@@ -63,7 +63,7 @@ e2e/          Playwright end-to-end tests, by user flow
 - **A feature is a domain, not a page.** A piece lives in the feature its data belongs to, even when another page shows it. A screen's layout lives in the feature that owns the screen. When the Jobs Console lands, for example, `features/jobs` would hold the console's layout and also a summary that the Home layout imports from `@/features/jobs`.
 - **Other code imports a feature only through its `index.ts`.** Write `import { Chat } from "@/features/chat"`, not `@/features/chat/Chat`. The index names what the feature shares; everything else in the folder is internal to it, so it can change without touching other features. When another feature needs something new, export it from the index. Inside a feature, import its own files directly.
 - **Import anything outside your own folder with `@/`**, never `../`, so a file can move without its imports breaking. Use `./` only within the same folder or below it.
-- **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.test.ts`, `Button.dom.test.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
+- **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.dom.test.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
 - **Code moves to `lib/` or `components/ui/` once a second feature needs it**, not before.
 
 `npm run lint` enforces the import rules: it fails a deep import into another feature and any `../` import.
@@ -125,10 +125,13 @@ Tests use [Vitest](https://vitest.dev) and sit next to the code they test, in th
 
 - `*.test.ts` runs in Node, for logic: stores, parsers, formatters. `features/chat/store/chat.test.ts` sits beside `chat.ts`.
 - `*.test.tsx` runs in jsdom with [React Testing Library](https://testing-library.com/docs/react-testing-library/intro/), for components. Name it `<Component>.dom.test.tsx`. Find elements by role and accessible name and act through `@testing-library/user-event`. `src/components/ui/FilterChips/FilterChips.dom.test.tsx` is the example.
+- `*.browser.test.tsx` runs in headless Chromium with the app's CSS and fonts, for how a component looks: colors, hover and focus styles, sizes, overflow and wrapping, which jsdom can't show because it loads no CSS. Name it `<Component>.browser.test.tsx`, beside the `.dom.test.tsx`, and compare what the browser paints (`getComputedStyle`, element boxes), not class names. `src/test/browserColors.ts` resolves a theme color such as `token("primary", 20)` to compare against, and `setTheme` switches theme. `src/components/ui/Button/Button.browser.test.tsx` is the example.
 - A test for a screen as a whole sits beside the screen's main component, such as `features/workflows/NodeInspector.dom.test.tsx` beside `NodeInspector.tsx`.
 - A test that checks a rule across the app, rather than one file, goes in `src/test/`.
 
-A test file named any other way never runs, so `src/test/testFiles.test.ts` fails if a file under `src/` imports Vitest or Testing Library without a `.test.ts` or `.test.tsx` name. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits.
+A test file named any other way never runs, so `src/test/testFiles.test.ts` fails if a file under `src/` imports Vitest or Testing Library without a `.test.ts` or `.test.tsx` name.
+
+`make test` and `make test-coverage` install the browser the browser tests need first (`make e2e-browsers`); plain `npm test` doesn't, so after a Playwright update run `make e2e-browsers` once. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits.
 
 Not every change needs tests. Test shared components, non-trivial logic and flows that would hurt to break.
 

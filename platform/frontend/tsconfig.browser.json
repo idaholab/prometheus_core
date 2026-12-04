@@ -1,0 +1,7 @@
+{
+  // The browser tests (*.browser.test.tsx), apart from tsconfig.json; see the
+  // note on "exclude" there
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.browser.test.tsx"],
+  "exclude": []
+}
