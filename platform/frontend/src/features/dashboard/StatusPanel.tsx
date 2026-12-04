@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Cpu, FolderOpen, PanelRight } from "lucide-react";
+import { ChevronLeft, Cpu, FolderOpen, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ElementList, artifactToElement, canOpenInPanel, isPanelOnly } from "@/features/artifacts";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -232,6 +232,8 @@ interface StatusPanelProps {
   onExpand: () => void;
   /** Told whether an artifact viewer is open, so the layout can widen the panel. */
   onViewerOpenChange?: (open: boolean) => void;
+  /** Below lg the panel is a drawer: an X closes it, in place of the collapse toggle. */
+  onClose?: () => void;
 }
 
 /**
@@ -244,7 +246,13 @@ interface StatusPanelProps {
  * a tab icon expands the rail straight to that tab. The open/closed width lives
  * on LayoutHome's `<aside>`; `tab` stays here so it survives a collapse/expand.
  */
-export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChange }: StatusPanelProps) {
+export function StatusPanel({
+  collapsed,
+  onCollapse,
+  onExpand,
+  onViewerOpenChange,
+  onClose,
+}: StatusPanelProps) {
   const [tab, setTab] = useState<StatusTab>("jobs");
   const { items, resumingConversationId, artifactRequest } = useChatState();
   const artifacts = useConversationArtifacts(items);
@@ -322,7 +330,7 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-6 pt-6">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4 md:px-6 md:pt-6">
         <div role="tablist" className="tabs tabs-border mr-auto">
           <button
             role="tab"
@@ -343,9 +351,21 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
             Artifacts{total > 0 && ` (${total})`}
           </button>
         </div>
-        <RailButton size={32} label="Collapse status panel" onClick={onCollapse}>
-          <PanelRight size={18} />
-        </RailButton>
+        {onClose ? (
+          <Button
+            variant="ghost"
+            size="md"
+            icon={<X />}
+            muted={false}
+            ariaLabel="Close status panel"
+            tooltipPlacement="left"
+            onClick={onClose}
+          />
+        ) : (
+          <RailButton size={32} label="Collapse status panel" onClick={onCollapse}>
+            <PanelRight size={18} />
+          </RailButton>
+        )}
       </div>
 
       {tab === "jobs" ? (
