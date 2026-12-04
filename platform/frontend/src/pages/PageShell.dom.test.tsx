@@ -36,7 +36,7 @@ const { PageError } = await import("./PageError.tsx");
 test("Home collapses the status rail and expands it again", async () => {
   const user = userEvent.setup();
   render(<PageHome />);
-  const rail = screen.getByRole("button", { name: "Collapse status panel" }).closest("aside");
+  const rail = screen.getByRole("complementary", { name: "Status panel" });
 
   expect(rail).not.toHaveClass("w-16");
   await user.click(screen.getByRole("button", { name: "Collapse status panel" }));

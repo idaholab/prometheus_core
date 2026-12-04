@@ -86,8 +86,14 @@ vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
 
-// jsdom has no matchMedia; the header's theme picker reads it.
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+// jsdom has no matchMedia; the header's theme picker reads it, and the shell
+// docks its sidebar at lg, which this matches. LayoutApp.dom.test.tsx covers
+// the small-screen shell.
+vi.stubGlobal("matchMedia", (query: string) => ({
+  matches: query === "(min-width: 1024px)",
+  addEventListener() {},
+  removeEventListener() {},
+}));
 
 const { setCurrentUser } = await import("@/features/auth");
 const { routes } = await import("./router.tsx");
@@ -104,6 +110,8 @@ function open(url: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The docked sidebar's collapsed choice is saved there
+  localStorage.clear();
   chat.authLost = false;
   chat.openConversationId = null;
   pages.workflowsMounts = 0;

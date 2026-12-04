@@ -10,12 +10,19 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Fragment } from "react";
-import { Bell, ChevronDown, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { Fragment, useEffect } from "react";
+import { Bell, ChevronDown, LogOut, Menu, Monitor, Moon, PanelRight, Settings, Sun } from "lucide-react";
 import { usePageHeaderOverride } from "./store/pageHeader";
 import { useThemeChoice, type ThemeChoice } from "@/lib/useTheme";
 import { useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
+
+/** A header toggle for a drawer: whether it is open, the drawer's id, and the toggle. */
+export interface DrawerToggle {
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+}
 
 interface Props {
   /** Active section label. Drives the breadcrumb and page title unless the
@@ -23,7 +30,13 @@ interface Props {
   title: string;
   onLogout: () => void;
   onToggleSettings?: () => void;
+  /** Below lg: the menu button at the left, which opens the nav drawer. */
+  nav?: DrawerToggle;
+  /** Below lg on Home: the panel button before the bell, for the status panel. */
+  statusPanel?: DrawerToggle;
 }
+
+const APP_NAME = "Prometheus";
 
 function initials(identifier?: string): string {
   if (!identifier) return "?";
@@ -73,29 +86,58 @@ function ThemePicker() {
  * App header (Figma): breadcrumb + page title on the left; notifications and a
  * user-profile dropdown on the right. The theme picker, settings, and logout
  * live inside the dropdown.
+ *
+ * Below lg (Figma Small screens, P.4) a menu button leads, and on Home the
+ * status panel's toggle comes before the bell. A long breadcrumb truncates
+ * first, then the title, on one line; the full title is in its title attribute
+ * and the document title. Every icon button is a 40px target.
  */
-export function Header({ title, onLogout, onToggleSettings }: Props) {
+export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: Props) {
   const user = useCurrentUser();
   const override = usePageHeaderOverride();
 
   const crumbs = [title, ...(override?.trail ?? [])];
   const pageTitle = override?.title ?? crumbs[crumbs.length - 1];
 
+  useEffect(() => {
+    document.title = pageTitle ? `${pageTitle} · ${APP_NAME}` : APP_NAME;
+  }, [pageTitle]);
+
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-base-300 bg-base-200 px-6">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-base-300 bg-base-200 px-2 md:h-16 md:gap-3 md:px-4 lg:px-6">
+      {nav && (
+        <Button
+          variant="ghost"
+          size="md"
+          icon={<Menu />}
+          muted={false}
+          ariaLabel="Open navigation"
+          tooltipPlacement="right"
+          ariaExpanded={nav.open}
+          ariaControls={nav.controls}
+          onClick={nav.onToggle}
+          className="shrink-0"
+        />
+      )}
       {/* min-w-0 lets a long title truncate on narrow screens instead of
           wrapping out of the fixed-height bar. */}
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <nav aria-label="Breadcrumb">
-          <ol className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10px] text-base-content/40">
-            <li>INL / Prometheus</li>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <nav aria-label="Breadcrumb" className="min-w-0">
+          {/* The leading crumbs shrink to an ellipsis before the current one does */}
+          <ol className="m-0 flex min-w-0 list-none items-center gap-1 overflow-hidden p-0 whitespace-nowrap text-[10px] text-base-content/40">
+            <li className="min-w-0 truncate">INL / {APP_NAME}</li>
             {crumbs.map((crumb, i) => {
               const current = i === crumbs.length - 1;
+              // Below md a current crumb that only repeats the title is left
+              // out, to save the space (P.4: Home shows "INL / Prometheus")
+              const narrowHidden = current && crumb === pageTitle ? "hidden md:block" : "";
               return (
                 <Fragment key={i}>
-                  <li aria-hidden="true">/</li>
+                  <li aria-hidden="true" className={`shrink-0 ${narrowHidden}`}>
+                    /
+                  </li>
                   <li
-                    className={current ? "text-primary-text" : undefined}
+                    className={`${current ? "shrink-0 text-primary-text" : "min-w-0 truncate"} ${narrowHidden}`}
                     aria-current={current ? "page" : undefined}
                   >
                     {crumb}
@@ -105,31 +147,45 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
             })}
           </ol>
         </nav>
-        <h1 className="m-0 truncate text-lg font-bold text-base-content" title={pageTitle}>
+        <h1 className="m-0 truncate text-base font-bold text-base-content md:text-lg" title={pageTitle}>
           {pageTitle}
         </h1>
       </div>
 
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-1 md:gap-3">
+        {statusPanel && (
+          <Button
+            variant="ghost"
+            size="md"
+            icon={<PanelRight />}
+            muted={false}
+            ariaLabel={statusPanel.open ? "Close status panel" : "Open status panel"}
+            tooltipPlacement="bottom"
+            ariaExpanded={statusPanel.open}
+            ariaControls={statusPanel.controls}
+            onClick={statusPanel.onToggle}
+          />
+        )}
         <Button
           variant="ghost"
-          size="sm"
+          size="md"
           icon={<Bell />}
           ariaLabel="Notifications"
           tooltipPlacement="bottom"
           muted={false}
         />
-        <div className="h-6 w-px bg-base-300" />
+        <div className="hidden h-6 w-px bg-base-300 md:block" />
         <div className="dropdown dropdown-end">
           <div
             tabIndex={0}
             role="button"
-            className="flex items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-base-300 cursor-pointer"
+            aria-label={`Account: ${user?.identifier ?? "User"}`}
+            className="flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-md p-1 transition-colors hover:bg-base-300 cursor-pointer md:p-1.5"
           >
             <div className="flex size-8 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary-text">
               {initials(user?.identifier)}
             </div>
-            <div className="hidden flex-col text-left sm:flex">
+            <div className="hidden flex-col text-left md:flex">
               <span className="text-[13px] font-semibold leading-tight text-base-content">
                 {user?.identifier ?? "User"}
               </span>
@@ -137,9 +193,16 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
                 <span className="text-[10px] uppercase leading-tight text-base-content/50">{user.role}</span>
               )}
             </div>
-            <ChevronDown size={14} className="text-base-content/50" />
+            <ChevronDown size={14} className="hidden text-base-content/50 md:block" />
           </div>
           <div tabIndex={0} className="menu-panel dropdown-content z-10 mt-2 w-56 p-2">
+            {/* Below md the name and role move here from the bar */}
+            <div className="flex flex-col px-2 pb-2 md:hidden">
+              <span className="truncate text-[13px] font-semibold text-base-content">
+                {user?.identifier ?? "User"}
+              </span>
+              {user?.role && <span className="text-[10px] uppercase text-base-content/50">{user.role}</span>}
+            </div>
             <ThemePicker />
             <ul className="menu w-full border-t border-base-300 p-0 pt-2">
               {onToggleSettings && (

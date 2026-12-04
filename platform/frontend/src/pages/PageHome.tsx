@@ -13,12 +13,28 @@
 import { useState } from "react";
 import { LayoutHome } from "@/features/dashboard";
 
+interface PageHomeProps {
+  /** Below lg the status panel is a drawer, opened from the header. LayoutApp
+   * owns that state, since only one of the nav and the panel is open at a time. */
+  statusDocked?: boolean;
+  statusDrawerOpen?: boolean;
+  onStatusDrawerClose?: () => void;
+}
+
 /**
- * Home page: owns the status rail state. LayoutApp keeps it mounted while
- * another section is showing, so Chat keeps its scroll position and any
- * streaming reply. That is also why it must not call `usePageHeader`.
+ * Home page: owns the docked status rail's collapsed state. LayoutApp keeps it
+ * mounted while another section is showing, so Chat keeps its scroll position
+ * and any streaming reply. That is also why it must not call `usePageHeader`.
  */
-export function PageHome() {
+export function PageHome({ statusDocked, statusDrawerOpen, onStatusDrawerClose }: PageHomeProps) {
   const [statusCollapsed, setStatusCollapsed] = useState(false);
-  return <LayoutHome statusCollapsed={statusCollapsed} onStatusCollapsedChange={setStatusCollapsed} />;
+  return (
+    <LayoutHome
+      statusCollapsed={statusCollapsed}
+      onStatusCollapsedChange={setStatusCollapsed}
+      statusDocked={statusDocked}
+      statusDrawerOpen={statusDrawerOpen}
+      onStatusDrawerClose={onStatusDrawerClose}
+    />
+  );
 }

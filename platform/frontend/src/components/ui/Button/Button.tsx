@@ -56,6 +56,9 @@ interface ButtonCommonProps extends ButtonStyle {
   type?: "button" | "submit" | "reset";
   /** Layout only (margins, positioning); styling comes from the props above. */
   className?: string;
+  /** For a button that shows and hides a panel: whether it is open, and the panel's id. */
+  ariaExpanded?: boolean;
+  ariaControls?: string;
 }
 
 interface TextButtonProps extends ButtonCommonProps {
@@ -128,6 +131,8 @@ function ButtonView(props: ButtonProps) {
     loading = false,
     type = "button",
     className = "",
+    ariaExpanded,
+    ariaControls,
   } = props;
   const iconOnly = label === undefined;
 
@@ -167,6 +172,8 @@ function ButtonView(props: ButtonProps) {
       aria-label={iconOnly ? props.ariaLabel : undefined}
       aria-pressed={active || undefined}
       aria-busy={loading || undefined}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
     >
       {props.iconPosition === "right" ? (
         <>
