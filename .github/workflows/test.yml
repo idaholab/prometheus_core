@@ -679,6 +679,23 @@ jobs:
         run: make lint
       - name: Typecheck
         run: make typecheck
+      # The browser tests (*.browser.test.tsx) run in Chromium, as the e2e job's
+      # do; same cache key, so the two jobs share the download
+      - name: Playwright version
+        id: playwright
+        # On its own line so a failed lookup stops the step; inside the echo
+        # it would leave the cache key without a version
+        run: |
+          version=$(node -p 'require("./package-lock.json").packages["node_modules/playwright"].version')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Tests
         run: make test-coverage
       # The shared coverage action reads Python's coverage report, so the
