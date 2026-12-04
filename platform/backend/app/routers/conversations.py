@@ -60,7 +60,7 @@ from app.conversation_state import ConversationStateClient, shared_client
 from app.openapi import TAG_CONVERSATIONS
 from app.redis_client import get_redis
 from app.security import TokenClaims, current_claims
-from app.services.artifacts import is_user_upload, shape_artifacts
+from app.services.artifacts import is_user_upload, shape_artifacts, shape_uploads
 from app.services.mesh.service import enrich_mesh_artifact_dicts
 from app.sessions import get_store
 from app.task_events import build_task_tree
@@ -165,7 +165,13 @@ async def _build_detail(conv_id: str, parts: dict[str, Any]) -> ConversationDeta
         conversation_id=conv_id,
         title=cast(str, parts["title"]),
         profile=cast(str, parts["profile"]),
-        messages=[ConversationMessage(**m) for m in messages],
+        # A user turn's upload records, each saved one with its catalog entry's meta.
+        messages=[
+            ConversationMessage(
+                **{**m, "uploads": shape_uploads(m.get("uploads") or [], raw_artifacts, conversation_id=conv_id)}
+            )
+            for m in messages
+        ],
         # User uploads stay in the session catalog (the content proxy and later turns
         # resolve them) but not in the response: the Artifact Contract excludes them
         # from rendering, and the live turn already drops them from `new_artifacts`.

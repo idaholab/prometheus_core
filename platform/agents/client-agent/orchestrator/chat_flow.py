@@ -108,6 +108,19 @@ def _append_history(state: AgentState, entry: Dict[str, Any]) -> None:
     state["conversation_history"] = [*state.get("conversation_history", []), {**entry, "timestamp": _now()}]
 
 
+def _append_user_entry(state: AgentState, entry: Dict[str, Any]) -> None:
+    """Append the user message of this turn, with the files it carried as ``uploads``.
+
+    The records come from the turn (``service._handle_uploaded_files`` set them before
+    ``chat()``), so the entry holds them from its first store. A new turn stores the entry
+    when it starts, so a restored conversation shows them even when a backgrounded turn
+    never finishes; a reply to a pending form or question stores it with its reply.
+    """
+    turn = task_tracking.current_turn()
+    uploads = list(turn.uploads) if turn is not None else []
+    _append_history(state, {**entry, "uploads": uploads} if uploads else entry)
+
+
 def _store_turn_start(state: AgentState) -> None:
     """Best-effort store as a user turn starts, so Chat History lists the conversation
     while the turn runs. The final store merges over it by turn (conversation_store)."""
@@ -119,7 +132,7 @@ def _store_turn_start(state: AgentState) -> None:
 
 
 async def _start_user_turn(state: AgentState, request: ConversationRequest, query: str) -> None:
-    _append_history(state, {"role": "user", "content": query})
+    _append_user_entry(state, {"role": "user", "content": query})
     state["user_query"] = query
     _store_turn_start(state)
     await _maybe_generate_title(state, state["conversation_id"] or "")
@@ -299,7 +312,7 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
                     selection_source=request.selection_source or ("slash_command" if workflow_slash else None),
                 )
         elif request.followup_answers and has_pending:
-            _append_history(
+            _append_user_entry(
                 state,
                 {
                     "role": "user",
@@ -309,7 +322,7 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
             )
             agent_loop.apply_answers(state, catalog, request.followup_answers)
         elif request.query and has_pending:
-            _append_history(state, {"role": "user", "content": request.query})
+            _append_user_entry(state, {"role": "user", "content": request.query})
             agent_loop.apply_reply(
                 state,
                 request.query,

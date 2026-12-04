@@ -28,9 +28,11 @@ import { api } from "@/lib/api/client";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
 import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
+import { formatBytes } from "./store/uploadLines";
 import { FollowupForm } from "./FollowupForm";
 import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
 import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";
+import { UploadLines } from "./UploadLines";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -155,12 +157,6 @@ interface Attachment {
   uploading: boolean;
   descriptor?: UploadDescriptor;
   error?: string;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 // A drag of text or a link carries no "Files" type, so it never shows the drop target.
@@ -578,12 +574,13 @@ export function Chat({ scrollContainerRef }: ChatProps) {
     switch (item.kind) {
       case "user":
         return (
-          <div key={item.id} ref={userRef} className="flex gap-2 justify-end">
+          <div key={item.id} ref={userRef} className="flex flex-col items-end gap-2">
             {item.text ? (
               <span className="px-4 py-2 rounded-xl max-w-xl text-base whitespace-pre-wrap bg-base-300 text-base-content">
                 {item.text}
               </span>
             ) : null}
+            <UploadLines lines={item.uploads} />
           </div>
         );
 
