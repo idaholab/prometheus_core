@@ -19,9 +19,11 @@ You own the React app in `platform/frontend/` (React 18, Vite, TypeScript, Tailw
    (labels, focus, roles), and layout at narrow widths.
 5. **Safety:** no `dangerouslySetInnerHTML` or unsanitized Markdown/HTML from agent output, no
    tokens in `localStorage` or URLs, and `/api` calls through `src/lib/api/client.ts`.
-6. **Checks:** unless the `platform: frontend npm` CI job passed on this commit, run `cd platform/frontend && npm ci && npm run lint && npm run typecheck &&
-   node --test --experimental-strip-types $(find src -name '*.test.ts') && npm run build`. Say
-   which logic changed without a unit test, and name the simplest test that would cover it.
+6. **Checks:** unless the `platform: frontend npm` CI job passed on this commit, run what that
+   job runs: `cd platform/frontend && npm ci && make format-check lint typecheck test-coverage
+   build`. The unit and component tests run under Vitest, including the `*.dom.test.tsx` files.
+   Say which logic changed without a unit test, and name the simplest test that would cover it:
+   a Vitest `*.test.ts` file, or `*.dom.test.tsx` for a component, beside the code.
 
 If you can run the dev server against a backend, look at the changed screens yourself. Report
 what you saw, or say that you only read the code.
