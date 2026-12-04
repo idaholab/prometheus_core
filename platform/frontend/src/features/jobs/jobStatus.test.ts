@@ -132,6 +132,55 @@ describe("stripText", () => {
       "Canceled · 1 of 2 steps done",
     ],
     ["a canceled chat turn", { status: "canceled", stepsSoFar: 2 }, "Canceled"],
+    // Fallbacks for a job whose detail is missing or partial.
+    [
+      "a paused job with no detail",
+      { status: "needs-input", time: "6m", segments: [{ state: "paused" }] },
+      "Paused at step 1 · waiting on you · 6m",
+    ],
+    [
+      "a failed job with no detail",
+      { status: "failed", time: "1h ago", segments: [{ state: "failed" }] },
+      "Failed at step 1 · 1h ago",
+    ],
+    [
+      "a chat turn with no detail",
+      { stepsSoFar: undefined },
+      "Step 0 · no fixed total: the agent picks each next step",
+    ],
+    [
+      "a running step with no detail or percent",
+      { segments: [{ state: "done" }, { state: "running" }] },
+      "Step 2 of 2",
+    ],
+    [
+      "a stage with no detail or step count",
+      { byStage: true, segments: [{ state: "done" }, { state: "running" }] },
+      "Stage 2 of 2",
+    ],
+    [
+      "a stage with none of its steps done",
+      { byStage: true, segments: [{ state: "running", stepsTotal: 2 }] },
+      "Stage 1 of 1 · 0 of 2 done",
+    ],
+    [
+      "the next step when none is running yet",
+      { segments: [{ state: "done" }, { state: "pending" }] },
+      "Step 2 of 2",
+    ],
+    ["running with every step done", { segments: [{ state: "done" }, { state: "done" }] }, "Step 2 of 2"],
+    [
+      "a job with no steps at all",
+      { status: "finished", time: "1m", segments: undefined },
+      "0 of 0 steps · 1m · Finished",
+    ],
+    // A chat turn has no steps to count, so it doesn't say "at step 0".
+    [
+      "a paused chat turn",
+      { status: "needs-input", time: "2m", stepsSoFar: 2 },
+      "Paused · waiting on you · 2m",
+    ],
+    ["a failed chat turn", { status: "failed", time: "5m ago", stepsSoFar: 2 }, "Failed · 5m ago"],
   ])("%s", (_name, over, text) => {
     expect(stripText(job(over))).toBe(text);
   });
@@ -176,6 +225,21 @@ test("cancelJob stops the job and it reads as canceled", () => {
   expect(tabOf(after.status)).toBe("finished");
   // The job it came from is left as it was.
   expect(before.status).toBe("running");
+});
+
+// Behavior: a job canceled after its last step finished says all were done.
+test("a job canceled with every step done", () => {
+  const all = cancelJob(job({ segments: [{ state: "done" }, { state: "done" }] }));
+  expect(footerText(all)).toEqual({ text: "Canceled at step 2 of 2", error: false });
+  expect(stripText(all)).toBe("Canceled · 2 of 2 steps done");
+});
+
+// Behavior: canceling a job with no detail or steps still marks it canceled.
+test("cancelJob on a job with no detail", () => {
+  const after = cancelJob(job({ stepsSoFar: 1 }));
+  expect(after.status).toBe("canceled");
+  expect(after.detail).toBeUndefined();
+  expect(after.segments).toBeUndefined();
 });
 
 // Behavior: a canceled chat turn says how far it got instead of "so far".
