@@ -31,3 +31,19 @@ test("shows its icon, title and hint", () => {
   expect(screen.getByText("New requests appear here.")).toBeInTheDocument();
   expect(screen.getByTestId("icon")).toBeInTheDocument();
 });
+
+// Behavior: given actions, they show under the hint, so a user on an empty
+// page can go and make the first item.
+test("shows its actions under the hint", () => {
+  render(
+    <EmptyState
+      icon={<Inbox />}
+      title="No jobs yet"
+      hint="Jobs show up here when a workflow runs."
+      size="page"
+      actions={<button type="button">Start from chat</button>}
+    />,
+  );
+
+  expect(screen.getByRole("button", { name: "Start from chat" })).toBeInTheDocument();
+});
