@@ -14,6 +14,7 @@
 
 import importlib.util
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -498,3 +499,87 @@ def test_port_vars_have_values(env_example_vars):
     ]
     missing = [v for v in port_vars if v not in env_example_vars]
     assert not missing, f"Port variables missing from .env.example: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# Configuration reference (docs/docs/dev-docs/configuration-reference.md)
+# ---------------------------------------------------------------------------
+
+# Environment keys that agents carry on purpose only some of the time. The
+# "Intentional differences between agents" section of the reference explains each.
+AGENT_OPTIONAL_ENV = {
+    "LLM_CONFIG_PROFILE",
+    "LLM_CONFIG_FILE",
+    "LLM_API_KEY",
+    "EMBEDDING_API_KEY",
+    "PROMETHEUS_HEARTBEAT_INTERVAL",
+}
+
+# Names the reference documents that no Compose file, .env.example or Makefile spells out.
+DOCUMENTED_WITHOUT_SOURCE: set[str] = set()
+
+
+def test_configuration_reference_has_no_duplicate_rows(configuration_reference_vars):
+    seen, duplicated = set(), set()
+    for name in configuration_reference_vars:
+        (duplicated if name in seen else seen).add(name)
+    assert not duplicated, f"Variables listed more than once in configuration-reference.md: {sorted(duplicated)}"
+
+
+def test_compose_vars_are_documented(all_compose_var_refs, all_compose_env_keys, configuration_reference_vars):
+    """A variable Compose reads or sets on a container needs a row in configuration-reference.md."""
+    documented = set(configuration_reference_vars)
+    used = {name: sorted(p.name for p in paths) for name, paths in all_compose_var_refs.items()}
+    for key, files in all_compose_env_keys.items():
+        used.setdefault(key, sorted(files))
+    missing = {name: files for name, files in sorted(used.items()) if name not in documented}
+    assert not missing, (
+        "Add a row to docs/docs/dev-docs/configuration-reference.md for each of these "
+        f"(name: Compose files that use it): {missing}"
+    )
+
+
+def test_env_example_vars_are_documented(env_example_names, configuration_reference_vars):
+    """Every .env.example entry, commented out or not, needs a row in configuration-reference.md."""
+    missing = sorted(env_example_names - set(configuration_reference_vars))
+    assert not missing, f"In .env.example but not in configuration-reference.md: {missing}"
+
+
+def test_configuration_reference_has_no_stale_rows(
+    project_root,
+    configuration_reference_vars,
+    all_compose_var_refs,
+    all_compose_env_keys,
+    env_example_names,
+):
+    """A documented variable must still exist in a Compose file, .env.example or the Makefile."""
+    makefile = (project_root / "Makefile").read_text()
+    sources = set(all_compose_var_refs) | set(all_compose_env_keys) | env_example_names | DOCUMENTED_WITHOUT_SOURCE
+    stale = sorted(
+        name
+        for name in set(configuration_reference_vars)
+        if name not in sources and not re.search(rf"\b{re.escape(name)}\b", makefile)
+    )
+    assert not stale, f"Rows in configuration-reference.md for variables that no longer exist: {stale}"
+
+
+def test_agent_composes_carry_shared_env(project_root):
+    """Every agent's environment block carries the same keys, except AGENT_OPTIONAL_ENV.
+
+    The agent Compose files cannot share a YAML anchor, so a key added to one and
+    forgotten in another is a silent drift. Per-agent keys that are intended belong
+    in AGENT_OPTIONAL_ENV and in the reference's "Intentional differences" section.
+    """
+    import yaml
+
+    per_service: dict[str, set[str]] = {}
+    for path in sorted(project_root.glob("agents/**/docker-compose.yml")):
+        for service, spec in (yaml.safe_load(path.read_text()).get("services") or {}).items():
+            env = (spec or {}).get("environment") or {}
+            keys = set(env) if isinstance(env, dict) else {item.split("=", 1)[0] for item in env}
+            per_service[f"{path.parent.name}:{service}"] = keys - AGENT_OPTIONAL_ENV
+    assert per_service, "no agent Compose files found"
+
+    shared = set.union(*per_service.values())
+    drift = {name: sorted(shared - keys) for name, keys in sorted(per_service.items()) if shared - keys}
+    assert not drift, f"Agents missing environment keys that other agents have (name: missing keys): {drift}"
