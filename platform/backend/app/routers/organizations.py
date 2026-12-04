@@ -1,0 +1,357 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Organizations and their members: ``/api/organizations`` (PPLT-535, part of PPLT-533).
+
+Organizations are the platform's tenants. Each one signs its members in through one
+OIDC provider (``organizations.oidc_provider_id``) and holds projects, groups and
+org-scoped roles, which later routers add.
+
+Who can do what, until PPLT-489 adds per-organization admins:
+
+* **Reads** are open to members of the organization and to platform admins. An
+  organization the caller can't see answers 404, the same as one that doesn't exist,
+  so its id can't be probed.
+* **Writes** need the platform ``admin`` role (:func:`app.security.require_admin`).
+
+``deeplynx_organization_id`` links an organization to its counterpart in DeepLynx, but
+only as a stored number: nothing here calls DeepLynx to check that the organization
+exists, create it, or sync renames and archives, and nothing reads the column yet (the
+backend and agents still use the deployment-wide ``DEEPLYNX_ORG_ID``). Validating or
+provisioning it waits for per-user DeepLynx credentials (``docs/design/deeplynx-user-auth.md``),
+so that the check runs as the admin rather than the shared service account. The only
+rule enforced today is that two Prometheus organizations can't claim the same id.
+
+The rules, queries and visibility checks live in :mod:`app.services.rbac`. Its errors
+(not found, conflict, invalid) carry their HTTP status and propagate to the handler
+``app.main`` registers, so the routes here only call the service and shape the
+response. The project, role and grant routers follow the same layout.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Path, status
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api_responses import ADMIN_RESPONSES, AUTH_RESPONSES, Responses, error
+from app.db import get_db_session
+from app.db.models import Organization, OrganizationUser, User as UserRow
+from app.openapi import SESSION_COOKIE, TAG_ORGANIZATIONS
+from app.security import User, current_user, require_admin
+from app.services import rbac
+
+router = APIRouter(
+    prefix="/api/organizations",
+    tags=[TAG_ORGANIZATIONS],
+    responses=AUTH_RESPONSES,
+    dependencies=[Depends(SESSION_COOKIE)],
+)
+
+# Leading and trailing spaces are dropped before the length check, so "   " is rejected
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+OrgId = Annotated[uuid.UUID, Path(description="The organization's id.")]
+UserId = Annotated[uuid.UUID, Path(description="The member's user id.")]
+
+_DEEPLYNX_NOTE = (
+    "Stored as given: Prometheus doesn't check that the DeepLynx organization exists, and doesn't keep the two in sync."
+)
+
+_ORG_NOT_FOUND: Responses = error(
+    status.HTTP_404_NOT_FOUND, "No such organization, or the caller can't see it.", rbac.ORG_NOT_FOUND
+)
+
+
+# --------------------------------------------------------------------------- #
+# Models
+# --------------------------------------------------------------------------- #
+
+
+class OrganizationOut(BaseModel):
+    """An organization: one tenant of the platform."""
+
+    id: uuid.UUID = Field(description="The organization's id.")
+    name: str = Field(description="Display name.")
+    description: Optional[str] = Field(default=None, description="Free-text description.")
+    oidc_provider_id: uuid.UUID = Field(
+        description="Id of the OIDC provider (from `/api/admin/oidc-providers`) that members sign in through."
+    )
+    metadata: Optional[dict[str, Any]] = Field(default=None, description="Free-form attributes.")
+    deeplynx_organization_id: Optional[int] = Field(
+        default=None,
+        description="The matching organization's numeric id in DeepLynx, if linked. " + _DEEPLYNX_NOTE,
+    )
+    created_at: datetime = Field(description="When the organization was created.")
+
+
+class OrganizationList(BaseModel):
+    """The organizations the caller can see."""
+
+    organizations: list[OrganizationOut] = Field(description="Sorted by name.")
+
+
+class OrganizationCreate(BaseModel):
+    """A new organization."""
+
+    name: Name = Field(description="Display name.")
+    oidc_provider_id: uuid.UUID = Field(description="Id of an existing OIDC provider that members sign in through.")
+    description: Optional[str] = Field(default=None, max_length=3000, description="Free-text description.")
+    metadata: Optional[dict[str, Any]] = Field(default=None, description="Free-form attributes.")
+    deeplynx_organization_id: Optional[int] = Field(
+        default=None,
+        description="The matching organization's numeric id in DeepLynx. Unique across organizations. "
+        + _DEEPLYNX_NOTE,
+    )
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [{"name": "Reactor Design", "oidc_provider_id": "6f1c1a8e-3f6d-4c1e-9a55-2b7f0c9d4e21"}]
+        }
+    }
+
+
+class OrganizationUpdate(BaseModel):
+    """A partial update: only the fields sent are changed. Send `null` to clear an optional field."""
+
+    name: Optional[Name] = Field(default=None, description="Display name.")
+    oidc_provider_id: Optional[uuid.UUID] = Field(default=None, description="Id of an existing OIDC provider.")
+    description: Optional[str] = Field(default=None, max_length=3000, description="Free-text description.")
+    metadata: Optional[dict[str, Any]] = Field(
+        default=None, description="Free-form attributes; replaces the old value."
+    )
+    deeplynx_organization_id: Optional[int] = Field(
+        default=None, description="The matching organization's numeric id in DeepLynx. " + _DEEPLYNX_NOTE
+    )
+
+
+class MemberOut(BaseModel):
+    """A user's membership in an organization."""
+
+    user_id: uuid.UUID = Field(description="The member's user id.")
+    username: str = Field(description="The member's username.")
+    display_name: Optional[str] = Field(default=None, description="The member's display name, if set.")
+    email: Optional[str] = Field(default=None, description="The member's email, if set.")
+    joined_at: datetime = Field(description="When the user was added to the organization.")
+
+
+class MemberList(BaseModel):
+    """An organization's members."""
+
+    members: list[MemberOut] = Field(description="Sorted by username.")
+
+
+class MemberAdd(BaseModel):
+    """The user to add to the organization."""
+
+    user_id: uuid.UUID = Field(description="Id of an existing user (from `/api/admin/users`).")
+
+
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+
+
+def _org_out(org: Organization) -> OrganizationOut:
+    return OrganizationOut(
+        id=org.id,
+        name=org.name,
+        description=org.description,
+        oidc_provider_id=org.oidc_provider_id,
+        metadata=org.metadata_,
+        deeplynx_organization_id=org.deeplynx_organization_id,
+        created_at=org.created_at,
+    )
+
+
+def _member_out(membership: OrganizationUser, user: UserRow) -> MemberOut:
+    return MemberOut(
+        user_id=user.id,
+        username=user.username,
+        display_name=user.display_name,
+        email=user.email,
+        joined_at=membership.created_at,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Organizations
+# --------------------------------------------------------------------------- #
+
+
+@router.get("", summary="List organizations", response_model=OrganizationList)
+async def list_organizations(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
+) -> OrganizationList:
+    """The organizations the caller belongs to, sorted by name. Platform admins get every organization."""
+    orgs = await rbac.list_organizations(db, member_id=await rbac.member_scope(db, user))
+    return OrganizationList(organizations=[_org_out(org) for org in orgs])
+
+
+@router.post(
+    "",
+    summary="Create an organization",
+    response_model=OrganizationOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        **ADMIN_RESPONSES,
+        **error(
+            status.HTTP_409_CONFLICT,
+            "Another organization already uses this DeepLynx organization id.",
+            rbac.DEEPLYNX_ORG_TAKEN,
+        ),
+        **error(status.HTTP_422_UNPROCESSABLE_CONTENT, "The OIDC provider doesn't exist.", rbac.UNKNOWN_PROVIDER),
+    },
+    dependencies=[Depends(require_admin)],
+)
+async def create_organization(
+    payload: OrganizationCreate, db: AsyncSession = Depends(get_db_session)
+) -> OrganizationOut:
+    """Create an organization. Requires the platform `admin` role.
+
+    The organization starts with no members; add them with
+    `POST /api/organizations/{org_id}/members`.
+    """
+    org = await rbac.create_organization(
+        db,
+        name=payload.name,
+        oidc_provider_id=payload.oidc_provider_id,
+        description=payload.description,
+        metadata=payload.metadata,
+        deeplynx_organization_id=payload.deeplynx_organization_id,
+    )
+    return _org_out(org)
+
+
+@router.get("/{org_id}", summary="Get an organization", response_model=OrganizationOut, responses=_ORG_NOT_FOUND)
+async def get_organization(
+    org_id: OrgId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
+) -> OrganizationOut:
+    """One organization, for its members and platform admins."""
+    return _org_out(await rbac.visible_organization(db, org_id, user))
+
+
+@router.patch(
+    "/{org_id}",
+    summary="Update an organization",
+    response_model=OrganizationOut,
+    responses={
+        **ADMIN_RESPONSES,
+        **_ORG_NOT_FOUND,
+        **error(
+            status.HTTP_409_CONFLICT,
+            "Another organization already uses this DeepLynx organization id.",
+            rbac.DEEPLYNX_ORG_TAKEN,
+        ),
+        **error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The OIDC provider doesn't exist, or a required field was sent as `null`.",
+            rbac.UNKNOWN_PROVIDER,
+            "name and oidc_provider_id can't be cleared",
+        ),
+    },
+    dependencies=[Depends(require_admin)],
+)
+async def update_organization(
+    org_id: OrgId, payload: OrganizationUpdate, db: AsyncSession = Depends(get_db_session)
+) -> OrganizationOut:
+    """Change an organization's fields. Requires the platform `admin` role.
+
+    Only the fields in the body change. Sending `null` clears `description`,
+    `metadata` or `deeplynx_organization_id`; `name` and `oidc_provider_id` can't be
+    cleared. A new `oidc_provider_id` applies to members' next sign-in.
+    """
+    changes = payload.model_dump(exclude_unset=True)
+    if any(changes.get(field, ...) is None for field in ("name", "oidc_provider_id")):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="name and oidc_provider_id can't be cleared"
+        )
+    return _org_out(await rbac.update_organization(db, org_id, changes))
+
+
+# --------------------------------------------------------------------------- #
+# Members
+# --------------------------------------------------------------------------- #
+
+
+@router.get(
+    "/{org_id}/members", summary="List an organization's members", response_model=MemberList, responses=_ORG_NOT_FOUND
+)
+async def list_organization_members(
+    org_id: OrgId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
+) -> MemberList:
+    """The organization's members, sorted by username. Open to members and platform admins."""
+    await rbac.visible_organization(db, org_id, user)
+    rows = await rbac.list_members(db, org_id)
+    return MemberList(members=[_member_out(membership, member) for membership, member in rows])
+
+
+@router.post(
+    "/{org_id}/members",
+    summary="Add a member to an organization",
+    response_model=MemberOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        **ADMIN_RESPONSES,
+        **error(
+            status.HTTP_404_NOT_FOUND,
+            "The organization or the user doesn't exist.",
+            rbac.ORG_NOT_FOUND,
+            rbac.USER_NOT_FOUND,
+        ),
+        **error(status.HTTP_409_CONFLICT, "The user is already a member.", rbac.ALREADY_MEMBER),
+    },
+    dependencies=[Depends(require_admin)],
+)
+async def add_organization_member(
+    org_id: OrgId, payload: MemberAdd, db: AsyncSession = Depends(get_db_session)
+) -> MemberOut:
+    """Add an existing user to the organization. Requires the platform `admin` role.
+
+    Membership grants no permissions by itself; roles do, once granted.
+    """
+    membership, member = await rbac.add_member(db, org_id, payload.user_id)
+    return _member_out(membership, member)
+
+
+@router.delete(
+    "/{org_id}/members/{user_id}",
+    summary="Remove a member from an organization",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        **ADMIN_RESPONSES,
+        **error(
+            status.HTTP_404_NOT_FOUND,
+            "The organization doesn't exist, or the user isn't a member.",
+            rbac.ORG_NOT_FOUND,
+            rbac.MEMBER_NOT_FOUND,
+        ),
+        **error(
+            status.HTTP_409_CONFLICT,
+            "The member still belongs to a group or holds an organization role.",
+            rbac.MEMBER_IN_USE,
+        ),
+    },
+    dependencies=[Depends(require_admin)],
+)
+async def remove_organization_member(
+    org_id: OrgId, user_id: UserId, db: AsyncSession = Depends(get_db_session)
+) -> None:
+    """Remove a user from the organization. Requires the platform `admin` role.
+
+    Refused while the member still belongs to one of the organization's groups or holds
+    an organization role: remove those first.
+    """
+    await rbac.remove_member(db, org_id, user_id)

@@ -1,0 +1,413 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Organizations and members: /api/organizations (PPLT-535).
+
+Reads are open to members and platform admins; an organization the caller can't see
+answers 404. Writes need the platform admin role.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi.testclient import TestClient
+
+from tests.rbac_factories import client_as, make_member, make_org, make_provider, make_user
+
+
+# --------------------------------------------------------------------------- #
+# Authentication and the admin gate
+# --------------------------------------------------------------------------- #
+
+
+def test_unauthenticated_gets_401(wire_db_session):
+    from app.main import app
+
+    client = TestClient(app)
+    assert client.get("/api/organizations").status_code == 401
+    assert client.post("/api/organizations", json={}).status_code == 401
+
+
+async def test_non_admin_cannot_write(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    user = await make_user(db, "bob")
+    await make_member(db, org, user)
+    client = client_as(monkeypatch, username="bob", role="user")
+
+    assert (
+        client.post("/api/organizations", json={"name": "X", "oidc_provider_id": str(provider.id)}).status_code == 403
+    )
+    assert client.patch(f"/api/organizations/{org.id}", json={"name": "Y"}).status_code == 403
+    assert client.post(f"/api/organizations/{org.id}/members", json={"user_id": str(user.id)}).status_code == 403
+    assert client.delete(f"/api/organizations/{org.id}/members/{user.id}").status_code == 403
+
+
+# --------------------------------------------------------------------------- #
+# Create, read, update
+# --------------------------------------------------------------------------- #
+
+
+async def test_admin_creates_and_reads_an_organization(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.post(
+        "/api/organizations",
+        json={
+            "name": "  Reactor Design ",
+            "oidc_provider_id": str(provider.id),
+            "description": "Core team",
+            "metadata": {"site": "INL"},
+            "deeplynx_organization_id": 7,
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["name"] == "Reactor Design"
+    assert body["metadata"] == {"site": "INL"}
+    assert body["deeplynx_organization_id"] == 7
+
+    got = client.get(f"/api/organizations/{body['id']}")
+    assert got.status_code == 200
+    assert got.json() == body
+
+
+async def test_create_rejects_unknown_provider(monkeypatch, wire_db_session):
+    client = client_as(monkeypatch, username="root", role="admin")
+    resp = client.post("/api/organizations", json={"name": "X", "oidc_provider_id": str(uuid.uuid4())})
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "oidc_provider_id does not name an OIDC provider"
+
+
+async def test_create_requires_a_provider_and_a_name(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    client = client_as(monkeypatch, username="root", role="admin")
+    assert client.post("/api/organizations", json={"name": "X"}).status_code == 422
+    assert client.post("/api/organizations", json={"name": "", "oidc_provider_id": str(provider.id)}).status_code == 422
+    assert (
+        client.post("/api/organizations", json={"name": "   ", "oidc_provider_id": str(provider.id)}).status_code == 422
+    )
+
+
+async def test_duplicate_deeplynx_id_conflicts(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    await make_org(wire_db_session, provider, deeplynx_organization_id=7)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.post(
+        "/api/organizations", json={"name": "B", "oidc_provider_id": str(provider.id), "deeplynx_organization_id": 7}
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Another organization already uses this DeepLynx organization id"
+
+
+async def test_update_changes_only_sent_fields(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider, description="old", deeplynx_organization_id=3)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.patch(f"/api/organizations/{org.id}", json={"name": "Renamed", "description": None})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "Renamed"
+    assert body["description"] is None
+    assert body["deeplynx_organization_id"] == 3  # not sent, so unchanged
+
+
+async def test_update_refuses_to_clear_required_fields(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    for body in ({"name": None}, {"oidc_provider_id": None}):
+        resp = client.patch(f"/api/organizations/{org.id}", json=body)
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "name and oidc_provider_id can't be cleared"
+
+
+async def test_update_conflicts_on_another_orgs_deeplynx_id(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    await make_org(wire_db_session, provider, name="A", deeplynx_organization_id=1)
+    org_b = await make_org(wire_db_session, provider, name="B", deeplynx_organization_id=2)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    assert client.patch(f"/api/organizations/{org_b.id}", json={"deeplynx_organization_id": 1}).status_code == 409
+    # Re-sending its own id is not a conflict
+    assert client.patch(f"/api/organizations/{org_b.id}", json={"deeplynx_organization_id": 2}).status_code == 200
+
+
+async def test_unknown_org_is_404(monkeypatch, wire_db_session):
+    client = client_as(monkeypatch, username="root", role="admin")
+    missing = uuid.uuid4()
+    assert client.get(f"/api/organizations/{missing}").status_code == 404
+    assert client.patch(f"/api/organizations/{missing}", json={"name": "X"}).status_code == 404
+    assert client.get(f"/api/organizations/{missing}/members").status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Visibility
+# --------------------------------------------------------------------------- #
+
+
+async def test_list_shows_admins_everything_and_members_their_own(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    mine = await make_org(db, provider, name="Mine")
+    await make_org(db, provider, name="Other")
+    bob = await make_user(db, "bob")
+    await make_member(db, mine, bob)
+
+    admin = client_as(monkeypatch, username="root", role="admin")
+    assert [o["name"] for o in admin.get("/api/organizations").json()["organizations"]] == ["Mine", "Other"]
+
+    member = client_as(monkeypatch, username="bob", role="user")
+    assert [o["name"] for o in member.get("/api/organizations").json()["organizations"]] == ["Mine"]
+
+
+async def test_session_without_a_user_row_sees_no_orgs(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="ghost", role="user")
+    assert client.get("/api/organizations").json() == {"organizations": []}
+
+
+async def test_non_member_gets_404_not_403(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    await make_user(db, "eve")
+    client = client_as(monkeypatch, username="eve", role="user")
+
+    assert client.get(f"/api/organizations/{org.id}").status_code == 404
+    assert client.get(f"/api/organizations/{org.id}/members").status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Members
+# --------------------------------------------------------------------------- #
+
+
+async def test_add_list_and_remove_members(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    alice = await make_user(db, "alice")
+    bob = await make_user(db, "bob")
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    for user in (bob, alice):
+        resp = client.post(f"/api/organizations/{org.id}/members", json={"user_id": str(user.id)})
+        assert resp.status_code == 201
+        assert resp.json()["user_id"] == str(user.id)
+
+    listed = client.get(f"/api/organizations/{org.id}/members").json()["members"]
+    assert [m["username"] for m in listed] == ["alice", "bob"]
+
+    assert client.delete(f"/api/organizations/{org.id}/members/{bob.id}").status_code == 204
+    assert [m["username"] for m in client.get(f"/api/organizations/{org.id}/members").json()["members"]] == ["alice"]
+
+
+async def test_member_can_list_members(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    client = client_as(monkeypatch, username="bob", role="user")
+
+    assert [m["username"] for m in client.get(f"/api/organizations/{org.id}/members").json()["members"]] == ["bob"]
+
+
+async def test_adding_twice_conflicts(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.post(f"/api/organizations/{org.id}/members", json={"user_id": str(bob.id)})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "User is already a member of this organization"
+
+
+async def test_adding_unknown_user_or_org_is_404(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.post(f"/api/organizations/{org.id}/members", json={"user_id": str(uuid.uuid4())})
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "User not found"
+    resp = client.post(f"/api/organizations/{uuid.uuid4()}/members", json={"user_id": str(bob.id)})
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Organization not found"
+
+
+async def test_removing_a_non_member_is_404(monkeypatch, wire_db_session):
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/organizations/{org.id}/members/{bob.id}")
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "User is not a member of this organization"
+
+
+async def test_removing_a_member_in_a_group_conflicts(monkeypatch, wire_db_session):
+    from app.db.models import Group, GroupUser
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    group = Group(organization_id=org.id, name="Designers")
+    db.add(group)
+    await db.commit()
+    db.add(GroupUser(group_id=group.id, organization_users_organization_id=org.id, organization_users_user_id=bob.id))
+    await db.commit()
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/organizations/{org.id}/members/{bob.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Remove the member's group memberships and organization roles first"
+
+
+async def test_removing_a_member_with_an_org_role_conflicts(monkeypatch, wire_db_session):
+    from app.db.models import OrganizationUserRole, Role
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    role = Role(organization_id=org.id, name="Approver")
+    db.add(role)
+    await db.commit()
+    db.add(
+        OrganizationUserRole(
+            role_id=role.id, organization_users_organization_id=org.id, organization_users_user_id=bob.id
+        )
+    )
+    await db.commit()
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    assert client.delete(f"/api/organizations/{org.id}/members/{bob.id}").status_code == 409
+
+
+async def test_update_switches_and_checks_the_provider(monkeypatch, wire_db_session):
+    db = wire_db_session
+    old = await make_provider(db, "old")
+    new = await make_provider(db, "new")
+    org = await make_org(db, old)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.patch(f"/api/organizations/{org.id}", json={"oidc_provider_id": str(new.id)})
+    assert resp.status_code == 200
+    assert resp.json()["oidc_provider_id"] == str(new.id)
+
+    resp = client.patch(f"/api/organizations/{org.id}", json={"oidc_provider_id": str(uuid.uuid4())})
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "oidc_provider_id does not name an OIDC provider"
+
+
+async def test_unique_violation_at_flush_becomes_conflict(monkeypatch, wire_db_session):
+    """Two requests can both pass the pre-check before either commits; the unique
+    constraint then fails at flush, which must still answer 409, not 500."""
+    import pytest
+
+    from app.services import rbac
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    await make_org(db, provider, name="A", deeplynx_organization_id=7)
+
+    async def _not_taken(*args, **kwargs) -> bool:
+        return False
+
+    # Simulate the race: the pre-check misses the other row
+    monkeypatch.setattr(rbac, "_deeplynx_org_taken", _not_taken)
+    with pytest.raises(rbac.Conflict) as exc:
+        await rbac.create_organization(db, name="B", oidc_provider_id=provider.id, deeplynx_organization_id=7)
+    assert exc.value.detail == rbac.DEEPLYNX_ORG_TAKEN
+
+
+async def test_a_conflict_keeps_earlier_writes_in_the_same_request(monkeypatch, wire_db_session):
+    """The SAVEPOINT around each write undoes only the failed one, so a later write
+    (in a route that makes several) doesn't lose the earlier ones, and the session
+    stays usable."""
+    import pytest
+    from sqlalchemy import select
+
+    from app.db.models import Organization
+    from app.services import rbac
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    await make_org(db, provider, name="A", deeplynx_organization_id=7)
+    await rbac.create_organization(db, name="Kept", oidc_provider_id=provider.id)
+
+    async def _not_taken(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(rbac, "_deeplynx_org_taken", _not_taken)
+    with pytest.raises(rbac.Conflict):
+        await rbac.create_organization(db, name="Dup", oidc_provider_id=provider.id, deeplynx_organization_id=7)
+    await rbac.create_organization(db, name="After", oidc_provider_id=provider.id)
+    await db.commit()
+
+    names = sorted((await db.scalars(select(Organization.name))).all())
+    assert names == ["A", "After", "Kept"]
+
+
+def test_rbac_errors_answer_with_their_status_and_detail():
+    """The handler app.main registers turns any service error into the same
+    ``{"detail": ...}`` body HTTPException produces.
+
+    Exercised on a throwaway app with the same handler, so no probe route reaches the
+    real app's routes or its cached OpenAPI document.
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.services import rbac
+
+    handler = app.exception_handlers[rbac.RbacError]
+    probe = FastAPI()
+    probe.add_exception_handler(rbac.RbacError, handler)
+    errors = {"404": rbac.NotFound, "409": rbac.Conflict, "422": rbac.Invalid}
+
+    @probe.get("/{kind}")
+    async def _raise(kind):  # unannotated: this file's `from __future__ import annotations` hides str from FastAPI
+        raise errors[kind](f"boom {kind}")
+
+    client = TestClient(probe)
+    for code in errors:
+        resp = client.get(f"/{code}")
+        assert resp.status_code == int(code)
+        assert resp.json() == {"detail": f"boom {code}"}
+
+
+def test_is_platform_admin():
+    from app.security import User, is_platform_admin
+
+    assert is_platform_admin(User(identifier="root", role="admin"))
+    assert not is_platform_admin(User(identifier="bob", role="user"))
