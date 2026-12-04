@@ -12,7 +12,7 @@
 
 /* The example for component tests: render into jsdom, find elements by role and
  * accessible name, and act through user-event the way a person would. How the
- * selected chip looks is a visual check for the browser, not this file. */
+ * selected chip looks is in FilterChips.browser.test.tsx. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";

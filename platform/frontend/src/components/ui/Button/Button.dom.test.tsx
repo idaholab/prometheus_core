@@ -11,8 +11,8 @@
 // SPDX-License-Identifier: MIT
 
 /* Button as a user meets it: its name, its state, what a click does, and the
- * tooltip that names an icon-only button. How each variant looks is a visual
- * check for the browser, not this file. */
+ * tooltip that names an icon-only button. How each variant looks, and the
+ * tooltip showing on hover and focus, are in Button.browser.test.tsx. */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bell } from "lucide-react";
@@ -59,7 +59,7 @@ test.each([
 // Behavior: an icon-only button's tooltip repeats its name, so sighted users
 // see what it does; text buttons need none. DaisyUI draws the tooltip from the
 // wrapper's data-tip, so that attribute is what there is to check here; whether
-// it shows on hover and focus is a browser check.
+// it shows on hover and focus is in Button.browser.test.tsx.
 test("an icon-only button's tooltip repeats its name", () => {
   render(
     <>
