@@ -18,7 +18,14 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
 import { JobCard } from "./JobCard";
-import { DATE_RANGES, JOB_TABS, type DateRange, type JobTab } from "./jobProgress";
+import {
+  DATE_RANGE_LABELS,
+  DATE_RANGES,
+  JOB_TAB_LABELS,
+  JOB_TABS,
+  type DateRange,
+  type JobTab,
+} from "./jobProgress";
 import type { Job } from "./types";
 
 interface LayoutJobsConsoleProps {
@@ -78,8 +85,8 @@ export function LayoutJobsConsole({
   }
 
   const selected = jobs.find((job) => job.id === selectedId);
-  const tabLabel = JOB_TABS.find((t) => t.id === tab)?.label ?? "All";
-  const rangeLabel = DATE_RANGES.find((r) => r.value === range)?.label ?? "All time";
+  const tabLabel = JOB_TAB_LABELS[tab];
+  const rangeLabel = DATE_RANGE_LABELS[range];
 
   return (
     <ListDetailLayout

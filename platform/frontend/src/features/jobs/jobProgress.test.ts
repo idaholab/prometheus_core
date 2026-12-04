@@ -73,6 +73,17 @@ describe("footerText", () => {
       { segments: [{ state: "done" }, { state: "pending" }] },
       "Step 2 of 2 · Running",
     ],
+    // Every step done but the job not marked finished yet: it's at its last step.
+    [
+      "running with every step done",
+      { segments: [{ state: "done" }, { state: "done" }] },
+      "Step 2 of 2 · Running",
+    ],
+    [
+      "a stage with no steps done yet",
+      { byStage: true, segments: [{ state: "done" }, { state: "running", stepsTotal: 3 }] },
+      "Stage 2 of 2 · 0 of 3 steps done",
+    ],
     ["a chat turn with no plan", { segments: undefined, stepsSoFar: 3 }, "3 steps so far · No plan"],
     ["a chat turn's first step", { segments: undefined, stepsSoFar: 1 }, "1 step so far · No plan"],
     ["a chat turn before its first step", { segments: undefined }, "0 steps so far · No plan"],
