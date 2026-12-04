@@ -1,0 +1,12 @@
+apiVersion: v2
+name: prometheus
+description: Prometheus platform - backend, client-agent, specialist agents, frontend, and the Valkey and Postgres they use.
+type: application
+version: 0.1.0
+# Platform version. Image tags default to this; set global.image.tag for the
+# date-sha tags that publish-images pushes.
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/idaholab/prometheus_core
+sources:
+  - https://github.com/idaholab/prometheus_core
