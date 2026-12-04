@@ -345,23 +345,6 @@ class InteractionStore:
             raise NotPending(stored.record)
         return (await self.resolve(interaction_id, "accepted" if accept else "declined", "user")).record
 
-    async def annotate_turn(self, interaction_id: str, *, user_id: str, turn_id: str) -> Optional[Interaction]:
-        """Attach the chat turn that relayed the request, and re-announce it.
-
-        The record is created by the specialist before its pause event travels up
-        through the client-agent, so ``turn_id`` is only known once the relay reaches
-        the backend's turn. Applies only to the caller's own, still-pending record,
-        and only once; returns the updated record, else ``None``.
-        """
-        stored = await self.get(interaction_id)
-        if stored is None or stored.user_id != user_id or stored.record.state != "pending" or stored.record.turn_id:
-            return None
-        await self._redis.hset(record_key(interaction_id), "turn_id", turn_id)
-        record = stored.record.model_copy(update={"turn_id": turn_id})
-        if self._bus is not None:
-            await self._bus.publish_to_user(user_id, ApprovalRequestedEvent(interaction=record))
-        return record
-
     async def cancel_for_task(self, task_id: str, by: InteractionResolvedBy = "system") -> Optional[Interaction]:
         """Cancel the task's pending request, if any (agent gone, stream lost)."""
         interaction_id = await self._redis.get(task_pending_key(task_id))

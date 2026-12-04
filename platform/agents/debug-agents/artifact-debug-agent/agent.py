@@ -412,34 +412,6 @@ class ArtifactDebugAgent(PrometheusAgent):
             "json_type": json_type,
         }
 
-    async def _handle_request_approval_demo(
-        self,
-        params: Dict[str, Any],
-        conversation_id: str,
-        context: RequestContext,
-        event_queue: EventQueue,
-    ) -> Dict[str, Any]:
-        """Pause for an Accept/Decline mid-skill and carry on in the same coroutine."""
-        message = str(params.get("message") or "").strip() or (
-            "Delete **3 volumes** (`vol-a`, `vol-b`, `vol-c`) from the test cluster?\n\n"
-            "_This is the artifact-debug-agent approval demo; nothing is deleted._"
-        )
-        timeout = float(params.get("timeout_seconds") or 900)
-
-        # In-process state from before the pause; it must still be here afterwards.
-        steps = ["listed 3 volumes"]
-        await self.send_status_update(context=context, event_queue=event_queue, message="Listed 3 volumes.")
-
-        approved = await self.request_user_approval(context, event_queue, message=message, timeout_seconds=timeout)
-        steps.append("deleted 3 volumes (simulated)" if approved else "skipped deletion")
-        return {
-            "status": "approved" if approved else "skipped",
-            "conversation_id": conversation_id,
-            "approved": approved,
-            "steps": steps,
-            "message": "Approved; continued after the pause." if approved else "Declined or expired; skipped.",
-        }
-
     async def _execute(
         self,
         params: Dict[str, Any],
@@ -463,7 +435,6 @@ class ArtifactDebugAgent(PrometheusAgent):
             "create_svg_artifact": self._handle_create_svg,
             "convert_svg_to_png": self._handle_convert_svg_to_png,
             "create_json_artifact": self._handle_create_json_artifact,
-            "request_approval_demo": self._handle_request_approval_demo,
         }
         skill_id = str(params.get("skill_id") or "").strip()
         handler = handlers.get(skill_id)

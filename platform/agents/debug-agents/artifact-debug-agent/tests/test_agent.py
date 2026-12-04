@@ -59,33 +59,3 @@ async def test_execute_requires_storage_credentials(context, event_queue, monkey
 
     assert result["status"] == "error"
     assert "DEEPLYNX_" in result["message"]
-
-
-async def test_request_approval_demo_continues_after_the_answer(context, event_queue, monkeypatch):
-    agent = _make_agent()
-    asked = {}
-
-    async def fake_approval(ctx, queue, *, message, timeout_seconds):
-        asked.update(message=message, timeout=timeout_seconds)
-        return True
-
-    monkeypatch.setattr(agent, "request_user_approval", fake_approval)
-    result = await agent._execute({"skill_id": "request_approval_demo", "timeout_seconds": 60}, context, event_queue)
-
-    assert result["approved"] is True
-    # Work done before the pause is still there after it.
-    assert result["steps"] == ["listed 3 volumes", "deleted 3 volumes (simulated)"]
-    assert "3 volumes" in asked["message"] and asked["timeout"] == 60.0
-
-
-async def test_request_approval_demo_declined(context, event_queue, monkeypatch):
-    agent = _make_agent()
-
-    async def decline(*args, **kwargs):
-        return False
-
-    monkeypatch.setattr(agent, "request_user_approval", decline)
-    result = await agent._execute({"skill_id": "request_approval_demo", "message": "ok?"}, context, event_queue)
-
-    assert (result["status"], result["approved"]) == ("skipped", False)
-    assert result["steps"][-1] == "skipped deletion"

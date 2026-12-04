@@ -81,44 +81,6 @@ def test_runtime_status_stream_emits_store_updates(monkeypatch) -> None:
     assert emitted == ["Streaming status 1.", "Streaming status 2."]
 
 
-def test_status_stream_forwards_metadata_only_when_present(monkeypatch) -> None:
-    emitted: list = []
-
-    class _Redis:
-        def set(self, *args, **kwargs):
-            return None
-
-        def rpush(self, *args, **kwargs):
-            return None
-
-        def ltrim(self, *args, **kwargs):
-            return None
-
-        def expire(self, *args, **kwargs):
-            return None
-
-    async def emit_status(message: str, metadata=None) -> None:
-        emitted.append((message, metadata))
-
-    async def legacy_emit(message: str) -> None:  # one-argument emitters keep working
-        emitted.append((message, "legacy"))
-
-    monkeypatch.setattr(runtime, "_get_status_redis_client", lambda: _Redis())
-
-    async def run_stream():
-        with runtime.status_stream(emit_status) as tasks, runtime.status_stream(legacy_emit) as inner:
-            runtime.store_status_update("conv-1", "Plain.")
-            runtime.store_status_update("conv-1", "Paused.", metadata={"interaction": {"id": "ia_1"}})
-            await runtime.wait_for_status_stream(tasks + inner)
-
-    asyncio.run(run_stream())
-
-    assert ("Plain.", None) in emitted
-    assert ("Paused.", {"interaction": {"id": "ia_1"}}) in emitted
-    assert ("Plain.", "legacy") in emitted
-    assert ("Paused.", "legacy") in emitted  # text still reaches a one-argument emitter
-
-
 def test_upload_files_to_deeplynx_consumes_staged_upload(monkeypatch, tmp_path) -> None:
     stage_dir = tmp_path / "staged"
     monkeypatch.setenv("PROMETHEUS_STAGED_UPLOAD_DIR", str(stage_dir))

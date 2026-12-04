@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -36,7 +36,6 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
-import { ApprovalCard, useApprovals, type ApprovalEntry } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
 // ---------------------------------------------------------------------------
@@ -183,26 +182,7 @@ interface ChatProps {
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
-  const { items, awaiting, config, resumingConversationId, conversationId } = useChatState();
-  const approvals = useApprovals();
-  const approvalEntries = [...approvals.values()]
-    .filter((e) => e.interaction.conversation_id === conversationId)
-    .sort((a, b) => a.interaction.created_at.localeCompare(b.interaction.created_at));
-  // A card sits under its turn's running step list; one whose turn isn't on screen
-  // (not relayed yet, or from an earlier page load) goes at the end.
-  const turnsOnScreen = new Set(items.flatMap((it) => (it.kind === "tool" && it.turnId ? [it.turnId] : [])));
-  const cardsForTurn = (turnId: string) => approvalEntries.filter((e) => e.interaction.turn_id === turnId);
-  const unplacedCards = approvalEntries.filter(
-    (e) => !e.interaction.turn_id || !turnsOnScreen.has(e.interaction.turn_id),
-  );
-  const renderCard = (entry: ApprovalEntry) => (
-    <div key={entry.interaction.id} className="flex gap-2 justify-start">
-      <AssistantAvatar />
-      <div className="flex-1">
-        <ApprovalCard entry={entry} />
-      </div>
-    </div>
-  );
+  const { items, awaiting, config, resumingConversationId } = useChatState();
   const maxUploadBytes = config?.max_upload_bytes || DEFAULT_MAX_UPLOAD_BYTES;
 
   const [input, setInput] = useState("");
@@ -681,8 +661,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             <span className="loading loading-spinner w-16 h-16 text-primary" />
             <p className="text-lg text-base-content/70">Loading conversation&hellip;</p>
           </div>
-        ) : !hasMessages && approvalEntries.length === 0 ? (
-          // An approval card replaces the welcome screen, so a pending request is never hidden
+        ) : !hasMessages ? (
           <WelcomeScreen onSelect={(text) => handleSend(text)} />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
@@ -691,18 +670,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             </div>
             <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
               <div ref={messageListRef} className="max-w-4xl mx-auto p-5 space-y-5">
-                {items.map((item, i) =>
-                  item.kind === "tool" && item.turnId && turnsOnScreen.has(item.turnId) ? (
-                    <Fragment key={item.id}>
-                      {renderItem(item, i)}
-                      {cardsForTurn(item.turnId).map(renderCard)}
-                    </Fragment>
-                  ) : (
-                    renderItem(item, i)
-                  ),
-                )}
-
-                {unplacedCards.map(renderCard)}
+                {items.map((item, i) => renderItem(item, i))}
 
                 {showLoadingDots && (
                   <div

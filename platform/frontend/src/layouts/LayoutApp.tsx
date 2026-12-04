@@ -13,15 +13,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api/client";
-import {
-  chatProfileName,
-  chatStore,
-  ChatHistory,
-  useAuthLost,
-  useChatType,
-  useOpenConversationId,
-} from "@/features/chat";
-import { ApprovalToasts } from "@/features/user-approval";
+import { chatProfileName, chatStore, ChatHistory, useAuthLost, useChatType } from "@/features/chat";
 import { Header, LeftPanel, navLabel, SettingsPanel } from "@/features/shell";
 import { endSession } from "@/app/endSession";
 import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
@@ -48,7 +40,6 @@ export function LayoutApp() {
   const [rightOpen, setRightOpen] = useState(false);
   const [chatType] = useChatType();
   const authLost = useAuthLost();
-  const conversationId = useOpenConversationId();
 
   // Load config + create a session, then open the SSE stream. The profile is
   // chosen once at session start from the local chat-type toggle. Both calls
@@ -125,13 +116,6 @@ export function LayoutApp() {
           <SettingsPanel onClose={() => setRightOpen(false)} />
         </aside>
       </div>
-      <ApprovalToasts
-        visibleConversationId={navId === "home" ? conversationId : null}
-        onOpenConversation={(id) => {
-          navigate(PATHS.home);
-          if (id !== conversationId) void chatStore.loadConversation(id);
-        }}
-      />
     </div>
   );
 }

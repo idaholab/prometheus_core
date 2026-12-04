@@ -12,9 +12,5 @@
 
 // What the rest of the app may import from features/user-approval. Anything else
 // in this folder is internal to it.
-// Components read and answer through the hooks; `approvalStore` is for chat's event
-// stream (handlers, reload, clear) and for tests that seed it.
-export { approvalStore, useAnswerApproval, useApprovals } from "./store";
-export type { ApprovalDecision, ApprovalEntry, ApprovalMap } from "./store";
-export { ApprovalCard } from "./ApprovalCard";
-export { ApprovalToasts } from "./ApprovalToasts";
+export { approvalStore, useApprovals } from "./store";
+export type { ApprovalEntry, ApprovalMap } from "./store";

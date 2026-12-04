@@ -849,11 +849,6 @@ export function useChatState(): ChatState {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-/** Narrow subscription to the open conversation id (for the app shell). */
-export function useOpenConversationId(): string | null {
-  return useSyncExternalStore(subscribe, () => state.conversationId);
-}
-
 /** Narrow subscription for App.tsx. Deliberately not `useChatState().authLost`:
  * App renders the entire tree, and the full state changes on every streamed
  * status update. Returning a boolean keeps re-renders to the transition itself. */

@@ -47,9 +47,7 @@
             "description": "Optional text color (CSS color or hex value, e.g. 'blue', '#1e40af')."
           }
         },
-        "required": [
-          "word"
-        ]
+        "required": ["word"]
       }
     },
     {
@@ -77,9 +75,7 @@
             "description": "Optional human-readable description for the generated PNG artifact."
           }
         },
-        "required": [
-          "artifact_id"
-        ]
+        "required": ["artifact_id"]
       }
     },
     {
@@ -110,32 +106,7 @@
             "description": "Optional human-readable artifact description."
           }
         },
-        "required": [
-          "json_type"
-        ]
-      }
-    },
-    {
-      "id": "request_approval_demo",
-      "name": "Request Approval Demo",
-      "description": "Pause mid-skill, ask the user to Accept or Decline, then continue in the same run. Exercises request_user_approval end to end: the approval card, the background toast, expiry and cancellation.",
-      "usage_notes": "Debug only. Use when asked to test or demo mid-execution user approval. The result reports the answer and shows that work done before the pause survived it.",
-      "requires_approval": false,
-      "expected_duration_seconds": 60,
-      "output_format": "JSON with status, approved (bool), and the steps completed before and after the pause",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string",
-            "description": "Markdown question shown to the user. Defaults to a sample destructive-step prompt."
-          },
-          "timeout_seconds": {
-            "type": "number",
-            "description": "Seconds before the request auto-declines (default 900, max 3600)."
-          }
-        },
-        "required": []
+        "required": ["json_type"]
       }
     }
   ]

@@ -82,26 +82,9 @@ const markdownComponents = {
   ),
 };
 
-/** For text an agent shows the user to act on (approval prompts): remote images are
- * not loaded (no tracking pixels), and every link shows where it really goes, so
- * `[the docs](https://evil.example)` can't pass for something else. */
-const untrustedComponents = {
-  ...markdownComponents,
-  img: ({ alt }: { alt?: string }) => <span>[image{alt ? `: ${alt}` : ""}]</span>,
-  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-      {children}
-      {href && String(children) !== href && <span className="text-base-content/60"> ({href})</span>}
-    </a>
-  ),
-};
-
-export function Markdown({ children, untrusted = false }: { children: string; untrusted?: boolean }) {
+export function Markdown({ children }: { children: string }) {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={untrusted ? untrustedComponents : markdownComponents}
-    >
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
       {children}
     </ReactMarkdown>
   );
