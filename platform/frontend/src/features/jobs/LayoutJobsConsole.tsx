@@ -18,6 +18,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
 import { JobCard } from "./JobCard";
+import { JobDetail, type JobDetailPaths } from "./JobDetail";
 import {
   DATE_RANGE_LABELS,
   DATE_RANGES,
@@ -42,9 +43,10 @@ interface LayoutJobsConsoleProps {
   onRangeChange: (range: DateRange) => void;
   selectedId?: string;
   onSelect: (id: string) => void;
-  /** Where the empty page's buttons go. */
-  chatPath: string;
-  workflowsPath: string;
+  /** Cancels a job, after the user confirms. */
+  onCancel: (id: string) => void;
+  /** Where the empty page's and the detail's buttons go. */
+  paths: JobDetailPaths;
 }
 
 /**
@@ -64,8 +66,8 @@ export function LayoutJobsConsole({
   onRangeChange,
   selectedId,
   onSelect,
-  chatPath,
-  workflowsPath,
+  onCancel,
+  paths,
 }: LayoutJobsConsoleProps) {
   if (!hasJobs) {
     return (
@@ -76,8 +78,8 @@ export function LayoutJobsConsole({
         hint="Jobs show up here when a workflow runs: started from chat, or from a workflow template. You'll see each step's progress, what it produced, and a full record of how it was made."
         actions={
           <>
-            <Button label="Start from chat" variant="primary" size="sm" navTo={chatPath} />
-            <Button label="Browse workflows" outline size="sm" navTo={workflowsPath} />
+            <Button label="Start from chat" variant="primary" size="sm" navTo={paths.conversation} />
+            <Button label="Browse workflows" outline size="sm" navTo={paths.workflows} />
           </>
         }
       />
@@ -150,15 +152,7 @@ export function LayoutJobsConsole({
           </div>
         </div>
       }
-      detail={
-        selected && (
-          // The detail panel comes with PPLT-553; for now it names the job.
-          <div className="flex flex-col gap-0.5">
-            <span className="font-mono text-[11px] text-base-content/70">{selected.id}</span>
-            <h2 className="m-0 text-lg font-semibold text-base-content">{selected.title}</h2>
-          </div>
-        )
-      }
+      detail={selected && <JobDetail key={selected.id} job={selected} paths={paths} onCancel={onCancel} />}
     />
   );
 }

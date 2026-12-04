@@ -13,6 +13,7 @@
 import { useMemo, useState } from "react";
 import { PATHS } from "@/app/paths";
 import {
+  cancelJob,
   inDateRange,
   LayoutJobsConsole,
   sortJobs,
@@ -24,98 +25,7 @@ import {
 } from "@/features/jobs";
 import { usePageHeader } from "@/features/shell";
 import { filterList } from "@/lib/listFilter";
-
-const MINUTE = 60 * 1000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-// Placeholder jobs from Figma J.1 and J.8, started minutes to weeks before
-// `now` so each date range shows a different list. Real jobs come from the
-// Task Graph once the backend serves them across conversations.
-const placeholderJobs = (now: number): Job[] => [
-  {
-    id: "JOB-4032",
-    title: "Fuel Assembly Mesh Validation",
-    status: "needs-input",
-    meta: "TH-COUPLED-RC7 · waiting on your approval",
-    segments: [{ state: "done" }, { state: "paused" }, { state: "pending" }],
-    time: "4m",
-    startedAt: now - 9 * MINUTE,
-  },
-  {
-    id: "JOB-4029",
-    title: "Thermal-Hydraulic Solve [RC-7]",
-    status: "running",
-    meta: "TH-COUPLED-RC7 · Thermal-Hydraulic Modeler v2.4",
-    segments: [{ state: "done" }, { state: "done" }, { state: "running", percent: 68 }, { state: "pending" }],
-    time: "18m 04s",
-    startedAt: now - 18 * MINUTE,
-  },
-  {
-    id: "JOB-4033",
-    title: "Compare SS316 and Alloy 690 corrosion",
-    status: "running",
-    meta: "CHAT TURN · “Thermal Analysis RC-7”",
-    stepsSoFar: 3,
-    time: "4m 12s",
-    startedAt: now - 4 * MINUTE,
-  },
-  {
-    id: "JOB-4031",
-    title: "Comprehensive Material Analysis [SS316]",
-    status: "running",
-    meta: "WORKFLOW comprehensive_material_analysis v1.2.0",
-    byStage: true,
-    segments: [{ state: "done" }, { state: "running", stepsDone: 1, stepsTotal: 3 }, { state: "pending" }],
-    time: "24m 10s",
-    startedAt: now - 24 * MINUTE,
-  },
-  {
-    id: "JOB-4027",
-    title: "Structural FEA · RPV Nozzle",
-    status: "failed",
-    meta: "STRESS-QUAL-WELD · failed at Load case solve",
-    segments: [{ state: "done" }, { state: "failed" }, { state: "pending" }],
-    time: "2h ago",
-    startedAt: now - 2 * HOUR,
-  },
-  {
-    id: "JOB-4030",
-    title: "Coolant Loop CFD Sweep",
-    status: "queued",
-    meta: "COOLANT-CFD-D-T · 1st in queue",
-    segments: [{ state: "pending" }, { state: "pending" }, { state: "pending" }, { state: "pending" }],
-    time: "3m",
-    startedAt: now - 3 * MINUTE,
-  },
-  {
-    id: "JOB-4028",
-    title: "Mesh Refinement Pipeline",
-    status: "finished",
-    meta: "MESH-REFINE · Mesh Generator v1.8",
-    segments: [{ state: "done" }, { state: "done" }, { state: "done" }, { state: "done" }],
-    time: "32m 10s",
-    startedAt: now - 3 * DAY,
-  },
-  {
-    id: "JOB-3988",
-    title: "Coolant Loop Baseline",
-    status: "finished",
-    meta: "COOLANT-CFD-D-T · CFD Solver v4.0",
-    segments: [{ state: "done" }, { state: "done" }, { state: "done" }],
-    time: "41m 02s",
-    startedAt: now - 12 * DAY,
-  },
-  {
-    id: "JOB-3874",
-    title: "Reactor Assembly QA",
-    status: "finished",
-    meta: "MESH-REFINE · Mesh Generator v1.6",
-    segments: [{ state: "done" }, { state: "done" }],
-    time: "1h 05m",
-    startedAt: now - 45 * DAY,
-  },
-];
+import { placeholderJobs } from "./jobsConsolePlaceholders";
 
 // The search reads the ID, title and meta line (which holds the workflow, agent or chat).
 const SEARCH = { searchFields: [(j: Job) => j.id, (j: Job) => j.title, (j: Job) => j.meta] } as const;
@@ -128,15 +38,17 @@ interface PageJobsConsoleProps {
 }
 
 /**
- * Jobs Console section page: owns the jobs, search, status tab and selection,
- * and the page header. Layout lives in LayoutJobsConsole.
+ * Jobs Console section page: owns the jobs (and canceling one), search,
+ * status tab, date range and selection, and the page header. Layout lives in
+ * LayoutJobsConsole; the placeholder jobs in jobsConsolePlaceholders.ts.
  */
 export function PageJobsConsole({ jobs: given, now: givenNow }: PageJobsConsoleProps) {
   usePageHeader({ title: "Jobs Console" });
 
   // Fixed for the page's life, so the list doesn't shift while it's open.
   const [now] = useState(() => givenNow ?? Date.now());
-  const jobs = useMemo(() => given ?? placeholderJobs(now), [given, now]);
+  // In state, so canceling a job changes it everywhere it shows.
+  const [jobs, setJobs] = useState<readonly Job[]>(() => given ?? placeholderJobs(now));
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<JobTab>("all");
   const [range, setRange] = useState<DateRange>("week");
@@ -163,8 +75,8 @@ export function PageJobsConsole({ jobs: given, now: givenNow }: PageJobsConsoleP
       onRangeChange={setRange}
       selectedId={selectedId}
       onSelect={setSelectedId}
-      chatPath={PATHS.home}
-      workflowsPath={PATHS.workflows}
+      onCancel={(id) => setJobs((all) => all.map((job) => (job.id === id ? cancelJob(job) : job)))}
+      paths={{ conversation: PATHS.home, workflows: PATHS.workflows, approvalQueue: PATHS.approvalQueue }}
     />
   );
 }
