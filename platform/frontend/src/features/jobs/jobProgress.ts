@@ -19,12 +19,18 @@ import type { Job, JobSegment, JobStatus } from "./types";
 /** The status tabs over the list. "Active" holds everything not yet over. */
 export type JobTab = "all" | "active" | "finished" | "failed";
 
-export const JOB_TABS: { id: JobTab; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "active", label: "Active" },
-  { id: "finished", label: "Finished" },
-  { id: "failed", label: "Failed" },
-];
+/** Each tab's label, keyed so every tab must have one. */
+export const JOB_TAB_LABELS: Record<JobTab, string> = {
+  all: "All",
+  active: "Active",
+  finished: "Finished",
+  failed: "Failed",
+};
+
+export const JOB_TABS = (Object.keys(JOB_TAB_LABELS) as JobTab[]).map((id) => ({
+  id,
+  label: JOB_TAB_LABELS[id],
+}));
 
 /** The tab a job belongs to, besides All. */
 export function tabOf(status: JobStatus): Exclude<JobTab, "all"> {
@@ -43,12 +49,18 @@ export function tabCounts(jobs: readonly Job[]): Record<JobTab, number> {
 /** The date ranges over the list (Figma J.1, "Last 7 days" by default). */
 export type DateRange = "day" | "week" | "month" | "all";
 
-export const DATE_RANGES: { value: DateRange; label: string }[] = [
-  { value: "day", label: "Last 24 hours" },
-  { value: "week", label: "Last 7 days" },
-  { value: "month", label: "Last 30 days" },
-  { value: "all", label: "All time" },
-];
+/** Each range's label, keyed so every range must have one. */
+export const DATE_RANGE_LABELS: Record<DateRange, string> = {
+  day: "Last 24 hours",
+  week: "Last 7 days",
+  month: "Last 30 days",
+  all: "All time",
+};
+
+export const DATE_RANGES = (Object.keys(DATE_RANGE_LABELS) as DateRange[]).map((value) => ({
+  value,
+  label: DATE_RANGE_LABELS[value],
+}));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RANGE_MS: Record<DateRange, number> = {

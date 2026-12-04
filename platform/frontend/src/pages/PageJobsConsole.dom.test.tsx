@@ -67,6 +67,18 @@ test("older jobs show with a wider range", async () => {
   expect(screen.getByRole("button", { name: /Reactor Assembly QA/ })).toBeInTheDocument();
 });
 
+// Behavior: a status tab shows only that tab's jobs from the page's list.
+test("a status tab shows only its jobs", async () => {
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.click(screen.getByRole("tab", { name: "Failed 1" }));
+
+  const cards = within(screen.getByRole("tabpanel")).getAllByRole("button");
+  expect(cards).toHaveLength(1);
+  expect(cards[0]).toHaveTextContent("Structural FEA · RPV Nozzle");
+});
+
 // Behavior: with no jobs, the page shows the empty page instead of a list.
 test("shows the empty page when there are no jobs", () => {
   renderPage(<PageJobsConsole jobs={[]} />);
