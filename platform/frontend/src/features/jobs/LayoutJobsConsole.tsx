@@ -10,14 +10,15 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { SquareTerminal } from "lucide-react";
+import { Calendar, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { Select } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
 import { JobCard } from "./JobCard";
-import { JOB_TABS, type JobTab } from "./jobProgress";
+import { DATE_RANGES, JOB_TABS, type DateRange, type JobTab } from "./jobProgress";
 import type { Job } from "./types";
 
 interface LayoutJobsConsoleProps {
@@ -30,6 +31,8 @@ interface LayoutJobsConsoleProps {
   onTabChange: (tab: JobTab) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  range: DateRange;
+  onRangeChange: (range: DateRange) => void;
   selectedId?: string;
   onSelect: (id: string) => void;
   /** Where the empty page's buttons go. */
@@ -50,6 +53,8 @@ export function LayoutJobsConsole({
   onTabChange,
   query,
   onQueryChange,
+  range,
+  onRangeChange,
   selectedId,
   onSelect,
   chatPath,
@@ -74,6 +79,7 @@ export function LayoutJobsConsole({
 
   const selected = jobs.find((job) => job.id === selectedId);
   const tabLabel = JOB_TABS.find((t) => t.id === tab)?.label ?? "All";
+  const rangeLabel = DATE_RANGES.find((r) => r.value === range)?.label ?? "All time";
 
   return (
     <ListDetailLayout
@@ -84,12 +90,24 @@ export function LayoutJobsConsole({
       list={
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-3">
-            <SearchInput
-              label="Search jobs"
-              placeholder="Search jobs, workflows, or agents"
-              value={query}
-              onChange={onQueryChange}
-            />
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <SearchInput
+                  label="Search jobs"
+                  placeholder="Search jobs, workflows, or agents"
+                  value={query}
+                  onChange={onQueryChange}
+                />
+              </div>
+              <Select
+                label="Date range"
+                options={DATE_RANGES}
+                value={range}
+                onChange={onRangeChange}
+                icon={<Calendar size={14} />}
+                className="w-auto shrink-0"
+              />
+            </div>
             <Tabs
               label="Job status"
               tabs={JOB_TABS.map((t) => ({ ...t, count: counts[t.id] }))}
@@ -99,7 +117,9 @@ export function LayoutJobsConsole({
             />
           </div>
           <div className="flex items-center justify-between gap-4 font-mono text-[11px] uppercase">
-            <span className="font-mono text-[11px] text-base-content/70">{tabLabel} jobs</span>
+            <span className="font-mono text-[11px] text-base-content/70">
+              {tabLabel} jobs · {rangeLabel}
+            </span>
             <span className="font-mono text-[11px] text-base-content/50">Sort: Needs attention first</span>
           </div>
           <div id="jobs-list" role="tabpanel" aria-label={`${tabLabel} jobs`}>

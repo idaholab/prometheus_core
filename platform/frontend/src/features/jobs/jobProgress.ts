@@ -40,6 +40,29 @@ export function tabCounts(jobs: readonly Job[]): Record<JobTab, number> {
   return counts;
 }
 
+/** The date ranges over the list (Figma J.1, "Last 7 days" by default). */
+export type DateRange = "day" | "week" | "month" | "all";
+
+export const DATE_RANGES: { value: DateRange; label: string }[] = [
+  { value: "day", label: "Last 24 hours" },
+  { value: "week", label: "Last 7 days" },
+  { value: "month", label: "Last 30 days" },
+  { value: "all", label: "All time" },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RANGE_MS: Record<DateRange, number> = {
+  day: DAY_MS,
+  week: 7 * DAY_MS,
+  month: 30 * DAY_MS,
+  all: Infinity,
+};
+
+/** The jobs that started within the range, counting back from `now`. */
+export function inDateRange(jobs: readonly Job[], range: DateRange, now: number): Job[] {
+  return jobs.filter((job) => now - job.startedAt <= RANGE_MS[range]);
+}
+
 /** List order, "needs attention first": waiting on you, then running, failed, queued, finished. */
 const RANK: Record<JobStatus, number> = { "needs-input": 0, running: 1, failed: 2, queued: 3, finished: 4 };
 

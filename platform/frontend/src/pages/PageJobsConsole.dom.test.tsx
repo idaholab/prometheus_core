@@ -23,11 +23,12 @@ function renderPage(element = <PageJobsConsole />) {
   render(<RouterProvider router={createMemoryRouter([{ path: "/", element }])} />);
 }
 
-// Behavior: the page lists the placeholder jobs from Figma J.1 and J.8 and
-// opens the first in list order, the one waiting on you.
+// Behavior: the page lists the last 7 days of placeholder jobs (Figma J.1 and
+// J.8) and opens the first in list order, the one waiting on you.
 test("lists the placeholder jobs and opens the first", () => {
   renderPage();
 
+  expect(screen.getByRole("combobox", { name: "Date range" })).toHaveDisplayValue("Last 7 days");
   expect(screen.getByRole("tab", { name: "All 7" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Active 5" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Fuel Assembly Mesh Validation/ })).toHaveAttribute(
@@ -52,6 +53,18 @@ test("searching by workflow finds its jobs and updates the counts", async () => 
 
   expect(screen.getByRole("tab", { name: "All 2" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Failed 0" })).toBeInTheDocument();
+});
+
+// Behavior: widening the range brings in the older placeholder jobs.
+test("older jobs show with a wider range", async () => {
+  const user = userEvent.setup();
+  renderPage();
+
+  await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "Last 30 days");
+  expect(screen.getByRole("tab", { name: "All 8" })).toBeInTheDocument();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "All time");
+  expect(screen.getByRole("tab", { name: "All 9" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Reactor Assembly QA/ })).toBeInTheDocument();
 });
 
 // Behavior: with no jobs, the page shows the empty page instead of a list.

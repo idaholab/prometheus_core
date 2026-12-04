@@ -16,6 +16,7 @@ import { describe, expect, test } from "vitest";
 import {
   cardTone,
   footerText,
+  inDateRange,
   pillFor,
   segmentFill,
   sortJobs,
@@ -31,6 +32,7 @@ const job = (over: Partial<Job>): Job => ({
   status: "running",
   meta: "",
   time: "1m",
+  startedAt: 0,
   ...over,
 });
 
@@ -171,4 +173,24 @@ test("sorts needs attention first", () => {
     job({ id: "wait", status: "needs-input" }),
   ];
   expect(sortJobs(jobs).map((j) => j.id)).toEqual(["wait", "run-a", "run-b", "fail", "queued", "done"]);
+});
+
+// Behavior: a range keeps the jobs that started within it, counting back
+// from now; a job exactly at the edge is kept, and All time keeps everything.
+test("inDateRange keeps the jobs that started within the range", () => {
+  const now = Date.UTC(2026, 11, 4, 12);
+  const hoursAgo = (h: number) => now - h * 60 * 60 * 1000;
+  const jobs = [
+    job({ id: "hour", startedAt: hoursAgo(1) }),
+    job({ id: "day-edge", startedAt: hoursAgo(24) }),
+    job({ id: "three-days", startedAt: hoursAgo(72) }),
+    job({ id: "two-weeks", startedAt: hoursAgo(14 * 24) }),
+    job({ id: "two-months", startedAt: hoursAgo(60 * 24) }),
+  ];
+  const ids = (range: Parameters<typeof inDateRange>[1]) => inDateRange(jobs, range, now).map((j) => j.id);
+
+  expect(ids("day")).toEqual(["hour", "day-edge"]);
+  expect(ids("week")).toEqual(["hour", "day-edge", "three-days"]);
+  expect(ids("month")).toEqual(["hour", "day-edge", "three-days", "two-weeks"]);
+  expect(ids("all")).toHaveLength(5);
 });

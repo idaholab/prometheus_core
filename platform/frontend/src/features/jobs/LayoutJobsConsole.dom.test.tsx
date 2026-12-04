@@ -18,8 +18,11 @@ import { useMemo, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
 import { LayoutJobsConsole } from "./LayoutJobsConsole";
-import { sortJobs, tabCounts, tabOf, type JobTab } from "./jobProgress";
+import { inDateRange, sortJobs, tabCounts, tabOf, type DateRange, type JobTab } from "./jobProgress";
 import type { Job } from "./types";
+
+const NOW = Date.UTC(2026, 11, 4, 12);
+const HOUR = 60 * 60 * 1000;
 
 const JOBS: Job[] = [
   {
@@ -29,6 +32,7 @@ const JOBS: Job[] = [
     meta: "TH-COUPLED · Thermal Modeler",
     segments: [{ state: "done" }, { state: "running", percent: 40 }],
     time: "5m",
+    startedAt: NOW - HOUR,
   },
   {
     id: "JOB-2",
@@ -37,6 +41,7 @@ const JOBS: Job[] = [
     meta: "MESH-VAL · waiting on your approval",
     segments: [{ state: "done" }, { state: "paused" }],
     time: "4m",
+    startedAt: NOW - 2 * HOUR,
   },
   {
     id: "JOB-3",
@@ -45,6 +50,7 @@ const JOBS: Job[] = [
     meta: "STRESS-QUAL · FEA Analyst",
     segments: [{ state: "failed" }, { state: "pending" }],
     time: "2h ago",
+    startedAt: NOW - 30 * HOUR,
   },
   {
     id: "JOB-4",
@@ -53,6 +59,7 @@ const JOBS: Job[] = [
     meta: "MESH-REFINE · Mesh Generator",
     segments: [{ state: "done" }],
     time: "32m",
+    startedAt: NOW - 10 * 24 * HOUR,
   },
 ];
 
@@ -60,9 +67,10 @@ const JOBS: Job[] = [
 function Console({ jobs }: { jobs: Job[] }) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<JobTab>("all");
+  const [range, setRange] = useState<DateRange>("all");
   const [selectedId, setSelectedId] = useState<string>();
   const sorted = useMemo(() => sortJobs(jobs), [jobs]);
-  const searched = sorted.filter((j) =>
+  const searched = inDateRange(sorted, range, NOW).filter((j) =>
     `${j.id} ${j.title} ${j.meta}`.toLowerCase().includes(query.toLowerCase()),
   );
   return (
@@ -74,6 +82,8 @@ function Console({ jobs }: { jobs: Job[] }) {
       onTabChange={setTab}
       query={query}
       onQueryChange={setQuery}
+      range={range}
+      onRangeChange={setRange}
       selectedId={selectedId}
       onSelect={setSelectedId}
       chatPath="/"
@@ -127,7 +137,7 @@ test("the status tabs count and filter the jobs", async () => {
 
   await user.click(screen.getByRole("tab", { name: "Active 2" }));
   expect(cards()).toEqual(["JOB-2", "JOB-1"]);
-  expect(screen.getByText("Active jobs")).toBeInTheDocument();
+  expect(screen.getByText("Active jobs · All time")).toBeInTheDocument();
 
   await user.click(screen.getByRole("tab", { name: "Failed 1" }));
   expect(cards()).toEqual(["JOB-3"]);
@@ -153,6 +163,23 @@ test("searching narrows the list and the counts", async () => {
   await user.type(search, "fea analyst");
   expect(cards()).toEqual([]);
   expect(screen.getByText("No matching jobs.")).toBeInTheDocument();
+});
+
+// Behavior: the date range keeps the jobs that started within it, the list
+// label names the range, and the tab counts follow it.
+test("the date range narrows the list, its label and the counts", async () => {
+  const user = userEvent.setup();
+  renderConsole();
+  const range = screen.getByRole("combobox", { name: "Date range" });
+
+  await user.selectOptions(range, "Last 24 hours");
+  expect(cards()).toEqual(["JOB-2", "JOB-1"]);
+  expect(screen.getByText("All jobs · Last 24 hours")).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "All 2" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Failed 0" })).toBeInTheDocument();
+
+  await user.selectOptions(range, "Last 7 days");
+  expect(cards()).toEqual(["JOB-2", "JOB-1", "JOB-3"]);
 });
 
 // Behavior: before a job is picked, the detail panel asks for one; picking a

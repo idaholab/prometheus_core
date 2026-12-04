@@ -40,4 +40,6 @@ export interface Job {
   stepsSoFar?: number;
   /** Elapsed time or age, already formatted, e.g. "18m 04s" or "2h ago". */
   time: string;
+  /** When the job started, as milliseconds since the epoch; the date range filters on it. */
+  startedAt: number;
 }
