@@ -78,11 +78,32 @@ test("shows the icon, the chosen option and a chevron", () => {
   expect(icon.left).toBeGreaterThanOrEqual(outer.left);
   expect(icon.right).toBeLessThanOrEqual(outer.right);
   expect(select.getBoundingClientRect().right).toBeLessThanOrEqual(outer.right);
-  // The text starts after the icon: the select's own left padding clears it.
-  const textStart =
-    select.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(select).paddingLeft);
-  expect(textStart).toBeGreaterThanOrEqual(icon.right - 1);
+  // The select, and so its text, starts after the icon instead of under it.
+  expect(select.getBoundingClientRect().left).toBeGreaterThanOrEqual(icon.right);
 });
+
+for (const theme of THEMES) {
+  // Behavior: nothing paints over the icon: a point on its right half is the
+  // icon itself, not the select drawn on top of it (in both themes, since the
+  // select's fill differs).
+  test(`the icon isn't covered by the select (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <Select
+        label="Date range"
+        options={OPTIONS}
+        value="week"
+        onChange={() => {}}
+        icon={<Calendar data-testid="icon" size={14} />}
+      />,
+    );
+    const icon = screen.getByTestId("icon");
+    const { left, top, width, height } = icon.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width * 0.75, top + height / 2);
+
+    expect(icon.contains(hit)).toBe(true);
+  });
+}
 
 // Behavior: Tab reaches the select. What its keys do once focused is the
 // browser's own native select behavior (it differs by platform), so it isn't
