@@ -1,0 +1,4 @@
+# EKS overrides. Filled in by the EKS values task; intentionally empty until then.
+#
+# Keep this file free of account IDs, hostnames and addresses: it is public.
+# Environment-specific values belong in a private values file.
