@@ -10,16 +10,16 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* StatusPill: the label carries the status, so colour is never the only signal. */
+/* StatusPill: the label carries the status, so color is never the only signal. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { StatusPill, type StatusPillTone } from "./StatusPill.tsx";
 
 const TONES: StatusPillTone[] = ["success", "info", "progress", "warning", "error", "neutral"];
 
-// Behavior: in every tone, the pill reads exactly its label. The coloured dot
+// Behavior: in every tone, the pill reads exactly its label. The colored dot
 // is hidden from screen readers, so nothing else is announced. (The tone only
-// changes colour, which is a browser check.)
+// changes color, which StatusPill.browser.test.tsx checks.)
 test("in every tone, it reads only its label, with the dot hidden", () => {
   render(
     <>

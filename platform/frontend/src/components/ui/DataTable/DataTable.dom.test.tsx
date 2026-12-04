@@ -13,7 +13,7 @@
 /* DataTable as a user meets it: headers and rows, sorting by clicking a header,
  * search and filters, the messages for an empty or filtered-out table, and its
  * height cap. How it scrolls inside a narrow page, and right-aligned columns,
- * are visual checks for the browser, not this file. */
+ * are in DataTable.browser.test.tsx. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
