@@ -37,15 +37,19 @@ export function stripText(job: Job): string {
   const { segments, detail } = job;
   const unit = job.byStage ? "Stage" : "Step";
   const total = segments?.length ?? 0;
-  const at = (state: JobSegment["state"]) => (segments?.findIndex((s) => s.state === state) ?? -1) + 1;
+  // "at step 2" when the job has steps to count; a chat turn with no plan has none.
+  const where = (state: JobSegment["state"]) =>
+    segments ? ` at ${unit.toLowerCase()} ${segments.findIndex((s) => s.state === state) + 1}` : "";
+  const waitingOn = detail?.waiting?.on ?? "you";
+  const waitingFor = detail?.waiting?.for ?? job.time;
 
   switch (job.status) {
     case "queued":
       return `Queued · ${job.time} · starts when a worker is free`;
     case "needs-input":
-      return `Paused at ${unit.toLowerCase()} ${at("paused")} · waiting on ${detail?.waiting?.on ?? "you"} · ${detail?.waiting?.for ?? job.time}`;
+      return `Paused${where("paused")} · waiting on ${waitingOn} · ${waitingFor}`;
     case "failed":
-      return `Failed at ${unit.toLowerCase()} ${at("failed")}${detail?.failedAt ? ` · ${detail.failedAt}` : ""} · ${job.time}`;
+      return `Failed${where("failed")}${detail?.failedAt ? ` · ${detail.failedAt}` : ""} · ${job.time}`;
     case "finished":
       return `${total} of ${total} ${unit.toLowerCase()}s · ${job.time} · Finished`;
     case "canceled":
@@ -58,7 +62,8 @@ export function stripText(job: Job): string {
         const current = detail?.stages.flatMap((s) => s.steps).find((s) => s.state === "running");
         return `Step ${step}${current ? ` · ${current.name}` : ""} · no fixed total: the agent picks each next step`;
       }
-      const index = at("running") || at("pending") || total;
+      const position = (state: JobSegment["state"]) => segments.findIndex((s) => s.state === state) + 1;
+      const index = position("running") || position("pending") || total;
       const segment = segments[index - 1];
       if (job.byStage) {
         const stage = detail?.stages[index - 1];

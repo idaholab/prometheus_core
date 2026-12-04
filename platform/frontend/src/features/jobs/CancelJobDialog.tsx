@@ -33,8 +33,8 @@ export function CancelJobDialog({ open, jobId, title, onKeep, onConfirm }: Cance
   const bodyId = useId();
 
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
+    // The dialog always renders, and React sets a ref before effects run.
+    const dialog = ref.current!;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
