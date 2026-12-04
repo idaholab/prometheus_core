@@ -69,7 +69,6 @@ export function ListCard({
   children,
 }: ListCardProps) {
   const state: ListCardState = selected ? "selected" : tone;
-  const hasTopRow = Boolean(icon || itemId || status);
 
   return (
     <button
@@ -79,21 +78,21 @@ export function ListCard({
       data-state={state}
       className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${STATE_CLASSES[state]}`}
     >
-      {hasTopRow && (
-        <span className="flex min-w-0 items-center gap-2">
-          {icon && (
-            <span aria-hidden="true" className="flex shrink-0 text-base-content/60">
-              {icon}
-            </span>
-          )}
-          {itemId && (
-            <span className="min-w-0 truncate font-mono text-[11px] text-base-content/60">{itemId}</span>
-          )}
-          {status && <StatusPill label={status.label} tone={status.tone} className="ml-auto" />}
+      {/* Figma's top row: icon, then the ID over the title (2px apart), then the
+          status, all aligned to the top. Sizes go on each span: the base layer
+          sets span font-size, so it isn't inherited. */}
+      <span className="flex w-full min-w-0 items-start gap-2.5">
+        {icon && (
+          <span aria-hidden="true" className="flex size-4 shrink-0 text-base-content/70">
+            {icon}
+          </span>
+        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {itemId && <span className="truncate font-mono text-[11px] text-base-content/70">{itemId}</span>}
+          <span className="wrap-break-word text-sm font-semibold text-base-content">{title}</span>
         </span>
-      )}
-      {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
-      <span className="wrap-break-word text-sm font-semibold leading-snug text-base-content">{title}</span>
+        {status && <StatusPill label={status.label} tone={status.tone} />}
+      </span>
       {meta && <span className="min-w-0 text-xs text-base-content/70">{meta}</span>}
       {children}
     </button>

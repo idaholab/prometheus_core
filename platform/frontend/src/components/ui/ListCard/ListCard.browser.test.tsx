@@ -149,3 +149,23 @@ test("long text wraps or truncates inside the card", () => {
   expect(pill.right).toBeLessThanOrEqual(box.right);
   expect(screen.getAllByText(long)[0].getBoundingClientRect().height).toBeLessThan(20);
 });
+
+// Behavior: the ID sits just above the title, the status pill to the right of
+// both with its top level with the ID, as in Figma's top row.
+test("the ID sits over the title, with the status to the right", () => {
+  render(
+    <ListCard
+      title="Thermal solve"
+      itemId="JOB-4029"
+      status={{ label: "Running", tone: "progress" }}
+      onSelect={() => {}}
+    />,
+  );
+  const id = screen.getByText("JOB-4029").getBoundingClientRect();
+  const title = screen.getByText("Thermal solve").getBoundingClientRect();
+  const pill = screen.getByText("Running").getBoundingClientRect();
+
+  expect(title.top - id.bottom).toBeCloseTo(2, 0);
+  expect(pill.left).toBeGreaterThan(title.right);
+  expect(Math.abs(pill.top - id.top)).toBeLessThanOrEqual(1);
+});
