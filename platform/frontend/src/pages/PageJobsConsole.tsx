@@ -10,9 +10,111 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { ComingSoon } from "@/features/shell";
+import { useMemo, useState } from "react";
+import { PATHS } from "@/app/paths";
+import { LayoutJobsConsole, sortJobs, tabCounts, tabOf, type Job, type JobTab } from "@/features/jobs";
+import { usePageHeader } from "@/features/shell";
+import { filterList } from "@/lib/listFilter";
 
-/** Jobs Console page: a placeholder until PPLT-103 builds the screen. */
-export function PageJobsConsole() {
-  return <ComingSoon label="Jobs Console" />;
+// Placeholder jobs from Figma J.1 and J.8. Real jobs come from the Task Graph
+// once the backend serves them across conversations.
+const PLACEHOLDER_JOBS: Job[] = [
+  {
+    id: "JOB-4032",
+    title: "Fuel Assembly Mesh Validation",
+    status: "needs-input",
+    meta: "TH-COUPLED-RC7 · waiting on your approval",
+    segments: [{ state: "done" }, { state: "paused" }, { state: "pending" }],
+    time: "4m",
+  },
+  {
+    id: "JOB-4029",
+    title: "Thermal-Hydraulic Solve [RC-7]",
+    status: "running",
+    meta: "TH-COUPLED-RC7 · Thermal-Hydraulic Modeler v2.4",
+    segments: [{ state: "done" }, { state: "done" }, { state: "running", percent: 68 }, { state: "pending" }],
+    time: "18m 04s",
+  },
+  {
+    id: "JOB-4033",
+    title: "Compare SS316 and Alloy 690 corrosion",
+    status: "running",
+    meta: "Chat turn · “Thermal Analysis RC-7”",
+    stepsSoFar: 3,
+    time: "4m 12s",
+  },
+  {
+    id: "JOB-4031",
+    title: "Comprehensive Material Analysis [SS316]",
+    status: "running",
+    meta: "Workflow comprehensive_material_analysis v1.2.0",
+    byStage: true,
+    segments: [{ state: "done" }, { state: "running", stepsDone: 1, stepsTotal: 3 }, { state: "pending" }],
+    time: "24m 10s",
+  },
+  {
+    id: "JOB-4027",
+    title: "Structural FEA · RPV Nozzle",
+    status: "failed",
+    meta: "STRESS-QUAL-WELD · failed at Load case solve",
+    segments: [{ state: "done" }, { state: "failed" }, { state: "pending" }],
+    time: "2h ago",
+  },
+  {
+    id: "JOB-4030",
+    title: "Coolant Loop CFD Sweep",
+    status: "queued",
+    meta: "COOLANT-CFD-D-T · 1st in queue",
+    segments: [{ state: "pending" }, { state: "pending" }, { state: "pending" }, { state: "pending" }],
+    time: "3m",
+  },
+  {
+    id: "JOB-4028",
+    title: "Mesh Refinement Pipeline",
+    status: "finished",
+    meta: "MESH-REFINE · Mesh Generator v1.8",
+    segments: [{ state: "done" }, { state: "done" }, { state: "done" }, { state: "done" }],
+    time: "32m 10s",
+  },
+];
+
+// The search reads the ID, title and meta line (which holds the workflow, agent or chat).
+const SEARCH = { searchFields: [(j: Job) => j.id, (j: Job) => j.title, (j: Job) => j.meta] } as const;
+
+interface PageJobsConsoleProps {
+  /** For tests; the page shows the placeholder jobs. */
+  jobs?: readonly Job[];
+}
+
+/**
+ * Jobs Console section page: owns the jobs, search, status tab and selection,
+ * and the page header. Layout lives in LayoutJobsConsole.
+ */
+export function PageJobsConsole({ jobs = PLACEHOLDER_JOBS }: PageJobsConsoleProps) {
+  usePageHeader({ title: "Jobs Console" });
+
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<JobTab>("all");
+  const sorted = useMemo(() => sortJobs(jobs), [jobs]);
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => sorted[0]?.id);
+
+  // Counts follow the search, so a tab never promises jobs the list won't show.
+  const searched = useMemo(() => filterList(sorted, SEARCH, { query, facet: "all" }), [sorted, query]);
+  const visible = tab === "all" ? searched : searched.filter((job) => tabOf(job.status) === tab);
+
+  return (
+    <LayoutJobsConsole
+      hasJobs={jobs.length > 0}
+      jobs={visible}
+      counts={tabCounts(searched)}
+      tab={tab}
+      onTabChange={setTab}
+      query={query}
+      onQueryChange={setQuery}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      chatPath={PATHS.home}
+      workflowsPath={PATHS.workflows}
+    />
+  );
 }
