@@ -13,7 +13,8 @@ pauses `_execute(...)` in place and asks the user to Accept or Decline. It retur
 keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
 run and resumes it on the next request. The request is created through the backend's
 `/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
-default at 1 h. See spec 009 (REQ-009-35..38).
+default at 1 h. See "Asking the user to approve a step mid-run" in the
+[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-35..38).
 
 Agents that don't call it are unchanged. To adopt it:
 

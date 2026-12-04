@@ -574,6 +574,89 @@ Configuration:
 
 ---
 
+## Asking the user to approve a step mid-run
+
+`request_user_approval` stops `_execute` where it is, asks the user a yes/no
+question, and returns the answer to the same coroutine. Everything the skill holds
+in memory survives the wait: open sessions, file handles, partial results, its
+place in a loop.
+
+```python
+async def _execute(self, params, context, event_queue):
+    volumes = await self.list_volumes(params["cluster"])      # still here after the wait
+
+    if not await self.request_user_approval(
+        context,
+        event_queue,
+        message=f"Delete **{len(volumes)} volumes** from `{params['cluster']}`?",
+    ):
+        return {"status": "skipped", "reason": "declined by user"}
+
+    await self.delete_volumes(volumes)
+    return {"status": "deleted", "count": len(volumes)}
+```
+
+The user sees `message` (markdown) in a card with **Accept** and **Decline**. The card
+appears inline in the conversation, or as a popup and browser notification if the
+conversation isn't on screen.
+
+| Outcome | Returns |
+| --- | --- |
+| The user clicks Accept | `True` |
+| The user clicks Decline | `False` |
+| Nobody answers within `timeout_seconds` (default 900; the backend caps it, by default at 3600) | `False`, unless an Accept reached the backend just before the timeout, which still returns `True` |
+| The request is cancelled (the A2A task was cancelled, or the agent's stream ended) | `False`; a cancelled coroutine raises `CancelledError` as usual |
+
+Expiry always means Decline. If your skill needs a different fallback, handle the
+`False` yourself.
+
+### When to use it, and when not
+
+- Use it for a decision you only learn about at run time: a destructive step, a cost
+  you just computed, an ambiguous match the user should pick.
+- Use `send_input_required` / `MissingInput` instead for free-form input. That ends
+  the task, and the answer starts a new `_execute` call.
+- If the decision is known before the skill starts, set `requires_approval` on the
+  skill in `agent_card.json`. The client-agent asks before calling you.
+
+### Rules
+
+- **One request at a time per task.** A second call while one is pending raises
+  `RuntimeError`.
+- **A failure to ask raises `ApprovalUnavailable`.** This happens when the backend
+  can't create the request: no verified user identity for the turn, the backend at
+  `REGISTRY_URL` is unreachable or refused the call, or it sent a malformed
+  response. The error makes the failure visible, so the gated step is never
+  skipped silently. Let it propagate unless you have a real alternative.
+- **Nothing is left waiting.** If anything fails once the request exists (the task
+  is cancelled, the pause event or a poll raises), the SDK withdraws the request
+  before the error propagates, and the card shows it was cancelled.
+- **Write the message for the person approving.** Say what will happen and to what,
+  with the numbers. Don't paste raw HTML: the card shows no HTML or remote images,
+  and it prints every link's target next to its text.
+- **The wait doesn't survive an agent restart.** If the agent process restarts, the
+  run fails and the card shows the request was cancelled. Nothing is ever approved
+  by default.
+- **Streaming only.** The card is announced on the task's stream, so your agent card
+  needs `"capabilities": {"streaming": true}`.
+
+### How it works
+
+1. The SDK creates the request in the backend (`POST /v1/interactions`). It sends
+   `AGENT_SECRET`, the agent's registry name, and the turn's user identity token.
+   The backend checks that the user owns the conversation.
+2. It emits a non-final `working` status, "Waiting for your approval", tagged
+   `metadata.interaction`. The client-agent relays it upstream, so the card lands in
+   the turn.
+3. It long-polls the backend for the answer (`GET /v1/interactions/{id}/answer`),
+   retrying through backend restarts. Heartbeats keep every stream open meanwhile.
+
+The agent never touches Valkey, and the answer never travels over A2A. Design:
+`platform/docs/design/user-approval.md`. The
+artifact-debug-agent's `request_approval_demo` skill is a working example.
+
+---
+
 ## `INPUT_REQUIRED` — Requesting User Input
 
 ### Basic pattern
