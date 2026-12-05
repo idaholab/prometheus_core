@@ -37,6 +37,7 @@ from app.routers import (
     health,
     interactions,
     jwks,
+    organizations,
     sessions,
     setup,
     uploads,
@@ -45,6 +46,7 @@ from app.routers import (
 from app import redis_client, security
 from app.services.events import EventBus
 from app.services.mesh.service import shutdown_mesh_executor
+from app.services.rbac import RbacError
 from app.sessions import SessionStore
 from app.signing_keys import ensure_active_signing_key
 
@@ -137,6 +139,18 @@ async def _encryption_error_handler(request: Request, exc: EncryptionError) -> J
     return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
+@app.exception_handler(RbacError)
+async def _rbac_error_handler(request: Request, exc: RbacError) -> JSONResponse:
+    """The domain errors of app/services/rbac.py (not found, conflict, invalid).
+
+    Each carries its own HTTP status, so the organization, project, role and grant
+    routers call the service and let these propagate, instead of each route catching
+    and converting them. The body is the same ``{"detail": ...}`` shape as
+    ``HTTPException``, so clients see no difference.
+    """
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
 app.include_router(health.router)
 app.include_router(jwks.router)
 app.include_router(setup.router)
@@ -154,6 +168,7 @@ app.include_router(interactions.browser_router)
 app.include_router(admin_users.router)
 app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)
+app.include_router(organizations.router)
 app.include_router(agent_registry.router)
 app.include_router(workflows.router)
 app.include_router(interactions.agent_router)
