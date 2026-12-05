@@ -38,6 +38,13 @@ export const placeholderJobs = (now: number): Job[] => [
       startedBy: VANCE,
       started: "Today 11:02",
       waiting: { on: "a review", for: "4m" },
+      // Figma J.6
+      pause: {
+        reason:
+          "Mesh Quality Checker v0.6 raised checkpoint CKP-8841 because aspect ratio (3.2) is above the 3.0 threshold. The job picks up where it left off once someone approves it.",
+        checkpoint: "CKP-8841",
+        assignedTo: "Reviewers · MARVEL",
+      },
       stages: [
         {
           steps: [
@@ -240,6 +247,7 @@ export const placeholderJobs = (now: number): Job[] => [
       source: { kind: "workflow", name: "STRESS-QUAL-WELD v2.0.3" },
       startedBy: "M. Ortiz",
       started: "Today 09:14",
+      duration: "14m 51s",
       failedAt: "Load case solve",
       stages: [
         {
@@ -255,7 +263,7 @@ export const placeholderJobs = (now: number): Job[] => [
               name: "Load case solve",
               state: "failed",
               agent: "FEA Analyst v2.4 · solve_load_case",
-              status: "Solver diverged at load step 7 of 12",
+              status: "Solver diverged at load step 14 of 20",
               elapsed: "14m 33s",
             },
             {
@@ -267,7 +275,69 @@ export const placeholderJobs = (now: number): Job[] => [
           ],
         },
       ],
-      artifacts: [{ name: "nozzle_geom.step", type: "STEP", step: 1 }],
+      // Figma J.7
+      error: {
+        reportedBy: "FEA Solver v2.2",
+        message:
+          "Solver diverged at load step 14/20: element 88,412 inverted (Jacobian < 0). Check mesh quality near the weld toe.",
+      },
+      // Figma J.3
+      artifacts: [
+        {
+          name: "nozzle_geometry_check.json",
+          type: "JSON",
+          step: 1,
+          outcome: { label: "complete" },
+          madeFrom: [
+            { kind: "step", label: "Step 1 · Geometry Validator v1.1" },
+            { kind: "file", name: "RPV_nozzle.step" },
+            { kind: "hash", value: "9b2e…7d40" },
+            { kind: "upload", by: "M. Ortiz" },
+          ],
+        },
+        {
+          name: "load_case_partial.log",
+          type: "LOG",
+          step: 2,
+          outcome: { label: "partial (failed)", failed: true },
+          madeFrom: [
+            { kind: "step", label: "Step 2 · FEA Solver v2.2", failed: true },
+            { kind: "file", name: "nozzle_geometry_check.json" },
+            { kind: "file", name: "weld_mesh.vtk", fromJob: "JOB-4019" },
+          ],
+        },
+      ],
+      record: {
+        inputs: [
+          { name: "geometry", value: "RPV_nozzle.step", file: { hash: "9b2e…7d40" } },
+          { name: "weld_mesh", value: "weld_mesh.vtk", file: { hash: "c4a1…0e93", fromJob: "JOB-4019" } },
+          { name: "load_cases", value: "20" },
+          { name: "material", value: "SA-508 Gr.3" },
+        ],
+        versions: [
+          { label: "step 1", value: "Geometry Validator v1.1", image: "a91c…04e2" },
+          { label: "step 2", value: "FEA Solver v2.2", image: "3be0…77a5" },
+          { label: "step 3", value: "Synthesis Agent v1.4", image: "e4b8…11c7" },
+        ],
+        events: [
+          {
+            time: "09:02:11",
+            actor: { kind: "person", name: "M. Ortiz" },
+            action: "started the job from workflow STRESS-QUAL-WELD",
+          },
+          {
+            time: "09:04:21",
+            actor: { kind: "agent", name: "Geometry Validator v1.1" },
+            action: "produced nozzle_geometry_check.json",
+          },
+          {
+            time: "09:16:53",
+            actor: { kind: "agent", name: "FEA Solver v2.2" },
+            action: "failed at load step 14 of 20 · job failed",
+          },
+        ],
+        usedBy: [],
+      },
     },
   },
   {
@@ -362,10 +432,85 @@ export const placeholderJobs = (now: number): Job[] => [
         },
       ],
       artifacts: [
-        { name: "geometry_report.json", type: "JSON", step: 1 },
-        { name: "mesh_rc7_assembly.vtk", type: "VTK", step: 2 },
-        { name: "mesh_quality_report.pdf", type: "PDF", step: 4 },
+        {
+          name: "geometry_report.json",
+          type: "JSON",
+          step: 1,
+          outcome: { label: "complete" },
+          madeFrom: [
+            { kind: "step", label: "Step 1 · Geometry Validator v1.1" },
+            { kind: "file", name: "RC-7_assembly.step", fromJob: "JOB-3874" },
+          ],
+        },
+        {
+          name: "mesh_rc7_assembly.vtk",
+          type: "VTK",
+          step: 2,
+          outcome: { label: "complete" },
+          madeFrom: [
+            { kind: "step", label: "Step 2 · Mesh Generator v1.8" },
+            { kind: "file", name: "geometry_report.json" },
+          ],
+        },
+        {
+          name: "mesh_quality_report.pdf",
+          type: "PDF",
+          step: 4,
+          outcome: { label: "complete" },
+          madeFrom: [
+            { kind: "step", label: "Step 4 · Report Writer v0.9" },
+            { kind: "file", name: "mesh_rc7_assembly.vtk" },
+          ],
+        },
       ],
+      // Figma J.2
+      record: {
+        inputs: [
+          { name: "target_y_plus", value: "1.0" },
+          { name: "max_cells", value: "50,000" },
+          { name: "boundary_layers", value: "5" },
+          { name: "geometry", value: "RC-7_assembly.step", file: { hash: "3f9a…c21e", fromJob: "JOB-3874" } },
+        ],
+        versions: [
+          { label: "step 1", value: "Geometry Validator v1.1", image: "a91c…04e2" },
+          { label: "step 2", value: "Mesh Generator v1.8", image: "7d30…b19f" },
+          { label: "step 3", value: "Mesh Quality Checker v0.6", image: "52ee…9a01" },
+          { label: "step 4", value: "Report Writer v0.9", image: "e4b8…11c7" },
+        ],
+        events: [
+          {
+            time: "10:42:05",
+            actor: { kind: "person", name: VANCE },
+            action: "started the job from chat “Thermal Analysis RC-7”",
+          },
+          {
+            time: "10:43:17",
+            actor: { kind: "agent", name: "Geometry Validator v1.1" },
+            action: "produced geometry_report.json",
+          },
+          {
+            time: "10:50:02",
+            actor: { kind: "agent", name: "Mesh Generator v1.8" },
+            action: "produced mesh_rc7_assembly.vtk",
+          },
+          {
+            time: "10:51:40",
+            actor: { kind: "agent", name: "Mesh Quality Checker v0.6" },
+            action: "raised checkpoint CKP-8841 for review",
+          },
+          {
+            time: "11:09:47",
+            actor: { kind: "person", name: "M. Ortiz" },
+            action: "approved CKP-8841 · “Aspect ratio OK for this case”",
+          },
+          {
+            time: "11:14:15",
+            actor: { kind: "agent", name: "Report Writer v0.9" },
+            action: "produced mesh_quality_report.pdf · job finished",
+          },
+        ],
+        usedBy: ["JOB-4029"],
+      },
     },
   },
   {
@@ -411,6 +556,35 @@ export const placeholderJobs = (now: number): Job[] => [
         { name: "baseline_flow.vtk", type: "VTK", step: 2 },
         { name: "baseline_report.pdf", type: "PDF", step: 3 },
       ],
+      record: {
+        inputs: [
+          { name: "inlet_velocity", value: "5.2 m/s" },
+          { name: "turbulence_model", value: "k-ω SST" },
+        ],
+        versions: [
+          { label: "step 1", value: "CFD Solver v4.0", image: "0d7c…5b12" },
+          { label: "step 2", value: "CFD Solver v4.0", image: "0d7c…5b12" },
+          { label: "step 3", value: "Synthesis Agent v1.3", image: "8f21…c009" },
+        ],
+        events: [
+          {
+            time: "14:05:00",
+            actor: { kind: "person", name: VANCE },
+            action: "started the job from workflow COOLANT-CFD-D-T",
+          },
+          {
+            time: "14:42:01",
+            actor: { kind: "agent", name: "CFD Solver v4.0" },
+            action: "produced baseline_flow.vtk",
+          },
+          {
+            time: "14:46:05",
+            actor: { kind: "agent", name: "Synthesis Agent v1.3" },
+            action: "produced baseline_report.pdf · job finished",
+          },
+        ],
+        usedBy: ["JOB-4030"],
+      },
     },
   },
   {
@@ -449,6 +623,31 @@ export const placeholderJobs = (now: number): Job[] => [
         { name: "assembly_mesh.vtk", type: "VTK", step: 1 },
         { name: "assembly_qa.pdf", type: "PDF", step: 2 },
       ],
+      record: {
+        inputs: [{ name: "geometry", value: "RC-7_assembly.step", file: { hash: "3f9a…c21e" } }],
+        versions: [
+          { label: "step 1", value: "Mesh Generator v1.6", image: "11aa…4c3e" },
+          { label: "step 2", value: "Report Writer v0.7", image: "9e0d…2f88" },
+        ],
+        events: [
+          {
+            time: "08:30:12",
+            actor: { kind: "person", name: "M. Ortiz" },
+            action: "started the job from workflow MESH-REFINE",
+          },
+          {
+            time: "09:22:23",
+            actor: { kind: "agent", name: "Mesh Generator v1.6" },
+            action: "produced assembly_mesh.vtk",
+          },
+          {
+            time: "09:35:12",
+            actor: { kind: "agent", name: "Report Writer v0.7" },
+            action: "produced assembly_qa.pdf · job finished",
+          },
+        ],
+        usedBy: ["JOB-4028"],
+      },
     },
   },
 ];

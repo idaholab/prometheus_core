@@ -14,6 +14,8 @@ import { useMemo, useState } from "react";
 import { PATHS } from "@/app/paths";
 import {
   cancelJob,
+  nextJobId,
+  rerunJob,
   inDateRange,
   LayoutJobsConsole,
   sortJobs,
@@ -23,6 +25,7 @@ import {
   type Job,
   type JobTab,
 } from "@/features/jobs";
+import { useCurrentUser } from "@/features/auth";
 import { usePageHeader } from "@/features/shell";
 import { filterList } from "@/lib/listFilter";
 import { placeholderJobs } from "./jobsConsolePlaceholders";
@@ -44,6 +47,7 @@ interface PageJobsConsoleProps {
  */
 export function PageJobsConsole({ jobs: given, now: givenNow }: PageJobsConsoleProps) {
   usePageHeader({ title: "Jobs Console" });
+  const user = useCurrentUser();
 
   // Fixed for the page's life, so the list doesn't shift while it's open.
   const [now] = useState(() => givenNow ?? Date.now());
@@ -76,6 +80,23 @@ export function PageJobsConsole({ jobs: given, now: givenNow }: PageJobsConsoleP
       selectedId={selectedId}
       onSelect={setSelectedId}
       onCancel={(id) => setJobs((all) => all.map((job) => (job.id === id ? cancelJob(job) : job)))}
+      onRerun={(id) => {
+        const source = jobs.find((job) => job.id === id)!;
+        const rerun = rerunJob(source, nextJobId(jobs), Date.now(), user?.identifier ?? "You");
+        setJobs((all) => [rerun, ...all]);
+        // Show it: only ended jobs re-run, so this is from All, Finished or
+        // Failed, and the queued run is on All.
+        setTab("all");
+        setSelectedId(rerun.id);
+      }}
+      onOpenJob={(id) => {
+        // Clear what could hide the job, so the link always lands on it.
+        setQuery("");
+        setTab("all");
+        setRange("all");
+        setSelectedId(id);
+      }}
+      knownJobs={new Set(jobs.map((job) => job.id))}
       paths={{ conversation: PATHS.home, workflows: PATHS.workflows, approvalQueue: PATHS.approvalQueue }}
     />
   );

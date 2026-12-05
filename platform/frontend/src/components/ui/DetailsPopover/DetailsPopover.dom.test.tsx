@@ -30,7 +30,7 @@ const INFO: DetailsPopoverContent = {
 const ERROR: DetailsPopoverContent = {
   kind: "error",
   title: "Failed at step 2 of 3 · Load case solve",
-  source: "Error · reported by FEA Solver v2.2",
+  source: "ERROR · reported by FEA Solver v2.2",
   message: "Solver diverged at load step 14/20.",
   hint: "The full log is in the Live log tab.",
 };
@@ -106,7 +106,7 @@ test("each kind shows its own parts", async () => {
   const { rerender } = render(<DetailsPopover label="View error" content={ERROR} />);
 
   await user.click(link("View error"));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Error · reported by FEA Solver v2.2");
+  expect(screen.getByRole("dialog")).toHaveTextContent("ERROR · reported by FEA Solver v2.2");
   expect(screen.getByText("Solver diverged at load step 14/20.").tagName).toBe("PRE");
   expect(screen.getByText("The full log is in the Live log tab.")).toBeInTheDocument();
 
