@@ -429,3 +429,53 @@ async def test_deactivated_member_loses_access_before_the_session_expires(monkey
     assert client.get("/api/organizations").json() == {"organizations": []}
     assert client.get(f"/api/organizations/{org.id}").status_code == 404
     assert client.get(f"/api/organizations/{org.id}/members").status_code == 404
+
+
+async def test_only_the_expected_constraint_is_reported_as_the_conflict(monkeypatch, wire_db_session):
+    """A different integrity error isn't mislabeled as the DeepLynx conflict (BE-3)."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services import rbac
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    await make_org(db, provider, name="A", deeplynx_organization_id=7)
+
+    async def _not_taken(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(rbac, "_deeplynx_org_taken", _not_taken)
+
+    # The expected unique violation still becomes the 409 with its message
+    with pytest.raises(rbac.Conflict) as exc:
+        await rbac.create_organization(db, name="B", oidc_provider_id=provider.id, deeplynx_organization_id=7)
+    assert exc.value.detail == rbac.DEEPLYNX_ORG_TAKEN
+
+    # Any other integrity error propagates, rather than reading as a DeepLynx conflict
+    async def _no_check(*args, **kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(rbac, "_check_provider", _no_check)
+    with pytest.raises(IntegrityError):
+        await rbac.create_organization(db, name="C", oidc_provider_id=None)  # NOT NULL violation
+
+
+def test_violates_matches_by_constraint_name_or_sqlite_columns():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.rbac import _violates
+
+    class _Pg(Exception):
+        constraint_name = "uq_organizations_deeplynx_organization_id"
+
+    name, columns = "uq_organizations_deeplynx_organization_id", "organizations.deeplynx_organization_id"
+    # Postgres via asyncpg: SQLAlchemy's error is raised from the asyncpg one
+    wrapped = Exception("translated")
+    wrapped.__cause__ = _Pg()
+    assert _violates(IntegrityError("stmt", {}, wrapped), name, columns)
+    assert not _violates(IntegrityError("stmt", {}, wrapped), "some_other_constraint", columns)
+    # SQLite names only the columns
+    sqlite = Exception("UNIQUE constraint failed: organizations.deeplynx_organization_id")
+    assert _violates(IntegrityError("stmt", {}, sqlite), name, columns)
+    assert not _violates(IntegrityError("stmt", {}, Exception("NOT NULL constraint failed: x")), name, columns)

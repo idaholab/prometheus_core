@@ -91,6 +91,12 @@ DEEPLYNX_ORG_TAKEN = "Another organization already uses this DeepLynx organizati
 UNKNOWN_PROVIDER = "oidc_provider_id does not name an OIDC provider"
 MEMBER_IN_USE = "Remove the member's group memberships and organization roles first"
 
+# The unique constraints a write can race on: (name on Postgres, columns as SQLite reports
+# them). The membership primary key is unnamed in the model, so it has Postgres's default
+# name for a table's primary key, "<table>_pkey".
+_DEEPLYNX_ORG_UNIQUE = ("uq_organizations_deeplynx_organization_id", "organizations.deeplynx_organization_id")
+_MEMBERSHIP_PK = ("organization_users_pkey", "organization_users.user_id, organization_users.organization_id")
+
 
 # --------------------------------------------------------------------------- #
 # Users
@@ -175,12 +181,32 @@ async def _check_provider(db: AsyncSession, provider_id: uuid.UUID) -> None:
         raise Invalid(UNKNOWN_PROVIDER)
 
 
-async def _write_or_conflict(db: AsyncSession, detail: str, new: Optional[Base] = None) -> None:
-    """Add *new* (if given) and flush, inside a SAVEPOINT; a unique-constraint
-    violation becomes :class:`Conflict`.
+def _violates(exc: IntegrityError, constraint: str, columns: str) -> bool:
+    """Whether *exc* is a violation of *constraint*.
+
+    On Postgres, asyncpg names the constraint; SQLAlchemy raises its own error from the
+    asyncpg one, so the name is on ``exc.orig`` or its ``__cause__``. SQLite names only
+    the columns ("UNIQUE constraint failed: organizations.deeplynx_organization_id"),
+    so the tests' engine is matched on *columns* instead.
+    """
+    orig = exc.orig
+    for err in (orig, getattr(orig, "__cause__", None)):
+        name = getattr(err, "constraint_name", None)
+        if name:
+            return bool(name == constraint)
+    return columns in str(orig)
+
+
+async def _write_or_conflict(
+    db: AsyncSession, detail: str, constraint: tuple[str, str], new: Optional[Base] = None
+) -> None:
+    """Add *new* (if given) and flush, inside a SAVEPOINT; a violation of *constraint*
+    (its name and, for SQLite, its columns) becomes :class:`Conflict`.
 
     The pre-checks in the callers give the clear message in the common case. This
     catches the race where two requests both pass a pre-check before either commits.
+    Any other integrity error, such as a foreign key to a row deleted meanwhile, is not
+    the caller's conflict, so it propagates as a 500 rather than a wrong message.
 
     The SAVEPOINT has to open *before* the row is added: rolling it back then discards
     the failed row as well, so earlier writes in the same request survive and the
@@ -192,8 +218,10 @@ async def _write_or_conflict(db: AsyncSession, detail: str, new: Optional[Base] 
             if new is not None:
                 db.add(new)
             await db.flush()
-    except IntegrityError:
-        raise Conflict(detail) from None
+    except IntegrityError as exc:
+        if _violates(exc, *constraint):
+            raise Conflict(detail) from None
+        raise
 
 
 async def _deeplynx_org_taken(db: AsyncSession, deeplynx_id: int, *, exclude: Optional[uuid.UUID] = None) -> bool:
@@ -222,7 +250,7 @@ async def create_organization(
         metadata_=metadata,
         deeplynx_organization_id=deeplynx_organization_id,
     )
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, org)
+    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, org)
     await db.refresh(org)
     return org
 
@@ -241,7 +269,7 @@ async def update_organization(db: AsyncSession, org_id: uuid.UUID, changes: dict
         raise Conflict(DEEPLYNX_ORG_TAKEN)
     for field, value in changes.items():
         setattr(org, "metadata_" if field == "metadata" else field, value)
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN)
+    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE)
     await db.refresh(org)
     return org
 
@@ -271,7 +299,7 @@ async def add_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) ->
     if await is_member(db, org_id, user_id):
         raise Conflict(ALREADY_MEMBER)
     membership = OrganizationUser(user_id=user_id, organization_id=org_id)
-    await _write_or_conflict(db, ALREADY_MEMBER, membership)
+    await _write_or_conflict(db, ALREADY_MEMBER, _MEMBERSHIP_PK, membership)
     await db.refresh(membership)
     return membership, user
 
