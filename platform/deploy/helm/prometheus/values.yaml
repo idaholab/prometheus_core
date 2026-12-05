@@ -25,15 +25,41 @@ global:
     fsGroup: 10001
     readOnlyRootFilesystem: true
 
-# Secret and ConfigMap shared by every platform workload (see templates added by
-# the secrets/config task). A workload reads them through `envFrom`.
+# Secret and ConfigMap shared by every platform workload. A workload reads them
+# through `env`/`envFrom` (see the commonEnv and commonEnvFrom helpers).
 secrets:
-  # true: the chart creates the Secret, generating any value left empty.
-  # false: use `existingSecret`.
+  # true: the chart creates the Secret (name: "prometheus"), generating every
+  # required value you leave empty. Generated values are kept on upgrade, and the
+  # Secret survives `helm uninstall` (helm.sh/resource-policy: keep). To start
+  # over, delete the Secret yourself, together with the admin-db volume: the
+  # database keeps the password it was first created with.
+  # false: nothing is created; set `existingSecret`.
   create: true
   # Name of a Secret you manage yourself (External Secrets, sealed-secrets, ...).
-  # Used instead of the generated one whenever it is set.
+  # Used instead of the generated one whenever it is set. It must hold:
+  #   required:  AGENT_SECRET, REDIS_PASSWORD, ADMIN_DB_PASSWORD,
+  #              BACKEND_JWT_SECRET, ADMIN_DB_ENCRYPTION_KEY (a Fernet key:
+  #              urlsafe base64 of 32 bytes)
+  #   optional:  DEEPLYNX_KEY, DEEPLYNX_SECRET, DEEPLYNX_JWT_TOKEN,
+  #              USER_IDENTITY_PUBLIC_KEY, USER_IDENTITY_PRIVATE_KEY,
+  #              LLM_API_KEY, EMBEDDING_API_KEY
   existingSecret: ""
+  # Values you supply instead of letting the chart generate or leave them empty.
+  # Pass them with `--set` or a values file kept out of git; never commit a real
+  # value. Ignored when `existingSecret` is set.
+  values:
+    agentSecret: ""
+    redisPassword: ""
+    adminDbPassword: ""
+    backendJwtSecret: ""
+    adminDbEncryptionKey: ""
+    deeplynxKey: ""
+    deeplynxSecret: ""
+    deeplynxJwtToken: ""
+    userIdentityPublicKey: ""
+    userIdentityPrivateKey: ""
+    llmApiKey: ""
+    embeddingApiKey: ""
 
 # Settings shared by every workload through the common ConfigMap.
 config:
@@ -50,6 +76,13 @@ config:
     required: true
   credentialBroker: env
   artifactRegistryTtlSeconds: 0
+  # Model provider for the agents that call an LLM. `profile` is required by
+  # those agents (one of the profiles in sdk/prometheus_api/llm_configs).
+  # `configFile` overrides it with a YAML file that must exist in every agent
+  # image. The API key goes in secrets.values.llmApiKey.
+  llm:
+    profile: ""
+    configFile: ""
 
 # Admin plane database (local users, OIDC config, signing keys). Service name:
 # admin-db. Set enabled: false and fill externalDatabase to use your own.

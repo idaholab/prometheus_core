@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "prometheus.configMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "prometheus.labels" (dict "ctx" . "component" "config") | nindent 4 }}
+data:
+  AGENT_SECRET_REQUIRED: {{ .Values.config.agentSecretRequired | quote }}
+  DEEPLYNX_BASE_URL: {{ .Values.config.deeplynx.baseUrl | quote }}
+  DEEPLYNX_ORG_ID: {{ .Values.config.deeplynx.orgId | quote }}
+  DEEPLYNX_PROJECT_ID: {{ .Values.config.deeplynx.projectId | quote }}
+  DEEPLYNX_DATA_SOURCE_ID: {{ .Values.config.deeplynx.dataSourceId | quote }}
+  PROMETHEUS_MAX_UPLOAD_BYTES: {{ .Values.config.maxUploadBytes | int64 | quote }}
+  USER_IDENTITY_ISS: {{ .Values.config.userIdentity.iss | quote }}
+  USER_IDENTITY_AUD: {{ .Values.config.userIdentity.aud | quote }}
+  USER_IDENTITY_REQUIRED: {{ .Values.config.userIdentity.required | quote }}
+  CREDENTIAL_BROKER: {{ .Values.config.credentialBroker | quote }}
+  ARTIFACT_REGISTRY_TTL_SECONDS: {{ .Values.config.artifactRegistryTtlSeconds | int64 | quote }}
+  {{- with .Values.config.llm.profile }}
+  LLM_CONFIG_PROFILE: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.llm.configFile }}
+  LLM_CONFIG_FILE: {{ . | quote }}
+  {{- end }}

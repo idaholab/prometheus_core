@@ -52,10 +52,14 @@ Usage: {{ include "prometheus.image" (dict "ctx" . "image" .Values.backend.image
 {{- end -}}
 
 {{/*
-Names of the Secret and ConfigMap every platform workload reads. The secrets task
-creates them; the Secret name is overridden by secrets.existingSecret.
+Names of the Secret and ConfigMap every platform workload reads (created by
+secret.yaml and configmap-common.yaml). secrets.existingSecret replaces the
+Secret's name.
 */}}
 {{- define "prometheus.secretName" -}}
+{{- if and (not .Values.secrets.create) (not .Values.secrets.existingSecret) -}}
+{{- fail "secrets.create is false, so set secrets.existingSecret to the name of your Secret" -}}
+{{- end -}}
 {{- .Values.secrets.existingSecret | default "prometheus" -}}
 {{- end -}}
 
@@ -195,4 +199,14 @@ readinessProbe:
     path: {{ .readyPath | default .path }}
     port: {{ .port }}
   {{- toYaml $readiness | nindent 2 }}
+{{- end -}}
+
+{{/*
+Pod annotation that restarts a workload when the common ConfigMap changes.
+Secrets are not part of it: generated values never change after the first
+install, and a Secret you manage yourself is rolled by whatever manages it.
+Usage: checksum/config: {{ include "prometheus.configChecksum" . }}
+*/}}
+{{- define "prometheus.configChecksum" -}}
+{{- include (print $.Template.BasePath "/configmap-common.yaml") . | sha256sum -}}
 {{- end -}}
