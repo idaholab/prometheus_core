@@ -100,7 +100,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
             </>
           ) : (
             <>
-              <p className="m-0 font-mono text-[11px] uppercase text-base-content/70">{content.source}</p>
+              <p className="m-0 font-mono text-[11px] text-base-content/70">{content.source}</p>
               <pre className="m-0 rounded-md border border-base-content/10 bg-base-300 px-3 py-2.5 font-mono text-xs whitespace-pre-wrap text-base-content">
                 {content.message}
               </pre>

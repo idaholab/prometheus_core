@@ -46,6 +46,12 @@ interface LayoutJobsConsoleProps {
   onSelect: (id: string) => void;
   /** Cancels a job, after the user confirms. */
   onCancel: (id: string) => void;
+  /** Runs a job again with the same inputs. */
+  onRerun: (id: string) => void;
+  /** Opens a job a record links to, clearing filters that would hide it. */
+  onOpenJob: (id: string) => void;
+  /** IDs of every job on the page, before filters, which a record's links can open. */
+  knownJobs: ReadonlySet<string>;
   /** Where the empty page's and the detail's buttons go. */
   paths: JobDetailPaths;
 }
@@ -68,6 +74,9 @@ export function LayoutJobsConsole({
   selectedId,
   onSelect,
   onCancel,
+  onRerun,
+  onOpenJob,
+  knownJobs,
   paths,
 }: LayoutJobsConsoleProps) {
   const list = useRef<HTMLDivElement>(null);
@@ -182,6 +191,9 @@ export function LayoutJobsConsole({
               canceling.current = true;
               onCancel(id);
             }}
+            onRerun={onRerun}
+            onOpenJob={onOpenJob}
+            knownJobs={knownJobs}
           />
         )
       }

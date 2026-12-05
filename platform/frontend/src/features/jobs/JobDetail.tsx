@@ -16,20 +16,35 @@ import {
   CircleCheck,
   CircleStop,
   CircleX,
+  Download,
   LoaderCircle,
   MessageSquare,
+  RotateCcw,
   ShieldAlert,
   SquareArrowOutUpRight,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/Button";
+import { DetailsPopover } from "@/components/ui/DetailsPopover";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { StatusStrip, type StatusStripTone } from "@/components/ui/StatusStrip";
+import { Tabs } from "@/components/ui/Tabs";
 import { ArtifactsSoFar } from "./ArtifactsSoFar";
+import { ArtifactsTab } from "./ArtifactsTab";
 import { CancelJobDialog } from "./CancelJobDialog";
 import { canCancel, stripText, stripTone, timeLabel } from "./jobStatus";
 import { pillFor } from "./jobProgress";
+import {
+  defaultTab,
+  detailTabs,
+  downloadFile,
+  exportRecord,
+  hasEnded,
+  popoverFor,
+  type DetailTab,
+} from "./jobRecord";
+import { ProvenanceTab } from "./ProvenanceTab";
 import { StepBar } from "./StepBar";
 import { StepsTab } from "./StepsTab";
 import type { Job } from "./types";
@@ -72,14 +87,22 @@ interface JobDetailProps {
   job: Job;
   paths: JobDetailPaths;
   onCancel: (id: string) => void;
+  /** Runs the job again with the same inputs. */
+  onRerun: (id: string) => void;
+  /** Opens another job, e.g. one a record links to. */
+  onOpenJob: (id: string) => void;
+  /** IDs of the jobs on the page, which a record's links can open. */
+  knownJobs: ReadonlySet<string>;
 }
 
 /**
- * The selected job (Figma J.1, J.4, J.8): its header and actions, the status
- * strip, and the Steps tab with the artifacts made so far.
+ * The selected job (Figma J.1 to J.8): its header and actions, the status
+ * strip and its details popover, and the Steps, Artifacts and Provenance tabs.
+ * The panel is keyed by job, so switching jobs opens each on its own default tab.
  */
-export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
+export function JobDetail({ job, paths, onCancel, onRerun, onOpenJob, knownJobs }: JobDetailProps) {
   const [confirming, setConfirming] = useState(false);
+  const [tab, setTab] = useState<DetailTab>(() => defaultTab(job));
   const heading = useRef<HTMLHeadingElement>(null);
   // Set when the user confirms a cancel. The Cancel job button that opened the
   // dialog is gone once the job is canceled, so focus goes to the job's heading
@@ -93,6 +116,8 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
     }
   }, [job.status]);
   const detail = job.detail;
+  const tabs = detailTabs(job);
+  const popover = popoverFor(job);
   const tone = stripTone(job.status);
   const canceled = job.status === "canceled";
 
@@ -131,7 +156,10 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
             )}
             <Meta label="Started by">{detail.startedBy}</Meta>
             <Meta label="Started">{detail.started}</Meta>
-            <Meta label={timeLabel(job.status)}>{job.time}</Meta>
+            {/* An ended job's own run time when it has one; else the card's time, labeled by status. */}
+            <Meta label={detail.duration ? "Duration" : timeLabel(job.status)}>
+              {detail.duration ?? job.time}
+            </Meta>
           </dl>
         )}
         <div className="flex flex-wrap items-center gap-2">
@@ -162,6 +190,24 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
               className="ml-auto"
             />
           )}
+          {hasEnded(job.status) && (
+            <span className="ml-auto flex gap-2">
+              <Button
+                label="Export record"
+                size="sm"
+                outline
+                icon={<Download size={14} />}
+                onClick={() => downloadFile(`${job.id}.json`, exportRecord(job))}
+              />
+              <Button
+                label="Re-run"
+                size="sm"
+                variant="primary"
+                icon={<RotateCcw size={14} />}
+                onClick={() => onRerun(job.id)}
+              />
+            </span>
+          )}
         </div>
       </header>
 
@@ -170,11 +216,14 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
         text={stripText(job)}
         icon={canceled ? <Ban size={16} className="text-base-content/70" /> : STRIP_ICON[tone]}
         trailing={
-          job.status === "running" && job.segments ? (
-            <span className="w-24">
-              <StepBar segments={job.segments} />
-            </span>
-          ) : undefined
+          <>
+            {(job.status === "running" || job.status === "failed") && job.segments && (
+              <span className="w-24">
+                <StepBar segments={job.segments} />
+              </span>
+            )}
+            {popover && <DetailsPopover label={popover.label} content={popover.content} />}
+          </>
         }
         action={
           job.status === "needs-input" ? (
@@ -191,17 +240,40 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
 
       {detail && (
         <>
-          {/* The Steps tab, drawn as Figma's selected tab over the row's rule. It
-              becomes a real Tabs row when PPLT-554 adds Artifacts and Provenance;
-              one tab on its own would be a control that does nothing. */}
-          <div className="border-b border-base-content/10">
-            <h3 className="m-0 inline-block border-b-2 border-primary px-0.5 pt-0.5 pb-2.5 text-[13px] font-semibold text-base-content">
-              Steps
-            </h3>
-          </div>
-          <div className="flex flex-col gap-5">
-            <StepsTab detail={detail} byStage={Boolean(job.byStage)} />
-            <ArtifactsSoFar artifacts={detail.artifacts} />
+          {tabs.length > 1 ? (
+            <Tabs label="Job details" tabs={tabs} selected={tab} onChange={setTab} panelId="job-tab" />
+          ) : (
+            // One tab on its own would be a control that does nothing, so a job
+            // with only Steps shows it as Figma's selected tab, over the rule.
+            <div className="border-b border-base-content/10">
+              <h3 className="m-0 inline-block border-b-2 border-primary px-0.5 pt-0.5 pb-2.5 text-[13px] font-semibold text-base-content">
+                Steps
+              </h3>
+            </div>
+          )}
+          <div id="job-tab" role={tabs.length > 1 ? "tabpanel" : undefined} className="flex flex-col gap-5">
+            {tab === "steps" && (
+              <>
+                <StepsTab detail={detail} byStage={Boolean(job.byStage)} />
+                <ArtifactsSoFar artifacts={detail.artifacts} />
+              </>
+            )}
+            {tab === "artifacts" && (
+              <ArtifactsTab
+                artifacts={detail.artifacts}
+                usedBy={detail.record?.usedBy ?? []}
+                knownJobs={knownJobs}
+                onOpenJob={onOpenJob}
+              />
+            )}
+            {tab === "provenance" && detail.record && (
+              <ProvenanceTab
+                record={detail.record}
+                workflow={detail.source.kind === "workflow" ? detail.source.name : undefined}
+                knownJobs={knownJobs}
+                onOpenJob={onOpenJob}
+              />
+            )}
           </div>
         </>
       )}
