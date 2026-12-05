@@ -411,3 +411,21 @@ def test_is_platform_admin():
 
     assert is_platform_admin(User(identifier="root", role="admin"))
     assert not is_platform_admin(User(identifier="bob", role="user"))
+
+
+async def test_deactivated_member_loses_access_before_the_session_expires(monkeypatch, wire_db_session):
+    """is_active is checked only at sign-in, so the RBAC routes check it again (SEC-1)."""
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    client = client_as(monkeypatch, username="bob", role="user")
+    assert [o["name"] for o in client.get("/api/organizations").json()["organizations"]] == ["Reactor Design"]
+
+    bob.is_active = False
+    await db.commit()
+
+    assert client.get("/api/organizations").json() == {"organizations": []}
+    assert client.get(f"/api/organizations/{org.id}").status_code == 404
+    assert client.get(f"/api/organizations/{org.id}/members").status_code == 404

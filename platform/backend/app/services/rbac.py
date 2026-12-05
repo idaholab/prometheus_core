@@ -98,8 +98,15 @@ MEMBER_IN_USE = "Remove the member's group memberships and organization roles fi
 
 
 async def user_id_for_username(db: AsyncSession, username: str) -> Optional[uuid.UUID]:
-    """The ``users.id`` behind a session's ``sub`` claim (the username), if the row exists."""
-    return await db.scalar(select(User.id).where(User.username == username))
+    """The ``users.id`` behind a session's ``sub`` claim (the username), if that user
+    exists and is active.
+
+    ``is_active`` is checked only at sign-in, so a user deactivated since then still
+    holds a valid session until it expires. Returning ``None`` here makes that session
+    see no organizations and no members, instead of keeping its access for the rest of
+    the token's lifetime.
+    """
+    return await db.scalar(select(User.id).where(User.username == username, User.is_active.is_(True)))
 
 
 # --------------------------------------------------------------------------- #
@@ -115,8 +122,9 @@ _NOBODY = uuid.UUID(int=0)
 async def member_scope(db: AsyncSession, caller: Caller) -> Optional[uuid.UUID]:
     """The user id to filter list queries by, or :data:`ALL` for a platform admin.
 
-    A session whose username has no ``users`` row (deleted since login) gets an id
-    that matches no membership, so its lists come back empty.
+    A session whose username has no active ``users`` row (deleted or deactivated since
+    sign-in) gets an id that matches no membership, so its lists come back empty and
+    every organization reads as not found.
     """
     if is_platform_admin(caller):
         return ALL
