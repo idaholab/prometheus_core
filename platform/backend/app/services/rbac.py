@@ -90,6 +90,10 @@ ALREADY_MEMBER = "User is already a member of this organization"
 DEEPLYNX_ORG_TAKEN = "Another organization already uses this DeepLynx organization id"
 UNKNOWN_PROVIDER = "oidc_provider_id does not name an OIDC provider"
 MEMBER_IN_USE = "Remove the member's group memberships and organization roles first"
+REQUIRED_NOT_CLEARABLE = "name and oidc_provider_id can't be cleared"
+
+# Organization fields whose columns are NOT NULL, so a partial update can't clear them
+_REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
 
 # The unique constraints a write can race on: (name on Postgres, columns as SQLite reports
 # them). The membership primary key is unnamed in the model, so it has Postgres's default
@@ -270,9 +274,11 @@ async def create_organization(
 async def update_organization(db: AsyncSession, org_id: uuid.UUID, changes: dict[str, Any]) -> Organization:
     """Apply a partial update. ``changes`` holds only the fields the caller sent.
 
-    A field sent as ``null`` clears it, except ``name`` and ``oidc_provider_id``,
-    which the router refuses to clear because the columns are NOT NULL.
+    A field sent as ``null`` clears it, except ``name`` and ``oidc_provider_id``: their
+    columns are NOT NULL, so clearing one raises :class:`Invalid`.
     """
+    if any(field in changes and changes[field] is None for field in _REQUIRED_ORG_FIELDS):
+        raise Invalid(REQUIRED_NOT_CLEARABLE)
     org = await get_organization(db, org_id)
     if "oidc_provider_id" in changes:
         await _check_provider(db, changes["oidc_provider_id"])

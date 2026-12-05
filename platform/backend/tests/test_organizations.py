@@ -554,3 +554,17 @@ def test_is_foreign_key_violation():
         assert _is_foreign_key_violation(IntegrityError("stmt", {}, wrapped)) is expected
     assert _is_foreign_key_violation(IntegrityError("stmt", {}, Exception("FOREIGN KEY constraint failed")))
     assert not _is_foreign_key_violation(IntegrityError("stmt", {}, Exception("UNIQUE constraint failed: t.c")))
+
+
+async def test_clearing_a_required_field_is_rejected_by_the_service(wire_db_session):
+    """The rule lives in the service, so every caller gets it, not just this route (TECH-2).
+    It's a request-shape error, checked before the organization is looked up."""
+    import uuid
+
+    import pytest
+
+    from app.services import rbac
+
+    with pytest.raises(rbac.Invalid) as exc:
+        await rbac.update_organization(wire_db_session, uuid.uuid4(), {"name": None})
+    assert exc.value.detail == rbac.REQUIRED_NOT_CLEARABLE

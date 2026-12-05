@@ -43,7 +43,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -259,7 +259,7 @@ async def get_organization(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "The OIDC provider doesn't exist, or a required field was sent as `null`.",
             rbac.UNKNOWN_PROVIDER,
-            "name and oidc_provider_id can't be cleared",
+            rbac.REQUIRED_NOT_CLEARABLE,
         ),
     },
     dependencies=[Depends(require_admin)],
@@ -273,12 +273,7 @@ async def update_organization(
     `metadata` or `deeplynx_organization_id`; `name` and `oidc_provider_id` can't be
     cleared. A new `oidc_provider_id` applies to members' next sign-in.
     """
-    changes = payload.model_dump(exclude_unset=True)
-    if any(changes.get(field, ...) is None for field in ("name", "oidc_provider_id")):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="name and oidc_provider_id can't be cleared"
-        )
-    return _org_out(await rbac.update_organization(db, org_id, changes))
+    return _org_out(await rbac.update_organization(db, org_id, payload.model_dump(exclude_unset=True)))
 
 
 # --------------------------------------------------------------------------- #
