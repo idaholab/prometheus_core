@@ -167,6 +167,36 @@ def test_golden_template_matches_graph_output() -> None:
     )
 
 
+def test_shipped_workflows_still_compile() -> None:
+    """Every workflow YAML shipped under platform/agents compiles in strict mode with the step-source check.
+
+    The comprehensive workflow's synthesize step reads four `step.*` sources, each a declared
+    `depends_on` ancestor, so a check that rejects a valid source fails here. Every graph edge
+    joins two nodes of the template, the property the frontend's unknown-node edge filter
+    guarded against.
+    """
+    shipped = sorted(
+        path
+        for pattern in ("**/workflows/*.yaml", "**/workflows/*.yml")
+        for path in AGENTS_DIR.glob(pattern)
+        if ".venv" not in path.parts
+    )
+    assert {COMPREHENSIVE_YAML, PATRIOTIC_YAML} <= set(shipped)
+
+    for path in shipped:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        step_ids = [step["id"] for step in raw["steps"]]
+        capabilities = _capabilities_by_skill(sorted({step["skill_id"] for step in raw["steps"]}))
+        workflow = _compile_file(path, capabilities)
+        assert workflow.id == raw["id"], path
+        assert workflow.step_ids == step_ids, path
+
+        graph = workflow_template(workflow, capabilities)["graph"]
+        node_ids = {node["node_id"] for node in graph["nodes"]}
+        for edge in graph["edges"]:
+            assert {edge["from_node"], edge["to_node"]} <= node_ids, (path, edge)
+
+
 def test_comprehensive_material_analysis_template_shape() -> None:
     capabilities = _capabilities_by_skill(COMPREHENSIVE_SKILLS)
     template = workflow_template(_compile_file(COMPREHENSIVE_YAML, capabilities), capabilities)
