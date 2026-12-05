@@ -332,8 +332,6 @@ async def test_update_switches_and_checks_the_provider(monkeypatch, wire_db_sess
 async def test_unique_violation_at_flush_becomes_conflict(monkeypatch, wire_db_session):
     """Two requests can both pass the pre-check before either commits; the unique
     constraint then fails at flush, which must still answer 409, not 500."""
-    import pytest
-
     from app.services import rbac
 
     db = wire_db_session
@@ -354,7 +352,6 @@ async def test_a_conflict_keeps_earlier_writes_in_the_same_request(monkeypatch, 
     """The SAVEPOINT around each write undoes only the failed one, so a later write
     (in a route that makes several) doesn't lose the earlier ones, and the session
     stays usable."""
-    import pytest
     from sqlalchemy import select
 
     from app.db.models import Organization
@@ -434,7 +431,6 @@ async def test_deactivated_member_loses_access_before_the_session_expires(monkey
 
 async def test_only_the_expected_constraint_is_reported_as_the_conflict(monkeypatch, wire_db_session):
     """A different integrity error isn't mislabeled as the DeepLynx conflict (BE-3)."""
-    import pytest
     from sqlalchemy.exc import IntegrityError
 
     from app.services import rbac
@@ -561,8 +557,6 @@ async def test_clearing_a_required_field_is_rejected_by_the_service(wire_db_sess
     It's a request-shape error, checked before the organization is looked up."""
     import uuid
 
-    import pytest
-
     from app.services import rbac
 
     with pytest.raises(rbac.Invalid) as exc:
@@ -600,3 +594,94 @@ async def test_make_provider_can_be_called_twice(wire_db_session):
     first = await make_provider(wire_db_session)
     second = await make_provider(wire_db_session)
     assert first.provider_id != second.provider_id
+
+
+# --------------------------------------------------------------------------- #
+# Partial updates (BE-5)
+# --------------------------------------------------------------------------- #
+
+
+async def test_an_empty_patch_changes_nothing(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider, description="d", deeplynx_organization_id=5)
+    client = client_as(monkeypatch, username="root", role="admin")
+    before = client.get(f"/api/organizations/{org.id}").json()
+
+    resp = client.patch(f"/api/organizations/{org.id}", json={})
+    assert resp.status_code == 200
+    assert resp.json() == before
+
+
+@pytest.mark.parametrize("field", ["description", "metadata", "deeplynx_organization_id"])
+async def test_null_clears_an_optional_field(monkeypatch, wire_db_session, field):
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider, description="d", metadata_={"k": "v"}, deeplynx_organization_id=5)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.patch(f"/api/organizations/{org.id}", json={field: None})
+    assert resp.status_code == 200
+    assert resp.json()[field] is None
+
+
+async def test_clearing_the_deeplynx_id_frees_it_for_another_org(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    org_a = await make_org(wire_db_session, provider, name="A", deeplynx_organization_id=5)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    assert client.patch(f"/api/organizations/{org_a.id}", json={"deeplynx_organization_id": None}).status_code == 200
+    resp = client.post(
+        "/api/organizations", json={"name": "B", "oidc_provider_id": str(provider.id), "deeplynx_organization_id": 5}
+    )
+    assert resp.status_code == 201
+
+
+# --------------------------------------------------------------------------- #
+# Behavior the PR states, pinned so a change to it fails visibly (CI-4)
+# --------------------------------------------------------------------------- #
+
+
+async def test_an_admin_session_without_a_user_row_keeps_full_access(monkeypatch, wire_db_session):
+    """Admin status comes from the session's role claim, not a users row, so an admin
+    whose row is gone keeps access until the token expires. PPLT-489 may change this;
+    the test makes that change visible."""
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="ghost-admin", role="admin")
+
+    assert [o["name"] for o in client.get("/api/organizations").json()["organizations"]] == ["Reactor Design"]
+    assert client.patch(f"/api/organizations/{org.id}", json={"name": "Renamed"}).status_code == 200
+
+
+async def test_a_deactivated_user_can_be_added_as_a_member(monkeypatch, wire_db_session):
+    """Allowed on purpose, so admins can manage inactive accounts. Once added, the
+    deactivated member still sees nothing (SEC-1)."""
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    carol = await make_user(db, "carol")
+    carol.is_active = False
+    await db.commit()
+    admin = client_as(monkeypatch, username="root", role="admin")
+
+    assert admin.post(f"/api/organizations/{org.id}/members", json={"user_id": str(carol.id)}).status_code == 201
+    member = client_as(monkeypatch, username="carol", role="user")
+    assert member.get("/api/organizations").json() == {"organizations": []}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/organizations/not-a-uuid",
+        "/api/organizations/not-a-uuid/members",
+    ],
+)
+async def test_a_path_id_that_isnt_a_uuid_is_422(monkeypatch, wire_db_session, path):
+    client = client_as(monkeypatch, username="root", role="admin")
+    assert client.get(path).status_code == 422
+
+
+async def test_a_member_user_id_that_isnt_a_uuid_is_422(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="root", role="admin")
+    assert client.delete(f"/api/organizations/{org.id}/members/not-a-uuid").status_code == 422
