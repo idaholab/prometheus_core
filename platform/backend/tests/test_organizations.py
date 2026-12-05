@@ -568,3 +568,28 @@ async def test_clearing_a_required_field_is_rejected_by_the_service(wire_db_sess
     with pytest.raises(rbac.Invalid) as exc:
         await rbac.update_organization(wire_db_session, uuid.uuid4(), {"name": None})
     assert exc.value.detail == rbac.REQUIRED_NOT_CLEARABLE
+
+
+@pytest.mark.parametrize("bad", [0, -1, 2**63])
+async def test_deeplynx_id_must_fit_a_bigint_and_be_positive(monkeypatch, wire_db_session, bad):
+    """Out-of-range ids are a 422 at the edge, not a Postgres 500 (BE-1)."""
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    create = client.post(
+        "/api/organizations", json={"name": "X", "oidc_provider_id": str(provider.id), "deeplynx_organization_id": bad}
+    )
+    assert create.status_code == 422
+    assert client.patch(f"/api/organizations/{org.id}", json={"deeplynx_organization_id": bad}).status_code == 422
+
+
+async def test_deeplynx_id_accepts_the_bigint_maximum(monkeypatch, wire_db_session):
+    provider = await make_provider(wire_db_session)
+    client = client_as(monkeypatch, username="root", role="admin")
+    resp = client.post(
+        "/api/organizations",
+        json={"name": "X", "oidc_provider_id": str(provider.id), "deeplynx_organization_id": 2**63 - 1},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["deeplynx_organization_id"] == 2**63 - 1

@@ -8254,7 +8254,10 @@
           "deeplynx_organization_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "format": "int64"
               },
               {
                 "type": "null"
@@ -8427,7 +8430,10 @@
           "deeplynx_organization_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "format": "int64"
               },
               {
                 "type": "null"

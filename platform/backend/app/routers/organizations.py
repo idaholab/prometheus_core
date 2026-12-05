@@ -63,6 +63,11 @@ router = APIRouter(
 
 # Leading and trailing spaces are dropped before the length check, so "   " is rejected
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+# A DeepLynx id: DeepLynx ids are int64 and start at 1, and the column is BIGINT. Without
+# the bound, a larger value passes validation and fails in Postgres as a 500. The server
+# checks the bound exactly; FastAPI writes the maximum to openapi.json as a float, so the
+# schema also says format int64, which client generators read as a 64-bit integer.
+DeepLynxId = Annotated[int, Field(ge=1, le=2**63 - 1, json_schema_extra={"format": "int64"})]
 OrgId = Annotated[uuid.UUID, Path(description="The organization's id.")]
 UserId = Annotated[uuid.UUID, Path(description="The member's user id.")]
 
@@ -110,7 +115,7 @@ class OrganizationCreate(BaseModel):
     oidc_provider_id: uuid.UUID = Field(description="Id of an existing OIDC provider that members sign in through.")
     description: Optional[str] = Field(default=None, max_length=3000, description="Free-text description.")
     metadata: Optional[dict[str, Any]] = Field(default=None, description="Free-form attributes.")
-    deeplynx_organization_id: Optional[int] = Field(
+    deeplynx_organization_id: Optional[DeepLynxId] = Field(
         default=None,
         description="The matching organization's numeric id in DeepLynx. Unique across organizations. "
         + _DEEPLYNX_NOTE,
@@ -132,7 +137,7 @@ class OrganizationUpdate(BaseModel):
     metadata: Optional[dict[str, Any]] = Field(
         default=None, description="Free-form attributes; replaces the old value."
     )
-    deeplynx_organization_id: Optional[int] = Field(
+    deeplynx_organization_id: Optional[DeepLynxId] = Field(
         default=None, description="The matching organization's numeric id in DeepLynx. " + _DEEPLYNX_NOTE
     )
 
