@@ -27,7 +27,8 @@ order, and often several times.
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 
@@ -57,9 +58,11 @@ async def make_user(db: Any, username: str, role: str = "user") -> User:
     return row
 
 
-async def make_provider(db: Any, provider_id: str = "corp") -> OidcProvider:
+async def make_provider(db: Any, provider_id: Optional[str] = None) -> OidcProvider:
+    """An OIDC provider. Each call gets its own ``provider_id`` unless one is given,
+    since the column is unique: a test that needs two providers calls this twice."""
     row = OidcProvider(
-        provider_id=provider_id,
+        provider_id=provider_id or f"idp-{uuid.uuid4().hex[:8]}",
         display_name="Corp",
         issuer_url="https://idp.example",
         client_id="cid",

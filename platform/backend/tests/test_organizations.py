@@ -593,3 +593,10 @@ async def test_deeplynx_id_accepts_the_bigint_maximum(monkeypatch, wire_db_sessi
     )
     assert resp.status_code == 201
     assert resp.json()["deeplynx_organization_id"] == 2**63 - 1
+
+
+async def test_make_provider_can_be_called_twice(wire_db_session):
+    """Each provider gets its own provider_id, so a test can create several (CI-5)."""
+    first = await make_provider(wire_db_session)
+    second = await make_provider(wire_db_session)
+    assert first.provider_id != second.provider_id
