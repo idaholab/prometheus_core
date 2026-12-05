@@ -46,7 +46,10 @@ secrets:
   existingSecret: ""
   # Values you supply instead of letting the chart generate or leave them empty.
   # Pass them with `--set` or a values file kept out of git; never commit a real
-  # value. Ignored when `existingSecret` is set.
+  # value. Ignored when `existingSecret` is set. Setting a value rotates it, but
+  # blanking it later keeps what the Secret already holds: edit or delete the
+  # Secret to remove a key. The kept Secret belongs to the release that made it,
+  # so installing under a different release name needs it deleted first.
   values:
     agentSecret: ""
     redisPassword: ""
