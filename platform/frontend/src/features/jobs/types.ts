@@ -45,11 +45,46 @@ export interface JobStage {
   checkpointAfter?: string;
 }
 
+/** One link in an artifact's chain back to its inputs (Figma J.3). */
+export type LineageNode =
+  | { kind: "step"; label: string; failed?: boolean }
+  | { kind: "file"; name: string; fromJob?: string }
+  | { kind: "hash"; value: string }
+  | { kind: "upload"; by: string };
+
 /** A file a job has made so far, and the step that made it. */
 export interface JobArtifact {
   name: string;
   type: string;
   step: number;
+  /** How the step left it, e.g. "complete" or "partial (failed)". */
+  outcome?: { label: string; failed?: boolean };
+  /** What it was made from, newest first: the step, then its inputs. */
+  madeFrom?: LineageNode[];
+}
+
+/** An input as it was when the job started (Figma J.2). A file links to the job that made it. */
+export interface JobInput {
+  name: string;
+  value: string;
+  file?: { hash: string; fromJob?: string };
+}
+
+/** One row of the event log: a person's action or an agent's. */
+export interface JobEvent {
+  time: string;
+  actor: { kind: "person" | "agent"; name: string };
+  action: string;
+}
+
+/** The record a finished or failed job keeps: its inputs, versions and events (Figma J.2). */
+export interface JobRecord {
+  inputs: JobInput[];
+  /** The workflow version, then each step's agent version and image. */
+  versions: { label: string; value: string; image?: string }[];
+  events: JobEvent[];
+  /** Jobs that used this job's outputs. */
+  usedBy: string[];
 }
 
 /** What the detail panel shows about a job beyond its card. */
@@ -59,6 +94,8 @@ export interface JobDetail {
   startedBy: string;
   /** When it started, already formatted, e.g. "Today 10:42". */
   started: string;
+  /** How long an ended job ran, when its card shows its age instead, e.g. "14m 51s". */
+  duration?: string;
   /** Workflow runs group their steps into stages; chat turns list them flat. */
   stages: JobStage[];
   /** A chat turn with no plan: the agent picks the next step after this one. */
@@ -68,6 +105,12 @@ export interface JobDetail {
   waiting?: { on: string; for: string };
   /** For a failed job: the step it failed at, by name. */
   failedAt?: string;
+  /** For a failed job: what the agent reported (Figma J.7). */
+  error?: { reportedBy: string; message: string };
+  /** For a paused job: why, and the checkpoint it's waiting on (Figma J.6). */
+  pause?: { reason: string; checkpoint: string; assignedTo: string };
+  /** What a finished or failed job keeps (Provenance tab). */
+  record?: JobRecord;
 }
 
 export interface Job {
