@@ -432,11 +432,13 @@ def current_user(claims: TokenClaims = Depends(current_claims)) -> User:
 
 
 def is_platform_admin(user: User) -> bool:
-    """Whether *user* holds the platform-wide ``admin`` role.
+    """Whether the signed-in *user* holds the platform-wide ``admin`` role.
 
-    The one place that decides it, so code that branches on it (such as "admins see
-    every organization" in :mod:`app.services.rbac`) changes in one spot when PPLT-489
-    adds finer-grained admin roles.
+    Code that branches on the caller's admin status (such as "admins see every
+    organization" in :mod:`app.services.rbac`) asks this, so it changes in one spot when
+    PPLT-489 adds finer-grained admin roles. It reads the session's role claim, so it
+    covers the caller only: code that checks a stored ``users`` row's role, such as the
+    last-admin guard in ``routers/admin_users.py``, compares the column directly.
     """
     return user.role == "admin"
 
