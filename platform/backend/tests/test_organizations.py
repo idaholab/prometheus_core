@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.rbac_factories import client_as, make_member, make_org, make_provider, make_user
@@ -479,3 +480,77 @@ def test_violates_matches_by_constraint_name_or_sqlite_columns():
     sqlite = Exception("UNIQUE constraint failed: organizations.deeplynx_organization_id")
     assert _violates(IntegrityError("stmt", {}, sqlite), name, columns)
     assert not _violates(IntegrityError("stmt", {}, Exception("NOT NULL constraint failed: x")), name, columns)
+
+
+async def test_a_group_added_after_the_member_check_still_gives_409(monkeypatch, wire_db_session):
+    """The pre-check can miss a group membership added by a concurrent request; the
+    foreign key then fails the delete, which must still answer 409, not 500 (TECH-1).
+
+    SQLite enforces foreign keys only with the pragma, so this test turns it on for its
+    own connection."""
+    from sqlalchemy import text
+
+    from app.db.models import Group, GroupUser
+    from app.services import rbac
+
+    db = wire_db_session
+    await db.execute(text("PRAGMA foreign_keys=ON"))
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    group = Group(organization_id=org.id, name="Designers")
+    db.add(group)
+    await db.commit()
+    db.add(GroupUser(group_id=group.id, organization_users_organization_id=org.id, organization_users_user_id=bob.id))
+    await db.commit()
+
+    async def _missed(*args, **kwargs) -> bool:
+        return False  # simulate the race: the pre-check ran before the group row existed
+
+    monkeypatch.setattr(rbac, "_member_in_use", _missed)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/organizations/{org.id}/members/{bob.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == rbac.MEMBER_IN_USE
+
+
+async def test_a_non_foreign_key_error_on_member_removal_is_not_a_409(monkeypatch, wire_db_session):
+    """Only a foreign-key violation means "still in use"; any other integrity error on the
+    delete propagates rather than reading as MEMBER_IN_USE."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services import rbac
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+
+    async def _flush_fails(*args, **kwargs):
+        raise IntegrityError("DELETE", {}, Exception("CHECK constraint failed: something_else"))
+
+    monkeypatch.setattr(db, "flush", _flush_fails)
+    with pytest.raises(IntegrityError):
+        await rbac.remove_member(db, org.id, bob.id)
+
+
+def test_is_foreign_key_violation():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.rbac import _is_foreign_key_violation
+
+    class _Pg(Exception):
+        sqlstate = "23503"
+
+    class _PgUnique(Exception):
+        sqlstate = "23505"
+
+    for cause, expected in ((_Pg(), True), (_PgUnique(), False)):
+        wrapped = Exception("translated")
+        wrapped.__cause__ = cause
+        assert _is_foreign_key_violation(IntegrityError("stmt", {}, wrapped)) is expected
+    assert _is_foreign_key_violation(IntegrityError("stmt", {}, Exception("FOREIGN KEY constraint failed")))
+    assert not _is_foreign_key_violation(IntegrityError("stmt", {}, Exception("UNIQUE constraint failed: t.c")))

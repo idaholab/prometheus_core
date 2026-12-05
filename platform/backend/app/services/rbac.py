@@ -197,6 +197,18 @@ def _violates(exc: IntegrityError, constraint: str, columns: str) -> bool:
     return columns in str(orig)
 
 
+def _is_foreign_key_violation(exc: IntegrityError) -> bool:
+    """Whether *exc* is a foreign-key violation: SQLSTATE 23503 on Postgres (on the
+    asyncpg error, which is the cause of SQLAlchemy's), "FOREIGN KEY constraint failed"
+    on SQLite."""
+    orig = exc.orig
+    for err in (orig, getattr(orig, "__cause__", None)):
+        code = getattr(err, "sqlstate", None) or getattr(err, "pgcode", None)
+        if code:
+            return bool(code == "23503")
+    return "FOREIGN KEY constraint failed" in str(orig)
+
+
 async def _write_or_conflict(
     db: AsyncSession, detail: str, constraint: tuple[str, str], new: Optional[Base] = None
 ) -> None:
@@ -329,5 +341,16 @@ async def remove_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID)
         raise NotFound(MEMBER_NOT_FOUND)
     if await _member_in_use(db, org_id, user_id):
         raise Conflict(MEMBER_IN_USE)
-    await db.delete(membership)
-    await db.flush()
+    # The pre-check gives the clear 409 in the common case. A group membership or org
+    # role added after it would make the delete violate their foreign keys, which have
+    # no ON DELETE rule. Inside a SAVEPOINT that race is a 409 too, not a 500, and the
+    # request's session stays usable. Deleting this row can't break any other kind of
+    # constraint, so only a foreign-key violation is caught.
+    try:
+        async with db.begin_nested():
+            await db.delete(membership)
+            await db.flush()
+    except IntegrityError as exc:
+        if _is_foreign_key_violation(exc):
+            raise Conflict(MEMBER_IN_USE) from None
+        raise
