@@ -75,14 +75,27 @@ for (const theme of THEMES) {
   });
 }
 
-// Behavior: a label and its value sit on one baseline at the same size.
+/** Where an element's text baseline sits: an empty inline-block's bottom edge
+ * rests on the baseline, whatever the font's ascent and descent. */
+function baseline(element: HTMLElement): number {
+  const probe = document.createElement("span");
+  probe.style.display = "inline-block";
+  element.append(probe);
+  const y = probe.getBoundingClientRect().bottom;
+  probe.remove();
+  return y;
+}
+
+// Behavior: a label and its value sit on one baseline at the same size. The
+// label is monospace and the value isn't, so their boxes end at different
+// heights; the baselines are what must line up.
 test("a label and its value share size and baseline", async () => {
   await openAtStripEnd("info");
   const label = screen.getByText("Waiting");
   const value = screen.getByText("4m");
 
   expect(getComputedStyle(label).fontSize).toBe(getComputedStyle(value).fontSize);
-  expect(label.getBoundingClientRect().bottom).toBeCloseTo(value.getBoundingClientRect().bottom, 0);
+  expect(Math.abs(baseline(label) - baseline(value))).toBeLessThanOrEqual(0.5);
 });
 
 // Behavior: on a screen narrower than 380px plus margins, it narrows to fit.
