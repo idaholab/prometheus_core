@@ -10,8 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Vitest only runs files named *.test.ts (in Node) or *.test.tsx (in jsdom),
- * as set in vite.config.ts. A test file named anything else never runs, and
+/* Vitest only runs files named *.test.ts (in Node), *.test.tsx (in jsdom) or
+ * *.browser.test.tsx (in Chromium), as set in vite.config.ts. A test file named anything else never runs, and
  * nothing would say so. This fails on any file under src/ that reads like a
  * test but isn't named like one. */
 import assert from "node:assert/strict";
@@ -22,9 +22,9 @@ import { test } from "vitest";
 
 const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
 const RUNS = /\.test\.tsx?$/;
-// Imports only a test file makes. src/test/setup.ts is Vitest's setup file
+// Imports only a test file makes. The setup files are Vitest's setup files
 const TEST_IMPORT = /from\s+["'](vitest|@testing-library\/[^"']+)["']/;
-const SETUP_FILES = new Set(["test/setup.ts"]);
+const SETUP_FILES = new Set(["test/setup.ts", "test/browser-setup.ts"]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -45,6 +45,6 @@ test("every_test_file_under_src_is_named_so_vitest_runs_it", () => {
   assert.deepEqual(
     misnamed,
     [],
-    "Name these *.test.ts (Node) or *.test.tsx (jsdom) so Vitest runs them; Playwright tests go in e2e/",
+    "Name these *.test.ts (Node), *.test.tsx (jsdom) or *.browser.test.tsx (Chromium) so Vitest runs them; Playwright tests go in e2e/",
   );
 });
