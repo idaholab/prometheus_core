@@ -605,7 +605,8 @@ conversation isn't on screen.
 | The user clicks Accept | `True` |
 | The user clicks Decline | `False` |
 | Nobody answers within `timeout_seconds` (default 900; the backend caps it, by default at 3600) | `False`, unless an Accept reached the backend just before the timeout, which still returns `True` |
-| The request is cancelled (the A2A task was cancelled, or the agent's stream ended) | `False`; a cancelled coroutine raises `CancelledError` as usual |
+| The A2A task or the coroutine is cancelled | The call raises `CancelledError`, after the SDK withdraws the request |
+| The backend cancels the request (for example, the agent's stream ended), and the poll reports `cancelled` | `False` |
 
 Expiry always means Decline. If your skill needs a different fallback, handle the
 `False` yourself.
