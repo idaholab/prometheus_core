@@ -94,7 +94,8 @@ export function LayoutJobsConsole({
       detailLabel="Job details"
       listWidth={560}
       empty={{ title: "No job selected", hint: "Select a job to see its steps." }}
-      list={
+      // Search, date range, tabs and the label row stay pinned; only the cards scroll.
+      toolbar={
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-3">
             <div className="flex gap-2">
@@ -129,6 +130,11 @@ export function LayoutJobsConsole({
             </span>
             <span className="font-mono text-[11px] text-base-content/50">Sort: Needs attention first</span>
           </div>
+        </div>
+      }
+      list={
+        // 4px more than the layout's 16px, for Figma's 20px between the label row and the first card.
+        <div className="pt-1">
           <div id="jobs-list" role="tabpanel" aria-label={`${tabLabel} jobs`}>
             {jobs.length === 0 ? (
               <p className="m-0 py-8 text-center text-sm text-base-content/60">No matching jobs.</p>
