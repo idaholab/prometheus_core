@@ -31,6 +31,26 @@ test("names both regions and sets the list column width", () => {
   expect(screen.getByRole("region", { name: "Job details" })).toHaveTextContent("The detail");
 });
 
+// Behavior: a toolbar shows inside the list column, above the list.
+test("shows a toolbar above the list", () => {
+  render(
+    <ListDetailLayout
+      toolbar={<input aria-label="Search jobs" />}
+      list={<p>The list</p>}
+      listLabel="Jobs"
+      detailLabel="Job details"
+      listWidth={560}
+    />,
+  );
+  const column = screen.getByRole("region", { name: "Jobs" });
+  const search = screen.getByRole("textbox", { name: "Search jobs" });
+
+  expect(column).toContainElement(search);
+  expect(
+    search.compareDocumentPosition(screen.getByText("The list")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
 test("shows the default empty state when nothing is selected", () => {
   render(<ListDetailLayout list={null} listLabel="Jobs" detailLabel="Job details" listWidth={560} />);
 
