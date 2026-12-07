@@ -291,6 +291,25 @@ class UploadDescriptor(BaseModel):
     size_bytes: int
 
 
+class UploadStatus(BaseModel):
+    """One file the user attached to a turn, and whether DeepLynx saved it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(description="The file name the user attached, for display only.")
+    mime_type: str = Field(default="", description="The file's MIME type, or empty when unknown.")
+    size_bytes: Optional[int] = Field(default=None, description="The file size in bytes, or null when unknown.")
+    saved: bool = Field(description="Whether DeepLynx saved the file.")
+    artifact_id: Optional[str] = Field(
+        default=None, description="The saved file's artifact id in the conversation catalog; null when not saved."
+    )
+    artifact: Optional[ArtifactMeta] = Field(
+        default=None,
+        description="The saved file's catalog entry, for the thumbnail and the viewer; null when not saved or "
+        "when the catalog does not hold it.",
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Chat request / response
 # --------------------------------------------------------------------------- #
@@ -353,6 +372,15 @@ class ChatMessageResponse(BaseModel):
 
     # status == backgrounded
     task_id: Optional[str] = None
+
+    # Every status, when the turn carried files: one entry per attached file, saved or
+    # not. Uploads never appear in ``artifacts``: the Artifact Contract renders an
+    # upload only on the user turn that carried it.
+    uploads: Optional[list[UploadStatus]] = Field(
+        default=None,
+        description="The files the user attached to this turn, saved or not, on every status; null when the turn "
+        "carried no files.",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -545,6 +573,11 @@ class ConversationMessage(BaseModel):
     #: from the whole catalog. Empty for user turns and for turns stored before
     #: the client-agent recorded them.
     artifact_ids: list[str] = Field(default_factory=list)
+    #: The files the user attached to this turn, saved or not. User turns only.
+    uploads: list[UploadStatus] = Field(
+        default_factory=list,
+        description="The files the user attached to this turn, saved or not. Empty on assistant turns.",
+    )
 
 
 class ConversationDetailResponse(BaseModel):

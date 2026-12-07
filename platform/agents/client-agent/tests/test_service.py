@@ -25,7 +25,7 @@ import runtime_stub  # noqa: F401  (installs prometheus_api.agent stubs)
 from prometheus_api.agent import ArtifactReference
 
 import file_upload_handler
-from orchestrator import chat_flow, debug_commands, runtime, service, skills
+from orchestrator import chat_flow, debug_commands, runtime, service, skills, task_tracking
 from orchestrator.models import ConversationRequest
 
 
@@ -216,9 +216,71 @@ def test_upload_files_to_deeplynx_rejects_staged_upload_size_mismatch(monkeypatc
         )
     )
 
-    assert refs == []
+    assert refs == [None]  # one result per file; the failed save is None
     assert not data_path.exists()
     assert not meta_path.exists()
+
+
+def _upload_ref(artifact_id: str) -> ArtifactReference:
+    return ArtifactReference(
+        artifact_id=artifact_id,
+        conversation_id="c1",
+        name="image.png",
+        description="Uploaded image.",
+        uri=f"deeplynx://file/{artifact_id}",
+        metadata={},
+    )
+
+
+@pytest.mark.parametrize(
+    ("result_ids", "expected"),
+    [
+        ([None, "up2"], [(False, None, 10), (True, "up2", 20)]),
+        (["up1", "up2"], [(True, "up1", 10), (True, "up2", 20)]),
+        ([], [(False, None, 10), (False, None, 20)]),
+    ],
+    ids=["first_failed_second_saved", "both_saved_get_their_own_ids", "no_results_mean_not_saved"],
+)
+def test_upload_records_keep_file_order_and_each_files_own_result(result_ids, expected) -> None:
+    files = [
+        file_upload_handler.UploadedFile(name="image.png", mime_type="image/png", size_bytes=size, upload_id=token * 32)
+        for size, token in ((10, "0"), (20, "1"))
+    ]
+    results = [None if artifact_id is None else _upload_ref(artifact_id) for artifact_id in result_ids]
+
+    records = file_upload_handler.upload_records(files, results)
+
+    # In attach order; size_bytes tells the two same-name files apart.
+    assert [(r["name"], r["saved"], r["artifact_id"], r["size_bytes"]) for r in records] == [
+        ("image.png", saved, artifact_id, size) for saved, artifact_id, size in expected
+    ]
+
+
+_RECORD = {"name": "a.png", "mime_type": "image/png", "size_bytes": 12, "artifact_id": "up1", "saved": True}
+
+
+def test_the_user_entry_carries_the_turns_uploads_from_the_start() -> None:
+    task_tracking.begin_turn("c1", "look")
+    task_tracking.current_turn().uploads = [_RECORD]
+    state = {"conversation_history": []}
+
+    chat_flow._append_user_entry(state, {"role": "user", "content": "look"})
+
+    (entry,) = state["conversation_history"]
+    assert entry["uploads"] == [_RECORD]
+    assert "artifact_ids" not in entry  # the saved ids live in uploads[].artifact_id only
+    assert entry["content"] == "look" and entry["timestamp"]
+
+
+def test_a_user_entry_without_uploads_or_outside_a_turn_gets_no_field() -> None:
+    task_tracking.begin_turn("c1", "hi")
+    state = {"conversation_history": []}
+    chat_flow._append_user_entry(state, {"role": "user", "content": "hi"})
+
+    task_tracking.begin_turn("", "slash")  # no conversation: no current turn
+    chat_flow._append_user_entry(state, {"role": "user", "content": "/help"})
+
+    assert ["uploads" in e for e in state["conversation_history"]] == [False, False]
 
 
 def test_agents_slash_command_lists_registered_agents_without_llm(monkeypatch) -> None:

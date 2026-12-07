@@ -39,7 +39,7 @@ from typing import Any, Callable, Coroutine, Optional
 from app.a2a_client import A2AClient, ConversationResponse
 from app.contract import ArtifactMeta, ChatMessageResponse, ChatStatus, UploadDescriptor
 from app.contract import normalize_followup_questions as _normalize_followup_questions
-from app.services.artifacts import is_user_upload, shape_artifacts
+from app.services.artifacts import is_user_upload, shape_artifacts, shape_uploads
 from app.services.mesh.service import enrich_mesh_artifacts
 from app.sessions import SessionStore
 
@@ -90,7 +90,7 @@ async def _turn_artifacts(
     *,
     conversation_id: str,
 ) -> list[ArtifactMeta]:
-    """Persist the conversation catalog (a Valkey write) and shape this turn's new artifacts.
+    """Shape this turn's new artifacts.
 
     Shared by the terminal and ``needs_info`` branches, since either can end a turn
     that produced artifacts (a workflow step that pauses at a review form still
@@ -99,20 +99,12 @@ async def _turn_artifacts(
     - Filters ``new_artifacts``, dropping user-uploaded echoes
       (``metadata.source == "user-upload"``; message_handler.py:672) and all
       artifacts on slash-command turns.
-    - Persists the full ``response.artifacts`` catalog onto the session so task 07's
-      ``GET /api/artifacts/{id}/content`` can resolve ids for the whole
-      conversation, not just this turn. Truthy, not ``is not None`` (T-7): an
-      ``artifacts=[]`` turn must not wipe the accumulated catalog.
-    - The catalog write is guarded on ``conversation_id`` (see :func:`map_response`).
     """
     metadata = response.message_metadata or {}
     is_slash_command = bool(metadata.get("slash_command"))
 
     raw_new = [] if is_slash_command else (response.new_artifacts or [])
     new_artifacts = [artifact for artifact in raw_new if not is_user_upload(artifact)]
-
-    if response.artifacts:
-        await store.set_artifacts(sid, response.artifacts, conversation_id=conversation_id)
 
     return shape_artifacts(new_artifacts, conversation_id=conversation_id)
 
@@ -170,7 +162,7 @@ async def _map_final(
 ) -> ChatMessageResponse:
     """Terminal branch (ports ``_handle_final_response``, minus rendering).
 
-    - Filters, shapes and persists artifacts via :func:`_turn_artifacts`.
+    - Filters and shapes artifacts via :func:`_turn_artifacts`; :func:`map_response` persists the catalog.
     - Pulls ``follow_up_suggestions`` from ``message_metadata``.
 
     The catalog write is guarded on ``conversation_id`` (see :func:`map_response`), so
@@ -262,7 +254,39 @@ async def map_response(
     Valkey (see ``SessionStore._guarded``), so a stale response mutates nothing; a
     response is still returned (the caller's HTTP request still needs one; the frontend
     discards it as stale independently — see ``lib/store/chat.ts``'s ``post()``).
+
+    The full ``response.artifacts`` catalog is persisted onto the session first, for every
+    status, so ``GET /api/artifacts/{id}/content`` resolves ids for the whole conversation,
+    an upload's thumbnail included. Truthy, not ``is not None`` (T-7): an ``artifacts=[]``
+    turn must not wipe the accumulated catalog.
+
+    Every status carries the turn's ``uploads``: the client-agent's records in
+    ``message_metadata["uploads"]``, each saved one shaped against that catalog. They stay
+    out of ``artifacts`` (see :func:`_turn_artifacts`).
     """
+    # getattr: an unknown-status stub (a hand-built or future response) may lack both fields.
+    catalog = getattr(response, "artifacts", None) or []
+    if catalog:
+        await store.set_artifacts(sid, catalog, conversation_id=conversation_id)
+    mapped = await _map_status(
+        response, turn_id, store, sid, conversation_id=conversation_id, auto_approve=auto_approve
+    )
+    records = (getattr(response, "message_metadata", None) or {}).get("uploads")
+    if isinstance(records, list):
+        mapped.uploads = shape_uploads(records, catalog, conversation_id=conversation_id) or None
+    return mapped
+
+
+async def _map_status(
+    response: ConversationResponse,
+    turn_id: str,
+    store: SessionStore,
+    sid: str,
+    *,
+    conversation_id: str,
+    auto_approve: bool,
+) -> ChatMessageResponse:
+    """The status dispatch of :func:`map_response`."""
     status = response.status  # str, because ConversationResponse uses use_enum_values
 
     # Follow-up depth cap (T-2): count consecutive needs_info turns; reset on anything

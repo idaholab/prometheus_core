@@ -12,21 +12,32 @@
 
 /* Drops on the chat composer, through a live <Chat> with the chat store and the API
  * client mocked. Each describe block covers one test-plan entry and shares the render
- * helper, the store state and the fake uploadFile below. */
+ * helper, the store state and the fake uploadFile below. A test that sets
+ * `mocks.realStore` renders the real store's state instead, driven through the fake API. */
 import { createRef } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
+  ArtifactMeta,
+  ChatMessageRequest,
+  ChatMessageResponse,
   CommandListResponse,
   ConfigResponse,
+  ConversationDetailResponse,
   Interaction,
   SlashCommand,
   UploadDescriptor,
+  TurnDoneEvent,
+  UploadStatus,
 } from "@/lib/api/types";
+import { ApiError } from "@/lib/api/client";
 import { approvalStore } from "@/features/user-approval";
-import type { ChatState } from "./store/chat";
+import { chatStore, useChatState, type ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
+
+/** The `turn_id` of the newest POST: the store settles only the turn it sent (PR #382). */
+const sentTurnId = (): string => mocks.sendMessage.mock.calls.at(-1)?.[0]?.turn_id ?? "";
 
 type ComposerState = Pick<
   ChatState,
@@ -38,11 +49,34 @@ const mocks = vi.hoisted(() => ({
   uploadFile: vi.fn<(file: File) => Promise<UploadDescriptor>>(),
   listCommands: vi.fn<() => Promise<CommandListResponse>>(),
   sendTurn: vi.fn(),
+  sendMessage: vi.fn<(body: ChatMessageRequest) => Promise<ChatMessageResponse>>(),
+  /** The handlers the store passed to the event stream, so a test can send `turn_done`. */
+  stream: {} as { onTurnDone?: (e: TurnDoneEvent) => void },
+  resumeConversation: vi.fn<() => Promise<ConversationDetailResponse>>(),
+  /** When set, <Chat> reads and drives the real store instead of `state` and `sendTurn`. */
+  realStore: false,
 }));
 
-vi.mock("./store/chat", () => ({
-  useChatState: () => mocks.state,
-  chatStore: { sendTurn: mocks.sendTurn, stop: vi.fn(), submitFollowup: vi.fn(), decidePlan: vi.fn() },
+vi.mock("./store/chat", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./store/chat")>();
+  return {
+    ...actual,
+    useChatState: () => {
+      const real = actual.useChatState();
+      return mocks.realStore ? real : mocks.state;
+    },
+    chatStore: {
+      ...actual.chatStore,
+      sendTurn: (...args: Parameters<typeof actual.chatStore.sendTurn>) =>
+        mocks.realStore ? actual.chatStore.sendTurn(...args) : mocks.sendTurn(...args),
+    },
+  };
+});
+vi.mock("@/lib/api/events", () => ({
+  openEventStream: (handlers: { onTurnDone?: (e: TurnDoneEvent) => void }) => {
+    mocks.stream = handlers;
+    return () => {};
+  },
 }));
 vi.mock("@/lib/api/client", () => {
   class StubApiError extends Error {
@@ -59,6 +93,8 @@ vi.mock("@/lib/api/client", () => {
     api: {
       uploadFile: mocks.uploadFile,
       listCommands: mocks.listCommands,
+      sendMessage: mocks.sendMessage,
+      resumeConversation: mocks.resumeConversation,
       artifactContentUrl: (a: { artifact_id: string; content_url?: string }) =>
         a.content_url || `/api/artifacts/${a.artifact_id}/content`,
     },
@@ -74,10 +110,31 @@ vi.stubGlobal(
     disconnect() {}
   },
 );
+// jsdom has no matchMedia or Element.scrollTo; Chat scrolls to the latest turn when items change.
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+Element.prototype.scrollTo = () => {};
 
 beforeEach(() => {
   mocks.uploadFile.mockReset();
+  mocks.sendMessage.mockReset();
+  mocks.stream = {};
+  mocks.resumeConversation.mockReset();
+  mocks.realStore = false;
 });
+afterEach(() => chatStore.clear()); // the real store is a module singleton
+
+/** Open an empty conversation in the real store: since PR #382 a send needs one. */
+async function openEmptyConversation(): Promise<void> {
+  mocks.resumeConversation.mockResolvedValue({
+    conversation_id: "c-send",
+    title: "",
+    profile: "",
+    auto_approve_steps: false,
+    messages: [],
+    artifacts: [],
+  } as ConversationDetailResponse);
+  await act(() => chatStore.loadConversation("c-send"));
+}
 
 function renderChat(state: Partial<ComposerState> = {}) {
   mocks.state = {
@@ -93,10 +150,12 @@ function renderChat(state: Partial<ComposerState> = {}) {
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const descriptorFor = (file: File): UploadDescriptor => ({
@@ -676,9 +735,9 @@ describe("approval_card_placement", () => {
     renderChat({
       conversationId: "c-1",
       items: [
-        { id: "u1", kind: "user", text: "first" },
+        { id: "u1", kind: "user", text: "first", uploads: [] },
         { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
-        { id: "u2", kind: "user", text: "second" },
+        { id: "u2", kind: "user", text: "second", uploads: [] },
       ],
     });
 
@@ -704,5 +763,159 @@ describe("approval_card_placement", () => {
 
     act(() => approvalStore.clear());
     expect(screen.getByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
+  });
+});
+
+describe("user_message_shows_upload_lines", () => {
+  const chart: ArtifactMeta = {
+    artifact_id: "up1",
+    name: "chart.png",
+    mime_type: "image/png",
+    description: "",
+    tags: [],
+    render_hint: "image",
+  };
+  const savedPng: UploadStatus = {
+    name: "chart.png",
+    mime_type: "image/png",
+    size_bytes: 2048,
+    saved: true,
+    artifact_id: "up1",
+    artifact: chart,
+  };
+  const failedTxt: UploadStatus = { name: "notes.txt", mime_type: "text/plain", size_bytes: 5, saved: false };
+  const ask = "Describe these files";
+  const answer = "Here is what the files hold.";
+  // The assistant avatar is the only other <img>; every upload thumbnail is an artifact URL.
+  const thumbnails = () => document.querySelectorAll('img[src^="/api/artifacts/"]');
+  const before = (a: Node, b: Node) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  /** Attach a 2 KB PNG and a 5 B text file and send them; returns the pending reply. */
+  async function sendTwoFiles() {
+    mocks.realStore = true;
+    mocks.uploadFile.mockImplementation(async (file) => descriptorFor(file));
+    const reply = deferred<ChatMessageResponse>();
+    mocks.sendMessage.mockReturnValue(reply.promise);
+    const user = userEvent.setup();
+    renderChat();
+    await openEmptyConversation();
+    dropFiles([
+      new File([new Uint8Array(2048)], "chart.png", { type: "image/png" }),
+      new File(["hello"], "notes.txt", { type: "text/plain" }),
+    ]);
+    await act(async () => {});
+    await user.type(composer(), ask);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    return { reply, user };
+  }
+
+  /** The saved PNG line (the only thumbnail) and the not-saved line sit under the user
+   * bubble and before the reply. */
+  function expectSettledLines() {
+    const saved = screen.getByRole("button", { name: "Open chart.png" });
+    expect(saved).toHaveAccessibleDescription("Uploaded · 2 KB · saved ✓");
+    expect(saved.querySelector("img")).toHaveAttribute("src", "/api/artifacts/up1/content");
+    expect(thumbnails()).toHaveLength(1);
+    const failed = screen.getByText("5 B · not saved");
+    expect(before(screen.getByText(ask), saved)).toBe(true);
+    expect(before(failed, screen.getByText(answer))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Open notes.txt" })).not.toBeInTheDocument();
+  }
+
+  test("a sent turn shows saving lines, then the saved PNG and the not-saved file under the user bubble", async () => {
+    const { reply, user } = await sendTwoFiles();
+    expect(screen.getByText("2 KB · saving…")).toBeInTheDocument();
+    expect(screen.getByText("5 B · saving…")).toBeInTheDocument();
+
+    // The backend keeps uploads out of `artifacts`; they arrive only in `uploads`.
+    await act(async () =>
+      reply.resolve({
+        turn_id: sentTurnId(),
+        status: "answer",
+        response_text: answer,
+        artifacts: null,
+        uploads: [savedPng, failedTxt],
+      }),
+    );
+    expectSettledLines();
+
+    const { result } = renderHook(() => useChatState());
+    await user.click(screen.getByRole("button", { name: "Open chart.png" }));
+    expect(result.current.artifactRequest?.id).toBe("up1");
+  });
+
+  test.each<[string, (reply: ReturnType<typeof deferred<ChatMessageResponse>>) => void]>([
+    ["the POST fails", (reply) => reply.reject(new ApiError(400, "Bad request"))],
+    [
+      "the response carries no uploads",
+      (reply) => reply.resolve({ turn_id: sentTurnId(), status: "answer", response_text: answer }),
+    ],
+    [
+      "the turn ends through turn_done with no uploads",
+      () =>
+        mocks.stream.onTurnDone?.({
+          type: "turn_done",
+          turn_id: sentTurnId(),
+          response: { turn_id: sentTurnId(), status: "error", message: "Error communicating with agent." },
+        }),
+    ],
+    ["the user stops the turn", () => fireEvent.click(screen.getByRole("button", { name: "Stop response" }))],
+  ])("when %s, each line settles to status unknown with no control", async (_when, settle) => {
+    const { reply } = await sendTwoFiles();
+    await act(async () => settle(reply));
+
+    expect(screen.getByText("2 KB · status unknown")).toBeInTheDocument();
+    expect(screen.getByText("5 B · status unknown")).toBeInTheDocument();
+    expect(screen.queryByText(/not saved|saved ✓|saving…/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open chart.png" })).not.toBeInTheDocument();
+    expect(thumbnails()).toHaveLength(0);
+  });
+
+  test("a turn sent before a conversation is open settles its lines to status unknown", async () => {
+    mocks.realStore = true;
+    renderChat();
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(() => chatStore.sendTurn(ask, [descriptorFor(file)]));
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByText("5 B · status unknown")).toBeInTheDocument();
+  });
+
+  /** A reopened conversation: one user turn with `uploads`, then the reply. */
+  async function reopen(turnUploads: UploadStatus[], artifacts: ArtifactMeta[]) {
+    mocks.realStore = true;
+    mocks.resumeConversation.mockResolvedValue({
+      conversation_id: "c-1",
+      title: "Files",
+      profile: "default",
+      auto_approve_steps: false,
+      messages: [
+        { role: "user", content: ask, timestamp: "", artifact_ids: [], uploads: turnUploads },
+        { role: "assistant", content: answer, timestamp: "", artifact_ids: [], uploads: [] },
+      ],
+      artifacts,
+    });
+    renderChat();
+    await act(() => chatStore.loadConversation("c-1"));
+  }
+
+  test("a reopened conversation shows the same upload lines under the user bubble", async () => {
+    await reopen([savedPng, failedTxt], [chart]);
+    expectSettledLines();
+  });
+
+  test("a saved upload with no panel viewer is a download link to its content", async () => {
+    const mesh: ArtifactMeta = { ...chart, artifact_id: "up2", name: "x.vtk", render_hint: "mesh" };
+    await reopen(
+      [{ ...savedPng, name: "x.vtk", size_bytes: 3 * 1024 * 1024, artifact_id: "up2", artifact: mesh }],
+      [mesh],
+    );
+
+    const link = screen.getByRole("link", { name: "Download x.vtk" });
+    expect(link).toHaveAttribute("href", "/api/artifacts/up2/content");
+    expect(link).toHaveAttribute("download");
+    expect(link).toHaveAccessibleDescription("Uploaded · 3.0 MB · saved ✓");
+    expect(link.querySelector("img")).toBeNull();
   });
 });

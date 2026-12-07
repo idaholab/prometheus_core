@@ -41,7 +41,9 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
-from app.contract import ArtifactDisplay, ArtifactMeta, Citation, RenderHint
+from pydantic import ValidationError
+
+from app.contract import ArtifactDisplay, ArtifactMeta, Citation, RenderHint, UploadStatus
 
 # --------------------------------------------------------------------------- #
 # Classifier trigger tables — copied verbatim from frontend/plugins/<name>/__init__.py
@@ -526,4 +528,25 @@ def shape_artifacts(artifacts: list[dict[str, Any]], *, conversation_id: str) ->
         meta = to_artifact_meta(artifact, conversation_id=conversation_id)
         if meta is not None:
             shaped.append(meta)
+    return shaped
+
+
+def shape_uploads(records: list[Any], catalog: list[dict[str, Any]], *, conversation_id: str) -> list[UploadStatus]:
+    """Shape a turn's upload records into :class:`UploadStatus`, dropping malformed ones.
+
+    The records are the client-agent's (``{name, mime_type, size_bytes, artifact_id,
+    saved}``). Each saved record gets the :class:`ArtifactMeta` of the *catalog* entry
+    with its ``artifact_id``; a saved record the catalog does not hold keeps
+    ``artifact=None`` and still reports ``saved``. A not-saved record never gets one.
+    """
+    by_id = {artifact_identity(a): a for a in catalog if isinstance(a, dict)}
+    shaped: list[UploadStatus] = []
+    for record in records:
+        try:
+            upload = UploadStatus.model_validate(record)
+        except ValidationError:
+            continue
+        entry = by_id.get(upload.artifact_id) if upload.saved and upload.artifact_id else None
+        upload.artifact = to_artifact_meta(entry, conversation_id=conversation_id) if entry is not None else None
+        shaped.append(upload)
     return shaped

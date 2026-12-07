@@ -37,6 +37,8 @@ element/artifact classification and hands the frontend `render_hint`s.
 | `backgrounded` | turn detached to a task | `task_id` |
 | `error` | request failed | `message` |
 
+`uploads` can appear on any status. See "Upload status" below for when it is set.
+
 ---
 
 ## `POST /api/sessions` → `SessionResponse`
@@ -252,6 +254,65 @@ as in `completed`:
 
 ```json
 { "turn_id": "turn-08", "status": "error", "message": "The thermal agent is unavailable." }
+```
+
+### Upload status — `UploadStatus`
+
+`uploads` is set on every status that the client-agent answers when the turn carried
+files (`upload_ids`). It holds one `UploadStatus` per attached file, saved or not, in
+the order the user attached them. It is `null` in these cases:
+
+- The turn carried no files.
+- The turn is a supported slash command. The client-agent answers it before it
+  handles the files.
+- The client-agent rejects the turn because the user does not own the conversation.
+  It answers `error` before it handles the files.
+- The client-agent drops every file of the turn as an invalid payload.
+- The status is the `error` that the backend makes itself when the client-agent call
+  fails. The client then cannot tell which files were saved. The web client shows
+  each upload line of that turn as "status unknown", not "not saved".
+
+The records come from the client-agent's `message_metadata.uploads`; the
+backend drops a malformed record (one with no `name` or no `saved`).
+
+| field | type | meaning |
+|---|---|---|
+| `name` | string | the file name the user attached |
+| `mime_type` | string, default `""` | the MIME type of the upload |
+| `size_bytes` | integer or `null` | the size of the file |
+| `saved` | boolean | `true` when DeepLynx saved the file |
+| `artifact_id` | string or `null` | the Prometheus artifact id; set only when `saved` |
+| `artifact` | `ArtifactMeta` or `null` | the shaped catalog entry of `artifact_id`, for the thumbnail and the viewer |
+
+A saved record whose id the catalog does not hold keeps `artifact: null` and still
+reports `saved: true`. Uploads never appear in `artifacts`: an upload renders only on
+its user turn, never as a response artifact (see the Artifact Contract).
+
+```json
+{
+  "turn_id": "turn-09",
+  "status": "answer",
+  "response_text": "I've got the screenshot, photo.png, and it's saved.",
+  "artifacts": null,
+  "uploads": [
+    {
+      "name": "photo.png",
+      "mime_type": "image/png",
+      "size_bytes": 2048,
+      "saved": true,
+      "artifact_id": "up-1",
+      "artifact": {
+        "artifact_id": "up-1",
+        "name": "photo.png",
+        "mime_type": "image/png",
+        "description": "",
+        "tags": ["user-upload"],
+        "render_hint": "image"
+      }
+    },
+    { "name": "notes.txt", "mime_type": "text/plain", "size_bytes": 12, "saved": false, "artifact_id": null, "artifact": null }
+  ]
+}
 ```
 
 ### Artifact `render_hint` values
@@ -583,10 +644,19 @@ a live turn's `artifacts` are. The catalog leaves out user uploads
 
 Messages are in time order, so the reply of a turn that ran in the background can
 follow later turns. Each message carries `artifact_ids`: the artifacts that turn
-produced, which the client-agent records on the reply. Render a restored turn from its own
-`artifact_ids`, resolved in `artifacts`. Never render the whole catalog. An id
-that `artifacts` does not hold (a user upload) is not rendered. User turns, and
-turns stored before the ids were recorded, have an empty list.
+produced, which the client-agent records on the reply. Render a restored assistant turn
+from its own `artifact_ids`, resolved in `artifacts`. Never render the whole catalog. User
+turns, and turns stored before the ids were recorded, have an empty list.
+
+A user turn's `uploads` holds one `UploadStatus` (see "Upload status" above) per file
+the user attached, saved or not, in the order they were attached, each saved one with
+its catalog entry in `artifact`. Render an upload only on its user turn, from `uploads`.
+Assistant turns always have an empty `uploads`.
+
+The client-agent counts a turn's uploads as produced by that turn. So the reply's
+`artifact_ids` also hold the ids of the turn's saved uploads. These ids do not
+resolve in `artifacts`, because `artifacts` leaves out uploads, so the reply does not
+render them.
 
 ```json
 {
@@ -595,8 +665,23 @@ turns stored before the ids were recorded, have an empty list.
   "profile": "",
   "auto_approve_steps": false,
   "messages": [
-    { "role": "user", "content": "What is the corrosion rate of SS316 in seawater?", "timestamp": "…", "artifact_ids": [] },
-    { "role": "assistant", "content": "## Corrosion Analysis\n…", "timestamp": "…", "artifact_ids": ["a-41c9…"] }
+    {
+      "role": "user",
+      "content": "What is the corrosion rate of SS316 in seawater?",
+      "timestamp": "…",
+      "artifact_ids": [],
+      "uploads": [
+        {
+          "name": "qa-a.txt",
+          "mime_type": "text/plain",
+          "size_bytes": 12,
+          "saved": true,
+          "artifact_id": "up1",
+          "artifact": { "artifact_id": "up1", "name": "qa-a.txt", "mime_type": "text/plain", "render_hint": "report", "…": "…" }
+        }
+      ]
+    },
+    { "role": "assistant", "content": "## Corrosion Analysis\n…", "timestamp": "…", "artifact_ids": ["a-41c9…", "up1"], "uploads": [] }
   ],
   "artifacts": [{ "artifact_id": "a-41c9…", "name": "corrosion_rate.json", "mime_type": "application/json", "description": "", "tags": [], "render_hint": "json", "…": "…" }]
 }

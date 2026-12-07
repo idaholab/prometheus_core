@@ -10,27 +10,41 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The status panel's Artifacts tab: opening an artifact in the panel, and a new
- * panel-only artifact (`display: "panel"`) opening itself. The chat store is
- * mocked; the artifact viewers are stubbed so each test sees which artifact the
- * panel chose to show. */
-import { render, screen } from "@testing-library/react";
+/* The status panel's Artifacts tab: opening an artifact in the panel, a new
+ * panel-only artifact (`display: "panel"`) opening itself, and the user's
+ * uploads listed above the generated artifacts. The chat items are faked; the
+ * upload helpers, `chatStore.openArtifact` and its `artifactRequest` are the
+ * real store's. The artifact viewers are stubbed so each test sees which
+ * artifact the panel chose to show. */
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
-import type { ChatState } from "@/features/chat";
+import { chatStore, type ChatState, type UploadLine } from "@/features/chat";
 import { StatusPanel } from "./StatusPanel.tsx";
 
 type PanelState = Pick<ChatState, "items" | "resumingConversationId">;
 
 const mocks = vi.hoisted(() => ({ state: {} as PanelState }));
 
-vi.mock("@/features/chat", () => ({ useChatState: () => mocks.state }));
-vi.mock("@/features/artifacts", () => ({
+/* The items come from `mocks.state`; `artifactRequest` is read from the real
+ * store, so `chatStore.openArtifact` reaches the panel as it does in the app. */
+vi.mock("@/features/chat", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/chat")>();
+  return {
+    conversationUploads: actual.conversationUploads,
+    formatBytes: actual.formatBytes,
+    UploadThumb: actual.UploadThumb,
+    chatStore: actual.chatStore,
+    useChatState: () => ({ ...mocks.state, artifactRequest: actual.useChatState().artifactRequest }),
+  };
+});
+vi.mock("@/features/artifacts", async (importOriginal) => ({
+  canOpenInPanel: (await importOriginal<typeof import("@/features/artifacts")>()).canOpenInPanel,
   artifactToElement: (a: ArtifactMeta) => ({ id: a.artifact_id, name: a.name }),
   isPanelOnly: (a: ArtifactMeta) => a.display === "panel",
   ElementList: ({ elements }: { elements: { id: string; name: string }[] }) => (
-    <div data-testid="viewer">{elements.map((e) => e.name).join(",")}</div>
+    <section aria-label="Artifact viewer">{elements.map((e) => e.name).join(",")}</section>
   ),
 }));
 vi.mock("@/lib/api/client", () => ({
@@ -87,7 +101,7 @@ describe("the Artifacts tab list", () => {
     const shared = artifact("shared", { description: "Verified MOOSE input" });
     renderPanel({
       items: [
-        { kind: "user", id: "u1", text: "run it" },
+        { kind: "user", id: "u1", text: "run it", uploads: [] },
         {
           kind: "assistant",
           id: "a1",
@@ -162,13 +176,13 @@ describe("opening an artifact from the Artifacts tab", () => {
 
     await user.click(screen.getByRole("tab", { name: /Artifacts/ }));
     await user.click(screen.getByText("input.txt"));
-    expect(screen.getByTestId("viewer")).toHaveTextContent("input.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("input.txt");
     // The viewer owns the name and actions; the panel adds no title of its own.
     expect(screen.getAllByText("input.txt")).toHaveLength(1);
     expect(onViewerOpenChange).toHaveBeenLastCalledWith(true);
 
     await user.click(screen.getByRole("button", { name: "All artifacts" }));
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "All artifacts" })).not.toBeInTheDocument();
     expect(screen.getByText("input.txt")).toBeInTheDocument();
     expect(onViewerOpenChange).toHaveBeenLastCalledWith(false);
@@ -179,12 +193,12 @@ describe("opening an artifact from the Artifacts tab", () => {
     renderPanel(stateWith([artifact("input"), artifact("log")]));
     await user.click(screen.getByRole("tab", { name: /Artifacts/ }));
     await user.click(screen.getByText("input.txt"));
-    expect(screen.getByTestId("viewer")).toHaveTextContent("input.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("input.txt");
 
     await user.click(screen.getByRole("tab", { name: /Artifacts/ }));
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
     await user.click(screen.getByText("log.txt"));
-    expect(screen.getByTestId("viewer")).toHaveTextContent("log.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("log.txt");
   });
 
   test("the layout is told the viewer closed when the panel collapses or the tab changes", async () => {
@@ -211,7 +225,7 @@ describe("opening an artifact from the Artifacts tab", () => {
     const card = screen.getByRole("link", { name: /mesh\.txt/ });
     expect(card).toHaveAttribute("href", "/api/artifacts/mesh/content");
     await user.click(card);
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
   });
 
   test("the raw-file link uses the artifact's conversation content_url", async () => {
@@ -230,14 +244,14 @@ describe("a new panel-only artifact opens itself", () => {
     update(stateWith([artifact("plan"), artifact("current", { display: "panel" })]));
 
     expect(screen.getByRole("tab", { name: /Artifacts/ })).toHaveClass("tab-active");
-    expect(screen.getByTestId("viewer")).toHaveTextContent("current.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("current.txt");
     expect(onExpand).not.toHaveBeenCalled();
   });
 
   test("the newest of several arrivals is the one opened", () => {
     const { update } = renderPanel(stateWith([]));
     update(stateWith([artifact("first", { display: "panel" }), artifact("second", { display: "panel" })]));
-    expect(screen.getByTestId("viewer")).toHaveTextContent("second.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("second.txt");
   });
 
   test("a collapsed panel expands for it", () => {
@@ -249,13 +263,13 @@ describe("a new panel-only artifact opens itself", () => {
   test("inline artifacts and panel artifacts with no panel viewer don't open", () => {
     const { update } = renderPanel(stateWith([]));
     update(stateWith([artifact("log"), artifact("mesh", { display: "panel", render_hint: "mesh" })]));
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Active Jobs/ })).toHaveClass("tab-active");
   });
 
   test("artifacts already there when the panel mounts don't open", () => {
     renderPanel(stateWith([artifact("current", { display: "panel" })]));
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
   });
 
   test("artifacts loaded with a resumed conversation don't open", () => {
@@ -264,11 +278,122 @@ describe("a new panel-only artifact opens itself", () => {
     // the resume is still in flight, then the resume finishes.
     update(stateWith([artifact("old", { display: "panel" })], "conv-2"));
     update(stateWith([artifact("old", { display: "panel" })]));
-    expect(screen.queryByTestId("viewer")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
 
     // A panel artifact that arrives after that still opens.
     update(stateWith([artifact("old", { display: "panel" }), artifact("new", { display: "panel" })]));
-    expect(screen.getByTestId("viewer")).toHaveTextContent("new.txt");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("new.txt");
+  });
+});
+
+function savedUpload(
+  name: string,
+  renderHint: ArtifactMeta["render_hint"],
+  sizeBytes: number | null,
+): UploadLine {
+  return {
+    key: `0-${name}`,
+    name,
+    mimeType: "application/octet-stream",
+    sizeBytes,
+    status: "saved",
+    artifact: artifact(name, { name, render_hint: renderHint }),
+  };
+}
+
+function stateWithUploads(uploads: UploadLine[]): PanelState {
+  return {
+    items: [
+      { kind: "user", id: "u1", text: "plot this", uploads },
+      {
+        kind: "assistant",
+        id: "a1",
+        text: "",
+        artifacts: [artifact("report")],
+        recommendedMaterials: [],
+        followUpSuggestions: [],
+      },
+    ],
+    resumingConversationId: null,
+  };
+}
+
+/** One saved upload, `plot.png` (147456 bytes), on the user turn and one generated artifact on the reply. */
+const withPlot = () => stateWithUploads([savedUpload("plot.png", "image", 147456)]);
+
+describe("uploads in the Artifacts tab", () => {
+  test("lists the uploads once under Uploaded by you, above the generated artifacts", async () => {
+    const user = userEvent.setup();
+    renderPanel(withPlot());
+
+    await user.click(screen.getByRole("tab", { name: "Artifacts (2)" }));
+    const uploaded = screen.getByRole("heading", { name: "Uploaded by you · 1" });
+    const generated = screen.getByRole("heading", { name: "Generated · 1" });
+    expect(uploaded.compareDocumentPosition(generated) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText("plot.png")).toHaveLength(1);
+    expect(screen.getAllByText("Uploaded")).toHaveLength(1);
+    expect(screen.getByText("PNG image · 144 KB")).toBeInTheDocument();
+    expect(screen.getByText("report.txt")).toBeInTheDocument();
+
+    await user.click(screen.getByText("plot.png"));
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("plot.png");
+  });
+
+  test.each<[string, ArtifactMeta["render_hint"], number | null, string]>([
+    ["README", "code", null, "File"],
+    ["a.csv", "table", 2048, "CSV file · 2 KB"],
+  ])("an upload named %s is labelled by its extension", async (name, renderHint, sizeBytes, label) => {
+    const user = userEvent.setup();
+    renderPanel(stateWithUploads([savedUpload(name, renderHint, sizeBytes)]));
+    await user.click(screen.getByRole("tab", { name: /Artifacts/ }));
+    expect(screen.getByText(label, { exact: true })).toBeInTheDocument();
+  });
+
+  test("an image upload whose thumbnail fails to load shows the file icon instead", async () => {
+    const user = userEvent.setup();
+    renderPanel(withPlot());
+    await user.click(screen.getByRole("tab", { name: /Artifacts/ }));
+
+    fireEvent.error(screen.getByRole("presentation"));
+    expect(screen.queryByRole("presentation")).not.toBeInTheDocument();
+    expect(screen.getByText("plot.png")).toBeInTheDocument();
+  });
+
+  test("openArtifact from the chat opens the upload on the Artifacts tab, every time it is asked", async () => {
+    const user = userEvent.setup();
+    renderPanel(withPlot());
+    expect(screen.getByRole("tab", { name: "Active Jobs" })).toHaveClass("tab-active");
+
+    act(() => chatStore.openArtifact("plot.png"));
+    expect(screen.getByRole("tab", { name: /Artifacts/ })).toHaveClass("tab-active");
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("plot.png");
+    expect(onExpand).not.toHaveBeenCalled();
+
+    // The same id again is a new request.
+    await user.click(screen.getByRole("button", { name: "All artifacts" }));
+    expect(screen.queryByRole("region", { name: "Artifact viewer" })).not.toBeInTheDocument();
+    act(() => chatStore.openArtifact("plot.png"));
+    expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("plot.png");
+  });
+
+  test("a collapsed panel expands for openArtifact and scrolls the viewer into view; an older request opens nothing", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      act(() => chatStore.openArtifact("report"));
+      const { update } = renderPanel(withPlot(), true);
+      expect(onExpand).not.toHaveBeenCalled();
+
+      act(() => chatStore.openArtifact("plot.png"));
+      expect(onExpand).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      update(withPlot(), false);
+      expect(screen.getByRole("tab", { name: /Artifacts/ })).toHaveClass("tab-active");
+      expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("plot.png");
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 });
 
