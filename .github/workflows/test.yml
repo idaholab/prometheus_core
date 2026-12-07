@@ -720,6 +720,9 @@ jobs:
           fail_ci_if_error: true
       - name: Build
         run: make build
+      # Fails when a story or the Storybook config no longer builds
+      - name: Build Storybook
+        run: make build-storybook
 
   platform-frontend-e2e:
     # Playwright against the built frontend on its own; each test stubs /api
