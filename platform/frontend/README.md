@@ -118,7 +118,7 @@ const [createUser] = useCreateAdminUserMutation();
 [Storybook](https://storybook.js.org) shows the shared components on their own, outside the app, in both themes.
 
 ```bash
-npm run storybook        # http://localhost:6006, reloads on save (also: make storybook)
+npm run storybook        # http://localhost:6006, reloads on save (also: make storybook; make react-storybook from platform/)
 npm run build-storybook  # a static build in dist-storybook/, as CI checks (also: make build-storybook)
 ```
 
