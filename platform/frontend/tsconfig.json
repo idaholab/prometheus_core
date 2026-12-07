@@ -25,7 +25,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
+  "include": ["src", ".storybook"],
   // Type-checked on their own (tsconfig.browser.json): vitest/browser declares
   // its own jest-dom matcher types, which would replace the ones the jsdom
   // tests use

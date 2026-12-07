@@ -19,7 +19,9 @@
     "test:e2e:full": "playwright test -c playwright.full.config.ts",
     "preview": "vite preview",
     "playground": "vite --open /dev/viewers/",
-    "playground:preview": "vite build -c vite.playground.config.ts && vite preview -c vite.playground.config.ts"
+    "playground:preview": "vite build -c vite.playground.config.ts && vite preview -c vite.playground.config.ts",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build -o dist-storybook"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
@@ -47,6 +49,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
+    "@storybook/addon-themes": "11.0.3",
+    "@storybook/react-vite": "11.0.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
@@ -64,10 +68,12 @@
     "eslint-config-prettier": "9.1.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
+    "eslint-plugin-storybook": "11.0.3",
     "globals": "^17.14.0",
     "jsdom": "^26.1.0",
     "postcss": "^8.5.33",
     "prettier": "3.10.1",
+    "storybook": "11.0.3",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.73.0",

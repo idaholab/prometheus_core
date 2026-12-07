@@ -48,7 +48,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*.stories.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
       reporter: ["text-summary", "json-summary", "cobertura"],
     },
     // Logic tests (*.test.ts) run in Node; component tests (*.test.tsx) get a DOM

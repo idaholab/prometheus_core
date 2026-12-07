@@ -2,13 +2,19 @@
 ##@ Frontend React
 ##@
 
-.PHONY: dev build lint format format-check typecheck test test-coverage e2e-browsers test-e2e test-e2e-full check install
+.PHONY: dev build storybook build-storybook lint format format-check typecheck test test-coverage e2e-browsers test-e2e test-e2e-full check install
 
 dev: ##@ Start Vite dev server
 	npm run dev -- --port 5150
 
 build: ##@ Build for production
 	npm run build
+
+storybook: ##@ Start Storybook (the shared components, on port 6006)
+	npm run storybook
+
+build-storybook: ##@ Build Storybook as a static site, into dist-storybook/ (as CI does)
+	npm run build-storybook
 
 lint: ##@ Run eslint
 	npm run lint
