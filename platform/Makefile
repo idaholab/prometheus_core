@@ -462,7 +462,7 @@ clear-admin-users: ##@ Delete all rows from admin-db's users table (re-triggers 
 		printf "admin-db is not running; start the platform first ('make up') before running this target.\n"; \
 		exit 1; \
 	fi
-	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) exec -T admin-db psql -U admin -d admin -c "TRUNCATE TABLE users;"
+	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) exec -T admin-db psql -U admin -d prometheus -c "TRUNCATE TABLE users;"
 	@printf "Deleted all rows from admin-db's users table -- the platform will show the first-run setup wizard again.\n"
 
 # Volumes whose contents are tied to secrets generated into .env: admin-db's
