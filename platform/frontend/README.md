@@ -50,7 +50,7 @@ src/
   features/   one folder per product area (a domain, not a page): chat, artifacts (with every viewer), workflows,
               approval-queue, agent-registry, data-management, project-management, auth, admin,
               dashboard, shell (header, sidebar, nav)
-  components/ui/<Name>/   shared design-system components, one folder each
+  components/ui/<Name>/   shared design-system components, one folder each, with their stories (see "Storybook")
   lib/        code with no UI that several features use: api/, highlight/, mime, table/, useTheme
   test/       Vitest setup and the tests that check rules across the app
   dev/        dev-only pages, not in the app build: the viewer playground (see dev/viewer-playground/README.md)
@@ -62,7 +62,7 @@ e2e/          Playwright end-to-end tests, by user flow
 - **A feature is a domain, not a page.** A piece lives in the feature its data belongs to, even when another page shows it. A screen's layout lives in the feature that owns the screen. When the Jobs Console lands, for example, `features/jobs` would hold the console's layout and also a summary that the Home layout imports from `@/features/jobs`.
 - **Other code imports a feature only through its `index.ts`.** Write `import { Chat } from "@/features/chat"`, not `@/features/chat/Chat`. The index names what the feature shares; everything else in the folder is internal to it, so it can change without touching other features. When another feature needs something new, export it from the index. Inside a feature, import its own files directly.
 - **Import anything outside your own folder with `@/`**, never `../`, so a file can move without its imports breaking. Use `./` only within the same folder or below it.
-- **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.dom.test.tsx`, `Button.browser.test.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
+- **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.dom.test.tsx`, `Button.browser.test.tsx`, `Button.stories.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
 - **Code moves to `lib/` or `components/ui/` once a second feature needs it**, not before.
 
 `npm run lint` enforces the import rules: it fails a deep import into another feature and any `../` import.
@@ -112,6 +112,21 @@ const [createUser] = useCreateAdminUserMutation();
 `refetchOnMountOrArgChange` with a number of seconds shows the cached list at once when the user comes back to the screen, and fetches it again only when it's older than that, so a list a loader has just fetched isn't fetched twice. A change refetches its list straight away through its tag, whatever its age.
 
 **Starting a query before the page renders:** a route `loader` can call a feature's helper that dispatches the query's `initiate()` without awaiting it, as the `/admin` route does with `prefetchAdminUsers()`. The page's own hook then picks up the request already in flight.
+
+## Storybook
+
+[Storybook](https://storybook.js.org) shows the shared components on their own, outside the app, in both themes.
+
+```bash
+npm run storybook        # http://localhost:6006, reloads on save (also: make storybook)
+npm run build-storybook  # a static build in dist-storybook/, as CI checks (also: make build-storybook)
+```
+
+- **Stories sit beside their component** as `<Component>.stories.tsx`, as `components/ui/Button/Button.stories.tsx` does. Storybook picks up any `*.stories.tsx` under `src/`.
+- **Stories look like the app.** `.storybook/preview.tsx` loads the app's fonts and `index.css` (Tailwind and DaisyUI), and Storybook builds with `vite.config.ts`, so `@/` imports work.
+- **The toolbar's theme switch** sets `data-theme` on `<html>` to `light` or `dark`, as the app's theme setting does.
+- **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
+- Story files don't count toward test coverage. Telemetry is off.
 
 ## Testing
 
