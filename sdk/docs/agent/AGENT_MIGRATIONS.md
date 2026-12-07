@@ -5,15 +5,20 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+## 0.17.0
+
 ### Pause a Skill for the User's Approval (`request_user_approval`)
 
 `await self.request_user_approval(context, event_queue, message=..., timeout_seconds=900)`
 pauses `_execute(...)` in place and asks the user to Accept or Decline. It returns
-`True` only on Accept; Decline, expiry and cancellation return `False`. The coroutine
+`True` only on Accept; Decline, expiry and a request the backend cancelled return
+`False`. If the task or coroutine is cancelled, the SDK withdraws the request and
+the `CancelledError` propagates. The coroutine
 keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
 run and resumes it on the next request. The request is created through the backend's
 `/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
-default at 1 h. See spec 009 (REQ-009-35..38).
+default at 1 h. See "Asking the user to approve a step mid-run" in the
+[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-35..38).
 
 Agents that don't call it are unchanged. To adopt it:
 
