@@ -919,3 +919,21 @@ describe("user_message_shows_upload_lines", () => {
     expect(link.querySelector("img")).toBeNull();
   });
 });
+
+describe("scroll_to_latest_inert", () => {
+  // While hidden, the button must be out of the tab order and the accessibility
+  // tree, not just transparent. React 19 renders `inert` from a boolean only, so
+  // this pins the attribute, not just the styling.
+  test("the hidden button's wrapper is inert until the reader scrolls up", () => {
+    renderChat({ items: [{ id: "u1", kind: "user", text: "hello", uploads: [] }] });
+    const wrapper = () => document.querySelector("[inert]");
+    const button = screen.getByRole("button", { name: "Scroll to latest message", hidden: true });
+    expect(wrapper()).not.toBeNull();
+    expect(wrapper()!.contains(button)).toBe(true);
+
+    const scroller = button.closest(".relative")!.querySelector(".overflow-y-auto")!;
+    fireEvent.scroll(scroller, { target: { scrollTop: 400 } });
+    fireEvent.scroll(scroller, { target: { scrollTop: 100 } });
+    expect(wrapper()).toBeNull();
+  });
+});

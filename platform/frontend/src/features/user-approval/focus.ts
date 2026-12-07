@@ -37,7 +37,7 @@ export function requestApprovalFocus(id: string): void {
 }
 
 /** Focus `target` when request `id`'s card is asked for. */
-export function useApprovalFocusTarget(id: string, target: RefObject<HTMLElement>): void {
+export function useApprovalFocusTarget(id: string, target: RefObject<HTMLElement | null>): void {
   const want = useSyncExternalStore(subscribe, () => wanted === id);
   // No deps: while asked for, try after every render. A card that is mounted but
   // hidden (another page is showing) can't take focus; the navigation to Home
