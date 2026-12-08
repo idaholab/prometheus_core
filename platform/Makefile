@@ -19,6 +19,7 @@
 # it is there.
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
 	check-prerequisites base-image cluster-up cluster-down cluster-reset \
+	cluster-push cluster-status cluster-logs \
 	react-dev react-build react-check react-test-e2e \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
 	check test-system test-integration test-infra
@@ -118,6 +119,14 @@ LOCAL_DEEPLYNX ?= false
 DEEPLYNX_SERVER_PORT ?= 5000
 DEEPLYNX_DEP := $(if $(filter true,$(LOCAL_DEEPLYNX)),deeplynx-setup,)
 
+
+# Set DEEPLYNX_INSIGHT=true to also start the DeepLynx Insight stack
+# (docker-compose.deeplynx-insight.yml), which provides document ingestion and
+# RAG query on top of the local DeepLynx. Requires LOCAL_DEEPLYNX=true: Insight
+# builds from ./deeplynx.insight and connects to the DeepLynx database and
+# server. Only for local use and CI. Default: false.
+DEEPLYNX_INSIGHT ?= false
+
 # Publish the client-agent port for host-driven full-system tests without
 # changing the runtime API surface. The system-test suite itself never starts
 # or reconfigures Docker.
@@ -184,6 +193,13 @@ ifeq ($(OPTIONAL_AGENTS),true)
 AGENT_COMPOSE_FILES += $(shell find -L agents/optional -mindepth 2 -maxdepth 2 -name docker-compose.yml 2>/dev/null | sort)
 endif
 
+# Warn if insight is included but local deeplynx is false
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+ifneq ($(LOCAL_DEEPLYNX),true)
+$(warning DEEPLYNX_INSIGHT=true but LOCAL_DEEPLYNX is not true; DeepLynx Insight will not be included. Set LOCAL_DEEPLYNX=true to enable it.)
+endif
+endif
+
 # Build the -f flags for docker compose.
 COMPOSE_FILES := -f $(COMPOSE_BASE)
 ifeq ($(PROMETHEUS_SYSTEM_TESTING),true)
@@ -197,6 +213,11 @@ COMPOSE_FILES += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES += -f docker-compose.deeplynx.yml
+# Include the Insight stack only when both LOCAL_DEEPLYNX and DEEPLYNX_INSIGHT
+# are true: Insight extends the DeepLynx services (database, server, volumes).
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES += -f docker-compose.deeplynx-insight.yml
+endif
 endif
 # Automatically include docker-compose.override.yml if present (local dev overrides).
 ifneq ($(wildcard docker-compose.override.yml),)
@@ -216,6 +237,9 @@ COMPOSE_FILES_NG += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES_NG += -f docker-compose.deeplynx.yml
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES_NG += -f docker-compose.deeplynx-insight.yml
+endif
 endif
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES_NG += -f docker-compose.override.yml
@@ -439,7 +463,7 @@ clear-admin-users: ##@ Delete all rows from admin-db's users table (re-triggers 
 		printf "admin-db is not running; start the platform first ('make up') before running this target.\n"; \
 		exit 1; \
 	fi
-	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) exec -T admin-db psql -U admin -d admin -c "TRUNCATE TABLE users;"
+	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) exec -T admin-db psql -U admin -d prometheus -c "TRUNCATE TABLE users;"
 	@printf "Deleted all rows from admin-db's users table -- the platform will show the first-run setup wizard again.\n"
 
 # Volumes whose contents are tied to secrets generated into .env: admin-db's

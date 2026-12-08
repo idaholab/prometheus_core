@@ -88,6 +88,15 @@ export interface ArtifactMeta {
   tags: string[];
   json_body?: unknown;
   render_hint: RenderHint;
+  /** Where to fetch the bytes: the conversation-scoped content route. Empty when the
+   * backend knows no conversation, and absent on fixtures and samples; both fall back
+   * to the session-scoped route. */
+  content_url?: string;
+  /** For a mesh artifact with a URI: where to fetch its MeshViewer props, converted on
+   * first request. Empty for any other artifact, for a mesh without a URI, and when the
+   * backend knows no conversation; the client then uses `json_body`, else offers a
+   * download. Absent on fixtures and samples. */
+  mesh_url?: string;
   citation?: Citation | null;
   producer_agent_id?: string | null;
   created_at?: string | null;
@@ -108,6 +117,20 @@ export interface UploadDescriptor {
   size_bytes: number;
 }
 
+/** One file the user attached to a turn, and whether DeepLynx saved it. Mirrors
+ * `UploadStatus` in backend/app/contract.py. */
+export interface UploadStatus {
+  name: string;
+  mime_type: string;
+  size_bytes?: number | null;
+  saved: boolean;
+  /** Set only when saved. */
+  artifact_id?: string | null;
+  /** The shaped catalog entry, for the thumbnail and the viewer; `null` when the
+   * file was not saved or the catalog does not hold it. */
+  artifact?: ArtifactMeta | null;
+}
+
 // --- chat request / response ------------------------------------------------
 
 export interface ChatMessageRequest {
@@ -117,6 +140,8 @@ export interface ChatMessageRequest {
   plan_rejected?: boolean;
   workflow_id?: string | null;
   upload_ids?: UploadDescriptor[] | null;
+  /** Client-made id for this turn (see `backend/CONTRACT.md`, "Delivery"). */
+  turn_id?: string | null;
 }
 
 export interface ChatMessageResponse {
@@ -137,6 +162,8 @@ export interface ChatMessageResponse {
   follow_up_suggestions?: string[] | null;
   // backgrounded
   task_id?: string | null;
+  // every status, when the turn carried files; never part of `artifacts`
+  uploads?: UploadStatus[] | null;
 }
 
 // --- SSE events (discriminated on `type`) -----------------------------------
@@ -162,7 +189,61 @@ export interface TaskDoneEvent {
   response?: ChatMessageResponse | null;
 }
 
-export type ServerEvent = StatusEvent | TaskProgressEvent | TaskDoneEvent;
+/** A chat turn finished; `response` is the body its POST returned. */
+export interface TurnDoneEvent {
+  type: "turn_done";
+  turn_id: string;
+  response: ChatMessageResponse;
+}
+
+/** `GET /api/chat/turns/{turn_id}`. */
+export interface TurnStateResponse {
+  turn_id: string;
+  state: "running" | "done";
+  response?: ChatMessageResponse | null;
+}
+
+/** A running agent's yes/no question to the user (backend `Interaction`). */
+export type InteractionState = "pending" | "accepted" | "declined" | "expired" | "cancelled";
+export type InteractionResolvedBy = "user" | "timeout" | "agent" | "system";
+
+export interface Interaction {
+  id: string;
+  kind: "approval";
+  conversation_id: string;
+  task_id: string;
+  turn_id?: string | null;
+  agent: string;
+  skill: string;
+  /** Markdown. */
+  message: string;
+  state: InteractionState;
+  /** ISO-8601 UTC. */
+  created_at: string;
+  expires_at: string;
+  resolved_at?: string | null;
+  resolved_by?: InteractionResolvedBy | null;
+}
+
+export interface ApprovalRequestedEvent {
+  type: "approval_requested";
+  interaction: Interaction;
+}
+
+export interface ApprovalResolvedEvent {
+  type: "approval_resolved";
+  interaction_id: string;
+  state: InteractionState;
+  resolved_by: InteractionResolvedBy;
+}
+
+export type ServerEvent =
+  | StatusEvent
+  | TaskProgressEvent
+  | TaskDoneEvent
+  | ApprovalRequestedEvent
+  | ApprovalResolvedEvent
+  | TurnDoneEvent;
 
 // --- auth / session / config ------------------------------------------------
 
@@ -296,6 +377,26 @@ export interface ConfigResponse {
   max_upload_bytes: number;
 }
 
+// --- slash commands ---------------------------------------------------------
+
+export interface SlashCommand {
+  /** The command's name, without the leading `/`. */
+  name: string;
+  /** How to type the command, such as `/tasks [id]`. */
+  usage: string;
+  description: string;
+  kind: "builtin" | "workflow";
+}
+
+export interface CommandListResponse {
+  /**
+   * False when the client-agent could not list its commands (unreachable,
+   * non-2xx, or a malformed body); `commands` is then empty.
+   */
+  available: boolean;
+  commands: SlashCommand[];
+}
+
 // --- history ----------------------------------------------------------------
 
 export interface ConversationSummary {
@@ -318,6 +419,8 @@ export interface ConversationMessage {
   timestamp: string;
   /** Ids of the artifacts this turn produced, resolved in the detail's `artifacts`. */
   artifact_ids: string[];
+  /** The files the user attached to this turn, saved or not. User turns only. */
+  uploads: UploadStatus[];
 }
 
 export interface ConversationDetailResponse {

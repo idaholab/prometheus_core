@@ -25,10 +25,6 @@
  *     ConvertRequest but never read — everything is surface geometry.
  *   - Per-block visibility toggling isn't possible; the VTP output has no
  *     per-cell block ID, and block selection only happens at conversion time.
- *
- * TODO: useTheme() below does its own dark-mode MutationObserver instead of
- * using the app's real theme source — same TODO as the IFC viewer had before
- * it was ported; swap once confirmed (Recoil atom / DaisyUI data-theme).
  */
 
 import { useEffect, useRef, useState, useCallback } from "react";
@@ -38,8 +34,13 @@ import MeshViewer, { MeshViewerHandles } from "./MeshViewer";
 import MeshViewerControls, { VariableOption } from "./MeshViewerControls";
 import type { ColorPreset, PickResult } from "./MeshViewerEngine";
 import type { ViewerProps } from "@/features/artifacts/elements";
+import { useTheme } from "@/lib/useTheme";
+import { LazyMeshProps } from "./LazyMeshProps";
 
 type MeshProps = {
+  /** Set when the props aren't inline yet: fetch them from here (see LazyMeshProps). */
+  meshUrl?: string;
+  downloadUrl?: string;
   datasetId?: string;
   baseUrl?: string;
   metadata?: {
@@ -60,31 +61,40 @@ type MeshProps = {
   initialColorPreset?: ColorPreset;
 };
 
-function useTheme() {
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof document === "undefined") return true;
-    const html = document.documentElement;
-    if (html.classList.contains("dark")) return true;
-    if (html.getAttribute("data-theme") === "dark") return true;
-    return !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  });
+/** Props this element sets itself; fetched viewer props must not override them (a
+ * server `height` would move the layout after the placeholder reserved its space). */
+const LOCAL_PROPS = ["title", "height", "downloadUrl", "meshUrl", "artifact_id"] as const;
 
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      const html = document.documentElement;
-      setIsDark(html.classList.contains("dark") || html.getAttribute("data-theme") === "dark");
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "data-theme"],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  return isDark;
+function viewerData(fetched: Record<string, unknown>): Record<string, unknown> {
+  const data = { ...fetched };
+  for (const key of LOCAL_PROPS) delete data[key];
+  return data;
 }
 
 export function MeshViewerElement({ element }: ViewerProps) {
+  const props = (element as { props?: MeshProps }).props ?? {};
+  if (props.meshUrl && !props.manifest) {
+    return (
+      <LazyMeshProps
+        // A different mesh starts over, waiting to come into view again.
+        key={props.meshUrl}
+        meshUrl={props.meshUrl}
+        downloadUrl={props.downloadUrl}
+        title={props.title ?? "Mesh Viewer"}
+        height={props.height ?? "450px"}
+      >
+        {(fetched) => (
+          <LoadedMeshViewer
+            element={{ ...element, props: { ...viewerData(fetched), ...props, meshUrl: undefined } }}
+          />
+        )}
+      </LazyMeshProps>
+    );
+  }
+  return <LoadedMeshViewer element={element} />;
+}
+
+function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
   const props = (element as { props?: MeshProps }).props ?? {};
   const datasetId = props.datasetId ?? "mesh";
   const baseUrl = props.baseUrl ?? "";
@@ -95,7 +105,8 @@ export function MeshViewerElement({ element }: ViewerProps) {
   const showControls = props.showControls ?? true;
   const allowPicking = props.allowPicking ?? true;
 
-  const isDark = useTheme();
+  const [theme] = useTheme();
+  const isDark = theme === "dark";
   const meshRef = useRef<MeshViewerHandles>(null);
   const viewerContainerRef = useRef<HTMLDivElement>(null);
 

@@ -37,6 +37,8 @@ element/artifact classification and hands the frontend `render_hint`s.
 | `backgrounded` | turn detached to a task | `task_id` |
 | `error` | request failed | `message` |
 
+`uploads` can appear on any status. See "Upload status" below for when it is set.
+
 ---
 
 ## `POST /api/sessions` → `SessionResponse`
@@ -114,8 +116,9 @@ UUID per send. The response, the turn's `status` events, its `turn_done` event a
 reply and a `turn_done` event on `/api/events`. The client settles the turn on whichever
 arrives first and ignores the other, so a proxy that drops a long-held POST doesn't
 leave the page waiting. If the event stream was down too, the client reads
-`GET /api/chat/turns/{turn_id}` once when the stream reconnects (or when the POST fails at
-the network level). Nothing polls.
+`GET /api/chat/turns/{turn_id}` once when the stream reconnects, or when the POST fails at
+the network level, with a gateway `502`/`503`/`504`, or with `409` for a turn id already
+sent. Nothing polls.
 
 A follow-up submission reuses the same endpoint with `followup_answers` populated
 (keys are `FormField.id`s):
@@ -215,6 +218,8 @@ as in `completed`:
       "json_type": null,
       "description": "Steady-state temperature field",
       "uri": "deeplynx://…",
+      "content_url": "/api/conversations/c-8f2a…/artifacts/art-9/content",
+      "mesh_url": "/api/conversations/c-8f2a…/artifacts/art-9/mesh",
       "tags": ["mesh", "thermal"],
       "json_body": null,
       "render_hint": "mesh",
@@ -249,6 +254,65 @@ as in `completed`:
 
 ```json
 { "turn_id": "turn-08", "status": "error", "message": "The thermal agent is unavailable." }
+```
+
+### Upload status — `UploadStatus`
+
+`uploads` is set on every status that the client-agent answers when the turn carried
+files (`upload_ids`). It holds one `UploadStatus` per attached file, saved or not, in
+the order the user attached them. It is `null` in these cases:
+
+- The turn carried no files.
+- The turn is a supported slash command. The client-agent answers it before it
+  handles the files.
+- The client-agent rejects the turn because the user does not own the conversation.
+  It answers `error` before it handles the files.
+- The client-agent drops every file of the turn as an invalid payload.
+- The status is the `error` that the backend makes itself when the client-agent call
+  fails. The client then cannot tell which files were saved. The web client shows
+  each upload line of that turn as "status unknown", not "not saved".
+
+The records come from the client-agent's `message_metadata.uploads`; the
+backend drops a malformed record (one with no `name` or no `saved`).
+
+| field | type | meaning |
+|---|---|---|
+| `name` | string | the file name the user attached |
+| `mime_type` | string, default `""` | the MIME type of the upload |
+| `size_bytes` | integer or `null` | the size of the file |
+| `saved` | boolean | `true` when DeepLynx saved the file |
+| `artifact_id` | string or `null` | the Prometheus artifact id; set only when `saved` |
+| `artifact` | `ArtifactMeta` or `null` | the shaped catalog entry of `artifact_id`, for the thumbnail and the viewer |
+
+A saved record whose id the catalog does not hold keeps `artifact: null` and still
+reports `saved: true`. Uploads never appear in `artifacts`: an upload renders only on
+its user turn, never as a response artifact (see the Artifact Contract).
+
+```json
+{
+  "turn_id": "turn-09",
+  "status": "answer",
+  "response_text": "I've got the screenshot, photo.png, and it's saved.",
+  "artifacts": null,
+  "uploads": [
+    {
+      "name": "photo.png",
+      "mime_type": "image/png",
+      "size_bytes": 2048,
+      "saved": true,
+      "artifact_id": "up-1",
+      "artifact": {
+        "artifact_id": "up-1",
+        "name": "photo.png",
+        "mime_type": "image/png",
+        "description": "",
+        "tags": ["user-upload"],
+        "render_hint": "image"
+      }
+    },
+    { "name": "notes.txt", "mime_type": "text/plain", "size_bytes": 12, "saved": false, "artifact_id": null, "artifact": null }
+  ]
+}
 ```
 
 ### Artifact `render_hint` values
@@ -311,7 +375,7 @@ For `reference` artifacts, `ArtifactMeta.citation` carries `{source, section, pa
 
 ---
 
-## `GET /api/chat/turns/{turn_id}`
+## `GET /api/chat/turns/{turn_id}` → `TurnStateResponse`
 
 A turn's state, scoped to the caller's session: `404` for a turn this session never
 started, one that expired (a finished turn's result is kept for an hour), one whose
@@ -324,9 +388,14 @@ its worker renews every 20 s, so a turn whose worker died reads `404` within a m
 ```
 
 Read it once when the client lost track of a turn (see **Delivery** above). If it says
-`running`, read it once more after the lease (60 s): a live turn still answers `running`
-and its `turn_done` is still coming; a turn whose worker died now answers `404`. Don't poll
-it: `turn_done` is the normal path.
+`running`, or the read itself fails, read it again after the lease (60 s): a live turn
+still answers `running` and its `turn_done` is still coming; a turn whose worker died now
+answers `404`. The web client does this at most twice per turn. Don't poll it: `turn_done`
+is the normal path.
+
+While the turn's POST is still in flight, `404` can also mean "not started yet": the POST
+validates the request before the turn starts. A client that reads `404` then waits for the
+POST reply rather than ending the turn.
 
 ---
 
@@ -337,7 +406,7 @@ event is a discriminated union on `type`; a heartbeat is a bare SSE **comment**
 line (`: ping`), not a JSON event.
 
 The `event:` name is the JSON `type`, so the browser can
-`addEventListener("status" | "task_progress" | "task_done" | "turn_done", …)`.
+`addEventListener("status" | "task_progress" | "task_done" | "turn_done" | "approval_requested" | "approval_resolved", …)`.
 
 **`status`** — progress for the in-flight turn. `history` is the accumulated,
 consecutive-duplicate-suppressed list of status lines for this turn (drives the running
@@ -374,6 +443,27 @@ event: turn_done
 data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b1e-…","status":"answer","response_text":"…"}}
 ```
 
+**`approval_requested`** — a running agent asks the user to Accept or Decline. `interaction`
+is the full record (see [Interactions](#interactions)). Unlike the events above it goes to
+**every session of the user**, not only the turn's session, and it is re-sent right after
+`: connected` for every request still pending, so a reloaded tab or a second device gets
+its cards back. The same request can arrive more than once (by fan-out and by that
+re-send), so key each card by `interaction.id`:
+
+```
+event: approval_requested
+data: {"type":"approval_requested","interaction":{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"pending","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":null,"resolved_by":null}}
+```
+
+**`approval_resolved`** — the request left `pending`. Also sent to every session of the user.
+`state` is `accepted` | `declined` | `expired` | `cancelled`; `resolved_by` is `user` |
+`timeout` | `agent` (the agent cancelled) | `system` (the agent's stream ended):
+
+```
+event: approval_resolved
+data: {"type":"approval_resolved","interaction_id":"ia_7f3c…","state":"accepted","resolved_by":"user"}
+```
+
 **heartbeat** (comment line, ignored by JSON parsers):
 
 ```
@@ -389,12 +479,122 @@ data: {"type":"turn_done","turn_id":"7f9c2b1e-…","response":{"turn_id":"7f9c2b
 
 ---
 
-## `GET /api/artifacts/{artifact_id}/content`
+## Interactions
+
+Questions a running agent asks the user mid-task (`docs/design/user-approval.md`). The only
+kind is `approval`: a markdown `message` and two answers, Accept and Decline. A request
+nobody answers by `expires_at` auto-declines (`state: expired`).
+
+`Interaction`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | `ia_…` |
+| `kind` | `"approval"` | |
+| `conversation_id`, `task_id` | string | `task_id` is the specialist's A2A task |
+| `turn_id` | string \| null | The turn the request belongs to, when known |
+| `agent`, `skill` | string | Who is asking |
+| `message` | string | Markdown, at most 16 KiB. Render without raw HTML. |
+| `state` | `pending` \| `accepted` \| `declined` \| `expired` \| `cancelled` | |
+| `created_at`, `expires_at`, `resolved_at` | ISO-8601 UTC string | `resolved_at` is null while pending |
+| `resolved_by` | `user` \| `timeout` \| `agent` \| `system` \| null | null while pending; `agent` when the agent cancelled, `system` when the agent's stream ended |
+
+### `GET /api/interactions?state=pending` → `Interaction[]`
+
+The caller's pending requests, oldest first. Expired requests are left out. For page
+load; the event stream re-sends the same set on every connect.
+
+```json
+[{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"pending","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":null,"resolved_by":null}]
+```
+
+### `POST /api/interactions/{id}` → `Interaction`
+
+Request — `InteractionDecisionRequest`:
+
+```json
+{"decision": "accept"}
+```
+
+`decision` is `accept` | `decline`. Returns the resolved record.
+
+- `404` — no such request, or it belongs to another user (`{"detail": "No such interaction"}`).
+- `409` — the request already left `pending` (another tab answered, it expired, or the
+  agent stopped waiting). The body is the `Interaction` with its actual `state`, not a
+  `{detail}` error, so the card can show what happened:
+
+```json
+{"id":"ia_7f3c…","kind":"approval","conversation_id":"c-1","task_id":"t-9","turn_id":null,"agent":"thermal-agent","skill":"run_transient","message":"Delete **3 volumes**?","state":"expired","created_at":"2026-11-10T22:06:00Z","expires_at":"2026-11-10T22:21:00Z","resolved_at":"2026-11-10T22:21:04Z","resolved_by":"timeout"}
+```
+
+---
+
+## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/content`
 
 Resolves `deeplynx://` / remote URIs and streams the artifact bytes with the
-correct `Content-Type` (task 07). Replaces the frontend's old
-`_render_pdf_artifact` / `_render_remote_file_artifact` / `_render_download_artifact`
-download paths.
+correct `Content-Type` (task 07). `ArtifactMeta.content_url` names this route; the
+frontend fetches from there. `content_url` is empty when the backend knows no
+conversation, and the frontend then uses the session-scoped route below.
+
+The caller must own the conversation (`user:convs:{user}`) or have their session
+bound to it. The artifact is read from that conversation's catalog
+(`artifacts:conv:{id}:by_id`), not from the session, so it stays reachable when
+another tab of the same login opens a different conversation. Any miss (not
+readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
+can't tell the cases apart.
+
+## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
+
+Returns the MeshViewer props for a mesh artifact (`datasetId`, `baseUrl`, `manifest`,
+`metadata`, …: the same shape a live turn puts in `json_body`), converting the
+Exodus/STL source on first request. Mesh artifacts with a URI, in a known conversation,
+name this route in `ArtifactMeta.mesh_url`. Same access rule and 404 as the content
+route; **404** also when the artifact is not a mesh, **422** when it has no URI or can't
+be converted.
+
+```json
+{
+  "datasetId": "3f9a0c1b7d2e4a65",
+  "baseUrl": "/api/artifacts/mesh/3f9a0c1b7d2e4a65",
+  "title": "temperature_field.e",
+  "metadata": { "num_timesteps": 1, "time_values": [0.0], "nodal_variables": ["temperature"], "…": "…" },
+  "manifest": {
+    "files": [{ "index": 0, "timestep_index": 0, "time_value": 0.0, "filename": "surface_t0000.vtp" }],
+    "variables": { "point": ["temperature"], "cell": [] },
+    "…": "…"
+  },
+  "initialTimestep": 0,
+  "initialVariable": "temperature",
+  "initialColorPreset": "coolToWarm",
+  "height": "500px",
+  "showControls": true,
+  "allowPicking": true
+}
+```
+
+`initialVariable` is the first point variable, else the first cell variable, else
+`null`.
+
+`mesh_url` is empty for a mesh without a URI, and when the backend knows no
+conversation: the client then uses `json_body` if it holds the props, and otherwise
+offers the file for download. A mesh artifact may carry
+only `mesh_url`, with `json_body` null, so a client must handle both.
+
+A repeat request for a `deeplynx://` source reads the converted dataset through a
+source index in the mesh cache (`.index/`), with no download and no hashing; other
+sources are downloaded and content-hashed each time. Concurrent requests for one mesh
+share a single conversion, which finishes even if the browser disconnects. That
+sharing is per backend worker process, so with several workers two of them can still
+convert the same mesh. The VTP files themselves stay at
+`GET /api/artifacts/mesh/{dataset_id}/{filename}`, which answers **400** for a
+dot-prefixed segment, so `.index/` is never served.
+
+## `GET /api/artifacts/{artifact_id}/content`
+
+The older, session-scoped route: it looks the id up in the session's catalog, which
+follows whichever conversation the login bound last. It is removed, together with the
+frontend's fallback to it, once the client-agent's ingest matches the registry
+(`text_body`-only artifacts); see idaholab/prometheus_core#525.
 
 ## Chat history
 
@@ -444,10 +644,19 @@ a live turn's `artifacts` are. The catalog leaves out user uploads
 
 Messages are in time order, so the reply of a turn that ran in the background can
 follow later turns. Each message carries `artifact_ids`: the artifacts that turn
-produced, which the client-agent records on the reply. Render a restored turn from its own
-`artifact_ids`, resolved in `artifacts`. Never render the whole catalog. An id
-that `artifacts` does not hold (a user upload) is not rendered. User turns, and
-turns stored before the ids were recorded, have an empty list.
+produced, which the client-agent records on the reply. Render a restored assistant turn
+from its own `artifact_ids`, resolved in `artifacts`. Never render the whole catalog. User
+turns, and turns stored before the ids were recorded, have an empty list.
+
+A user turn's `uploads` holds one `UploadStatus` (see "Upload status" above) per file
+the user attached, saved or not, in the order they were attached, each saved one with
+its catalog entry in `artifact`. Render an upload only on its user turn, from `uploads`.
+Assistant turns always have an empty `uploads`.
+
+The client-agent counts a turn's uploads as produced by that turn. So the reply's
+`artifact_ids` also hold the ids of the turn's saved uploads. These ids do not
+resolve in `artifacts`, because `artifacts` leaves out uploads, so the reply does not
+render them.
 
 ```json
 {
@@ -456,8 +665,23 @@ turns stored before the ids were recorded, have an empty list.
   "profile": "",
   "auto_approve_steps": false,
   "messages": [
-    { "role": "user", "content": "What is the corrosion rate of SS316 in seawater?", "timestamp": "…", "artifact_ids": [] },
-    { "role": "assistant", "content": "## Corrosion Analysis\n…", "timestamp": "…", "artifact_ids": ["a-41c9…"] }
+    {
+      "role": "user",
+      "content": "What is the corrosion rate of SS316 in seawater?",
+      "timestamp": "…",
+      "artifact_ids": [],
+      "uploads": [
+        {
+          "name": "qa-a.txt",
+          "mime_type": "text/plain",
+          "size_bytes": 12,
+          "saved": true,
+          "artifact_id": "up1",
+          "artifact": { "artifact_id": "up1", "name": "qa-a.txt", "mime_type": "text/plain", "render_hint": "report", "…": "…" }
+        }
+      ]
+    },
+    { "role": "assistant", "content": "## Corrosion Analysis\n…", "timestamp": "…", "artifact_ids": ["a-41c9…", "up1"], "uploads": [] }
   ],
   "artifacts": [{ "artifact_id": "a-41c9…", "name": "corrosion_rate.json", "mime_type": "application/json", "description": "", "tags": [], "render_hint": "json", "…": "…" }]
 }
@@ -483,8 +707,10 @@ Body: `{ "title": "New title" }` (rejects empty/whitespace-only with 422). Sets
 ### `DELETE /api/conversations/{id}` → `204 No Content`
 
 Soft delete: sets `conv:meta:{id}.hidden`, which excludes the conversation from
-`recent`. `GET /api/conversations/{id}` and `/resume` then answer `404`, so a tab
-that still remembers the id starts a clean chat instead of reopening it. The
+`recent`. `GET /api/conversations/{id}`, `/resume` and
+`GET /api/conversations/{id}/artifacts/{artifact_id}/content` then answer `404`, so a
+tab that still remembers the id starts a clean chat instead of reopening it, and its
+artifacts stop serving bytes. The
 underlying `conversation:{id}` document (and its artifacts) are left untouched.
 
 ### `GET /api/conversations/{id}/tasks` → `ConversationTasksResponse`
@@ -654,4 +880,243 @@ When Valkey is unreachable, the route answers `503` with
     { "id": "analyze_thermal", "name": "Analyze thermal", "description": "Runs a thermal analysis.", "tags": ["thermal"] }
   ]
 }
+```
+
+## Workflows
+
+A read view of the workflow templates for the browser (`app/routers/workflows.py`). A
+template is a reusable definition: a name, a version, its inputs and a graph of steps. It is
+not a workflow run.
+
+**Naming.** On this wire, "workflow" means a template, as it does in the client-agent's
+workflow library, in `ChatMessageRequest.workflow_id` and in the Workflows view. The database
+design (`platform/docs/design/database_schema.md`, section 6) uses "workflow" for a run, the
+execution of a plan. That table is not built yet. The path `/api/workflow-runs` is reserved for
+runs, so the two never share a route. These routes use the session cookie (OpenAPI scheme `sessionCookie`). A
+request without a valid session answers `401`: the `detail` is `Not authenticated` with no
+cookie, `Invalid or expired session` for a bad token, and `Session has been logged out` after
+logout. Any role may read.
+
+**Source.** The templates come from the client-agent's compiled workflow library: the YAML
+files in `platform/agents/client-agent/workflows/` plus the `workflows[]` of every discovered
+agent card. On every request, the backend calls the client-agent's `GET /workflows/templates`
+with `Authorization: Bearer <AGENT_SECRET>` and a 10 s timeout (`A2AClient.list_workflow_templates`
+in `app/a2a_client.py`). The client-agent gives one template per workflow id, its newest
+version. The backend stores nothing and caches nothing.
+
+**Degrade.** The list does not fail when the library cannot be read. When the client-agent is
+unreachable, times out, answers non-2xx or a body that is not a JSON object, or reports the
+library off (`ENABLE_WORKFLOW_LIBRARY`), `GET /api/workflows` answers `200` with
+`{"available": false, "workflows": []}`, as `GET /api/agents` does. The detail route cannot
+degrade to empty: in the same cases it answers `503` with
+`{"detail": "Workflow library is unavailable"}`.
+
+**Malformed entries.** The backend validates each template on its own against `WorkflowDetail`.
+A template that does not validate is dropped, and the backend logs one warning with its
+`workflow_id`. The other templates stay, and the request does not fail. When the library sends
+templates and every one of them fails, the client-agent and the backend disagree on this wire.
+The backend logs an error and answers as if the library were unavailable: the list answers
+`available: false` and the one-template route answers `503`. An empty library, one that sends
+no templates, still answers `available: true` with an empty list. The client-agent's
+`tests/golden/comprehensive_material_analysis.template.json` is checked against both sides in
+CI, so such a disagreement fails a test before it reaches a stack.
+
+**Running a template in chat.** The listed `workflow_id` is the value that
+`ChatMessageRequest.workflow_id` takes in `POST /api/chat/messages`. Every listed template can
+run in chat, because chat and these routes read the same library. When `requires_approval` is
+`true`, chat pauses the workflow for the user's approval before it runs.
+
+**Row fields (`Workflow`).** Every key is always present; a nullable field is `null`, never
+absent.
+
+| Field | Type | Value |
+|---|---|---|
+| `workflow_id` | string | The library id, for example `comprehensive_material_analysis`. |
+| `name` | string | `ui.display_name`, else the definition's `name`. |
+| `summary` | string | `ui.summary`, else the definition's `description`. |
+| `category` | string | `ui.category`, else `General`. |
+| `version` | string | The definition's `version`, free text, for example `"1.0.0"`. |
+| `source` | `local` \| `agent_card` | `local` for a client-agent YAML file, `agent_card` for an agent card's `workflows[]`. |
+| `owner` | string or null | `metadata.owner`; an agent-card workflow without one takes the contributing agent's id. |
+| `complexity` | `complex` \| `moderate` \| `simple` \| null | `ui.complexity`. |
+| `estimated_runtime_seconds` | integer or null | `metadata.estimated_duration_seconds`. |
+| `speedup` | number or null | `ui.speedup`, the raw speed-up over the manual baseline (`2.0`, not `"2.0x"`); the frontend formats it. |
+| `requires_approval` | boolean | `metadata.requires_approval`. |
+| `agent_count` | integer | The number of distinct non-null `agent_name` values over the nodes with `kind: "skill"`. |
+| `checkpoint_count` | integer | The number of nodes with `kind: "checkpoint"`. The library has no checkpoint steps today, so it is `0`. |
+
+**Detail fields (`WorkflowDetail`).** The detail has every `Workflow` field, plus:
+
+- `inputs` (`WorkflowInputs`): `required` and `optional`, the input paths that the definition
+  declares.
+- `graph` (`WorkflowGraph`): `workflow_id`, `mode` (`dag`, `sequential` or `parallel`, from
+  `execution.mode`), `nodes` in definition order, and `edges`.
+
+**Nodes (`GraphNode`).** One node per step. `node_id` is the step id, and it contains no `.`.
+`kind` is `skill`, `checkpoint` or `qa_gate`; every library step is a `skill` node today.
+`skill_id` is the skill that the step calls. `label` is the skill's name from its agent card
+when discovery knows the skill, else the step id. `agent_name` is the registry key of the
+agent that serves the skill (the `agent_name` of `GET /api/agents`); it is `null` when no
+discovered agent serves the skill. `is_final` is `true` for the step whose output is the
+workflow's result.
+
+**Node inputs (`GraphNodeInput`).** One entry per step parameter, in parameter order. `port`
+is the parameter name; a nested parameter joins its keys with `.` (`tool_results.radiation`).
+`source` is one of:
+
+- `input.<path>`: a workflow input.
+- `context.<key>`: a conversation context value.
+- `step.<step_id>.<path>`: the output of another node. Split it at the second `.`, because a
+  step id contains no `.`.
+- `null`: a literal value.
+
+`optional` is `false` for an `input.<path>` source under the definition's `inputs.required`,
+even when the step marks the parameter `optional: true`. So `input.context.temperature_c` is
+required in `comprehensive_material_analysis`. Otherwise, `optional` is the parameter's
+`optional` flag, `false` by default.
+
+**Edges (`GraphEdge`).** `edge_id` is `<workflow_id>-e<n>`, numbered from 1. `kind` is one of:
+
+- `data`: the target node reads the source node's output. There is one `data` edge per
+  `step.<step_id>.*` source, one per (`from_node`, `to_node`, `port`). `port` is the target's
+  input port.
+- `order`: the target node only runs after the source node. There is one `order` edge per
+  `depends_on` entry that no data source of the target refers to. `port` is `null`.
+
+No edge uses a placeholder port, such as `after`, to express order.
+
+### `GET /api/workflows` → `WorkflowListResponse`
+
+Every template, sorted by `name`, then `workflow_id`, without `inputs` and `graph`. A library
+with no templates answers `200` with `available: true` and an empty `workflows`.
+
+```json
+{
+  "available": true,
+  "workflows": [
+    {
+      "workflow_id": "comprehensive_material_analysis",
+      "name": "Comprehensive Material Analysis",
+      "summary": "Full multi-domain assessment with data retrieval and specialist analysis.",
+      "category": "Safety",
+      "version": "1.0.0",
+      "source": "local",
+      "owner": "materials-team",
+      "complexity": null,
+      "estimated_runtime_seconds": 270,
+      "speedup": null,
+      "requires_approval": true,
+      "agent_count": 5,
+      "checkpoint_count": 0
+    }
+  ]
+}
+```
+
+### `GET /api/workflows/{workflow_id}` → `WorkflowDetail`
+
+One template: the fields of `Workflow`, plus `inputs` and `graph`. A `workflow_id` that the
+library does not have answers `404` with `{"detail": "Workflow not found"}`. When the library
+cannot be read or is off, the route answers `503` with
+`{"detail": "Workflow library is unavailable"}`.
+
+The example shows two of the five nodes of `comprehensive_material_analysis`, two inputs of
+each, and two of its seven edges (three `order`, four `data`).
+
+```json
+{
+  "workflow_id": "comprehensive_material_analysis",
+  "name": "Comprehensive Material Analysis",
+  "summary": "Full multi-domain assessment with data retrieval and specialist analysis.",
+  "category": "Safety",
+  "version": "1.0.0",
+  "source": "local",
+  "owner": "materials-team",
+  "complexity": null,
+  "estimated_runtime_seconds": 270,
+  "speedup": null,
+  "requires_approval": true,
+  "agent_count": 5,
+  "checkpoint_count": 0,
+  "inputs": {
+    "required": ["material_id", "context.temperature_c"],
+    "optional": ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"]
+  },
+  "graph": {
+    "workflow_id": "comprehensive_material_analysis",
+    "mode": "dag",
+    "nodes": [
+      {
+        "node_id": "analyze_radiation",
+        "kind": "skill",
+        "skill_id": "analyze_radiation_damage",
+        "label": "Analyze Radiation Damage",
+        "agent_name": "radiation-damage-analysis-agent",
+        "is_final": false,
+        "inputs": [
+          { "port": "material_id", "source": "input.material_id", "optional": false },
+          { "port": "context.temperature_c", "source": "input.context.temperature_c", "optional": false }
+        ]
+      },
+      {
+        "node_id": "synthesize_report",
+        "kind": "skill",
+        "skill_id": "synthesize_material_analysis",
+        "label": "Synthesize Material Analysis",
+        "agent_name": "synthesis-agent",
+        "is_final": true,
+        "inputs": [
+          { "port": "tool_results.radiation", "source": "step.analyze_radiation.result", "optional": false },
+          { "port": "context", "source": "input.context", "optional": true }
+        ]
+      }
+    ],
+    "edges": [
+      { "edge_id": "comprehensive_material_analysis-e1", "from_node": "retrieve_material", "to_node": "analyze_radiation", "kind": "order", "port": null },
+      { "edge_id": "comprehensive_material_analysis-e5", "from_node": "analyze_radiation", "to_node": "synthesize_report", "kind": "data", "port": "tool_results.radiation" }
+    ]
+  }
+}
+```
+
+## `GET /api/commands` → `CommandListResponse`
+
+The slash commands that the chat composer offers in its autocomplete
+(`app/routers/commands.py`). The backend relays the client-agent's `GET /commands` list
+live on each request. Nothing is cached or stored. The route uses the session cookie
+(OpenAPI scheme `sessionCookie`). A request without a valid session answers `401`.
+
+**Fields.** `CommandListResponse` carries `available` and `commands`. Each
+`SlashCommand` row carries:
+
+| field | meaning |
+|---|---|
+| `name` | The command's name, without the leading `/`. |
+| `usage` | How to type the command, for example `/tasks [id]`. A workflow command's usage is `/<name> [details]`. |
+| `description` | What the command does. A workflow command uses the template's `summary`, else its `display_name`. |
+| `kind` | `builtin` for a command of the orchestrator, `workflow` for a workflow template's command. |
+
+**Order.** The backend keeps the client-agent's order. The client-agent lists the
+built-in commands first, in `SUPPORTED_SLASH_COMMANDS` order
+(`agents/client-agent/orchestrator/debug_commands.py`). The workflow commands follow,
+sorted by `name`. A workflow whose slug equals a built-in command name is left out, so
+the built-in command wins.
+
+**Degrade.** When the client-agent is unreachable, answers non-2xx, or sends a malformed
+body (not JSON, not an object, or a row that fails `SlashCommand` validation), the route
+still answers `200` with `available: false` and an empty `commands`, as
+`GET /api/agents` does. The backend logs one warning.
+
+```json
+{
+  "available": true,
+  "commands": [
+    { "name": "tasks", "usage": "/tasks [id]", "description": "List tasks, or inspect one with /tasks <id>.", "kind": "builtin" },
+    { "name": "thermal_quick_check", "usage": "/thermal_quick_check [details]", "description": "Run the agent's thermal checks.", "kind": "workflow" }
+  ]
+}
+```
+
+```json
+{ "available": false, "commands": [] }
 ```

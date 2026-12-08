@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| **Status** | Design, not built. Proposed 2026-11-10. |
+| **Status** | Built 2026-11-17; PPLT-419 and PPLT-390 to PPLT-394 are merged to `devel` (PRs in [section 10](#10-implementation-plan)). Proposed 2026-11-10. |
 | **Approver** | Daniel Schwen |
-| **Jira** | Epic PPLT-5 (Initial Multi-Agent Workflow Orchestration); tasks PPLT-390 to PPLT-395 ([section 10](#10-implementation-plan)). PPLT-279 (passkey-signed approvals) is blocked by PPLT-390. |
+| **Jira** | Epic PPLT-5 (Initial Multi-Agent Workflow Orchestration); tasks PPLT-419 and PPLT-390 to PPLT-395 ([section 10](#10-implementation-plan)). PPLT-279 (passkey-signed approvals) is blocked by PPLT-390. |
 | **Related** | [User Proof Chain](user-proof-chain.md) (signed approvals build on this record), [Request-Scoped Agent Objects and Backend Task State][request-scoped], [background-tasks.md](../dev-docs/background-tasks.md) |
 | **Prior art** | June 2026 prototype, never merged: `prometheus_api` branch `user_approval` (commits `b0171ab`, `87bf797`, `ff2c989`) and platform branch `user_approval` (`b23ebbce`, `68f7fa7c`). See [section 3](#3-lessons-from-the-june-prototype). |
 
@@ -100,10 +100,10 @@ sequenceDiagram
   participant BE as Backend
   participant UI as Browser
   SA->>BE: POST /v1/interactions {task_id, conversation_id, message, timeout}
-  BE-->>SA: {interaction_id, expires_at}
+  BE-->>SA: {id, expires_at, agent_token}
   SA-->>CA: status WORKING (non-final), metadata.interaction = {id, kind, message, expires_at}
   CA-->>BE: relay the status upstream with skill attribution
-  BE-->>UI: SSE approval_requested {interaction_id, message, expires_at, agent, skill}
+  BE-->>UI: SSE approval_requested {interaction: the full Interaction record}
   loop until answered or expired
     SA->>BE: GET /v1/interactions/{id}/answer?wait=30
     BE-->>SA: 204 still pending
@@ -141,7 +141,7 @@ async def request_user_approval(
 
     Declined, expired, and cancelled requests all return False. Raises
     ApprovalUnavailable if the backend can't create the request (agent
-    misconfiguration), so a gated step never runs silently unapproved.
+    misconfiguration), so a gated step is never skipped silently.
     """
 ```
 
@@ -149,15 +149,25 @@ async def request_user_approval(
   skill that wants another fallback catches it itself.
 - **One pending request per task.** A second call while one is pending raises,
   the same guard the prototype had.
-- **Cancellation.** If the A2A task is cancelled, or the coroutine is cancelled,
-  the SDK sends `DELETE /v1/interactions/{id}` (best effort), and the card shows
-  "cancelled".
+- **Cancellation.** If anything fails once the request exists (the A2A task or
+  the coroutine is cancelled, the pause event or a poll raises), the SDK sends
+  `DELETE /v1/interactions/{id}` (best effort) before the error propagates, and the
+  card shows "cancelled". It also sends it when its own timeout passes. The
+  `DELETE` returns the final state, so an answer that landed first stands: a late
+  Accept still returns `True`.
 - **Request-scoped form.** When `PrometheusRequest` lands ([Request-Scoped Agent
   Objects][request-scoped]), the call becomes
   `await req.request_user_approval(message)`. `context` and `event_queue` drop
   out; nothing else changes.
 
 ### 4.3 Pause event (A2A)
+
+The event travels specialist → client-agent → backend. `prometheus_api.a2a_stream`
+hands events tagged `metadata.interaction` to an `interaction_callback` in place of
+the status callback. The client-agent adds `skill` and `agent`, and re-emits the
+event upstream with the metadata kept. The backend's chat turn then attaches its
+`turn_id` to the record and re-announces it, so the card can sit under that turn's
+step list.
 
 A non-final status on the specialist's task:
 
@@ -221,16 +231,32 @@ stateDiagram-v2
 
 ### 5.2 Agent-facing routes (`/v1/interactions`)
 
-Authenticated like the other agent routes: Bearer `AGENT_SECRET` today, mTLS
-later (ADR-005), **plus** the user identity JWT the agent received for this
-turn. The backend takes `user_id` from that JWT and checks that it owns
-`conversation_id`, so an agent can only ask the user it is working for.
+Authenticated like the other agent routes, with Bearer `AGENT_SECRET`, plus the
+calling agent's identity (PPLT-419, `backend/app/agent_identity.py`):
+
+- `AGENT_IDENTITY_SOURCE=trusted-name` (Docker Compose, the default): the agent
+  names itself in `X-Agent-Name`.
+- `AGENT_IDENTITY_SOURCE=istio` (Kubernetes with Istio sidecars): the backend reads
+  the SPIFFE ID from the sidecar's `x-forwarded-client-cert` and looks the agent up
+  in the registry, which bound that ID at registration. The request's own name is
+  ignored.
+
+Create also needs the user identity JWT the agent received for this turn
+(`X-User-Token`). The backend verifies it against its own signing keys, takes
+`user_id` from it, and checks that the user owns `conversation_id`, so an agent can
+only ask the user it is working for. A setup without user identity is not
+supported; create fails with 401.
+
+Create returns a random `agent_token`, and the backend stores only its hash. Poll and
+cancel need the creating agent **and** that token (`X-Interaction-Token`). So only
+the task that asked can read or cancel the answer, even though one agent serves many
+tasks.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/interactions` | Create. Body `{kind, conversation_id, task_id, skill, message, timeout_seconds}`. Returns `{id, expires_at}`. `timeout_seconds` is clamped to a server maximum (default 3600). |
-| `GET /v1/interactions/{id}/answer?wait=30` | Long-poll. `200 {state}` once the record leaves `pending`; `204` after `wait` seconds while still pending. Only the creating agent may read it. |
-| `DELETE /v1/interactions/{id}` | Cancel (task cancelled or coroutine cancelled). |
+| `POST /v1/interactions` | Create. Body `{kind, conversation_id, task_id, skill, message, timeout_seconds}`. Returns `{id, expires_at, agent_token}`. `timeout_seconds` is clamped to a server maximum (`PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS`, default 3600). |
+| `GET /v1/interactions/{id}/answer?wait=30` | Long-poll (`wait` ≤ 60). `200 {state}` once the record leaves `pending`; `204` after `wait` seconds while still pending. Only the creating agent, with its `agent_token`, may read it; anyone else gets 404. |
+| `DELETE /v1/interactions/{id}` | Cancel (the agent's task failed or was cancelled, or its own timeout passed). Returns `{state}`: `cancelled`, or the user's answer if it landed first. |
 
 The long-poll waits on a per-id Valkey pub/sub notification inside the backend,
 with a timer as the safety net. That part is internal: Valkey stays behind the
@@ -255,16 +281,17 @@ Session-cookie auth like every other `/api` route. The backend checks that
 
 | Event | When | Payload |
 | --- | --- | --- |
-| `approval_requested` | The record is created, and again on every SSE (re)connect for still-pending records | `interaction_id`, `conversation_id`, `turn_id` (if known), `agent`, `skill`, `message`, `expires_at` |
+| `approval_requested` | The record is created, and again on every SSE (re)connect for still-pending records | `interaction`: the full `Interaction` record (`id`, `conversation_id`, `turn_id` if known, `agent`, `skill`, `message`, `expires_at`, ...). The same request can arrive more than once; key cards by `interaction.id`. |
 | `approval_resolved` | The record leaves `pending` | `interaction_id`, `state`, `resolved_by` |
 
 Events go to every session of the user, not only the session that started the
 turn, so a second tab or a second device can answer, and all open cards update
-together. This needs a per-user session index (`user:sids:{sub}`, maintained on
-login and logout), which doesn't exist yet; today only `user:convs:{sub}` does.
-If the index is deferred, v1 publishes to the turn's session only, and other
-sessions pick the request up through `GET /api/interactions?state=pending` on
-their next load.
+together. This uses a per-user session index, `user:sids:{sub}`: a sorted set of
+the sessions that opened an event stream, scored by their latest connect. A
+session is added on every `/api/events` connect (only a session with an open
+stream can receive anything) and removed on logout; one older than the session
+lifetime (`BACKEND_TOKEN_TTL_SECONDS`) is skipped and pruned, since its token has
+expired.
 
 ## 6. Frontend
 
@@ -292,8 +319,10 @@ happened, under the running step list:
   no "always allow" (that belongs to credential grants, not here).
 - While the POST is in flight, both buttons are disabled.
 - After resolution the card collapses to one read-only line: "Accepted by you at
-  3:09 PM", "Declined", "Expired: auto-declined at 3:21 PM", or "Cancelled: the
-  agent stopped waiting". This line stays in the conversation history.
+  3:09 PM", "Declined by you at 3:09 PM", "Expired: auto-declined at 3:21 PM",
+  "Cancelled: the agent stopped waiting." (the agent withdrew the request), or
+  "Cancelled: the agent stopped running; this request is no longer pending." (its
+  stream ended). This line stays in the conversation history.
 
 ### 6.2 Expiry notice
 
@@ -321,8 +350,9 @@ conversation is open, the turn was backgrounded, or the tab was hidden), the
   the card.
 - **Browser notification** (Notification API) when the tab is hidden and the user
   has granted permission. Clicking it focuses the tab and opens the conversation.
-  The platform asks for permission the first time a request arrives while the tab
-  is visible, never on page load.
+  The platform asks for permission on the user's first Accept or Decline (on a card
+  or a toast), never on page load: Firefox and Safari show the prompt only from a
+  user gesture.
 - On `approval_resolved` the toast closes and any browser notification for that
   id is closed (`notification.close()`, tagged by `interaction_id`).
 - **No browser open:** the request waits in the backend until it expires. On the
@@ -342,7 +372,7 @@ later.
 | --- | --- |
 | Backend | Records are in Valkey and survive. The agent's next long-poll is retried (the SDK retries with backoff until `expires_at`). SSE reconnects re-send `approval_requested` for pending records, so cards come back. |
 | Browser / tab | Same as above: cards and toasts come back from `GET /api/interactions?state=pending`. |
-| Specialist agent | The coroutine is gone, and the A2A stream to the client-agent drops. The client-agent reports the skill as failed (today's behaviour). The backend, which relays that stream, marks pending interactions for that `task_id` `cancelled` with `resolved_by = system`, and the card shows "The agent restarted; this request is no longer pending." An Accept clicked at that moment gets 409 and the same message. |
+| Specialist agent | The coroutine is gone, and the A2A stream to the client-agent drops. The client-agent reports the skill as failed (today's behaviour). The backend's A2A gateway, which relays that stream, reads the task ids from the relayed frames. When the stream ends for any reason it marks interactions still pending for those tasks `cancelled` with `resolved_by = system`, and the card shows "Cancelled: the agent stopped running; this request is no longer pending." An Accept clicked at that moment gets 409 and the card shows the same text. |
 | client-agent | The turn is lost (today's behaviour). Specialists still waiting see their stream to the client-agent close, the A2A SDK cancels their task, and the SDK's cancel handler cancels the interaction. |
 
 Nothing is ever approved by default. An approval can't outlive its task, so a
@@ -364,12 +394,13 @@ change.
 | Concern | Handling |
 | --- | --- |
 | An agent asks a user it isn't working for | The create call needs the turn's user identity JWT; the backend checks that the user owns `conversation_id`. |
-| Another agent reads or cancels the request | Answer and cancel routes check that the caller is the creating agent. |
+| Another agent reads or cancels the request | Poll and cancel check that the caller is the creating agent (from the Istio certificate in Kubernetes) and that it presents the request's `agent_token`. |
+| One agent impersonates another | In `istio` mode the agent name comes from the mTLS identity bound at registration, never from the request. In `trusted-name` mode (compose) any agent can claim any name, and the per-request `agent_token` is the only guard. |
 | Another user answers | `/api/interactions/{id}` checks `claims.sub == record.user_id`. |
 | Markdown injection (scripts, tracking pixels, deceptive links) | Sanitized renderer without raw HTML; remote images are not loaded in the card; link targets are shown. |
 | Race between Accept and expiry | Atomic compare-and-set from `pending`; exactly one outcome. |
-| Approval spam from a buggy agent | One pending request per task; per-user cap on pending requests (default 20); `message` capped at 16 KiB. |
-| The identity JWT expires during the wait | `USER_IDENTITY_TTL` defaults to 2 h, longer than the 1 h maximum timeout. Polls after create need agent auth plus the `interaction_id`, not a fresh user JWT. |
+| Approval spam from a buggy agent | One pending request per task; per-user cap on pending requests (`PROMETHEUS_INTERACTION_MAX_PENDING_PER_USER`, default 20); `message` capped at 16 KiB. |
+| The identity JWT expires during the wait | `USER_IDENTITY_TTL` defaults to 2 h, longer than the 1 h maximum timeout. Poll and cancel need agent auth plus the interaction's `agent_token` (`X-Interaction-Token`), not a fresh user JWT. |
 | Non-repudiation | Out of scope for v1. [User Proof Chain](user-proof-chain.md) step 5 signs the canonical form of this record (`kind`, `message`, `task_id`, `skill`, `expires_at`) with a passkey or IdP step-up. |
 
 ## 9. Open questions
@@ -387,21 +418,25 @@ All tasks go under epic **PPLT-5**. Each merges on its own. The SDK helper is
 unused until the debug skill (task 5) calls it, so tasks 1–4 can merge in any
 state.
 
-| # | Jira | Task | Repo area | Depends on |
-| --- | --- | --- | --- | --- |
-| 1 | PPLT-390 | Backend: interaction record, `/v1/interactions` (create, long-poll, cancel) and `/api/interactions` (list, answer), atomic resolve, expiry, ownership checks, tests | `backend/` | – |
-| 2 | PPLT-391 | Backend: `approval_requested` / `approval_resolved` SSE events, `user:sids` index and fan-out to all of the user's sessions, re-send on reconnect, cancel on lost specialist stream; `CONTRACT.md` | `backend/` | 1 |
-| 3 | PPLT-392 | SDK: `request_user_approval(message=..., timeout_seconds=900)`: create, non-final pause event, long-poll with retry, cancel on task cancellation; base-image bump | `sdk/` | 1 |
-| 4 | PPLT-393 | Frontend: approval card (markdown, Accept/Decline, 5-minute expiry notice, read-only result line), in-app toast and browser notification for background runs, reload of pending requests | `frontend/` | 2 |
-| 5 | PPLT-394 | client-agent: relay `metadata.interaction` status events upstream with skill attribution; debug skill `request_approval_demo` on artifact-debug-agent; end-to-end Playwright test (accept, decline, expiry with a short timeout) | `agents/` | 3, 4 |
-| 6 | PPLT-395 | Docs: agent-author guide for `request_user_approval`; update `user-proof-chain.md` to point at this record | `docs/`, `sdk/docs/` | 5 |
+| # | Jira | Task | Repo area | Depends on | PR |
+| --- | --- | --- | --- | --- | --- |
+| 0 | PPLT-419 | Backend: calling-agent identity for `/v1` routes (`trusted-name` or Istio XFCC), SPIFFE binding at registration | `backend/` | – | [#476](https://github.com/idaholab/prometheus_core/pull/476) |
+| 1 | PPLT-390 | Backend: interaction record, `/v1/interactions` (create, long-poll, cancel) and `/api/interactions` (list, answer), atomic resolve, expiry, ownership checks, tests. Two PRs: store, then routes | `backend/` | 0 | [#477](https://github.com/idaholab/prometheus_core/pull/477) (store), [#547](https://github.com/idaholab/prometheus_core/pull/547) (routes) |
+| 2 | PPLT-391 | Backend: `approval_requested` / `approval_resolved` SSE events, `user:sids` index and fan-out to all of the user's sessions, re-send on reconnect, cancel on lost specialist stream; `CONTRACT.md` | `backend/` | 1 | [#548](https://github.com/idaholab/prometheus_core/pull/548) |
+| 3 | PPLT-392 | SDK: `request_user_approval(message=..., timeout_seconds=900)`: create, non-final pause event, long-poll with retry, cancel on task cancellation; `a2a_stream` interaction callback; SDK 0.17.0 | `sdk/` | 1 | [#549](https://github.com/idaholab/prometheus_core/pull/549) |
+| 4 | PPLT-393 | Frontend: approval card (markdown, Accept/Decline, 5-minute expiry notice, read-only result line), in-app toast and browser notification for background runs, reload of pending requests. Two PRs: store, then UI | `frontend/` | 2 | [#550](https://github.com/idaholab/prometheus_core/pull/550) (store); the UI ([#551](https://github.com/idaholab/prometheus_core/pull/551)) landed with [#552](https://github.com/idaholab/prometheus_core/pull/552) |
+| 5 | PPLT-394 | client-agent relay of `metadata.interaction` with skill attribution; backend attaches `turn_id`; card placement by turn; debug skill `request_approval_demo`; Playwright test (accept, decline, expiry); base-image bump once 0.17.0 is published | `agents/`, `backend/`, `frontend/` | 3, 4 | [#552](https://github.com/idaholab/prometheus_core/pull/552) |
+| 6 | PPLT-395 | Docs: agent-author guide (`sdk/docs/agent/GUIDE.md`); `user-proof-chain.md` points at this record; this document updated to match the build | `docs/`, `sdk/docs/`, `docs/docs/dev-docs/` | 5 | [#553](https://github.com/idaholab/prometheus_core/pull/553) |
+
+The PRs were stacked in the order of the table, each on the one before; #551 was closed after its commits reached `devel` through #552.
 
 ```mermaid
 flowchart LR
-  T1["1 Backend record + APIs"] --> T2["2 SSE events"]
+  T0["0 Agent identity"] --> T1["1 Backend record + APIs"]
+  T1 --> T2["2 SSE events"]
   T1 --> T3["3 SDK helper"]
   T2 --> T4["4 Frontend card + popup"]
-  T3 --> T5["5 client-agent relay + debug skill + e2e"]
+  T3 --> T5["5 Relay + debug skill + e2e"]
   T4 --> T5
   T5 --> T6["6 Docs"]
 ```

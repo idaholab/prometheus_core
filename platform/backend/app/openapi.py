@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi.routing import APIRoute
-from fastapi.security import APIKeyCookie
+from fastapi.security import APIKeyCookie, HTTPBearer
 
 from app.config import settings
 
@@ -112,6 +112,15 @@ SESSION_COOKIE = APIKeyCookie(
     auto_error=False,
 )
 
+# The shared agent secret as an OpenAPI security scheme, for the agent-facing
+# ``/v1/interactions`` router. Documentation only, like SESSION_COOKIE:
+# ``app.routers.agent_registry.require_agent_secret`` still answers every 401.
+AGENT_SECRET_BEARER = HTTPBearer(
+    scheme_name="agentSecret",
+    description="`Bearer <AGENT_SECRET>`, the secret shared by the backend and its agents.",
+    auto_error=False,
+)
+
 # Tag names, shared by the routers and :data:`TAGS` so the two cannot drift.
 TAG_HEALTH = "health"
 TAG_IDENTITY = "identity"
@@ -129,6 +138,8 @@ TAG_ADMIN_OIDC_PROVIDERS = "admin-oidc-providers"
 TAG_ADMIN_SIGNING_KEYS = "admin-signing-keys"
 TAG_AGENT_REGISTRY = "agent-registry"
 TAG_AGENTS = "agents"
+TAG_WORKFLOWS = "workflows"
+TAG_INTERACTIONS = "interactions"
 
 TAGS: list[dict[str, Any]] = [
     {"name": TAG_HEALTH, "description": "Liveness probe for load balancers and orchestrators."},
@@ -186,6 +197,10 @@ TAGS: list[dict[str, Any]] = [
         "description": "Conversation history: list recent conversations, reopen, resume, rename and delete them.",
     },
     {
+        "name": TAG_INTERACTIONS,
+        "description": "Questions a running agent asks the user mid-task: list the pending ones and accept or decline.",
+    },
+    {
         "name": TAG_ADMIN_USERS,
         "description": "Manage local user accounts and roles. Requires the `admin` role.",
     },
@@ -213,4 +228,5 @@ TAGS: list[dict[str, Any]] = [
             "and whether the backend can reach it now."
         ),
     },
+    {"name": TAG_WORKFLOWS, "description": "Workflow templates: the list, and one template with its graph."},
 ]

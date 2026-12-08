@@ -608,7 +608,7 @@ CI runs the template's tests and a scaffold smoke test (`setup_agent.py --yes`).
 | Class name | PascalCase | `HelloWorldAgent` |
 | Primary skill ID | `<snake>_analysis` | `hello_world_analysis` |
 | Skill name / description | "… Analysis" | skill fields |
-| Output directory | 2nd argument, else `../<slug>` | a new folder (`~` is not expanded); for the hackathon `../../<team>-agent`, the team repo |
+| Output directory | 2nd argument, else `../../<slug>` (next to the `prometheus_core` clone) | a new folder (`~` is not expanded); for the hackathon `../../<team>-agent`, the team repo |
 | Trim comments? | no | strips the teaching comments in `agent.py` |
 :::
 

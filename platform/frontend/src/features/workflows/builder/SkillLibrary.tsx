@@ -10,7 +10,6 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useRef } from "react";
 import { GripVertical, Lock } from "lucide-react";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { SectionLabel } from "@/components/ui/SectionLabel";
@@ -60,12 +59,6 @@ export function SkillLibraryItem({ name, tone }: SkillLibraryItemProps) {
  * takes it out of the tab order and the accessibility tree, leaving the note.
  */
 export function SkillLibrary({ groups, locked = false }: { groups: SkillGroup[]; locked?: boolean }) {
-  // Set on the element: React 18 doesn't know the inert attribute yet.
-  const skillsRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    skillsRef.current?.toggleAttribute("inert", locked);
-  }, [locked]);
-
   return (
     <div className="flex flex-col gap-4">
       <SectionLabel variant="panel">Skill Library</SectionLabel>
@@ -75,7 +68,7 @@ export function SkillLibrary({ groups, locked = false }: { groups: SkillGroup[];
           Adding, wiring and removing steps changes the template. Switch to "the template" to do that.
         </p>
       )}
-      <div ref={skillsRef} className={`flex flex-col gap-4 ${locked ? "opacity-40" : ""}`}>
+      <div inert={locked} className={`flex flex-col gap-4 ${locked ? "opacity-40" : ""}`}>
         <SearchInput placeholder="Search skills..." label="Search skills" />
         {groups.map((group) => (
           <section key={group.id} className="flex flex-col gap-2">

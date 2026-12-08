@@ -12,25 +12,71 @@
 
 /* Drops on the chat composer, through a live <Chat> with the chat store and the API
  * client mocked. Each describe block covers one test-plan entry and shares the render
- * helper, the store state and the fake uploadFile below. */
+ * helper, the store state and the fake uploadFile below. A test that sets
+ * `mocks.realStore` renders the real store's state instead, driven through the fake API. */
 import { createRef } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { ConfigResponse, UploadDescriptor } from "@/lib/api/types";
-import type { ChatState } from "./store/chat";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type {
+  ArtifactMeta,
+  ChatMessageRequest,
+  ChatMessageResponse,
+  CommandListResponse,
+  ConfigResponse,
+  ConversationDetailResponse,
+  Interaction,
+  SlashCommand,
+  UploadDescriptor,
+  TurnDoneEvent,
+  UploadStatus,
+} from "@/lib/api/types";
+import { ApiError } from "@/lib/api/client";
+import { approvalStore } from "@/features/user-approval";
+import { chatStore, useChatState, type ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
 
-type ComposerState = Pick<ChatState, "items" | "awaiting" | "config" | "resumingConversationId">;
+/** The `turn_id` of the newest POST: the store settles only the turn it sent (PR #382). */
+const sentTurnId = (): string => mocks.sendMessage.mock.calls.at(-1)?.[0]?.turn_id ?? "";
+
+type ComposerState = Pick<
+  ChatState,
+  "items" | "awaiting" | "config" | "resumingConversationId" | "conversationId"
+>;
 
 const mocks = vi.hoisted(() => ({
   state: {} as ComposerState,
   uploadFile: vi.fn<(file: File) => Promise<UploadDescriptor>>(),
+  listCommands: vi.fn<() => Promise<CommandListResponse>>(),
+  sendTurn: vi.fn(),
+  sendMessage: vi.fn<(body: ChatMessageRequest) => Promise<ChatMessageResponse>>(),
+  /** The handlers the store passed to the event stream, so a test can send `turn_done`. */
+  stream: {} as { onTurnDone?: (e: TurnDoneEvent) => void },
+  resumeConversation: vi.fn<() => Promise<ConversationDetailResponse>>(),
+  /** When set, <Chat> reads and drives the real store instead of `state` and `sendTurn`. */
+  realStore: false,
 }));
 
-vi.mock("./store/chat", () => ({
-  useChatState: () => mocks.state,
-  chatStore: { sendTurn: vi.fn(), stop: vi.fn(), submitFollowup: vi.fn(), decidePlan: vi.fn() },
+vi.mock("./store/chat", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./store/chat")>();
+  return {
+    ...actual,
+    useChatState: () => {
+      const real = actual.useChatState();
+      return mocks.realStore ? real : mocks.state;
+    },
+    chatStore: {
+      ...actual.chatStore,
+      sendTurn: (...args: Parameters<typeof actual.chatStore.sendTurn>) =>
+        mocks.realStore ? actual.chatStore.sendTurn(...args) : mocks.sendTurn(...args),
+    },
+  };
+});
+vi.mock("@/lib/api/events", () => ({
+  openEventStream: (handlers: { onTurnDone?: (e: TurnDoneEvent) => void }) => {
+    mocks.stream = handlers;
+    return () => {};
+  },
 }));
 vi.mock("@/lib/api/client", () => {
   class StubApiError extends Error {
@@ -44,7 +90,14 @@ vi.mock("@/lib/api/client", () => {
   }
   return {
     ApiError: StubApiError,
-    api: { uploadFile: mocks.uploadFile, artifactContentUrl: (id: string) => `/api/artifacts/${id}/content` },
+    api: {
+      uploadFile: mocks.uploadFile,
+      listCommands: mocks.listCommands,
+      sendMessage: mocks.sendMessage,
+      resumeConversation: mocks.resumeConversation,
+      artifactContentUrl: (a: { artifact_id: string; content_url?: string }) =>
+        a.content_url || `/api/artifacts/${a.artifact_id}/content`,
+    },
   };
 });
 
@@ -57,22 +110,52 @@ vi.stubGlobal(
     disconnect() {}
   },
 );
+// jsdom has no matchMedia or Element.scrollTo; Chat scrolls to the latest turn when items change.
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+Element.prototype.scrollTo = () => {};
 
 beforeEach(() => {
   mocks.uploadFile.mockReset();
+  mocks.sendMessage.mockReset();
+  mocks.stream = {};
+  mocks.resumeConversation.mockReset();
+  mocks.realStore = false;
 });
+afterEach(() => chatStore.clear()); // the real store is a module singleton
 
-function renderChat(state: Partial<ComposerState> = {}) {
-  mocks.state = { items: [], awaiting: false, config: null, resumingConversationId: null, ...state };
-  return render(<Chat scrollContainerRef={createRef<HTMLDivElement>()} />);
+/** Open an empty conversation in the real store: since PR #382 a send needs one. */
+async function openEmptyConversation(): Promise<void> {
+  mocks.resumeConversation.mockResolvedValue({
+    conversation_id: "c-send",
+    title: "",
+    profile: "",
+    auto_approve_steps: false,
+    messages: [],
+    artifacts: [],
+  } as ConversationDetailResponse);
+  await act(() => chatStore.loadConversation("c-send"));
+}
+
+function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HTMLDivElement>()) {
+  mocks.state = {
+    items: [],
+    awaiting: false,
+    config: null,
+    resumingConversationId: null,
+    conversationId: null,
+    ...state,
+  };
+  return render(<Chat scrollContainerRef={scrollRef} />);
 }
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const descriptorFor = (file: File): UploadDescriptor => ({
@@ -397,5 +480,458 @@ describe("needs_info_renders_turn_artifacts", () => {
     expect(document.querySelector('img[src="/api/artifacts/inline/content"]')).not.toBeNull();
     expect(document.querySelector('img[src="/api/artifacts/side/content"]')).toBeNull();
     expect(screen.queryByText("side.png")).toBeNull();
+  });
+});
+
+describe("slash command menu", () => {
+  // Made-up commands; "/he" matches help and heat-report, in this order.
+  const SLASH_COMMANDS: SlashCommand[] = [
+    { name: "help", usage: "/help", description: "List the commands", kind: "builtin" },
+    { name: "tasks", usage: "/tasks [id]", description: "Show the running tasks", kind: "builtin" },
+    {
+      name: "heat-report",
+      usage: "/heat-report",
+      description: "Run the heat report workflow",
+      kind: "workflow",
+    },
+  ];
+
+  const slashMenu = () => screen.getByRole("listbox", { name: "Slash commands" });
+  const querySlashMenu = () => screen.queryByRole("listbox", { name: "Slash commands" });
+  /** The menu's options, once the fetched list has rendered. */
+  const findSlashOptions = () => within(slashMenu()).findAllByRole("option");
+
+  /** Renders the chat with SLASH_COMMANDS behind api.listCommands; returns the user-event user. */
+  function renderSlashChat(commands: SlashCommand[] = SLASH_COMMANDS) {
+    mocks.listCommands.mockResolvedValue({ available: true, commands });
+    const user = userEvent.setup();
+    renderChat();
+    return user;
+  }
+
+  /** Types `text` into the Message textbox; user-event keys such as `{Enter}` work too. */
+  const typeMessage = (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(composer(), text);
+
+  beforeEach(() => {
+    mocks.listCommands.mockReset();
+    mocks.sendTurn.mockReset();
+  });
+
+  describe("slash_menu_keyboard", () => {
+    test("typing / opens the listbox with every command's usage and description", async () => {
+      const user = renderSlashChat();
+
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+
+      expect(mocks.listCommands).toHaveBeenCalledOnce();
+      expect(composer()).toHaveAttribute("aria-controls", slashMenu().id);
+      expect(options).toHaveLength(SLASH_COMMANDS.length);
+      SLASH_COMMANDS.forEach((command, i) => {
+        expect(within(options[i]).getByText(command.usage)).toBeInTheDocument();
+        expect(within(options[i]).getByText(command.description)).toBeInTheDocument();
+      });
+    });
+
+    test("ArrowDown then Enter sets the input to the second command and a space, and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{ArrowDown}");
+
+      expect(options[1]).toHaveAttribute("aria-selected", "true");
+      expect(options[0]).toHaveAttribute("aria-selected", "false");
+      expect(composer()).toHaveAttribute("aria-activedescendant", options[1].id);
+
+      await user.keyboard("{Enter}");
+
+      expect(composer()).toHaveValue("/tasks ");
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("/he then Tab completes the input to /help and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/he");
+      expect(await findSlashOptions()).toHaveLength(2);
+
+      await user.keyboard("{Tab}");
+
+      expect(composer()).toHaveValue("/help ");
+      expect(composer()).toHaveFocus();
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("Enter on a fully typed command sends it, ignoring case, without completing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/Help");
+      expect(await findSlashOptions()).toHaveLength(1);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/Help", []);
+    });
+
+    test("Tab on a fully typed command still completes it and sends nothing", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/help");
+      await findSlashOptions();
+
+      await user.keyboard("{Tab}");
+
+      expect(composer()).toHaveValue("/help ");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("Esc hides the listbox and the next Enter sends /he", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/he");
+      await findSlashOptions();
+
+      await user.keyboard("{Escape}");
+
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(composer()).toHaveValue("/he");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/he", []);
+    });
+  });
+
+  describe("slash_menu_click_and_states", () => {
+    const UNAVAILABLE_TEXT = "Commands are unavailable. Type / again to retry, or press Enter to send.";
+    /** The menu's status line beside the listbox: loading, unavailable or no match. */
+    const slashStatus = () => screen.getByRole("status");
+
+    test("a pending command list shows the loading text and Enter sends /", async () => {
+      mocks.listCommands.mockReturnValue(new Promise<CommandListResponse>(() => {}));
+      const user = userEvent.setup();
+      renderChat();
+
+      await typeMessage(user, "/");
+
+      expect(slashStatus()).toHaveTextContent("Loading commands…");
+      expect(slashMenu()).toHaveAttribute("aria-busy", "true");
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/", []);
+    });
+
+    test("an unavailable command list shows the unavailable text and Enter sends /", async () => {
+      mocks.listCommands.mockResolvedValue({ available: false, commands: [] });
+      const user = userEvent.setup();
+      renderChat();
+
+      await typeMessage(user, "/");
+
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/", []);
+    });
+
+    test("/zz shows the no-match text and Enter sends /zz", async () => {
+      const user = renderSlashChat();
+
+      await typeMessage(user, "/zz");
+
+      expect(await screen.findByText("No matching commands.")).toBe(slashStatus());
+      expect(within(slashMenu()).queryAllByRole("option")).toHaveLength(0);
+
+      await user.keyboard("{Enter}");
+
+      expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith("/zz", []);
+    });
+
+    test("a mouse press on /agents sets the input to /agents and a space, and the textarea keeps focus", async () => {
+      // Last in the list, so the pressed option is not the active one.
+      const commands: SlashCommand[] = [
+        ...SLASH_COMMANDS,
+        { name: "agents", usage: "/agents", description: "List the agents", kind: "builtin" },
+      ];
+      const user = renderSlashChat(commands);
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      const agents = options[commands.length - 1];
+      expect(within(agents).getByText("/agents")).toBeInTheDocument();
+      expect(agents).toHaveAttribute("aria-selected", "false");
+
+      // Press only: user-event moves focus on mousedown unless the menu prevents it.
+      await user.pointer({ keys: "[MouseLeft>]", target: agents });
+
+      expect(composer()).toHaveValue("/agents ");
+      expect(composer()).toHaveFocus();
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+
+    test("a / typed again after an unavailable list fetches the commands again and shows them", async () => {
+      mocks.listCommands.mockResolvedValueOnce({ available: false, commands: [] });
+      const user = userEvent.setup();
+      renderChat();
+      await typeMessage(user, "/");
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+
+      await user.clear(composer());
+      mocks.listCommands.mockResolvedValueOnce({ available: true, commands: SLASH_COMMANDS });
+      await typeMessage(user, "/");
+
+      expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
+      expect(mocks.listCommands).toHaveBeenCalledTimes(2);
+      expect(slashStatus()).toBeEmptyDOMElement();
+    });
+
+    test("Shift+Enter with an active option neither completes the input nor sends", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      const options = await findSlashOptions();
+      expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{Shift>}{Enter}{/Shift}");
+
+      expect(composer()).toHaveValue("/\n");
+      expect(mocks.sendTurn).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("approval_card_placement", () => {
+  const interaction = (id: string, turnId: string | null): Interaction => ({
+    id,
+    kind: "approval",
+    conversation_id: "c-1",
+    task_id: "t",
+    turn_id: turnId,
+    agent: "thermal-agent",
+    skill: "",
+    message: `question ${id}`,
+    state: "pending",
+    created_at: "2026-11-17T12:00:00Z",
+    expires_at: "2026-11-17T12:15:00Z",
+  });
+
+  test("a card sits under its turn's step list; others go last, oldest first", () => {
+    // jsdom has no scrolling; a transcript with messages scrolls to the latest one.
+    Element.prototype.scrollTo = () => {};
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_turn", "turn-1") });
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: { ...interaction("ia_later", null), created_at: "2026-11-17T12:01:00Z" },
+    });
+    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_loose", null) });
+    approvalStore.onRequested({
+      type: "approval_requested",
+      interaction: { ...interaction("ia_other", null), conversation_id: "c-2" },
+    });
+    renderChat({
+      conversationId: "c-1",
+      items: [
+        { id: "u1", kind: "user", text: "first", uploads: [] },
+        { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
+        { id: "u2", kind: "user", text: "second", uploads: [] },
+      ],
+    });
+
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("question ia_turn")).toBeGreaterThan(text.indexOf("Running"));
+    expect(text.indexOf("question ia_turn")).toBeLessThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_loose")).toBeGreaterThan(text.indexOf("second"));
+    expect(text.indexOf("question ia_later")).toBeGreaterThan(text.indexOf("question ia_loose"));
+    expect(screen.queryByText("question ia_other")).toBeNull();
+    act(() => approvalStore.clear());
+  });
+
+  test("a card on an empty conversation replaces the welcome screen", () => {
+    Element.prototype.scrollTo = () => {};
+    renderChat({ conversationId: "c-1" });
+    const welcome = screen.getByRole("heading", { level: 2 }).textContent;
+
+    act(() =>
+      approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_new", null) }),
+    );
+    expect(screen.getByText("question ia_new")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: welcome ?? "" })).toBeNull();
+
+    act(() => approvalStore.clear());
+    expect(screen.getByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
+  });
+});
+
+describe("user_message_shows_upload_lines", () => {
+  const chart: ArtifactMeta = {
+    artifact_id: "up1",
+    name: "chart.png",
+    mime_type: "image/png",
+    description: "",
+    tags: [],
+    render_hint: "image",
+  };
+  const savedPng: UploadStatus = {
+    name: "chart.png",
+    mime_type: "image/png",
+    size_bytes: 2048,
+    saved: true,
+    artifact_id: "up1",
+    artifact: chart,
+  };
+  const failedTxt: UploadStatus = { name: "notes.txt", mime_type: "text/plain", size_bytes: 5, saved: false };
+  const ask = "Describe these files";
+  const answer = "Here is what the files hold.";
+  // The assistant avatar is the only other <img>; every upload thumbnail is an artifact URL.
+  const thumbnails = () => document.querySelectorAll('img[src^="/api/artifacts/"]');
+  const before = (a: Node, b: Node) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  /** Attach a 2 KB PNG and a 5 B text file and send them; returns the pending reply. */
+  async function sendTwoFiles() {
+    mocks.realStore = true;
+    mocks.uploadFile.mockImplementation(async (file) => descriptorFor(file));
+    const reply = deferred<ChatMessageResponse>();
+    mocks.sendMessage.mockReturnValue(reply.promise);
+    const user = userEvent.setup();
+    renderChat();
+    await openEmptyConversation();
+    dropFiles([
+      new File([new Uint8Array(2048)], "chart.png", { type: "image/png" }),
+      new File(["hello"], "notes.txt", { type: "text/plain" }),
+    ]);
+    await act(async () => {});
+    await user.type(composer(), ask);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    return { reply, user };
+  }
+
+  /** The saved PNG line (the only thumbnail) and the not-saved line sit under the user
+   * bubble and before the reply. */
+  function expectSettledLines() {
+    const saved = screen.getByRole("button", { name: "Open chart.png" });
+    expect(saved).toHaveAccessibleDescription("Uploaded · 2 KB · saved ✓");
+    expect(saved.querySelector("img")).toHaveAttribute("src", "/api/artifacts/up1/content");
+    expect(thumbnails()).toHaveLength(1);
+    const failed = screen.getByText("5 B · not saved");
+    expect(before(screen.getByText(ask), saved)).toBe(true);
+    expect(before(failed, screen.getByText(answer))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Open notes.txt" })).not.toBeInTheDocument();
+  }
+
+  test("a sent turn shows saving lines, then the saved PNG and the not-saved file under the user bubble", async () => {
+    const { reply, user } = await sendTwoFiles();
+    expect(screen.getByText("2 KB · saving…")).toBeInTheDocument();
+    expect(screen.getByText("5 B · saving…")).toBeInTheDocument();
+
+    // The backend keeps uploads out of `artifacts`; they arrive only in `uploads`.
+    await act(async () =>
+      reply.resolve({
+        turn_id: sentTurnId(),
+        status: "answer",
+        response_text: answer,
+        artifacts: null,
+        uploads: [savedPng, failedTxt],
+      }),
+    );
+    expectSettledLines();
+
+    const { result } = renderHook(() => useChatState());
+    await user.click(screen.getByRole("button", { name: "Open chart.png" }));
+    expect(result.current.artifactRequest?.id).toBe("up1");
+  });
+
+  test.each<[string, (reply: ReturnType<typeof deferred<ChatMessageResponse>>) => void]>([
+    ["the POST fails", (reply) => reply.reject(new ApiError(400, "Bad request"))],
+    [
+      "the response carries no uploads",
+      (reply) => reply.resolve({ turn_id: sentTurnId(), status: "answer", response_text: answer }),
+    ],
+    [
+      "the turn ends through turn_done with no uploads",
+      () =>
+        mocks.stream.onTurnDone?.({
+          type: "turn_done",
+          turn_id: sentTurnId(),
+          response: { turn_id: sentTurnId(), status: "error", message: "Error communicating with agent." },
+        }),
+    ],
+    ["the user stops the turn", () => fireEvent.click(screen.getByRole("button", { name: "Stop response" }))],
+  ])("when %s, each line settles to status unknown with no control", async (_when, settle) => {
+    const { reply } = await sendTwoFiles();
+    await act(async () => settle(reply));
+
+    expect(screen.getByText("2 KB · status unknown")).toBeInTheDocument();
+    expect(screen.getByText("5 B · status unknown")).toBeInTheDocument();
+    expect(screen.queryByText(/not saved|saved ✓|saving…/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open chart.png" })).not.toBeInTheDocument();
+    expect(thumbnails()).toHaveLength(0);
+  });
+
+  test("a turn sent before a conversation is open settles its lines to status unknown", async () => {
+    mocks.realStore = true;
+    renderChat();
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await act(() => chatStore.sendTurn(ask, [descriptorFor(file)]));
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(screen.getByText("5 B · status unknown")).toBeInTheDocument();
+  });
+
+  /** A reopened conversation: one user turn with `uploads`, then the reply. */
+  async function reopen(turnUploads: UploadStatus[], artifacts: ArtifactMeta[]) {
+    mocks.realStore = true;
+    mocks.resumeConversation.mockResolvedValue({
+      conversation_id: "c-1",
+      title: "Files",
+      profile: "default",
+      auto_approve_steps: false,
+      messages: [
+        { role: "user", content: ask, timestamp: "", artifact_ids: [], uploads: turnUploads },
+        { role: "assistant", content: answer, timestamp: "", artifact_ids: [], uploads: [] },
+      ],
+      artifacts,
+    });
+    renderChat();
+    await act(() => chatStore.loadConversation("c-1"));
+  }
+
+  test("a reopened conversation shows the same upload lines under the user bubble", async () => {
+    await reopen([savedPng, failedTxt], [chart]);
+    expectSettledLines();
+  });
+
+  test("a saved upload with no panel viewer is a download link to its content", async () => {
+    const mesh: ArtifactMeta = { ...chart, artifact_id: "up2", name: "x.vtk", render_hint: "mesh" };
+    await reopen(
+      [{ ...savedPng, name: "x.vtk", size_bytes: 3 * 1024 * 1024, artifact_id: "up2", artifact: mesh }],
+      [mesh],
+    );
+
+    const link = screen.getByRole("link", { name: "Download x.vtk" });
+    expect(link).toHaveAttribute("href", "/api/artifacts/up2/content");
+    expect(link).toHaveAttribute("download");
+    expect(link).toHaveAccessibleDescription("Uploaded · 3.0 MB · saved ✓");
+    expect(link.querySelector("img")).toBeNull();
+  });
+});
+
+describe("scroll_to_latest_inert", () => {
+  // While hidden, the button must be out of the tab order and the accessibility
+  // tree, not just transparent. React 19 renders `inert` from a boolean only, so
+  // this pins the attribute, not just the styling.
+  test("the hidden button's wrapper is inert until the reader scrolls up", () => {
+    const scrollRef = createRef<HTMLDivElement>();
+    renderChat({ items: [{ id: "u1", kind: "user", text: "hello", uploads: [] }] }, scrollRef);
+    const button = screen.getByRole("button", { name: "Scroll to latest message", hidden: true });
+    expect(button.closest("[inert]")).not.toBeNull();
+
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 400 } });
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 100 } });
+    expect(button.closest("[inert]")).toBeNull();
   });
 });

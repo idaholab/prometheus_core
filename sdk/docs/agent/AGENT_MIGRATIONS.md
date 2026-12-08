@@ -5,6 +5,64 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+## 0.17.0
+
+### Pause a Skill for the User's Approval (`request_user_approval`)
+
+`await self.request_user_approval(context, event_queue, message=..., timeout_seconds=900)`
+pauses `_execute(...)` in place and asks the user to Accept or Decline. It returns
+`True` only on Accept; Decline, expiry and a request the backend cancelled return
+`False`. If the task or coroutine is cancelled, the SDK withdraws the request and
+the `CancelledError` propagates. The coroutine
+keeps all its state while it waits, unlike `send_input_required(...)`, which ends the
+run and resumes it on the next request. The request is created through the backend's
+`/v1/interactions` routes, never in Redis. The backend caps `timeout_seconds`, by
+default at 1 h. See "Asking the user to approve a step mid-run" in the
+[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-35..38).
+
+Agents that don't call it are unchanged. To adopt it:
+
+1. Point `REGISTRY_URL` at the backend (the platform compose files default it to
+   `http://backend:8000`) and set the same `AGENT_SECRET` the backend uses.
+2. Call it only on turns that carry a verified user identity. Without one, or when
+   the backend refuses or can't be reached, the call raises `ApprovalUnavailable`
+   instead of skipping the gated step silently.
+3. Catch `ApprovalUnavailable` and decide: fail the task, or treat it as a Decline.
+4. Make one request per task at a time; a second one while the first is pending
+   raises `RuntimeError`.
+
+```python
+from prometheus_api.agent import ApprovalUnavailable
+
+try:
+    approved = await self.request_user_approval(
+        context, event_queue, message="Delete **3** stale result files?"
+    )
+except ApprovalUnavailable:
+    approved = False  # or fail the task: the user could not be asked
+if approved:
+    ...
+```
+
+### Execution Middleware (`ExecuteHook`)
+
+The standard executor now runs execution middleware — an optional chain of hooks
+observing (and at the rewriting points transforming) every task: `on_request` (params,
+before the execution record is created), `on_event` (progress messages, sync),
+`on_result` (the returned payload, before finalization), `on_error`, and `on_task`
+(once, after finalization, with a deep-copied snapshot). It is the specialist-side
+counterpart of the orchestrator's dispatch middleware, and the groundwork for
+platform-provided memory and telemetry: `PROMETHEUS_AGENT_MIDDLEWARE` (comma-separated
+`module:ClassName` entries) loads mandatory middleware at agent construction with no
+agent code involved, while `self.add_execute_hook(hook, strict=False)` registers
+agent-authored hooks after them. Reserved framework keys (`conversation_id`,
+`skill_id`, `user_id`, `_`-prefixed) never reach hooks and cannot be dropped or forged
+by them. See the "Execution Middleware (Hooks)" section of the
+[PrometheusAgent Guide](GUIDE.md) and spec 009 (REQ-009-28..34).
+
+No migration steps. With no middleware configured, execution is unchanged;
+agents that set `PROMETHEUS_AGENT_MIDDLEWARE` gain the configured hooks at their next
+deploy, and a malformed entry now fails agent construction with `ValueError` by design.
 ### Chunked Uploads Work Against DeepLynx
 
 `files.upload_chunked(...)` (sync and async) failed at its first request on DeepLynx v0.8.0: it

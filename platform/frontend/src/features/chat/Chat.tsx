@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -27,13 +27,18 @@ import {
 import { api } from "@/lib/api/client";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
-import type { UploadDescriptor } from "@/lib/api/types";
+import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
+import { formatBytes } from "./store/uploadLines";
 import { FollowupForm } from "./FollowupForm";
+import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
+import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";
+import { UploadLines } from "./UploadLines";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
+import { ApprovalCard, useApprovals, type ApprovalEntry } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
 // ---------------------------------------------------------------------------
@@ -154,12 +159,6 @@ interface Attachment {
   error?: string;
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // A drag of text or a link carries no "Files" type, so it never shows the drop target.
 function hasFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt?.types ?? []).includes("Files");
@@ -176,11 +175,30 @@ interface ChatProps {
   // narrower max-w-4xl message column. Chat still owns all the scroll
   // *behavior* (autoscroll, spacer sizing, follow-latest detection) — only
   // the DOM node + its overflow styling live one level up.
-  scrollContainerRef: React.RefObject<HTMLDivElement>;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
-  const { items, awaiting, config, resumingConversationId } = useChatState();
+  const { items, awaiting, config, resumingConversationId, conversationId } = useChatState();
+  const approvals = useApprovals();
+  const approvalEntries = [...approvals.values()]
+    .filter((e) => e.interaction.conversation_id === conversationId)
+    .sort((a, b) => a.interaction.created_at.localeCompare(b.interaction.created_at));
+  // A card sits under its turn's running step list; one whose turn isn't on screen
+  // (not relayed yet, or from an earlier page load) goes at the end.
+  const turnsOnScreen = new Set(items.flatMap((it) => (it.kind === "tool" && it.turnId ? [it.turnId] : [])));
+  const cardsForTurn = (turnId: string) => approvalEntries.filter((e) => e.interaction.turn_id === turnId);
+  const unplacedCards = approvalEntries.filter(
+    (e) => !e.interaction.turn_id || !turnsOnScreen.has(e.interaction.turn_id),
+  );
+  const renderCard = (entry: ApprovalEntry) => (
+    <div key={entry.interaction.id} className="flex gap-2 justify-start">
+      <AssistantAvatar />
+      <div className="flex-1">
+        <ApprovalCard entry={entry} />
+      </div>
+    </div>
+  );
   const maxUploadBytes = config?.max_upload_bytes || DEFAULT_MAX_UPLOAD_BYTES;
 
   const [input, setInput] = useState("");
@@ -193,6 +211,20 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const prevUserCountRef = useRef(0);
   const lastScrollTopRef = useRef(0);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+
+  // Slash command menu: the list is fetched on the first `/` of this mount and
+  // again on a later `/` only after a failure.
+  const slashMenuId = useId();
+  const [commands, setCommands] = useState<SlashCommand[]>([]);
+  const [commandsState, setCommandsState] = useState<SlashMenuState>("loading");
+  const commandsRequestedRef = useRef(false);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const query = slashQuery(input);
+  const slashing = query !== null;
+  const slashMenuOpen = slashing && !slashDismissed;
+  const slashOptions = slashMenuOpen && commandsState === "ready" ? filterCommands(commands, query) : [];
+  const activeCommand: SlashCommand | undefined = slashOptions[slashActiveIndex];
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -247,6 +279,36 @@ export function Chat({ scrollContainerRef }: ChatProps) {
 
   const removeAttachment = (localId: string) =>
     setAttachments((prev) => prev.filter((a) => a.localId !== localId));
+
+  const changeInput = (value: string) => {
+    setInput(value);
+    setSlashDismissed(false);
+    setSlashActiveIndex(0);
+  };
+
+  // The trailing space of the completion closes the menu (slashQuery turns null).
+  const completeCommand = (command: SlashCommand) => changeInput(completion(command));
+
+  useEffect(() => {
+    if (!slashing || commandsRequestedRef.current) return;
+    commandsRequestedRef.current = true;
+    setCommandsState("loading");
+    const fail = () => {
+      commandsRequestedRef.current = false;
+      setCommandsState("unavailable");
+    };
+    api
+      .listCommands()
+      .then((res) => {
+        if (!res.available) {
+          fail();
+          return;
+        }
+        setCommands(res.commands);
+        setCommandsState("ready");
+      })
+      .catch(fail);
+  }, [slashing]);
 
   // Prefill the composer from a ?prompt= query param (deep-link support) — populates
   // the input only, never auto-sends. Runs once, then scrubs the param.
@@ -470,6 +532,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   };
 
   const handleSend = (content = input.trim()) => {
+    // One turn at a time (the store refuses too); keep the draft until this one ends.
+    if (awaiting) return;
     if (!content && !readyDescriptors.length) return;
     if (uploadingCount > 0) return;
     followLatestRef.current = true;
@@ -483,6 +547,21 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const handleStop = () => chatStore.stop();
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMenuOpen && !(e.key === "Enter" && e.shiftKey) && !e.nativeEvent.isComposing) {
+      const action = slashMenuAction(e.key, slashActiveIndex, slashOptions.length);
+      // Enter on a fully typed command sends it, as it did before the menu; Tab still completes.
+      const typedExactly =
+        e.key === "Enter" &&
+        activeCommand !== undefined &&
+        query?.toLowerCase() === activeCommand.name.toLowerCase();
+      if (action && !typedExactly) {
+        e.preventDefault();
+        if (action.type === "move") setSlashActiveIndex(action.index);
+        else if (action.type === "complete") completeCommand(slashOptions[slashActiveIndex]);
+        else setSlashDismissed(true);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
@@ -495,12 +574,13 @@ export function Chat({ scrollContainerRef }: ChatProps) {
     switch (item.kind) {
       case "user":
         return (
-          <div key={item.id} ref={userRef} className="flex gap-2 justify-end">
+          <div key={item.id} ref={userRef} className="flex flex-col items-end gap-2">
             {item.text ? (
               <span className="px-4 py-2 rounded-xl max-w-xl text-base whitespace-pre-wrap bg-base-300 text-base-content">
                 {item.text}
               </span>
             ) : null}
+            <UploadLines lines={item.uploads} />
           </div>
         );
 
@@ -573,7 +653,14 @@ export function Chat({ scrollContainerRef }: ChatProps) {
               {item.followUpSuggestions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {item.followUpSuggestions.map((s) => (
-                    <Button key={s} outline size="xs" label={s} onClick={() => handleSend(s)} />
+                    <Button
+                      key={s}
+                      outline
+                      size="xs"
+                      label={s}
+                      disabled={awaiting}
+                      onClick={() => handleSend(s)}
+                    />
                   ))}
                 </div>
               )}
@@ -591,7 +678,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             <span className="loading loading-spinner w-16 h-16 text-primary" />
             <p className="text-lg text-base-content/70">Loading conversation&hellip;</p>
           </div>
-        ) : !hasMessages ? (
+        ) : !hasMessages && approvalEntries.length === 0 ? (
+          // An approval card replaces the welcome screen, so a pending request is never hidden
           <WelcomeScreen onSelect={(text) => handleSend(text)} />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
@@ -600,7 +688,18 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             </div>
             <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
               <div ref={messageListRef} className="max-w-4xl mx-auto p-5 space-y-5">
-                {items.map((item, i) => renderItem(item, i))}
+                {items.map((item, i) =>
+                  item.kind === "tool" && item.turnId && turnsOnScreen.has(item.turnId) ? (
+                    <Fragment key={item.id}>
+                      {renderItem(item, i)}
+                      {cardsForTurn(item.turnId).map(renderCard)}
+                    </Fragment>
+                  ) : (
+                    renderItem(item, i)
+                  ),
+                )}
+
+                {unplacedCards.map(renderCard)}
 
                 {showLoadingDots && (
                   <div
@@ -624,8 +723,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             className={`absolute bottom-4 left-1/2 z-10 -translate-x-1/2 transition-all duration-200 motion-reduce:transition-none ${
               showScrollToLatest ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0"
             }`}
-            // React 18 types lack `inert`; React 18 renders the attribute only as a string.
-            {...(!showScrollToLatest && { inert: "" })}
+            inert={!showScrollToLatest}
           >
             <Button
               shape="circle"
@@ -665,6 +763,18 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             onDragLeave={handleComposerDragLeave}
             onDrop={handleComposerDrop}
           >
+            {slashMenuOpen && (
+              <SlashCommandMenu
+                id={slashMenuId}
+                state={commandsState}
+                commands={slashOptions}
+                activeIndex={slashActiveIndex}
+                onSelect={(command) => {
+                  completeCommand(command);
+                  textareaRef.current?.focus();
+                }}
+              />
+            )}
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 px-3 pt-3">
                 {attachments.map((a) => (
@@ -711,10 +821,16 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 className="flex-1 bg-transparent resize-none outline-none pl-14 pr-14 py-4 text-base leading-6 placeholder:text-base-content/50 max-h-50"
                 rows={1}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => changeInput(e.target.value)}
                 onKeyDown={handleKeyDown}
+                // Close the slash command menu when focus leaves the composer; an option's
+                // mousedown keeps focus, and the next change reopens it
+                onBlur={() => setSlashDismissed(true)}
                 placeholder="Message..."
                 aria-label="Message"
+                aria-autocomplete={slashMenuOpen ? "list" : undefined}
+                aria-controls={slashMenuOpen ? slashMenuId : undefined}
+                aria-activedescendant={activeCommand ? slashOptionId(slashMenuId, activeCommand) : undefined}
                 autoFocus
                 // Until the resume returns, the server session is still bound to the
                 // PREVIOUS conversation, so a turn sent now lands in the wrong one.

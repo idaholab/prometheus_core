@@ -32,19 +32,19 @@ spec:
             - name: POSTGRES_USER
               value: {{ .user }}
             - name: POSTGRES_DB
-              value: {{ .user }}
+              value: {{ .db }}
             {{- include "prometheus.privateEnv" (dict "root" $root "key" .passwordKey) | trim | nindent 12 }}
             - name: POSTGRES_PASSWORD
               value: $({{ .passwordKey }})
-            # A subdirectory, so a non-empty volume root (lost+found) doesn't stop initdb
-            - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
+          # Postgres 18+ keeps its data in a versioned subdirectory (PGDATA
+          # /var/lib/postgresql/18/docker) and expects the volume one level up, as in
+          # docker-compose.yml. That subdirectory also keeps lost+found out of initdb's way.
           volumeMounts:
             - name: data
-              mountPath: /var/lib/postgresql/data
+              mountPath: /var/lib/postgresql
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", {{ .user | quote }}]
+              command: ["pg_isready", "-U", {{ .user | quote }}, "-d", {{ .db | quote }}]
             periodSeconds: 10
           {{- with .config.resources }}
           resources:
@@ -75,7 +75,7 @@ spec:
 {{- end }}
 
 {{- if .Values.adminDb.enabled }}
-{{ include "prometheus.postgres" (dict "root" . "name" "admin-db" "user" "admin" "passwordKey" "ADMIN_DB_PASSWORD" "config" .Values.adminDb) }}
+{{ include "prometheus.postgres" (dict "root" . "name" "admin-db" "user" "admin" "db" "prometheus" "passwordKey" "ADMIN_DB_PASSWORD" "config" .Values.adminDb) }}
 {{- end }}
 {{- if .Values.redis.enabled }}
 {{- $ctx := dict "root" . "name" "redis" }}

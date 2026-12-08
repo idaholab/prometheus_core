@@ -5,14 +5,17 @@ description = "Standalone FastAPI backend (replaces Chainlit's server role)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.163.1",
+    "fastapi>=0.165.0",
     "python-multipart>=0.0.34",  # required for form-encoded POST /api/auth/login
-    "uvicorn[standard]>=0.54.0",
+    "uvicorn[standard]>=0.55.0",
     "pydantic-settings>=2.16.3",
-    "redis>=4.2",
+    "redis>=8.2.0",
     "httpx>=0.27.0",
+    # Shields the A2A relay's cleanup from a client disconnect (app/routers/agent_registry.py).
+    # Starlette already depends on it; pinned because the backend imports it directly.
+    "anyio>=4.14.2",
     "pyjwt>=2.15.1",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.4",
     # Exodus/STL → VTP conversion for the MeshViewer (app/services/mesh/*). Headless
     # IO + filters only (no offscreen GL), but `import vtk` still links libGL, so the
     # image installs the GL/X client libs (see Dockerfile).
@@ -47,7 +50,7 @@ dev = [
     # In-memory Valkey/Redis for the session store, the SSE event bus and session
     # revocation (tests/conftest.py's `fake_redis`). Implements everything those use,
     # pub/sub and PUBSUB NUMSUB included, so none of it needs a live container.
-    "fakeredis>=2.40.0",
+    "fakeredis>=2.41.0",
 ]
 
 [tool.uv.sources]

@@ -45,6 +45,9 @@ commonEnv:
   CREDENTIAL_BROKER: env
   LLM_CONFIG_FILE: ""
   PYTHONDONTWRITEBYTECODE: "1"
+  # Artifact catalogs never expire, like the conversations they belong to.
+  # 0 = no expiry; the SDK's own default is 7 days.
+  ARTIFACT_REGISTRY_TTL_SECONDS: "0"
 
 # Non-root, read-only root filesystem (prometheus.podSecurity). Off until the
 # images run as UID 10001 (P1-11); today they run as root.
@@ -75,14 +78,14 @@ postgres:
   image:
     registry: docker.io/library
     repository: postgres
-    tag: 16.15-alpine
+    tag: 18.7-alpine
 
 redis:
   enabled: true
   image:
     registry: docker.io/valkey
     repository: valkey-bundle
-    tag: 9.1.3
+    tag: 9.2.0
   storage: 1Gi
   resources: {}
 
@@ -99,6 +102,11 @@ backend:
   mesh:
     workers: 2
     timeoutSeconds: 120
+  # Mid-execution approval: the longest wait an agent may ask for, and the cap
+  # on one user's unanswered requests
+  interaction:
+    maxTimeoutSeconds: 3600
+    maxPendingPerUser: 20
   persistence:
     # Converted Exodus/STL meshes, content-hash keyed. An emptyDir per pod:
     # losing it only costs re-conversion

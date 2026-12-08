@@ -11,9 +11,9 @@
 // SPDX-License-Identifier: MIT
 
 import { Fragment } from "react";
-import { Bell, ChevronDown, LogOut, Moon, Settings, Sun } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { usePageHeaderOverride } from "./store/pageHeader";
-import { useTheme } from "@/lib/useTheme";
+import { useThemeChoice, type ThemeChoice } from "@/lib/useTheme";
 import { useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
 
@@ -33,14 +33,48 @@ function initials(identifier?: string): string {
   return chars.toUpperCase();
 }
 
+const THEME_OPTIONS: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+];
+
+/** System / Light / Dark as a radio group, so a screen reader names the group
+ * and announces the selected option, and the arrow keys move between them. */
+function ThemePicker() {
+  const [choice, setChoice] = useThemeChoice();
+  return (
+    <fieldset className="m-0 border-0 p-0 px-1 pb-2">
+      <legend className="px-2 pb-1.5 text-[10px] font-semibold uppercase text-base-content/50">Theme</legend>
+      <div className="grid grid-cols-3 gap-1 rounded-field bg-base-300/60 p-1">
+        {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+          <label
+            key={value}
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-base-content/70 transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary has-focus-visible:outline-2 has-focus-visible:outline-primary"
+          >
+            <input
+              type="radio"
+              name="theme"
+              value={value}
+              checked={choice === value}
+              onChange={() => setChoice(value)}
+              className="sr-only"
+            />
+            <Icon size={16} aria-hidden="true" />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * App header (Figma): breadcrumb + page title on the left; notifications and a
- * user-profile dropdown on the right. Theme toggle, settings, and logout —
- * previously standalone icon buttons — are preserved inside the dropdown.
+ * user-profile dropdown on the right. The theme picker, settings, and logout
+ * live inside the dropdown.
  */
 export function Header({ title, onLogout, onToggleSettings }: Props) {
-  const [theme, setTheme] = useTheme();
-  const nextTheme = theme === "light" ? "dark" : "light";
   const user = useCurrentUser();
   const override = usePageHeaderOverride();
 
@@ -105,28 +139,25 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
             </div>
             <ChevronDown size={14} className="text-base-content/50" />
           </div>
-          <ul tabIndex={0} className="menu menu-panel dropdown-content z-10 mt-2 w-48 p-2">
-            <li>
-              <button onClick={() => setTheme(nextTheme)}>
-                {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
-                {theme === "light" ? "Dark theme" : "Light theme"}
-              </button>
-            </li>
-            {onToggleSettings && (
+          <div tabIndex={0} className="menu-panel dropdown-content z-10 mt-2 w-56 p-2">
+            <ThemePicker />
+            <ul className="menu w-full border-t border-base-300 p-0 pt-2">
+              {onToggleSettings && (
+                <li>
+                  <button onClick={onToggleSettings}>
+                    <Settings size={16} />
+                    Settings
+                  </button>
+                </li>
+              )}
               <li>
-                <button onClick={onToggleSettings}>
-                  <Settings size={16} />
-                  Settings
+                <button onClick={onLogout}>
+                  <LogOut size={16} />
+                  Log out
                 </button>
               </li>
-            )}
-            <li>
-              <button onClick={onLogout}>
-                <LogOut size={16} />
-                Log out
-              </button>
-            </li>
-          </ul>
+            </ul>
+          </div>
         </div>
       </div>
     </header>

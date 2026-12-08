@@ -143,6 +143,14 @@
             "timeoutSeconds": { "type": "integer", "minimum": 1 }
           }
         },
+        "interaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxTimeoutSeconds": { "type": "integer", "minimum": 1 },
+            "maxPendingPerUser": { "type": "integer", "minimum": 1 }
+          }
+        },
         "persistence": {
           "type": "object",
           "additionalProperties": false,

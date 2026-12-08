@@ -210,6 +210,26 @@ Once the container starts, it registers with the backend (`POST /v1/agents`). Th
 The agent selects semantic model flavors such as `medium` in code; its selected
 YAML maps those flavors to provider model IDs.
 
+## Asking the user mid-run
+
+Three ways to involve the user, depending on when the agent knows it needs them:
+
+- **Before the skill runs:** set `skills[].requires_approval` to `true` in the card.
+  The client-agent asks the user before it calls the skill.
+- **Partway through, for a yes/no decision:** call
+  `await self.request_user_approval(context, event_queue, message=...)` inside
+  `_execute`. The coroutine waits in place, with all its state, and the call returns
+  `True` only on Accept. The user sees the markdown `message` in a card with Accept
+  and Decline, or in a popup if the conversation isn't on screen. Nobody answering
+  within `timeout_seconds` (default 900) counts as Decline. If the agent restarts
+  while waiting, the request is cancelled and the skill fails.
+- **Partway through, for more input:** end the run with `INPUT_REQUIRED`
+  (`send_input_required(...)`). The user fills in a form, and the next request
+  resumes the task.
+
+See "Asking the user to approve a step mid-run" in the agent guide
+(`sdk/docs/agent/GUIDE.md`) and the design (`platform/docs/design/user-approval.md`).
+
 ## Workflow templates
 
 For multi-step workflows that chain agents in a defined sequence, use the workflow library.
@@ -305,6 +325,8 @@ workflow wins and the duplicate is reported in the workflow refresh errors.
 Before an agent-provided workflow starts, the client-agent calls the contributing agent's direct
 `/healthz` endpoint. If the contributing agent has been disconnected or scaled down, the workflow start is
 rejected instead of executing a stale catalog entry.
+Agent-owned workflows appear in the Workflow Console automatically, through `GET /api/workflows`; the
+backend reads them from the client-agent's workflow library.
 
 ## Agent endpoints
 

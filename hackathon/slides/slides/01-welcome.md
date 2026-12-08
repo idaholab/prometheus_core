@@ -458,7 +458,7 @@ Any service that speaks A2A and publishes a card can join. It can live in the pl
 </div>
 <div class="arrow-v"><span>/api/* (same origin, proxied)</span></div>
 <div class="row" style="justify-content:center; gap:18px">
-<div class="box sky" style="width:330px"><b>frontend-dev</b><span>React 18 + Vite · :5150</span><span class="mono">(frontend-prod: nginx :8080)</span></div>
+<div class="box sky" style="width:330px"><b>frontend-dev</b><span>React 19 + Vite · :5150</span><span class="mono">(frontend-prod: nginx :8080)</span></div>
 <div class="arrow-h" style="width:60px"></div>
 <div class="box sky" style="width:370px"><b>backend</b><span>FastAPI · host :8600 → :8000</span><span class="mono">auth · sessions · SSE · uploads · artifacts</span></div>
 <div class="arrow-h" style="width:60px"><span>A2A</span></div>

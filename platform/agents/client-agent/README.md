@@ -129,6 +129,7 @@ Major methods:
 - `_on_shutdown()`: Cancels the background refresh task.
 - `lifespan(app)`: Starlette lifespan wrapper used by the base agent.
 - `_refresh_endpoint(request)`: Manually refreshes discovery/capability/workflow state.
+- `_commands_endpoint(request)`: `GET /commands` returns `{"commands": [...]}`, the built-in and workflow slash commands for the frontend chat autocomplete (`slash_command_catalog()`).
 - `_workflow_catalog_endpoint(request)`: Returns workflow catalog cards for the frontend picker.
 - `_workflow_input_form_endpoint(request)`: Builds the unresolved input form for a workflow template.
 - `_workflow_start_endpoint(request)`: Starts a conversation turn from a workflow catalog selection.
@@ -309,7 +310,8 @@ Major classes/functions:
 - `UploadedFile`: Pydantic model for frontend-uploaded file payloads.
 - `mime_type_label(mime_type, filename="")`: Produces human-readable file type text.
 - `infer_file_descriptions(query, uploaded_files, llm)`: Uses the LLM to describe uploaded files for artifact metadata.
-- `upload_files_to_deeplynx(agent, uploaded_files, descriptions, context, event_queue, storage_config)`: Stores uploaded files and registers artifact references.
+- `upload_files_to_deeplynx(agent, uploaded_files, descriptions, context, event_queue, storage_config)`: Stores uploaded files and registers artifact references. Returns one result per file, in file order: the file's artifact reference, or `None` when its save failed.
+- `upload_records(files, results)`: Returns one record per attached file, in the order the user attached them. Each file pairs with its own result, by position; a file with no result counts as not saved. `chat_flow` writes the records on the turn's user history entry as `uploads` when it creates the entry.
 
 ### `param_schema.py`
 
@@ -387,7 +389,7 @@ semantics, a new artifact-binding mode, or workflow-template support.
 1. Add YAML under `workflows/`.
 2. Ensure required skills exist in discovered capabilities.
 3. Update or add workflow tests under `tests/test_workflow_library.py`.
-4. Verify `/workflows/catalog` and `/workflows/{workflow_id}/input-form`.
+4. Verify `/workflows/catalog`, `/workflows/{workflow_id}/input-form`, and the workflow's row in `/commands`.
 
 ### Change orchestration behavior
 

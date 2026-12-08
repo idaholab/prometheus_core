@@ -13,11 +13,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Cpu, FolderOpen, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ElementList, artifactToElement, isPanelOnly } from "@/features/artifacts";
+import { ElementList, artifactToElement, canOpenInPanel, isPanelOnly } from "@/features/artifacts";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Tag } from "@/components/ui/Tag";
 import { api } from "@/lib/api/client";
-import { useChatState, type ChatState } from "@/features/chat";
+import {
+  conversationUploads,
+  formatBytes,
+  UploadThumb,
+  useChatState,
+  type ChatState,
+  type ConversationUpload,
+} from "@/features/chat";
 import type { ArtifactMeta } from "@/lib/api/types";
 
 type StatusTab = "jobs" | "artifacts";
@@ -34,13 +42,6 @@ function useConversationArtifacts(items: ChatState["items"]): ArtifactMeta[] {
     for (const artifact of item.artifacts) byId.set(artifact.artifact_id, artifact);
   }
   return [...byId.values()];
-}
-
-/** Render hints with an in-panel viewer; others open the raw file in a tab. */
-const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf"]);
-
-function canOpenInPanel(artifact: ArtifactMeta): boolean {
-  return PANEL_VIEWABLE.has(artifact.render_hint);
 }
 
 /**
@@ -75,9 +76,17 @@ function usePanelArrivals(
  * "All artifacts" control above it, or the Artifacts tab, returns to the list.
  * PPLT-362's shared viewer frame replaces this.
  */
-function ArtifactViewer({ artifact, onBack }: { artifact: ArtifactMeta; onBack: () => void }) {
+function ArtifactViewer({
+  artifact,
+  onBack,
+  containerRef,
+}: {
+  artifact: ArtifactMeta;
+  onBack: () => void;
+  containerRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-4 py-1.5">
         <Button variant="ghost" size="xs" icon={<ChevronLeft />} label="All artifacts" onClick={onBack} />
       </div>
@@ -109,11 +118,20 @@ function ArtifactViewerBody({ artifact }: { artifact: ArtifactMeta }) {
   );
 }
 
-function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactMeta; onOpen: () => void }) {
+/** A card in the Artifacts list: opens in the panel when it has a viewer there, else the raw file in a tab. */
+function ArtifactCardLink({
+  artifact,
+  onOpen,
+  children,
+}: {
+  artifact: ArtifactMeta;
+  onOpen: () => void;
+  children: React.ReactNode;
+}) {
   const viewable = canOpenInPanel(artifact);
   return (
     <a
-      href={api.artifactContentUrl(artifact.artifact_id)}
+      href={api.artifactContentUrl(artifact)}
       target="_blank"
       rel="noreferrer"
       onClick={(event) => {
@@ -123,6 +141,14 @@ function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactMeta; onOpen: ()
       }}
       className="card border border-base-300 bg-base-200 transition-colors hover:border-primary/40 hover:bg-base-300"
     >
+      {children}
+    </a>
+  );
+}
+
+function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactMeta; onOpen: () => void }) {
+  return (
+    <ArtifactCardLink artifact={artifact} onOpen={onOpen}>
       <div className="card-body gap-1.5 p-3">
         <div className="flex items-start justify-between gap-2">
           <span className="min-w-0 truncate text-sm font-semibold text-base-content">{artifact.name}</span>
@@ -132,7 +158,35 @@ function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactMeta; onOpen: ()
           <p className="m-0 line-clamp-2 text-xs leading-snug text-base-content/60">{artifact.description}</p>
         )}
       </div>
-    </a>
+    </ArtifactCardLink>
+  );
+}
+
+/** "PNG image", "CSV file": the name's extension, and whether the upload is an image. */
+function uploadTypeLabel(artifact: ArtifactMeta): string {
+  const image = artifact.render_hint === "image";
+  const extension = /\.([a-z0-9]+)$/i.exec(artifact.name)?.[1];
+  if (!extension) return image ? "Image" : "File";
+  return `${extension.toUpperCase()} ${image ? "image" : "file"}`;
+}
+
+/** A file the user attached, in the "Uploaded by you" section. Opens like an `ArtifactCard`. */
+function UploadCard({ upload, onOpen }: { upload: ConversationUpload; onOpen: () => void }) {
+  const { artifact, sizeBytes } = upload;
+  const meta = [uploadTypeLabel(artifact), sizeBytes === null ? null : formatBytes(sizeBytes)];
+  return (
+    <ArtifactCardLink artifact={artifact} onOpen={onOpen}>
+      <div className="card-body flex-row items-center gap-3 p-3">
+        <UploadThumb artifact={artifact} />
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <span className="min-w-0 max-w-full truncate text-sm font-semibold text-base-content">
+            {artifact.name}
+          </span>
+          <span className="text-xs text-base-content/60">{meta.filter(Boolean).join(" · ")}</span>
+          <Tag label="Uploaded" />
+        </div>
+      </div>
+    </ArtifactCardLink>
   );
 }
 
@@ -192,11 +246,16 @@ interface StatusPanelProps {
  */
 export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChange }: StatusPanelProps) {
   const [tab, setTab] = useState<StatusTab>("jobs");
-  const { items, resumingConversationId } = useChatState();
+  const { items, resumingConversationId, artifactRequest } = useChatState();
   const artifacts = useConversationArtifacts(items);
+  // Uploads are their own list (the Artifact Contract gives them to the upload
+  // path), so an upload never shows twice and never opens itself on arrival.
+  const uploads = conversationUploads(items);
+  const total = uploads.length + artifacts.length;
   const resuming = resumingConversationId !== null;
   const [openId, setOpenId] = useState<string | null>(null);
-  const opened = artifacts.find((a) => a.artifact_id === openId) ?? null;
+  const opened =
+    [...uploads.map((u) => u.artifact), ...artifacts].find((a) => a.artifact_id === openId) ?? null;
   const viewerShowing = !collapsed && tab === "artifacts" && opened !== null;
   useEffect(() => {
     onViewerOpenChange?.(viewerShowing);
@@ -214,6 +273,28 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
   );
   usePanelArrivals(artifacts, resuming, openArrival);
 
+  // A click on an upload line in the chat asks the panel to open it. A request
+  // made before this panel mounted is old, so only a new `seq` opens anything.
+  const handledSeq = useRef(artifactRequest?.seq ?? 0);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [revealSeq, setRevealSeq] = useState<number | null>(null);
+  useEffect(() => {
+    if (!artifactRequest || artifactRequest.seq === handledSeq.current) return;
+    handledSeq.current = artifactRequest.seq;
+    setTab("artifacts");
+    setOpenId(artifactRequest.id);
+    setRevealSeq(artifactRequest.seq);
+    if (collapsed) onExpand();
+  }, [artifactRequest, collapsed, onExpand]);
+
+  // Then bring the viewer into view once it renders (after the panel expands).
+  // jsdom has no scrollIntoView, hence the optional call.
+  useEffect(() => {
+    if (revealSeq === null || !viewerShowing) return;
+    viewerRef.current?.scrollIntoView?.({ block: "nearest" });
+    setRevealSeq(null);
+  }, [revealSeq, viewerShowing]);
+
   if (collapsed) {
     const openTo = (next: StatusTab) => {
       setTab(next);
@@ -230,7 +311,7 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
         </RailButton>
         <RailButton
           active={tab === "artifacts"}
-          label={artifacts.length > 0 ? `Artifacts (${artifacts.length})` : "Artifacts"}
+          label={total > 0 ? `Artifacts (${total})` : "Artifacts"}
           onClick={() => openTo("artifacts")}
         >
           <FolderOpen size={20} />
@@ -259,7 +340,7 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
               setOpenId(null);
             }}
           >
-            Artifacts{artifacts.length > 0 && ` (${artifacts.length})`}
+            Artifacts{total > 0 && ` (${total})`}
           </button>
         </div>
         <RailButton size={32} label="Collapse status panel" onClick={onCollapse}>
@@ -273,16 +354,32 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
           title="No Active Jobs"
           hint="Assigned solver pipelines will display here"
         />
-      ) : artifacts.length === 0 ? (
+      ) : total === 0 ? (
         <EmptyState
           icon={<FolderOpen size={32} />}
           title="No Artifacts Yet"
           hint="Generated artifacts will display here"
         />
       ) : opened ? (
-        <ArtifactViewer artifact={opened} onBack={() => setOpenId(null)} />
+        <ArtifactViewer artifact={opened} onBack={() => setOpenId(null)} containerRef={viewerRef} />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-6 py-4">
+          {uploads.length > 0 && (
+            <>
+              <SectionLabel as="h3">{`Uploaded by you · ${uploads.length}`}</SectionLabel>
+              {uploads.map((upload) => (
+                <UploadCard
+                  key={upload.artifact.artifact_id}
+                  upload={upload}
+                  onOpen={() => setOpenId(upload.artifact.artifact_id)}
+                />
+              ))}
+              <SectionLabel as="h3" className="mt-4">{`Generated · ${artifacts.length}`}</SectionLabel>
+              {artifacts.length === 0 && (
+                <p className="m-0 text-xs text-base-content/60">No generated artifacts yet.</p>
+              )}
+            </>
+          )}
           {artifacts.map((artifact) => (
             <ArtifactCard
               key={artifact.artifact_id}

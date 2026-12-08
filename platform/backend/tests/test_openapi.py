@@ -32,33 +32,40 @@ from app.routers import (
     artifacts,
     auth,
     chat,
+    commands,
     config,
     conversations,
     events,
     health,
+    interactions,
     jwks,
     sessions,
     setup,
     uploads,
+    workflows,
 )
 
 ROUTERS = [
-    admin_keys,
-    admin_oidc,
-    admin_users,
-    agent_registry,
-    agents,
-    artifacts,
-    auth,
-    chat,
-    config,
-    conversations,
-    events,
-    health,
-    jwks,
-    sessions,
-    setup,
-    uploads,
+    admin_keys.router,
+    admin_oidc.router,
+    admin_users.router,
+    agent_registry.router,
+    agents.router,
+    artifacts.router,
+    auth.router,
+    chat.router,
+    commands.router,
+    config.router,
+    conversations.router,
+    events.router,
+    health.router,
+    interactions.agent_router,
+    interactions.browser_router,
+    jwks.router,
+    sessions.router,
+    setup.router,
+    uploads.router,
+    workflows.router,
 ]
 
 
@@ -72,5 +79,5 @@ def test_operation_ids_are_unique() -> None:
 
 
 def test_operation_ids_are_handler_names() -> None:
-    handlers = [route.name for module in ROUTERS for route in module.router.routes if isinstance(route, APIRoute)]
+    handlers = [route.name for router in ROUTERS for route in router.routes if isinstance(route, APIRoute)]
     assert sorted(_operation_ids()) == sorted(handlers)

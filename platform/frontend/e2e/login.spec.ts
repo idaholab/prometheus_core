@@ -18,6 +18,7 @@ import type { Request } from "@playwright/test";
 import type {
   ConfigResponse,
   ConversationHistoryResponse,
+  Interaction,
   SessionResponse,
   User,
 } from "../src/lib/api/types";
@@ -96,6 +97,8 @@ test("signing in opens the app as the user the server returned", async ({ page }
   await page.route("/api/events", (route) =>
     route.fulfill({ headers: { "content-type": "text/event-stream" }, body: "" }),
   );
+  // No approval requests waiting
+  await page.route("/api/interactions*", (route) => route.fulfill({ json: [] satisfies Interaction[] }));
   await page.goto("/");
 
   await page.getByRole("textbox", { name: "Username" }).fill("someone");

@@ -24,9 +24,12 @@ graph TD
 
 ## Prerequisites
 
-<<<<<<< HEAD
 - Docker with Compose. On Windows, run everything from a WSL2 distro; see
-  [Windows + WSL2 setup](docs/docs/windows-wsl2-setup.md).
+  [Windows + WSL2 setup](docs/docs/windows-wsl2-setup.md). On Linux, don't run `make` with `sudo`.
+  It would create `.env` owned by root with mode 0600, and every later `make` as your own user
+  would fail with "permission denied". Add yourself to the `docker` group instead
+  (`sudo usermod -aG docker $USER`, then log out and back in). If you already ran `sudo make up`,
+  fix it with `sudo chown $USER .env`.
 - `make` and `openssl`. On RHEL-based distros: `sudo dnf groupinstall "Development Tools"` and
   `sudo dnf install openssl`.
 - Python 3, used by the setup scripts.
@@ -41,186 +44,26 @@ graph TD
 ```bash
 cp .env.example .env
 echo "LOCAL_SDK=true" >> .env
-=======
-- Docker and Docker Compose
-  - **Windows:** run the stack from a WSL2 distro, not from Windows directly. See
-    [Windows + WSL2 setup](docs/docs/windows-wsl2-setup.md) for enabling WSL2
-    integration in Docker Desktop before continuing below.
-  - **Linux:** don't run `make` with `sudo`. It would create `.env` owned by root with
-    mode 0600, and every later `make` as your own user would fail with "permission
-    denied". Add yourself to the `docker` group instead
-    (`sudo usermod -aG docker $USER`, then log out and back in). If you already ran
-    `sudo make up`, fix it with `sudo chown $USER .env`.
-- [uv](https://docs.astral.sh/uv/) and Python — only required to run the Python components outside Docker:
-  - Backend: **3.12+**
-  - Client-agent: **3.12+**
-  - Infrastructure tests: **3.13+**
-- Node.js + npm — only required to run the React `frontend/` dev server outside Docker
-- `make` and `openssl` — on a minimal distro/WSL image these may not be preinstalled
-  (RHEL-based: `sudo dnf groupinstall "Development Tools"` and `sudo dnf install openssl`)
+```
 
-## Quickstart
+In `.env`, set `LLM_CONFIG_PROFILE` and `LLM_API_KEY`. The comments in `.env.example` list the
+providers.
 
-### 1. Configure environment
-
-The first `make up` creates `.env` from `.env.example` and generates every
-secret (`AGENT_SECRET`, `REDIS_PASSWORD`, `ADMIN_DB_PASSWORD`,
-`BACKEND_JWT_SECRET`, `ADMIN_DB_ENCRYPTION_KEY`). In a terminal, it then asks
-two questions before anything else, and Enter answers yes:
+In a terminal, `make up` asks two questions, and Enter answers yes:
 
 ```
 Build the SDK base image locally (LOCAL_SDK)? [Y/n] (Enter = yes):
 Run DeepLynx locally (LOCAL_DEEPLYNX)? [Y/n] (Enter = yes):
 ```
 
-They set `LOCAL_SDK` (step 2) and `LOCAL_DEEPLYNX` (below), and count from this
-`make up` on. Each answer, yes or no, is saved as a line in `.env`, and a
-question is asked until `.env` has its line: so an `.env` from before these
-questions is asked once, in a terminal, and then never again. Change an answer
-by setting the line in `.env` to `true` or `false`; a line that is already there
-is never changed. A variable you set on the command line
-(`make up LOCAL_SDK=false`) isn't asked about. Without a terminal (CI) nothing
-is asked, both stay `false`, and the script says so when it creates `.env`; the
-next `make up` or `make init-env` in a terminal asks.
-
-The only other things you have to set are `LLM_CONFIG_PROFILE` and the API key
-for it (see below). Without them, `make up` asks for them next in a terminal, or
-stops and tells you what is missing.
-
-Every `make` target that builds or starts something (`up`, `restart`, `ng-*`,
-`build`, `deeplynx-setup`) runs this first. To prepare `.env` without starting
-anything:
-
-```bash
-make init-env   # or: python3 scripts/init_env.py
->>>>>>> devel
-```
-
-In `.env`, set `LLM_CONFIG_PROFILE` and `LLM_API_KEY`. The comments in `.env.example` list the
-providers.
+Each answer, yes or no, is saved as a line in `.env`, and a question is asked until `.env` has its
+line, so with `LOCAL_SDK=true` already in `.env` only the DeepLynx question is asked. Without a
+terminal (CI) nothing is asked, and both stay `false`.
 
 On Kubernetes behind a TLS-inspecting proxy, also set `EXTRA_CA_CERT` in `.env` to your proxy's CA
 certificate file. On the INL network, use `EXTRA_CA_CERT=../common/certs/INL.pem`.
 
-<<<<<<< HEAD
 ### 2a. Run with Docker Compose
-=======
-#### Choose an LLM profile
-
-`LLM_CONFIG_PROFILE` tells the agents which LLM provider to use, and `LLM_API_KEY` holds that provider's key -- the same variable for every profile. Set it in `.env`; there is no default.
-
-If the profile or its API key is blank, `make up` (via `scripts/init_env.py`) shows a menu of the profiles in `../sdk/prometheus_api/llm_configs/` (use the up/down arrows, then Enter), asks for the matching key, and writes both to `.env`. If they are set in the environment instead (as in CI), it writes them to `.env` without asking; otherwise it fails. You can also set them by hand:
-
-| Value | What it uses | Key to put in `LLM_API_KEY` |
-|---|---|---|
-| `anthropic` | Anthropic directly. | Anthropic; also `EMBEDDING_API_KEY` if an agent uses embeddings |
-| `openai` | OpenAI directly for model and embedding requests. | OpenAI |
-| `inl_hpc` | INL HPC's OpenAI-compatible model service. | INL HPC |
-| `inl_litellm` | INL's hosted LiteLLM service. | INL LiteLLM |
-| `amsc` | The American Science Cloud I2 model service. | AMSC I2 |
-| `anl_asksage` | ANL's AskSage model service (OpenAI-compatible API). | The AskSage static API key; also `EMBEDDING_API_KEY` if an agent uses embeddings |
-
-For example, to use OpenAI:
-
-```dotenv
-LLM_CONFIG_PROFILE=openai
-LLM_API_KEY=<your-openai-api-key>
-```
-
-The SDK's `registry` profile is not supported here: it sends model requests to an LLM proxy at `REGISTRY_URL`, and on this platform that is the backend's agent registry, which does not proxy LLM calls. `scripts/init_env.py` rejects it.
-
-Advanced users can set `LLM_CONFIG_FILE` to a custom LLM configuration YAML file. It overrides `LLM_CONFIG_PROFILE`, must be available inside every agent container, and requires any environment variables referenced by that file.
-
-#### Run DeepLynx with the platform
-
-Every agent writes an execution record to DeepLynx and won't start without it. To run DeepLynx with the platform, answer yes (Enter) to the DeepLynx question that `make up` asks until `.env` has the line. Or set the line in `.env` yourself:
-
-```dotenv
-LOCAL_DEEPLYNX=true
-```
-
-Every `make up` then also starts DeepLynx (UI on `localhost:3000`, API on `localhost:5000`; both ports must be free) and runs `make deeplynx-setup`, which creates a project and an API key and writes the `DEEPLYNX_*` lines to `.env`. See [DeepLynx storage](#deeplynx-storage) to use a DeepLynx you already have instead.
-
-### 2. Get the base image
-
-Every Python service is built `FROM` the `prometheus_api` base image. Pick one of the two options below.
-
-#### Option A: pull the published image
-
-Answer no to the base image question when `make up` creates `.env` (or set `LOCAL_SDK=false` in `.env`). `make up` then pulls `ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel` at the tag pinned by `PROMETHEUS_API_BASE_IMAGE_HASH` in the `Makefile`. CI publishes a new tag (`<commit date>-<7 char sha>`) after every green run on `devel`; see the [package page](https://github.com/idaholab/prometheus_core/pkgs/container/prometheus_core%2Fprometheus_sdk-devel) for the list. Set `PROMETHEUS_API_BASE_IMAGE_HASH` in `.env` to run against a different one.
-
-#### Option B: build it locally from `../sdk`
-
-Use this when you're changing the SDK, or want the platform to use exactly the SDK you have checked out.
-
-Answer yes (Enter) to the base image question that `make up` asks until `.env` has the line. Or set the line in `.env` yourself:
-
-```dotenv
-LOCAL_SDK=true
-```
-
-`make up` (and `make build`, `make ng-up`) then first runs `make base-image`, which builds `prometheus_api:local` from `../sdk` for your machine's architecture, and builds every service `FROM` it. The pinned `PROMETHEUS_API_BASE_IMAGE_HASH` is ignored; you get whatever SDK is checked out next to the platform. After pulling SDK changes, the next `make up` rebuilds it (Docker's cache keeps that fast when nothing changed).
-
-The SDK base image, the backend and the frontend import the registry build cache that CI publishes (`amd64` or `arm64`, from your machine), so a first build reuses layers instead of rebuilding them. The agent images aren't published, so they still build locally. Importing a registry cache needs Docker's containerd image store (the default in recent Docker Desktop); if your builds ignore it, enable it under Settings → General. To build without the cache, for example when offline, set `USE_BUILD_CACHE=false` in `.env` or on the command line. A fork can point `BUILD_CACHE` at its own cache prefix.
-
-### 3. Start the stack
-
-```bash
-make up      # build + start everything (detached)
-make logs    # tail all services (SERVICE=<name> to filter)
-make ps      # show running services
-```
-
-`make up` runs `make generate` first, which scans `agents/*/docker-compose.yml` and writes `docker-compose.agents.yml`. **Do not hand-edit that file** — re-run `make generate` after adding or removing an agent (or use `make ng-up` to skip regeneration). Agents in `agents/debug-agents/` and `agents/optional/` (OSTI research) are skipped unless `DEBUG_AGENTS=true` / `OPTIONAL_AGENTS=true`.
-
-Launch and restart targets run `make clear-agent-registry` before starting services. This deletes the agent registrations (the `prometheus:agent-registry` Valkey key) so agents you removed don't linger, while preserving Valkey conversation and artifact state.
-
-The first run also builds every agent image and pulls (or, with `LOCAL_SDK=true`,
-builds) the `prometheus_api` base image, so it's slower than later runs — expect roughly **5 to 15 minutes**
-depending on your connection and machine. Use `make up-fg` instead of `make up`
-to watch that build/startup happen in the foreground rather than waiting on a
-detached container with no output.
-
-`make ps` once everything is healthy looks like:
-
-```
-NAME                                    IMAGE                                     SERVICE               STATUS
-prometheus_platform-admin-db-1          postgres:16-alpine                        admin-db              Up (healthy)
-prometheus_platform-backend-1           prometheus_platform-backend               backend               Up (healthy)
-prometheus_platform-client-agent-1      prometheus_platform-client-agent          client-agent          Up (healthy)
-prometheus_platform-frontend-dev-1      prometheus_platform-frontend-dev          frontend-dev          Up
-prometheus_platform-redis-1             valkey/valkey-bundle:9.1.3                redis                 Up
-prometheus_platform-synthesis-agent-1   prometheus_platform-synthesis-agent       synthesis-agent       Up (healthy)
-```
-
-Services and host ports:
-
-| Service | URL / Port | Role |
-|---|---|---|
-| React frontend | http://localhost:5150 (dev profile, default) / 8080 (prod profile) | Entry point |
-| Backend (FastAPI) | http://localhost:8600 (`BACKEND_PORT`) | JSON/SSE API + auth/sessions; agent registry (`/v1/agents`) + A2A gateway (`/a2a/{agent_name}`) |
-| Client agent | internal only; http://localhost:8001 in system-test mode | Orchestrator |
-| Valkey | localhost:6379 | Redis-compatible state, status, artifact metadata, agent registrations |
-| Postgres (`admin-db`) | internal only | Backend admin plane (users, OIDC config, signing keys) |
-
-### Stop or reset the stack
-
-```bash
-make down                  # stop everything (down-v also drops volumes)
-make clear-agent-registry  # stop services + delete the agent registrations from Valkey
-make clobber               # stop services + delete admin-db and Valkey (asks first)
-```
-
-`make down` and the start targets remove the dev frontend container and its `node_modules` volume, so packages you `npm install` inside it don't survive. Add them to `package.json` instead; `make up` or `make restart` rebuilds the image with them.
-
-Reinstalling, or lost your `.env`? The old volumes still use the old database passwords, and their rows are encrypted with the old key. The backend can't connect, and the setup wizard doesn't run. `make clobber` deletes those volumes (all users, keys and history) so the next `make up` starts fresh.
-
-### Log in
-
-Upon first startup, you will be prompted to create a username and password. Save these credentials as you will need them when you log in.
-
-If you forget your password while running the project locally, start the platform and clear its local user accounts:
->>>>>>> devel
 
 ```bash
 make up
@@ -260,7 +103,7 @@ get it:
   The SDK, backend and frontend images reuse the build cache that CI publishes, which needs
   Docker's containerd image store (the default in recent Docker Desktop). Set
   `USE_BUILD_CACHE=false` to build without it, for example when offline.
-- **Download it.** Remove `LOCAL_SDK=true` from `.env`. `make up` then pulls
+- **Download it.** Set `LOCAL_SDK=false` in `.env`. `make up` then pulls
   `ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel` at the tag pinned by
   `PROMETHEUS_API_BASE_IMAGE_HASH` in the `Makefile`, with no login. Set that variable in `.env` to
   use a different tag.
@@ -268,8 +111,9 @@ get it:
 ### DeepLynx
 
 Every agent writes an execution record to DeepLynx and won't start without it. To run DeepLynx
-with the platform, add `LOCAL_DEEPLYNX=true` to `.env`; `make up` then starts it and fills in the
-`DEEPLYNX_*` settings (see [Local DeepLynx install](docs/docs/local-deeplynx.md)). To use an
+with the platform, answer yes to the DeepLynx question that `make up` asks, or set
+`LOCAL_DEEPLYNX=true` in `.env`. `make up` then starts it and fills in the `DEEPLYNX_*` settings
+(see [Local DeepLynx install](docs/docs/local-deeplynx.md)). To use an
 existing DeepLynx, set `DEEPLYNX_JWT_TOKEN` or both `DEEPLYNX_KEY` and `DEEPLYNX_SECRET`, together
 with `DEEPLYNX_ORG_ID` and `DEEPLYNX_PROJECT_ID`.
 
@@ -282,6 +126,10 @@ make up      # start the stack
 make logs    # follow the logs
 make down    # stop the stack
 ```
+
+`make down` and the start targets remove the dev frontend container and its `node_modules` volume,
+so packages you `npm install` inside it don't survive. Add them to `package.json` instead; `make up`
+or `make restart` rebuilds the image with them.
 
 On the Kubernetes cluster:
 

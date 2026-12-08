@@ -2,10 +2,9 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
-Currently, two official plugins are available:
+The app runs on React 19 with Vite. [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) turns JSX into JavaScript and does Fast Refresh (hot reload that keeps component state), using Vite's built-in compiler (oxc). Babel would only run if the React Compiler were turned on, and it isn't.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+In the dev server the app runs in React's StrictMode, which mounts every component twice to show effects that don't clean up. So some requests (the sign-in providers, the first Chat History load) show up twice in the browser's network tab. Production builds mount once.
 
 ## Expanding the ESLint configuration
 
@@ -89,7 +88,7 @@ Notes:
 
 ## Server data
 
-Data from the backend goes through [RTK Query](https://redux-toolkit.js.org/rtk-query/overview), which fetches, caches and refetches it. Screens use its hooks and don't call `lib/api/client.ts` themselves. Admin is the first user; other screens move when their real API lands. Chat and its event stream, the signed-in session and the page header keep their own stores.
+Data from the backend goes through [RTK Query](https://redux-toolkit.js.org/rtk-query/overview), which fetches, caches and refetches it. Screens use its hooks and don't call `lib/api/client.ts` themselves. Admin is the first user; other screens move when their real API lands. Chat and its event stream, the signed-in session and the page header keep their own stores. Approval requests (`features/user-approval`) also still have their own store; they have a REST endpoint, so they move to RTK Query in PPLT-530. New server data uses RTK Query from the start, even when the event stream also updates it.
 
 - **One API, in `src/lib/api/baseApi.ts`.** It uses the same `/api` base and session cookie as `client.ts`. Errors reach screens as `{ status, message }`, where `message` is the backend's `detail`, or a generic message when the body isn't JSON (a proxy's error page). A 401 from any request sends the user to Login and back to the page afterward (wired in `App.tsx`).
 - **Endpoints live in their feature.** A feature adds its endpoints with `baseApi.injectEndpoints` in its own file, as `features/admin/adminApi.ts` does, and exports the hooks it generates.
