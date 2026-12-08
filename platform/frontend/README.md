@@ -118,10 +118,12 @@ const [createUser] = useCreateAdminUserMutation();
 [Storybook](https://storybook.js.org) shows the shared components on their own, outside the app, in both themes.
 
 ```bash
-npm run storybook        # http://localhost:6006, reloads on save (also: make storybook; make react-storybook from platform/)
-npm run build-storybook  # a static build in dist-storybook/, as CI checks (also: make build-storybook)
-npm run test:storybook   # check every story for accessibility problems; see "Accessibility checks" (also: make test-storybook)
+make storybook        # http://localhost:6006, reloads on save; runs until you stop it (Ctrl-C)
+make build-storybook  # a static build in dist-storybook/, as CI checks
+make test-storybook   # check every story for accessibility problems; see "Accessibility checks"
 ```
+
+Each is also `npm run <name>` (`npm run test:storybook` for the last), and from `platform/` it's `make react-storybook` / `make react-test-storybook`.
 
 - **Stories sit beside their component** as `<Component>.stories.tsx`, as `components/ui/Button/Button.stories.tsx` does. Storybook picks up any `*.stories.tsx` under `src/`.
 - **Stories look like the app.** `.storybook/preview.tsx` loads the app's fonts and `index.css` (Tailwind and DaisyUI), and Storybook builds with `vite.config.ts`, so `@/` imports work.
@@ -135,7 +137,7 @@ npm run test:storybook   # check every story for accessibility problems; see "Ac
 Every story is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
 
 ```bash
-npm run test:storybook   # every story in Chromium, once in the light theme and once in dark (also: make test-storybook)
+make test-storybook   # every story in Chromium, once in the light theme and once in dark
 ```
 
 - **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
