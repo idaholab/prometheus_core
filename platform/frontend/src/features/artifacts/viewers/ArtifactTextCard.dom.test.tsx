@@ -57,11 +57,33 @@ describe("artifact_text_card_copy", () => {
     expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
   });
 
-  test("a refused copy says Copy failed", async () => {
+  test("a refused copy says Copy failed, then goes back to Copy source", async () => {
+    vi.useFakeTimers();
     stubClipboard(() => Promise.reject(new Error("denied")));
     renderCard();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
     expect(screen.getByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
+  });
+
+  test("with no clipboard (a non-secure page) the copy says Copy failed", async () => {
+    vi.useFakeTimers();
+    renderCard();
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
+    expect(screen.getByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+  });
+
+  test("unmounting while Copied cancels the reset", async () => {
+    vi.useFakeTimers();
+    stubClipboard(() => Promise.resolve());
+    const { unmount } = renderCard();
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
