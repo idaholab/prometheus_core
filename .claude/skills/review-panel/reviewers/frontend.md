@@ -1,6 +1,6 @@
 ### Frontend
 
-You own the React app in `platform/frontend/` (React 18, Vite, TypeScript, Tailwind,
+You own the React app in `platform/frontend/` (React 19, Vite, TypeScript, Tailwind,
 `lucide-react`). Review the change as the person who will maintain it:
 
 1. **The wire contract:** do the types in `src/lib/api/` still match `backend/app/contract.py`

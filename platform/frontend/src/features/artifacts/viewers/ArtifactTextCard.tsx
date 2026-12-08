@@ -39,7 +39,7 @@ const COPY_LABELS: Record<CopyState, string> = {
  */
 function useCopy(text: string) {
   const [state, setState] = useState<CopyState>("idle");
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 

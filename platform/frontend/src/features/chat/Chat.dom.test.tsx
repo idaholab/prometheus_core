@@ -136,7 +136,7 @@ async function openEmptyConversation(): Promise<void> {
   await act(() => chatStore.loadConversation("c-send"));
 }
 
-function renderChat(state: Partial<ComposerState> = {}) {
+function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HTMLDivElement>()) {
   mocks.state = {
     items: [],
     awaiting: false,
@@ -145,7 +145,7 @@ function renderChat(state: Partial<ComposerState> = {}) {
     conversationId: null,
     ...state,
   };
-  return render(<Chat scrollContainerRef={createRef<HTMLDivElement>()} />);
+  return render(<Chat scrollContainerRef={scrollRef} />);
 }
 
 function deferred<T>() {
@@ -917,5 +917,21 @@ describe("user_message_shows_upload_lines", () => {
     expect(link).toHaveAttribute("download");
     expect(link).toHaveAccessibleDescription("Uploaded · 3.0 MB · saved ✓");
     expect(link.querySelector("img")).toBeNull();
+  });
+});
+
+describe("scroll_to_latest_inert", () => {
+  // While hidden, the button must be out of the tab order and the accessibility
+  // tree, not just transparent. React 19 renders `inert` from a boolean only, so
+  // this pins the attribute, not just the styling.
+  test("the hidden button's wrapper is inert until the reader scrolls up", () => {
+    const scrollRef = createRef<HTMLDivElement>();
+    renderChat({ items: [{ id: "u1", kind: "user", text: "hello", uploads: [] }] }, scrollRef);
+    const button = screen.getByRole("button", { name: "Scroll to latest message", hidden: true });
+    expect(button.closest("[inert]")).not.toBeNull();
+
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 400 } });
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 100 } });
+    expect(button.closest("[inert]")).toBeNull();
   });
 });
