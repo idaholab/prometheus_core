@@ -133,7 +133,7 @@ const RULES: { rule: string; why: ReactNode }[] = [
   },
   {
     rule: "Use plain words.",
-    why: "American English, sentence case, and the words the app already uses for the same things.",
+    why: "Short, everyday words in sentence case, and the same word the app already uses for the same thing. The app's text is English for now, so write whole sentences rather than pieces joined together, which can't be translated later.",
   },
 ];
 
