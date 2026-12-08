@@ -18,8 +18,10 @@ import type { StorybookConfig } from "@storybook/react-vite";
 
 const config: StorybookConfig = {
   framework: "@storybook/react-vite",
-  stories: ["../src/**/*.stories.@(ts|tsx)"],
+  stories: ["../src/**/*.mdx", "../src/**/*.stories.@(ts|tsx)"],
   addons: [
+    // MDX doc pages (Start here: Welcome, Updates) and each component's docs page
+    "@storybook/addon-docs",
     "@storybook/addon-themes",
     // Runs axe on the story being viewed (the Accessibility tab) and in the
     // story tests (`npm run test:storybook`, PPLT-510)
