@@ -77,7 +77,7 @@ function ThemeColumns({ children }: { children: (theme: string) => ReactNode }) 
 }
 
 /** The CSS properties the pages measure: each reads as a string. */
-type MeasuredProperty = "fontSize" | "fontFamily" | "width";
+type MeasuredProperty = "backgroundColor" | "fontSize" | "fontFamily" | "width";
 
 /** A computed style of the element, read after render (it's empty in jsdom).
  * The ref is always attached by then: a layout effect runs after React sets
@@ -100,6 +100,24 @@ function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   return [ref, value] as const;
 }
 
+/** A CSS color as the browser renders it, as #rrggbb: painted onto a 1×1
+ * canvas and read back, so it's exact for oklch() and color-mix() too. Empty
+ * where there's no canvas (jsdom). */
+function toHex(color: string): string {
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!context || !color) return "";
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The hex of the color an element's background renders as, for comparing with Figma. */
+function useRenderedHex<T extends HTMLElement>() {
+  const [ref, background] = useComputed<T>("backgroundColor");
+  return [ref, background ? toHex(background) : ""] as const;
+}
+
 const Code = ({ children }: { children: ReactNode }) => (
   <code className="font-mono text-xs text-base-content/70">{children}</code>
 );
@@ -120,6 +138,42 @@ const SectionTitle = ({ children }: { children: ReactNode }) => (
 );
 
 const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
+
+/** One color: its swatch, with its -content text on it when it has one; its
+ * value as index.css writes it; and its hex as rendered, to compare with Figma. */
+function ColorRow({
+  name,
+  value,
+  content,
+}: {
+  name: string;
+  value: string | undefined;
+  content: string | null;
+}) {
+  const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        ref={swatch}
+        className="flex size-12 shrink-0 items-center justify-center rounded-field border border-base-content/10 text-sm font-semibold"
+        style={{ background: `var(${name})`, color: content ? `var(${content})` : undefined }}
+        aria-hidden
+      >
+        {content ? "Aa" : null}
+      </span>
+      <span className="grid min-w-0 gap-1">
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <Code>{name.replace("--color-", "")}</Code>
+          {/* Skipped when index.css already writes the hex */}
+          {hex && hex !== value?.toLowerCase() ? <Code>{hex}</Code> : null}
+          <Code>{value ?? "not set in this theme"}</Code>
+        </span>
+        <Note note={COLOR_NOTES[name]} />
+        {content ? <Code>text on it: {content.replace("--color-", "")}</Code> : null}
+      </span>
+    </li>
+  );
+}
 
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
@@ -155,31 +209,14 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
               <div key={group.title}>
                 <SectionTitle>{group.title}</SectionTitle>
                 <ul className="grid gap-4" aria-label={group.title}>
-                  {group.names.map((name) => {
-                    const content = colors.includes(contentPair(name)) ? contentPair(name) : null;
-                    return (
-                      <li key={name} className="flex items-start gap-3">
-                        <span
-                          className="flex size-12 shrink-0 items-center justify-center rounded-field border border-base-content/10 text-sm font-semibold"
-                          style={{
-                            background: `var(${name})`,
-                            color: content ? `var(${content})` : undefined,
-                          }}
-                          aria-hidden
-                        >
-                          {content ? "Aa" : null}
-                        </span>
-                        <span className="grid min-w-0 gap-1">
-                          <span className="flex flex-wrap items-baseline gap-x-2">
-                            <Code>{name.replace("--color-", "")}</Code>
-                            <Code>{tokenValue(tokens, theme, name) ?? "not set in this theme"}</Code>
-                          </span>
-                          <Note note={COLOR_NOTES[name]} />
-                          {content ? <Code>text on it: {content.replace("--color-", "")}</Code> : null}
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {group.names.map((name) => (
+                    <ColorRow
+                      key={name}
+                      name={name}
+                      value={tokenValue(tokens, theme, name)}
+                      content={colors.includes(contentPair(name)) ? contentPair(name) : null}
+                    />
+                  ))}
                 </ul>
               </div>
             ))}
