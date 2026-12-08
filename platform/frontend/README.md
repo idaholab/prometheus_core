@@ -140,6 +140,8 @@ Every story is checked for accessibility problems with [axe](https://github.com/
 make test-storybook   # every story in Chromium, once in the light theme and once in dark
 ```
 
+A passing run is not the same as accessible: problems are warnings, and automated checks catch only some of them (see "What these checks can't catch" below).
+
 - **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
 - **In the terminal and CI,** problems are **warnings: they never fail the build or block a merge**, while the app's testing is still being set up. After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". The step itself is also non-blocking, so a story that can't render shows as a failed step without failing the job.
 - **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
