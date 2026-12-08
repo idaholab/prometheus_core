@@ -211,6 +211,26 @@ While it runs, the agent checks every `REGISTRY_CHECK_INTERVAL_SECONDS` (default
 The agent selects semantic model flavors such as `medium` in code; its selected
 YAML maps those flavors to provider model IDs.
 
+## Asking the user mid-run
+
+Three ways to involve the user, depending on when the agent knows it needs them:
+
+- **Before the skill runs:** set `skills[].requires_approval` to `true` in the card.
+  The client-agent asks the user before it calls the skill.
+- **Partway through, for a yes/no decision:** call
+  `await self.request_user_approval(context, event_queue, message=...)` inside
+  `_execute`. The coroutine waits in place, with all its state, and the call returns
+  `True` only on Accept. The user sees the markdown `message` in a card with Accept
+  and Decline, or in a popup if the conversation isn't on screen. Nobody answering
+  within `timeout_seconds` (default 900) counts as Decline. If the agent restarts
+  while waiting, the request is cancelled and the skill fails.
+- **Partway through, for more input:** end the run with `INPUT_REQUIRED`
+  (`send_input_required(...)`). The user fills in a form, and the next request
+  resumes the task.
+
+See "Asking the user to approve a step mid-run" in the agent guide
+(`sdk/docs/agent/GUIDE.md`) and the design (`platform/docs/design/user-approval.md`).
+
 ## Workflow templates
 
 For multi-step workflows that chain agents in a defined sequence, use the workflow library.
@@ -306,6 +326,8 @@ workflow wins and the duplicate is reported in the workflow refresh errors.
 Before an agent-provided workflow starts, the client-agent calls the contributing agent's direct
 `/healthz` endpoint. If the contributing agent has been disconnected or scaled down, the workflow start is
 rejected instead of executing a stale catalog entry.
+Agent-owned workflows appear in the Workflow Console automatically, through `GET /api/workflows`; the
+backend reads them from the client-agent's workflow library.
 
 ## Agent endpoints
 
@@ -316,6 +338,21 @@ Every PrometheusAgent exposes:
 | `GET /healthz` | No | Health check |
 | `GET /.well-known/agent.json` | No | Agent card (A2A discovery) |
 | `POST /` | Yes | A2A JSON-RPC 2.0 message endpoint |
+
+## Agent status in the platform
+
+`GET /api/agents` lists every registered agent with a `reachable` flag
+(`platform/backend/CONTRACT.md`, "Agents"). `reachable` is true when `GET /healthz` on
+the origin of the agent's registered card URL returns a 2xx response within 2 s.
+
+- `reachable: false` does not mean that A2A calls fail. An agent image from before the
+  move from `/health` to `/healthz` (`sdk/docs/agent/AGENT_MIGRATIONS.md`) still answers
+  A2A calls, but its `/healthz` returns 404. Rebuild the image on the current base image.
+- `reachable: true` means only that the HTTP server answers. It does not mean that the
+  agent's skills work.
+- The backend calls the card URL from inside its container. Set `EXTERNAL_AGENT_URL` to
+  the compose service name (`http://my-analysis-agent:8000`), not to `localhost` or a
+  host-published port. Inside the backend container, `localhost` is the backend itself.
 
 ## Sending artifacts from agents
 

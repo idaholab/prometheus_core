@@ -54,7 +54,7 @@ canonical template (in `agent_template/`) into a new directory, replacing the
 git clone git@github.com:idaholab/prometheus_core.git
 cd prometheus_core/agent-template
 python setup_agent.py                        # prompts for everything
-python setup_agent.py "Plant Analysis" ../plant-agent   # name and output dir given
+python setup_agent.py "Plant Analysis" ../../plant-agent   # name and output dir given
 ```
 
 Answer the prompts (agent name, description, slug, class name, skill, output
@@ -943,6 +943,8 @@ If your agent overrides `register_with_registry_async()`, the SDK does not run t
 2. Fill in your `.env` with the same `AGENT_SECRET`, `REDIS_PASSWORD`, `LLM_CONFIG_PROFILE`, `LLM_API_KEY` and `DEEPLYNX_*` values that the platform uses (`python setup_agent.py --env-only <agent-dir>` copies them from `platform/.env`). In external mode, set `REGISTRY_URL=http://prometheus.host.internal:8600`.
 3. Start your agent: `make up`
 4. Verify registration: `curl -s -H "Authorization: Bearer $AGENT_SECRET" http://localhost:8600/v1/agents | python -m json.tool` (replace `8600` with `BACKEND_PORT` from the platform's `.env`). Your agent's name should appear in the list.
+
+> **Troubleshooting:** If the platform's agent status (`GET /api/agents`) shows your agent with `reachable: false`, check the URL that your agent registered. The backend calls that URL from inside its container. Use the compose service name, or `prometheus.host.internal` in external port mode. Do not use `localhost`: inside the backend container, `localhost` is the backend itself.
 
 If you need the agent to restart automatically when the platform does, add it to the platform team's infrastructure configuration or document the startup order for your deployment environment.
 

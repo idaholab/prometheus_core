@@ -1,5 +1,7 @@
 # Prometheus API Specs Index
 
+> **Note:** a docstring or comment that cites an ID is not evidence under speccheck. Claim IDs with `@pytest.mark.covers("ID", "how the test proves it")`; see [common/speccheck/README.md](../../common/speccheck/README.md). speccheck currently applies only to its own requirements, not yet to these specs.
+
 This directory is the spec-driven-development contract for `prometheus_api`.
 Specs describe required behavior that future changes must preserve or update.
 
@@ -31,9 +33,9 @@ Test coverage and `⚠ untested` handling should follow
 | 006 | LLM chat and embeddings | implemented | Sync/async chat and embedding calls, proxy/fallback execution, and response shaping. |
 | 007 | LLM security and tracing | implemented | Secret redaction, no credentials from A2A requests, prompt-safe debug logging, and MLflow tracing. |
 | 008 | Agent app, card, auth, and registry | implemented | Agent card loading, workflow injection, Starlette routes, bearer auth, and LiteLLM registration. |
-| 009 | Agent execution, events, and workers | implemented | Executor lifecycle, heartbeats, status/background events, cancellation, and blocking worker support. |
+| 009 | Agent execution, events, and workers | implemented | Executor lifecycle, heartbeats, status/background events, cancellation, blocking worker support, execution middleware, request-scoped agents (`PrometheusRequest`), and mid-run user approval (`request_user_approval`). |
 | 010 | Agent artifacts, input, and context state | implemented | Input-required payloads, artifact cataloging/resolution, DeepLynx artifact upload, and context state. |
-| 011 | A2A conversation contract and streams | implemented | Frontend/client-agent payload models plus NDJSON/SSE stream accumulation. |
+| 011 | A2A conversation contract and streams | implemented | Frontend/client-agent payload models plus NDJSON/SSE stream accumulation, with an `interaction_callback` for approval pauses. |
 | 012 | Redis-backed state and degradation | implemented | Shared Redis client creation and Redis-backed A2A task storage with memory fallback. |
 | 013 | Package distribution and developer commands | implemented | Package metadata, version export, Makefile quality gates, install smoke tests, and container build contract. |
 | 014 | LLM tool calling | implemented | Tool-call parsing, tool definitions, replayable tool history, and forced single-call tool selection. |

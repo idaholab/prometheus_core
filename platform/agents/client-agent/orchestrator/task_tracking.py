@@ -86,6 +86,7 @@ class _Turn:
         "turn_id",
         "started_at",
         "produced_artifact_ids",
+        "uploads",
     )
 
     def __init__(self, conversation_id: str, title: str) -> None:
@@ -102,6 +103,10 @@ class _Turn:
         # order. The turn's ``new_artifacts`` come from this list, never from a
         # catalog diff, so a turn running in parallel cannot leak into it.
         self.produced_artifact_ids: List[str] = []
+        # One record per file the user attached to this turn, saved or not (see
+        # ``file_upload_handler.upload_records``). The response reports them and the
+        # turn's user entry keeps them.
+        self.uploads: List[Dict[str, Any]] = []
         # Set when a dispatched agent declares itself long-running (proactive
         # detach). The turn object is created once per turn and shared by
         # reference into the detached chat() task's copied context, so a deep

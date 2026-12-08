@@ -22,11 +22,36 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastapi.routing import APIRoute
+from fastapi.security import APIKeyCookie, HTTPBearer
+
+from app.config import settings
+
 API_TITLE = "Prometheus Backend"
 
 # Hard-coded rather than read from package metadata: the image installs
 # dependencies with --no-install-project, so there is no distribution to query.
 API_VERSION = "0.1.0"
+
+# The repository's license, as an SPDX identifier. OpenAPI 3.1 makes identifier and
+# url mutually exclusive, and the identifier names the license without depending on
+# a branch name.
+API_LICENSE: dict[str, str] = {
+    "name": "MIT",
+    "identifier": "MIT",
+}
+
+
+def operation_id(route: APIRoute) -> str:
+    """A route's operationId: its handler's function name, such as
+    ``get_recent_conversations``.
+
+    FastAPI's default appends the path and method, so every rename of a path changes
+    it. Handler names must be unique across routers for this to work; the lint's
+    ``operation-operationId-unique`` rule fails if two collide.
+    """
+    return route.name
+
 
 API_DESCRIPTION = """\
 The JSON/SSE API behind the Prometheus Platform's React frontend. The backend
@@ -77,6 +102,25 @@ Every payload is defined by the Pydantic models in `app/contract.py` and explain
 with examples, in `CONTRACT.md` alongside this service.
 """
 
+# The session cookie as an OpenAPI security scheme, for a router's ``dependencies=``.
+# Documentation only: ``auto_error=False`` makes it a no-op at request time, and
+# ``app.security.current_claims`` still answers every 401.
+SESSION_COOKIE = APIKeyCookie(
+    name=settings.cookie_name,
+    scheme_name="sessionCookie",
+    description="The session cookie set by a successful login.",
+    auto_error=False,
+)
+
+# The shared agent secret as an OpenAPI security scheme, for the agent-facing
+# ``/v1/interactions`` router. Documentation only, like SESSION_COOKIE:
+# ``app.routers.agent_registry.require_agent_secret`` still answers every 401.
+AGENT_SECRET_BEARER = HTTPBearer(
+    scheme_name="agentSecret",
+    description="`Bearer <AGENT_SECRET>`, the secret shared by the backend and its agents.",
+    auto_error=False,
+)
+
 # Tag names, shared by the routers and :data:`TAGS` so the two cannot drift.
 TAG_HEALTH = "health"
 TAG_IDENTITY = "identity"
@@ -93,6 +137,9 @@ TAG_ADMIN_USERS = "admin-users"
 TAG_ADMIN_OIDC_PROVIDERS = "admin-oidc-providers"
 TAG_ADMIN_SIGNING_KEYS = "admin-signing-keys"
 TAG_AGENT_REGISTRY = "agent-registry"
+TAG_AGENTS = "agents"
+TAG_WORKFLOWS = "workflows"
+TAG_INTERACTIONS = "interactions"
 
 TAGS: list[dict[str, Any]] = [
     {"name": TAG_HEALTH, "description": "Liveness probe for load balancers and orchestrators."},
@@ -150,6 +197,10 @@ TAGS: list[dict[str, Any]] = [
         "description": "Conversation history: list recent conversations, reopen, resume, rename and delete them.",
     },
     {
+        "name": TAG_INTERACTIONS,
+        "description": "Questions a running agent asks the user mid-task: list the pending ones and accept or decline.",
+    },
+    {
         "name": TAG_ADMIN_USERS,
         "description": "Manage local user accounts and roles. Requires the `admin` role.",
     },
@@ -170,4 +221,12 @@ TAGS: list[dict[str, Any]] = [
             "Authenticated with the shared agent secret, not the session cookie."
         ),
     },
+    {
+        "name": TAG_AGENTS,
+        "description": (
+            "The registered agents and their live status: when each one registered, its skills, "
+            "and whether the backend can reach it now."
+        ),
+    },
+    {"name": TAG_WORKFLOWS, "description": "Workflow templates: the list, and one template with its graph."},
 ]

@@ -63,7 +63,7 @@ It creates nothing when `USER_IDENTITY_PRIVATE_KEY` is set, and it leaves
 inactive and retired rows untouched.
 
 An admin can generate, activate, and retire RS256 keys from **Admin > Signing
-Keys** (`frontend/src/components/admin/AdminSigningKeys.tsx`) — no `.env` edit
+Keys** (`frontend/src/features/admin/AdminSigningKeys.tsx`) — no `.env` edit
 or container restart needed. Once a key is active, Postgres is
 authoritative: `backend/app/identity.py::mint_for_user()` prefers admin-db's
 active `SigningKey` row (private key Fernet-encrypted at rest,
@@ -188,7 +188,7 @@ dedicated Postgres database (`admin-db`; see
 (`backend/app/passwords.py`), never stored or compared in cleartext.
 
 On first run (no `users` row exists yet), the React app shows a setup wizard
-(`frontend/src/components/SetupWizard.tsx`) instead of the login screen — it
+(`frontend/src/features/auth/SetupWizard.tsx`) instead of the login screen — it
 creates the first account, always `role: "admin"`, and logs it in immediately.
 Backing endpoints: `GET /api/setup/status` reports whether setup is still
 needed (`frontend/src/App.tsx`'s boot sequence checks this before deciding
@@ -204,14 +204,14 @@ gated by `app.security.require_admin` (403 for non-admins). It refuses any
 change that would leave zero active admins (demoting, deactivating, or
 deleting the last one all `409`). The React app surfaces this as an **Admin**
 tab (`frontend/src/layouts/ProjectView.tsx`), visible only when the logged-in
-user's `role` is `"admin"` (tracked in `frontend/src/lib/store/session.ts`) —
-`frontend/src/components/admin/AdminUsers.tsx` is the users table + create/edit
+user's `role` is `"admin"` (tracked in `frontend/src/features/auth/store/session.ts`) —
+`frontend/src/features/admin/AdminUsers.tsx` is the users table + create/edit
 forms.
 
 ### OIDC identity providers (Okta or any generic OIDC issuer)
 
 Configured entirely through **Admin > Identity Providers**
-(`frontend/src/components/admin/AdminOidcProviders.tsx`) — no `.env` vars, no
+(`frontend/src/features/admin/AdminOidcProviders.tsx`) — no `.env` vars, no
 restart. Backend CRUD: `GET/POST /api/admin/oidc-providers`,
 `PATCH/DELETE /api/admin/oidc-providers/{id}` (`backend/app/routers/admin_oidc.py`),
 same `require_admin` gate as the users/keys admin APIs. `client_secret` is
@@ -325,6 +325,46 @@ leave your organisation.
 
 See `prometheus_api/docs/agent/IDENTITY_KEY_MANAGEMENT.md` for the full key
 distribution table, key generation steps, and rotation guide.
+
+---
+
+## Agent workload identity (which agent is calling)
+
+Every agent presents the same `Bearer <AGENT_SECRET>`. That proves *some* agent is
+calling, but not *which* one. Backend routes that need to know (the `/v1`
+service-to-service routes) read the agent name from the source that
+`AGENT_IDENTITY_SOURCE` (`agent-identity-source` in `backend/app/config.yml`) selects:
+
+| Value | Where | Agent name comes from |
+| --- | --- | --- |
+| `trusted-name` (default) | Docker Compose | The `X-Agent-Name` request header. Any agent can claim any name. |
+| `istio` | Kubernetes with Istio sidecars | The SPIFFE ID in the sidecar's `x-forwarded-client-cert` header, looked up in the agent registry. The request's own name claim is ignored. |
+
+In `istio` mode an agent's registration (`POST /v1/agents`) binds its SPIFFE ID
+(`spiffe://<trust-domain>/ns/<ns>/sa/<service-account>`) to its name. Only the same
+workload can re-register or delete a bound entry. One workload holds one name: if it
+registers under a new name (an agent renamed but keeping its ServiceAccount), the entry
+under its old name is removed. Requests that arrive without a verified identity get 401.
+Requests from a workload that hasn't registered get 403.
+
+Entries without a binding stay open. An entry written in `trusted-name` mode, or before
+the switch to `istio`, has no SPIFFE ID. The first workload that registers it under
+`istio` claims it, and until then any workload can overwrite or delete it. Clear the
+registry when you switch to `istio` so that every entry is bound: delete the Valkey keys
+`prometheus:agent-registry` and `prometheus:agent-registry:spiffe` (what
+`make clear-agent-registry` does under Compose).
+
+The header can be trusted only under these conditions. Set them up before you switch
+to `istio`:
+
+- **STRICT mTLS** on the backend's namespace (`PeerAuthentication` with
+  `mtls.mode: STRICT`). Istio's sidecar then replaces any client-supplied
+  `x-forwarded-client-cert` with the verified one.
+- **No sidecar bypass.** Add a NetworkPolicy that admits only sidecar traffic, or bind
+  the backend to the pod's loopback, so no pod can reach the backend port directly and
+  set the header itself.
+- **One ServiceAccount per agent.** The certificate identifies the workload. Agents
+  that share a ServiceAccount look identical to the backend.
 
 ---
 

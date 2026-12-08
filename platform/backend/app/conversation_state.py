@@ -23,13 +23,19 @@ edits exist.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+from app.config import settings
 
 try:
     import redis
 except ImportError:  # pragma: no cover - only when redis is absent
     redis = None  # type: ignore
+
+
+logger = logging.getLogger(__name__)
 
 
 def _utc_now_iso() -> str:
@@ -103,7 +109,7 @@ class ConversationStateClient:
         turns. This keeps only entries with a ``role`` of ``user``/``assistant``
         and non-empty ``content``, in stored order (time order: the client-agent
         interleaves concurrent turns by timestamp), as ``{role, content, timestamp,
-        artifact_ids}``.
+        artifact_ids, uploads}``.
 
         Consecutive entries of the same turn with the same role *and* identical
         content collapse to one. The client-agent logs each answer twice — once as
@@ -112,11 +118,14 @@ class ConversationStateClient:
         duplicated. Only *adjacent* repeats of *one* turn (same ``turn_id``, or both
         untagged) are dropped: a genuinely repeated answer later in the conversation,
         or two turns that both answer "Done.", still show up. A collapsed entry keeps
-        the ``artifact_ids`` of both copies.
+        the ``artifact_ids`` and the ``uploads`` of both copies.
 
         ``artifact_ids`` are the artifacts that turn produced, stamped on the reply by
         the client-agent (``conversation_store.stamp_turn_artifacts``). A restored turn
-        renders exactly these; a turn stored before the stamp existed has none.
+        renders exactly these; a turn stored before the stamp existed has none. A user
+        entry has no ``artifact_ids``; its ``uploads`` holds the raw upload records of the
+        files the user attached, saved or not, which the client-agent writes when it creates
+        the entry. The caller shapes them against the catalog.
         """
         conv = self.get_conversation(conv_id)
         if not conv:
@@ -133,10 +142,14 @@ class ConversationStateClient:
                 continue
             text = str(content)
             ids = [str(i) for i in entry.get("artifact_ids") or [] if i]
+            raw_uploads = entry.get("uploads") if role == "user" else None
+            uploads = [u for u in raw_uploads if isinstance(u, dict)] if isinstance(raw_uploads, list) else []
             turn = str(entry.get("turn_id") or "legacy")
             if messages and turns[-1] == turn and messages[-1]["role"] == role and messages[-1]["content"] == text:
                 kept = messages[-1]["artifact_ids"]
                 kept.extend(i for i in ids if i not in kept)
+                kept_uploads = messages[-1]["uploads"]
+                kept_uploads.extend(u for u in uploads if u not in kept_uploads)
                 continue
             turns.append(turn)
             messages.append(
@@ -145,6 +158,7 @@ class ConversationStateClient:
                     "content": text,
                     "timestamp": entry.get("timestamp", ""),
                     "artifact_ids": ids,
+                    "uploads": uploads,
                 }
             )
         return messages
@@ -173,6 +187,30 @@ class ConversationStateClient:
             if isinstance(parsed, dict):
                 artifacts.append(parsed)
         return artifacts
+
+    def get_artifact(self, conv_id: str, artifact_id: str) -> Optional[Dict[str, Any]]:
+        """One raw catalog dict from ``artifacts:conv:{conv_id}:by_id``, or ``None``.
+
+        ``None`` also on a missing client, empty ids, a Redis error or a corrupt value,
+        so the content route maps every miss to the same 404.
+        """
+        if not conv_id or not artifact_id:
+            return None
+        client = self.client
+        if client is None:
+            # Logged because the caller's 404 can't say that Valkey, not the id, failed.
+            logger.warning("artifact %s of %s: Valkey unavailable", artifact_id, conv_id)
+            return None
+        try:
+            raw = client.hget(f"artifacts:conv:{conv_id}:by_id", artifact_id)
+            parsed = json.loads(raw) if raw else None
+        except Exception as exc:
+            logger.warning("artifact %s of %s: unreadable catalog entry: %s", artifact_id, conv_id, exc)
+            return None
+        if raw and not isinstance(parsed, dict):
+            logger.warning("artifact %s of %s: catalog entry is not an object", artifact_id, conv_id)
+            return None
+        return parsed
 
     # --------------------------------------------------------------------- #
     # Per-user metadata (title override / soft delete) — ``conv:meta:{id}``
@@ -319,3 +357,20 @@ class ConversationStateClient:
         if conversation.get("missing_info"):
             return "needs_info"
         return "unknown"
+
+
+# One client per class, reused across requests and routers (AU-7): a client caches its
+# Redis connection, so sharing one avoids a fresh connect + ping per call. Keyed on the
+# class object a caller passes (not id()), so a test that monkeypatches
+# ``ConversationStateClient`` in one router module gets its own instance, and the class
+# is kept alive as the key.
+_shared_clients: dict[type, ConversationStateClient] = {}
+
+
+def shared_client(cls: type[ConversationStateClient] = ConversationStateClient) -> ConversationStateClient:
+    """The process-wide ``cls`` instance for ``settings.redis_url``."""
+    inst = _shared_clients.get(cls)
+    if inst is None:
+        inst = cls(settings.redis_url)
+        _shared_clients[cls] = inst
+    return inst

@@ -15,7 +15,13 @@
  * accessible name the way the component tests do. The shared stubs and the
  * unstubbed-call check come from ./fixtures. */
 import type { Request } from "@playwright/test";
-import type { ConfigResponse, ConversationHistoryResponse, SessionResponse, User } from "../src/lib/api/types";
+import type {
+  ConfigResponse,
+  ConversationHistoryResponse,
+  Interaction,
+  SessionResponse,
+  User,
+} from "../src/lib/api/types";
 import { expect, test, type ErrorBody } from "./fixtures";
 
 /** Checks the sign-in request carries what was typed, as the backend expects it. */
@@ -91,6 +97,8 @@ test("signing in opens the app as the user the server returned", async ({ page }
   await page.route("/api/events", (route) =>
     route.fulfill({ headers: { "content-type": "text/event-stream" }, body: "" }),
   );
+  // No approval requests waiting
+  await page.route("/api/interactions*", (route) => route.fulfill({ json: [] satisfies Interaction[] }));
   await page.goto("/");
 
   await page.getByRole("textbox", { name: "Username" }).fill("someone");
@@ -101,6 +109,6 @@ test("signing in opens the app as the user the server returned", async ({ page }
   expectLogin(await login, "someone", "the-password");
 
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Admin", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Admin", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
 });

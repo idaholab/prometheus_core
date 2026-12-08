@@ -1,9 +1,24 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<!doctype html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Applies the saved theme before the page paints, so it never flashes the
+         wrong one. Keep in step with src/lib/useTheme.ts (THEME_STORAGE_KEY). -->
+    <script>
+      (function () {
+        var choice = "system";
+        try {
+          choice = localStorage.getItem("prometheus-theme") || "system";
+        } catch (e) {}
+        if (choice !== "light" && choice !== "dark") {
+          var media = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+          choice = media && !media.matches ? "light" : "dark";
+        }
+        document.documentElement.setAttribute("data-theme", choice);
+      })();
+    </script>
     <title>Prometheus Assistant</title>
   </head>
   <body>

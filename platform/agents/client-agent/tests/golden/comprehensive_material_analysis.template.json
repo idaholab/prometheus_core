@@ -1,0 +1,233 @@
+{
+  "agent_count": 5,
+  "category": "Safety",
+  "checkpoint_count": 0,
+  "complexity": null,
+  "estimated_runtime_seconds": 270,
+  "graph": {
+    "edges": [
+      {
+        "edge_id": "comprehensive_material_analysis-e1",
+        "from_node": "retrieve_material",
+        "kind": "order",
+        "port": null,
+        "to_node": "analyze_radiation"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e2",
+        "from_node": "retrieve_material",
+        "kind": "order",
+        "port": null,
+        "to_node": "analyze_corrosion"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e3",
+        "from_node": "retrieve_material",
+        "kind": "order",
+        "port": null,
+        "to_node": "analyze_thermal"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e4",
+        "from_node": "retrieve_material",
+        "kind": "data",
+        "port": "tool_results.material_data",
+        "to_node": "synthesize_report"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e5",
+        "from_node": "analyze_radiation",
+        "kind": "data",
+        "port": "tool_results.radiation",
+        "to_node": "synthesize_report"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e6",
+        "from_node": "analyze_corrosion",
+        "kind": "data",
+        "port": "tool_results.corrosion",
+        "to_node": "synthesize_report"
+      },
+      {
+        "edge_id": "comprehensive_material_analysis-e7",
+        "from_node": "analyze_thermal",
+        "kind": "data",
+        "port": "tool_results.thermal",
+        "to_node": "synthesize_report"
+      }
+    ],
+    "mode": "dag",
+    "nodes": [
+      {
+        "agent_name": "material-data-agent",
+        "inputs": [
+          {
+            "optional": false,
+            "port": "material_id",
+            "source": "input.material_id"
+          }
+        ],
+        "is_final": false,
+        "kind": "skill",
+        "label": "Get Material Data",
+        "node_id": "retrieve_material",
+        "skill_id": "get_material_data"
+      },
+      {
+        "agent_name": "radiation-damage-analysis-agent",
+        "inputs": [
+          {
+            "optional": false,
+            "port": "material_id",
+            "source": "input.material_id"
+          },
+          {
+            "optional": true,
+            "port": "context.neutron_flux_n_cm2_s",
+            "source": "input.context.neutron_flux_n_cm2_s"
+          },
+          {
+            "optional": true,
+            "port": "context.operating_hours",
+            "source": "input.context.operating_hours"
+          },
+          {
+            "optional": false,
+            "port": "context.temperature_c",
+            "source": "input.context.temperature_c"
+          },
+          {
+            "optional": true,
+            "port": "context.pressure_mpa",
+            "source": "input.context.pressure_mpa"
+          }
+        ],
+        "is_final": false,
+        "kind": "skill",
+        "label": "Analyze Radiation Damage",
+        "node_id": "analyze_radiation",
+        "skill_id": "analyze_radiation_damage"
+      },
+      {
+        "agent_name": "corrosion-analysis-agent",
+        "inputs": [
+          {
+            "optional": false,
+            "port": "material_id",
+            "source": "input.material_id"
+          },
+          {
+            "optional": false,
+            "port": "context.temperature_c",
+            "source": "input.context.temperature_c"
+          },
+          {
+            "optional": true,
+            "port": "context.pressure_mpa",
+            "source": "input.context.pressure_mpa"
+          },
+          {
+            "optional": true,
+            "port": "context.operating_hours",
+            "source": "input.context.operating_hours"
+          }
+        ],
+        "is_final": false,
+        "kind": "skill",
+        "label": "Analyze Corrosion",
+        "node_id": "analyze_corrosion",
+        "skill_id": "analyze_corrosion"
+      },
+      {
+        "agent_name": "thermal-analysis-agent",
+        "inputs": [
+          {
+            "optional": false,
+            "port": "material_id",
+            "source": "input.material_id"
+          },
+          {
+            "optional": false,
+            "port": "context.temperature_c",
+            "source": "input.context.temperature_c"
+          },
+          {
+            "optional": true,
+            "port": "context.pressure_mpa",
+            "source": "input.context.pressure_mpa"
+          },
+          {
+            "optional": true,
+            "port": "context.operating_hours",
+            "source": "input.context.operating_hours"
+          }
+        ],
+        "is_final": false,
+        "kind": "skill",
+        "label": "Analyze Thermal Effects",
+        "node_id": "analyze_thermal",
+        "skill_id": "analyze_thermal"
+      },
+      {
+        "agent_name": "synthesis-agent",
+        "inputs": [
+          {
+            "optional": false,
+            "port": "material_id",
+            "source": "input.material_id"
+          },
+          {
+            "optional": false,
+            "port": "tool_results.material_data",
+            "source": "step.retrieve_material.result"
+          },
+          {
+            "optional": false,
+            "port": "tool_results.radiation",
+            "source": "step.analyze_radiation.result"
+          },
+          {
+            "optional": false,
+            "port": "tool_results.corrosion",
+            "source": "step.analyze_corrosion.result"
+          },
+          {
+            "optional": false,
+            "port": "tool_results.thermal",
+            "source": "step.analyze_thermal.result"
+          },
+          {
+            "optional": true,
+            "port": "context",
+            "source": "input.context"
+          }
+        ],
+        "is_final": true,
+        "kind": "skill",
+        "label": "Synthesize Material Analysis",
+        "node_id": "synthesize_report",
+        "skill_id": "synthesize_material_analysis"
+      }
+    ],
+    "workflow_id": "comprehensive_material_analysis"
+  },
+  "inputs": {
+    "optional": [
+      "context.pressure_mpa",
+      "context.neutron_flux_n_cm2_s",
+      "context.operating_hours"
+    ],
+    "required": [
+      "material_id",
+      "context.temperature_c"
+    ]
+  },
+  "name": "Comprehensive Material Analysis",
+  "owner": "materials-team",
+  "requires_approval": true,
+  "source": "local",
+  "speedup": null,
+  "summary": "Full multi-domain assessment with data retrieval and specialist analysis.",
+  "version": "1.0.0",
+  "workflow_id": "comprehensive_material_analysis"
+}

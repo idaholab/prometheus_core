@@ -188,9 +188,11 @@ Services and host ports:
 
 ```bash
 make down                  # stop everything (down-v also drops volumes)
-make clear-agent-registry  # stop services + delete only the agent registrations from Valkey
+make clear-agent-registry  # stop services + delete the agent registrations from Valkey
 make clobber               # stop services + delete admin-db and Valkey (asks first)
 ```
+
+`make down` and the start targets remove the dev frontend container and its `node_modules` volume, so packages you `npm install` inside it don't survive. Add them to `package.json` instead; `make up` or `make restart` rebuilds the image with them.
 
 Reinstalling, or lost your `.env`? The old volumes still use the old database passwords, and their rows are encrypted with the old key. The backend can't connect, and the setup wizard doesn't run. `make clobber` deletes those volumes (all users, keys and history) so the next `make up` starts fresh.
 
@@ -351,8 +353,9 @@ make install     # npm install
 make dev         # Vite dev server on port 5150 (hot reload)
 make build       # Production bundle → dist/
 make lint        # eslint
+make format      # Prettier (make format-check to only check)
 make typecheck   # tsc
-make check       # lint + typecheck
+make check       # format-check + lint + typecheck + test
 ```
 
 The Vite dev server proxies `/api` to the backend (`VITE_BACKEND_URL`, default `http://localhost:8600`). React unit tests live alongside the source as `src/**/*.test.ts`.

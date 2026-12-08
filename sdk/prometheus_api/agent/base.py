@@ -22,6 +22,7 @@ import json
 import logging
 import uuid
 import asyncio
+import time
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -36,6 +37,7 @@ from typing import (
     Mapping,
     Optional,
     Sequence,
+    Tuple,
     cast,
 )
 from datetime import datetime, timezone
@@ -79,6 +81,17 @@ from a2a.types import (
     TaskStatusUpdateEvent,
 )
 from .middleware import HEALTH_PATH, A2AContentSizeLimitMiddleware, BearerTokenMiddleware
+from .hooks import (
+    ExecuteContext,
+    ExecuteHook,
+    load_env_execute_hooks,
+    run_error_hooks,
+    run_event_hooks,
+    run_request_hooks,
+    run_result_hooks,
+    run_task_hooks,
+    validate_execute_hook,
+)
 from .artifact_resolver import ArtifactResolver
 from .artifacts import ArtifactReference, ArtifactRegistry
 from .context_state import ContextStateStore
@@ -92,12 +105,18 @@ from .events import (
     emit_status_update,
     is_stopping_status_event,
     normalize_producer_agent_id as _normalize_producer_agent_id,
+    status_event_message_text,
+    task_state_name,
 )
 from .worker import PrometheusWorker
 from .registry import AgentRegistryClient
+from .interactions import ApprovalUnavailable, InteractionsClient
 from ..storage_client.async_client import AsyncStorageClient
 from ..storage_client.connection import ConnectionConfig
+from ..storage_client.exceptions import APIError, StorageClientError
 from ..storage_client.models.item import ItemCreate, ItemUpdate
+from ..storage_client.models.relationship import RelationshipCreate
+from ..storage_client.uri import item_uri, parse_item_uri
 from ..llm_client.security import redact_secrets
 import uvicorn
 
@@ -110,6 +129,11 @@ _ExecutionScope = Callable[
     AsyncContextManager[None],
 ]
 _UNSET_EXECUTION_RECORD = object()
+# DeepLynx edge names for execution lineage. Edges run input -> execution -> output:
+# an artifact the execution fetched is ``input_to`` it, and the execution
+# ``generated`` each artifact it emitted.
+INPUT_TO_RELATIONSHIP = "input_to"
+GENERATED_RELATIONSHIP = "generated"
 
 
 class _TrackedEventQueue:
@@ -118,16 +142,55 @@ class _TrackedEventQueue:
     def __init__(self, event_queue: EventQueue):
         self._event_queue = event_queue
         self.seen_final_status = False
+        # The stopping event's state name and message text, for the ``on_task``
+        # middleware snapshot. One branch per event, written at most a couple
+        # of times per task.
+        self.final_state: Optional[str] = None
+        self.final_message: str = ""
 
     async def enqueue_event(self, event: Any) -> None:
         """Forward event to wrapped queue while tracking task-finalization signals."""
         if is_stopping_status_event(event):
             self.seen_final_status = True
+            self.final_state = task_state_name(event.status.state)
+            self.final_message = status_event_message_text(event)
 
         await self._event_queue.enqueue_event(event)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._event_queue, name)
+
+
+class _HookedEventQueue(_TrackedEventQueue):
+    """Tracked queue that runs the middleware's sync ``on_event`` chain.
+
+    Wraps the executor's tracked queue and is handed to ``_execute`` in its
+    place only when middleware is registered, so the framework's own emits
+    (initial task, working status, automatic finalization) — which use the
+    outer queue — never reach ``on_event``; only the agent's own progress
+    does. Message-less events (heartbeats) and structured messages carry no
+    single rewritable text and pass through untouched.
+    """
+
+    def __init__(
+        self,
+        event_queue: EventQueue,
+        chain: Sequence[Tuple[ExecuteHook, bool]],
+        exec_context: ExecuteContext,
+    ):
+        super().__init__(event_queue)
+        self._chain = chain
+        self._exec_context = exec_context
+
+    async def enqueue_event(self, event: Any) -> None:
+        text = status_event_message_text(event)
+        if text:
+            rewritten = run_event_hooks(self._chain, self._exec_context, text)
+            if rewritten != text:
+                parts = event.status.message.parts
+                if len(parts) == 1:
+                    parts[0].text = rewritten
+        await super().enqueue_event(event)
 
 
 @dataclass
@@ -219,15 +282,28 @@ class PrometheusAgentExecutor(AgentExecutor):
     Subclasses only need to implement _execute().
     """
 
-    def __init__(self, agent_name: str = "Agent"):
+    def __init__(
+        self,
+        agent_name: str = "Agent",
+        execute_hooks: Optional[Sequence[Tuple[ExecuteHook, bool]]] = None,
+        execution_record_id_fn: Optional[Callable[[], Optional[int]]] = None,
+    ):
         """
         Initialize the agent executor.
 
         Args:
             agent_name: Name of the agent (for logging)
+            execute_hooks: Ordered execution middleware chain — ``(hook,
+                strict)`` pairs. Empty/None means no interception.
+            execution_record_id_fn: Optional callable reading the owning
+                agent's active execution-record ID, for the ``on_task``
+                snapshot. Best-effort: ``None`` when no execution scope is
+                active or the run is process-isolated.
         """
         super().__init__()
         self.agent_name = agent_name
+        self._execute_hooks: List[Tuple[ExecuteHook, bool]] = list(execute_hooks or [])
+        self._execution_record_id_fn = execution_record_id_fn
         logger.info(f"Initialized {agent_name}")
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
@@ -246,13 +322,25 @@ class PrometheusAgentExecutor(AgentExecutor):
             event_queue: Queue for sending status updates
         """
         tracked_queue: Optional[_TrackedEventQueue] = None
+        # Execution middleware state, initialized before the try so the error
+        # paths can fire the observing points for failures at any stage:
+        # ``exec_context`` stays None until parameter extraction succeeds
+        # (identity failures precede middleware and are not observed), and
+        # ``record_id`` is captured inside the execution-record scope, so it
+        # is available after the scope has exited on both terminal paths.
+        exec_context: Optional[ExecuteContext] = None
+        record_id: Optional[int] = None
         try:
             logger.info(f"Starting {self.agent_name} execution")
 
             tracked_queue = _TrackedEventQueue(event_queue)
 
-            # A2A v1 task streams must begin with the Task before any updates.
-            await tracked_queue.enqueue_event(build_initial_task(context))
+            # A2A v1 task streams must begin with the Task before any updates. A
+            # follow-up to an existing task (e.g. an answered INPUT_REQUIRED form) is
+            # already stored and continues with status updates. Re-sending the stored
+            # task would end a blocking send at once with the old form.
+            if context.current_task is None:
+                await tracked_queue.enqueue_event(build_initial_task(context))
 
             # Verify the caller's user identity (from message.metadata["userToken"]).
             # Wraps the entire execution in an identity_scope so that subclass
@@ -265,10 +353,42 @@ class PrometheusAgentExecutor(AgentExecutor):
                 # Extract parameters from the message (injects params["user_id"])
                 params = self._extract_params(context)
 
+                # Execution middleware. The agent-facing queue is swapped for
+                # the hook-aware wrapper only when hooks are registered, and
+                # only for the queue handed into _execute: the framework's own
+                # emits (initial task, working status, automatic finalization)
+                # keep using the plain tracked queue, so ``on_event`` sees the
+                # agent's progress and nothing else.
+                agent_queue: _TrackedEventQueue = tracked_queue
+                if self._execute_hooks:
+                    exec_context = ExecuteContext(
+                        agent_name=self.agent_name,
+                        context_id=event_context_id(context),
+                        task_id=context_task_id(context),
+                        skill_id=str(params.get("skill_id") or ""),
+                        user_id=identity.user_id,
+                    )
+                    params = await run_request_hooks(self._execute_hooks, exec_context, params)
+                    agent_queue = _HookedEventQueue(
+                        cast(EventQueue, tracked_queue), self._execute_hooks, exec_context
+                    )
+
                 # Standard delegating executors may establish request-scoped state
                 # before any work status or agent code runs. The bare executor's
                 # default scope is a storage-independent no-op.
                 async with self._establish_request_scope(params, context):
+                    # Bind the execution-record ID for the middleware snapshot
+                    # while the scope (and the ContextVar it sets) is active.
+                    if self._execute_hooks and self._execution_record_id_fn is not None:
+                        try:
+                            record_id = self._execution_record_id_fn()
+                        except Exception:
+                            logger.warning(
+                                "Failed to read the execution record ID for middleware",
+                                exc_info=True,
+                            )
+                            record_id = None
+
                     # Send "working" status
                     await emit_status_update(
                         context=context,
@@ -280,7 +400,9 @@ class PrometheusAgentExecutor(AgentExecutor):
                     # Perform the main analysis (implemented by subclass), with a
                     # background keepalive so streaming connections do not time out
                     # during long gaps between substantive status updates.
-                    result = await self._execute_with_heartbeat(params, context, tracked_queue)
+                    result = await self._execute_with_heartbeat(params, context, agent_queue)
+                    if self._execute_hooks and exec_context is not None:
+                        result = await run_result_hooks(self._execute_hooks, exec_context, result)
 
             # Agent can fully control finalization for advanced/streaming use cases.
             # If it already emitted a final status, skip automatic completion events.
@@ -298,10 +420,27 @@ class PrometheusAgentExecutor(AgentExecutor):
                     self.agent_name,
                 )
 
+            # Middleware observes the finished task after finalization, with the
+            # state the task actually ended in (the agent may have self-finalized
+            # with e.g. input_required).
+            if self._execute_hooks and exec_context is not None:
+                await run_task_hooks(
+                    self._execute_hooks,
+                    exec_context,
+                    outcome=tracked_queue.final_state
+                    or task_state_name(TaskState.TASK_STATE_COMPLETED),
+                    message=tracked_queue.final_message,
+                    result=result,
+                    error=None,
+                    execution_record_id=record_id,
+                )
+
             logger.info(f"{self.agent_name} execution completed successfully")
 
         except IdentityError as e:
             # Identity failures are always terminal — fail the task with the reason.
+            # Middleware does not observe them: they precede parameter extraction,
+            # so no execution context exists yet.
             logger.warning("Identity verification failed for %s: %s", self.agent_name, e)
             if not tracked_queue or not tracked_queue.seen_final_status:
                 await emit_status_update(
@@ -312,8 +451,33 @@ class PrometheusAgentExecutor(AgentExecutor):
                     message=f"Identity verification failed: {e}",
                 )
             raise
+        except asyncio.CancelledError:
+            # tasks/cancel cancels the producer task, so execute() unwinds
+            # with CancelledError. Observers still see the run — exactly once,
+            # like any other final state: cancellation is not a failure, so
+            # on_error does not fire and the snapshot carries no error text.
+            # The canceled final status belongs to the framework's cancel
+            # handler (executor.cancel()); emitting one here would race the
+            # cancel response's own consumption of the queue.
+            logger.warning("%s execution canceled", self.agent_name)
+            if self._execute_hooks and exec_context is not None and tracked_queue is not None:
+                await run_task_hooks(
+                    self._execute_hooks,
+                    exec_context,
+                    outcome=tracked_queue.final_state
+                    or task_state_name(TaskState.TASK_STATE_CANCELED),
+                    message=tracked_queue.final_message,
+                    result=None,
+                    error=None,
+                    execution_record_id=record_id,
+                )
+            raise
         except Exception as e:
             logger.error(f"Error during execution: {str(e)}", exc_info=True)
+            # Observers fire before the failed status: the error is known, and
+            # ``on_task`` afterwards captures the task's actual final state.
+            if self._execute_hooks and exec_context is not None:
+                await run_error_hooks(self._execute_hooks, exec_context, e)
             # Avoid sending contradictory terminal states if the agent already finalized.
             if not tracked_queue or not tracked_queue.seen_final_status:
                 await emit_status_update(
@@ -321,6 +485,17 @@ class PrometheusAgentExecutor(AgentExecutor):
                     event_queue=tracked_queue or event_queue,
                     state=TaskState.TASK_STATE_FAILED,
                     final=True,
+                )
+            if self._execute_hooks and exec_context is not None and tracked_queue is not None:
+                await run_task_hooks(
+                    self._execute_hooks,
+                    exec_context,
+                    outcome=tracked_queue.final_state
+                    or task_state_name(TaskState.TASK_STATE_FAILED),
+                    message=tracked_queue.final_message,
+                    result=None,
+                    error=str(e),
+                    execution_record_id=record_id,
                 )
             raise
 
@@ -598,8 +773,14 @@ class DelegatingPrometheusAgentExecutor(PrometheusAgentExecutor):
             Awaitable[Dict[str, Any]],
         ],
         execution_scope: Optional[_ExecutionScope] = None,
+        execute_hooks: Optional[Sequence[Tuple[ExecuteHook, bool]]] = None,
+        execution_record_id_fn: Optional[Callable[[], Optional[int]]] = None,
     ):
-        super().__init__(agent_name=agent_name)
+        super().__init__(
+            agent_name=agent_name,
+            execute_hooks=execute_hooks,
+            execution_record_id_fn=execution_record_id_fn,
+        )
         self._execute_fn = execute_fn
         self._execution_scope = execution_scope
 
@@ -693,12 +874,30 @@ class PrometheusAgent:
         self.agent_card_dict: Optional[Dict[str, Any]] = None  # Raw dict for registry registration
         self._resolved_agent_card_path: Optional[Path] = None
         self._custom_http_routes: List[_AgentHTTPRoute] = []
+        # Task ids with an approval request in flight (one at a time per task).
+        self._approval_tasks: set[str] = set()
         self._custom_static_endpoints: List[_AgentStaticEndpoint] = []
         self.executor: Optional[PrometheusAgentExecutor] = None
         self._execution_record_id: ContextVar[object] = ContextVar(
             f"prometheus_execution_record_id_{id(self)}",
             default=_UNSET_EXECUTION_RECORD,
         )
+        # DeepLynx items already linked ``input_to`` the active execution record.
+        self._linked_input_items: ContextVar[Optional[set[int]]] = ContextVar(
+            f"prometheus_linked_input_items_{id(self)}",
+            default=None,
+        )
+        # (organization_id, project_id) of the active execution record: the DeepLynx
+        # project bound to this run. Lineage edges never leave it.
+        self._execution_record_project: ContextVar[Optional[tuple[int, int]]] = ContextVar(
+            f"prometheus_execution_record_project_{id(self)}",
+            default=None,
+        )
+        # Execution middleware: platform-mandated hooks from
+        # PROMETHEUS_AGENT_MIDDLEWARE first (a malformed entry raises here —
+        # mandatory middleware fails loudly at construction), author hooks
+        # registered through add_execute_hook append after them.
+        self._execute_hooks: List[Tuple[ExecuteHook, bool]] = load_env_execute_hooks()
         self.artifact_registry = ArtifactRegistry()
         self.artifact_resolver = ArtifactResolver(self.artifact_registry)
         self.context_state_store = ContextStateStore()
@@ -1279,14 +1478,77 @@ class PrometheusAgent:
         if not resolved_conversation_id:
             raise ValueError("conversation_id or context is required")
 
-        return await self.artifact_resolver.get_artifact_file_path(
-            artifact_id,
-            conversation_id=resolved_conversation_id,
-            artifacts=artifacts,
+        reference = self.artifact_resolver.require_reference(
+            artifact_id, conversation_id=resolved_conversation_id, artifacts=artifacts
+        )
+        path = await self.artifact_resolver.get_reference_file_path(
+            reference,
             cache_dir=cache_dir,
             allowed_file_roots=allowed_file_roots,
             force_download=force_download,
         )
+        await self._link_input_artifact(reference)
+        return path
+
+    async def _link_input_artifact(self, reference: ArtifactReference) -> None:
+        """Link a fetched DeepLynx artifact ``input_to`` the active execution record.
+
+        Each item is linked at most once per execution. Artifacts without a
+        DeepLynx item (inline or local files) are skipped, and so are items in a
+        different DeepLynx project than the execution record. Failures are logged and
+        never fail the fetch.
+        """
+        record_id = self.execution_record_id
+        linked = self._linked_input_items.get()
+        record_project = self._execution_record_project.get()
+        if record_id is None or linked is None or record_project is None:
+            return
+        artifact_id = reference.artifact_id
+        try:
+            item_ref = parse_item_uri(reference.uri)
+            if item_ref is None:
+                return
+            org_id, project_id, item_id = item_ref
+            if item_id in linked:
+                return
+            if (org_id, project_id) != record_project:
+                logger.warning(
+                    "Not linking artifact %s %s execution record %s: the artifact is in "
+                    "DeepLynx org %s project %s, the record in org %s project %s",
+                    artifact_id,
+                    INPUT_TO_RELATIONSHIP,
+                    record_id,
+                    org_id,
+                    project_id,
+                    *record_project,
+                )
+                return
+            credential = await self.get_credential("deeplynx")
+            config = ConnectionConfig.from_credential(credential)
+            async with AsyncStorageClient(config) as client:
+                try:
+                    await client.relationships.create(
+                        RelationshipCreate(
+                            from_item_id=item_id,
+                            to_item_id=record_id,
+                            relationship_type=INPUT_TO_RELATIONSHIP,
+                        )
+                    )
+                except StorageClientError:
+                    # DeepLynx allows one edge per ordered pair. A resumed task, or two
+                    # fetches racing in one run, finds the edge already there: that is
+                    # linked, not failed.
+                    if await client.relationships.find_edge(item_id, record_id) is None:
+                        raise
+            linked.add(item_id)
+        except Exception:
+            logger.warning(
+                "Failed to link artifact %s %s execution record %s",
+                artifact_id,
+                INPUT_TO_RELATIONSHIP,
+                record_id,
+                exc_info=True,
+            )
 
     def load_agent_card(self) -> AgentCard:
         """
@@ -1567,6 +1829,22 @@ class PrometheusAgent:
         skill_name = self._truncate_name_value(skill_label, skill_budget)
         return f"'{agent_name}' executed skill '{skill_name}' by '{user_id}' at '{created_at}'"
 
+    @staticmethod
+    async def _find_execution_record(client: Any, original_id: Optional[str]):
+        """Return the record whose ``original_id`` matches, or ``None``."""
+        if not original_id:
+            return None
+        # ``items.list`` cannot filter on ``original_id`` (the paginated route ignores unknown
+        # parameters, so the SDK rejects them). A resumed task's record is recent, so check
+        # the newest records in one request before falling back to a full scan.
+        for candidate in await client.search.recent(limit=500):
+            if candidate.original_id == original_id:
+                return candidate
+        async for candidate in client.items.iter_all(page_size=200):
+            if candidate.original_id == original_id:
+                return candidate
+        return None
+
     @asynccontextmanager
     async def _create_execution_record(
         self,
@@ -1615,13 +1893,51 @@ class PrometheusAgent:
             original_id=f"prometheus-execution:{producer_id}:{task_id}",
         )
         async with AsyncStorageClient(config) as client:
-            item = await client.items.create(item_create)
+            try:
+                item = await client.items.create(item_create)
+            except APIError as exc:
+                # Answering an INPUT_REQUIRED form resumes the same task, so its
+                # record already exists (``original_id`` is unique per task).
+                # Reuse it rather than fail the resumed request.
+                existing = await self._find_execution_record(client, item_create.original_id)
+                if existing is None:
+                    raise
+                logger.info(
+                    "Reusing execution record %s for resumed task %s (%s)",
+                    existing.id,
+                    task_id,
+                    exc.__class__.__name__,
+                )
+                item = existing
 
         token = self._execution_record_id.set(item.id)
+        linked_token = self._linked_input_items.set(set())
+        project_token = self._execution_record_project.set(
+            (config.organization_id, config.project_id)
+        )
         try:
             yield
         finally:
+            self._execution_record_project.reset(project_token)
+            self._linked_input_items.reset(linked_token)
             self._execution_record_id.reset(token)
+
+    def add_execute_hook(self, hook: ExecuteHook, *, strict: bool = False) -> None:
+        """Register author execution middleware, appended after platform-mandated hooks.
+
+        The chain runs in registration order and composes: each rewriting hook
+        (``on_request``/``on_event``/``on_result``) sees the previous hook's
+        output. ``strict=True`` makes the rewriting points fail the task
+        (fail-closed) when the hook raises or times out instead of degrading
+        to the value entering the hook; the observing points (``on_error``/
+        ``on_task``) never abort the task either way.
+
+        Registration validates the hook's sync/async shape: only ``on_event``
+        is sync, and a wrong shape would otherwise be silently ignored or
+        fail at call time.
+        """
+        validate_execute_hook(hook)
+        self._execute_hooks.append((hook, strict))
 
     def create_executor(self) -> PrometheusAgentExecutor:
         """
@@ -1629,7 +1945,9 @@ class PrometheusAgent:
 
         Override this method only when you need to replace the standard
         Prometheus execution lifecycle. Normal agents should override
-        `PrometheusAgent._execute()` instead.
+        `PrometheusAgent._execute()` instead. Note that replacing the
+        executor also replaces its middleware seam — execution middleware
+        only wraps the standard lifecycle.
 
         Returns:
             Agent executor instance
@@ -1638,6 +1956,8 @@ class PrometheusAgent:
             agent_name=self.agent_name,
             execute_fn=self._execute,
             execution_scope=self._create_execution_record,
+            execute_hooks=self._execute_hooks,
+            execution_record_id_fn=lambda: self.execution_record_id,
         )
 
     async def _execute(
@@ -1815,6 +2135,103 @@ class PrometheusAgent:
             message=message,
             metadata=payload,
         )
+
+    async def request_user_approval(
+        self,
+        context: RequestContext,
+        event_queue: EventQueue,
+        *,
+        message: str,
+        timeout_seconds: float = 900.0,
+    ) -> bool:
+        """Ask the user to Accept or Decline, and wait; return ``True`` only on Accept.
+
+        Pauses ``_execute`` in place: the coroutine keeps all its state (open
+        sessions, partial results, its place in a loop) while the user decides. The
+        request is created in the backend (``POST /v1/interactions``), announced on
+        this task's stream as a non-final ``working`` status tagged
+        ``metadata.interaction`` (the stream stays open; heartbeats keep it alive),
+        and answered out of band -- this method long-polls the backend for the
+        answer. The user sees ``message`` (markdown) in a card with **Accept** and
+        **Decline**.
+
+        Declined, expired (``timeout_seconds``, default 15 min, capped by the
+        backend, by default at 1 h) and cancelled requests all return ``False``. An
+        Accept that reaches the backend just before the agent's own timeout still
+        returns ``True``. If anything fails once the request exists (the task or
+        coroutine is cancelled, the pause event or a poll raises), the backend request
+        is cancelled before the error propagates.
+
+        Raises:
+            ApprovalUnavailable: the backend could not create the request (no user
+                identity for this turn, backend unreachable or wrong at
+                ``REGISTRY_URL``, auth failure). The error makes the failure visible,
+                so a gated step is never skipped silently.
+            RuntimeError: a request is already pending for this task.
+        """
+        task_id = str(context.task_id or "")
+        if task_id in self._approval_tasks:
+            raise RuntimeError(f"task {task_id} already has a pending approval request")
+        identity = get_current_identity()
+        if identity is None or not identity.raw_token:
+            raise ApprovalUnavailable("no verified user identity for this turn")
+        base_url = self.registry_url()
+        if not base_url:
+            raise ApprovalUnavailable("REGISTRY_URL is blank")
+
+        # The registry key the backend knows this agent by (see register_with_registry).
+        agent_key = (
+            AgentRegistryClient.agent_name(self.agent_card)
+            if self.agent_card is not None
+            else self._producer_agent_id
+        )
+        client = InteractionsClient.from_env(base_url, agent_name=agent_key)
+        request_message = getattr(context, "message", None)
+        skill = ""
+        if request_message is not None:
+            skill = str(MessageToDict(request_message.metadata).get("skillId") or "")
+        self._approval_tasks.add(task_id)
+        try:
+            created = await client.create(
+                user_token=identity.raw_token,
+                conversation_id=str(context.context_id or ""),
+                task_id=task_id,
+                skill=skill,
+                message=message,
+                timeout_seconds=timeout_seconds,
+            )
+            try:
+                await emit_status_update(
+                    context=context,
+                    event_queue=event_queue,
+                    state=TaskState.TASK_STATE_WORKING,
+                    final=False,
+                    message="Waiting for your approval",
+                    metadata={
+                        "interaction": {
+                            "id": created.id,
+                            "kind": "approval",
+                            "message": message,
+                            "expires_at": created.expires_at,
+                        }
+                    },
+                )
+                state = await client.wait_for_answer(
+                    created, deadline=time.monotonic() + float(timeout_seconds)
+                )
+            except BaseException:
+                # The backend already showed the card; withdraw it so nobody answers
+                # a question nobody waits for.
+                await asyncio.shield(client.cancel(created))
+                raise
+            if state == "expired":
+                # Our own bound passed; withdraw the request. An answer that landed
+                # first stands, and the backend returns it instead of "cancelled".
+                state = await client.cancel(created) or state
+            logger.info("Approval %s for task %s: %s", created.id, task_id, state)
+            return state == "accepted"
+        finally:
+            self._approval_tasks.discard(task_id)
 
     async def run_worker(
         self,
@@ -2048,11 +2465,11 @@ class PrometheusAgent:
             if tags:
                 await client.items.add_tags(file_meta.id, list(tags))
 
-        uri = (
-            f"deeplynx://organizations/{storage_config.organization_id}"
-            f"/projects/{storage_config.project_id}"
-            f"/items/{file_meta.id}"
-        )
+            await self._link_generated_artifact(
+                client, item_id=file_meta.id, storage_config=storage_config
+            )
+
+        uri = item_uri(storage_config.organization_id, storage_config.project_id, file_meta.id)
         return await self.send_artifact_reference(
             context=context,
             event_queue=event_queue,
@@ -2069,6 +2486,51 @@ class PrometheusAgent:
                 "deeplynx_file_id": file_meta.id,
             },
         )
+
+    async def _link_generated_artifact(
+        self,
+        client: AsyncStorageClient,
+        *,
+        item_id: int,
+        storage_config: ConnectionConfig,
+    ) -> None:
+        """Link the active execution record ``generated`` an uploaded DeepLynx item.
+
+        Skipped outside an execution, and when the upload went to a different DeepLynx
+        project than the execution record. Failures are logged and never fail the emit.
+        """
+        record_id = self.execution_record_id
+        record_project = self._execution_record_project.get()
+        if record_id is None or record_project is None:
+            return
+        artifact_project = (storage_config.organization_id, storage_config.project_id)
+        if artifact_project != record_project:
+            logger.warning(
+                "Not linking execution record %s %s artifact item %s: the record is in "
+                "DeepLynx org %s project %s, the artifact in org %s project %s",
+                record_id,
+                GENERATED_RELATIONSHIP,
+                item_id,
+                *record_project,
+                *artifact_project,
+            )
+            return
+        try:
+            await client.relationships.create(
+                RelationshipCreate(
+                    from_item_id=record_id,
+                    to_item_id=item_id,
+                    relationship_type=GENERATED_RELATIONSHIP,
+                )
+            )
+        except Exception:
+            logger.warning(
+                "Failed to link execution record %s %s artifact item %s",
+                record_id,
+                GENERATED_RELATIONSHIP,
+                item_id,
+                exc_info=True,
+            )
 
     async def send_text_artifact(
         self,

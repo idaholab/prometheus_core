@@ -22,7 +22,7 @@ from artifact_handling import merge_artifacts_into_context, summarize_artifacts_
 from conversation_store import get_conversation, store_conversation
 from workflow_library import find_workflow_by_command, get_workflow_registry
 
-from . import agent_loop, runtime
+from . import agent_loop, hooks, runtime, task_tracking
 from .debug_commands import (
     SUPPORTED_SLASH_COMMANDS,
     _maybe_handle_slash_command,
@@ -108,6 +108,19 @@ def _append_history(state: AgentState, entry: Dict[str, Any]) -> None:
     state["conversation_history"] = [*state.get("conversation_history", []), {**entry, "timestamp": _now()}]
 
 
+def _append_user_entry(state: AgentState, entry: Dict[str, Any]) -> None:
+    """Append the user message of this turn, with the files it carried as ``uploads``.
+
+    The records come from the turn (``service._handle_uploaded_files`` set them before
+    ``chat()``), so the entry holds them from its first store. A new turn stores the entry
+    when it starts, so a restored conversation shows them even when a backgrounded turn
+    never finishes; a reply to a pending form or question stores it with its reply.
+    """
+    turn = task_tracking.current_turn()
+    uploads = list(turn.uploads) if turn is not None else []
+    _append_history(state, {**entry, "uploads": uploads} if uploads else entry)
+
+
 def _store_turn_start(state: AgentState) -> None:
     """Best-effort store as a user turn starts, so Chat History lists the conversation
     while the turn runs. The final store merges over it by turn (conversation_store)."""
@@ -119,7 +132,7 @@ def _store_turn_start(state: AgentState) -> None:
 
 
 async def _start_user_turn(state: AgentState, request: ConversationRequest, query: str) -> None:
-    _append_history(state, {"role": "user", "content": query})
+    _append_user_entry(state, {"role": "user", "content": query})
     state["user_query"] = query
     _store_turn_start(state)
     await _maybe_generate_title(state, state["conversation_id"] or "")
@@ -299,7 +312,7 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
                     selection_source=request.selection_source or ("slash_command" if workflow_slash else None),
                 )
         elif request.followup_answers and has_pending:
-            _append_history(
+            _append_user_entry(
                 state,
                 {
                     "role": "user",
@@ -309,7 +322,7 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
             )
             agent_loop.apply_answers(state, catalog, request.followup_answers)
         elif request.query and has_pending:
-            _append_history(state, {"role": "user", "content": request.query})
+            _append_user_entry(state, {"role": "user", "content": request.query})
             agent_loop.apply_reply(
                 state,
                 request.query,
@@ -328,7 +341,26 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
             return _error_response(conv_id, "A query is required.", "A query is required.")
 
         outcome = await agent_loop.advance(state, catalog)
-        return _respond(conv_id, state, outcome)
+        response = _respond(conv_id, state, outcome)
+        # End-of-turn middleware: fires for every turn that ran the loop to an
+        # outcome (final, needs_info, needs_approval, or a loop-level error).
+        # It does NOT fire for paths that return before or beside the loop:
+        # slash-command replies, plan_rejected, workflow-unavailable,
+        # nothing-awaiting, empty-query, and a mid-loop crash (the except
+        # below). Fires after _respond persisted, so the hook sees the turn
+        # exactly as stored. Backgrounded turns run chat() to completion in
+        # the detached task, so this covers them too.
+        await hooks.run_on_turn(
+            conversation_id=conv_id,
+            outcome_kind=outcome.kind,
+            outcome_message=outcome.message,
+            llm_messages=state.get("llm_messages") or [],
+            tool_results=state.get("turn_tool_results") or {},
+            tool_inputs=state.get("turn_tool_inputs") or {},
+            turn_id=task_tracking.current_turn_id(),
+            root_id=task_tracking.current_root_id(),
+        )
+        return response
     except Exception as exc:
         logger.exception("Request failed for conversation %s", conv_id)
         # Keep completed tool calls and produced artifacts in the transcript.

@@ -43,6 +43,8 @@ StatusCallback = Callable[[str], Awaitable[None]]
 # Invoked once when a downstream agent emits a status tagged metadata.background
 # (declare_long_running). Receives the event metadata dict.
 BackgroundCallback = Callable[[Dict[str, Any]], Awaitable[None]]
+# A specialist's approval pause (metadata.interaction); see request_user_approval.
+InteractionCallback = Callable[[Dict[str, Any]], Awaitable[None]]
 # Invoked with the artifact ids a dispatch returned, so the orchestrator can
 # attribute them to the turn that made the call.
 ArtifactCallback = Callable[[List[str]], None]
@@ -398,6 +400,7 @@ async def call_a2a_agent(
     _prefer_streaming: bool = False,
     _status_callback: Optional[StatusCallback] = None,
     _background_callback: Optional[BackgroundCallback] = None,
+    _interaction_callback: Optional[InteractionCallback] = None,
     _artifact_callback: Optional[ArtifactCallback] = None,
     **kwargs,
 ) -> Dict[str, Any]:
@@ -509,6 +512,7 @@ async def call_a2a_agent(
                 timeout_seconds=timeout_seconds,
                 status_callback=_status_callback if callable(_status_callback) else None,
                 background_callback=_background_callback if callable(_background_callback) else None,
+                interaction_callback=_interaction_callback if callable(_interaction_callback) else None,
             )
         else:
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:

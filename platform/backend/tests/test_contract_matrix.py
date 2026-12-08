@@ -74,7 +74,11 @@ def test_status_vocabulary_matches_upstream():
 # Minimal, representative payload per status. Deliberately sparse: map_response must
 # not require optional fields to be present for any status.
 _STATUS_PAYLOADS = {
-    "needs_info": {"followup_questions": [{"field": "material", "question": "Which material?"}]},
+    "needs_info": {
+        "followup_questions": [{"field": "material", "question": "Which material?"}],
+        "new_artifacts": [{"artifact_id": "a1", "name": "status.png", "mime_type": "image/png"}],
+        "artifacts": [{"artifact_id": "a1", "name": "status.png"}],
+    },
     "plan_ready": {"plan": {"steps": [{"name": "step-1"}]}, "message": "Plan ready"},
     "executing": {"message": "Executing the plan…"},
     "completed": {
@@ -218,7 +222,7 @@ _ARTIFACT_MATRIX = [
 )
 def test_to_artifact_meta_render_hint(kind, artifact, expected_hint):
     """``to_artifact_meta`` shapes each artifact kind and derives the right hint."""
-    meta = to_artifact_meta(artifact)
+    meta = to_artifact_meta(artifact, conversation_id="c1")
     assert meta is not None, f"{kind} artifact should not be dropped"
     assert meta.render_hint == expected_hint
     assert meta.artifact_id == artifact["artifact_id"]
