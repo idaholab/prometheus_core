@@ -132,6 +132,37 @@ Each is also `npm run <name>` (`npm run test:storybook` for the last), and from 
 - **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
 - Story files don't count toward test coverage. Telemetry is off.
 
+### Adding a story
+
+**A new or changed shared component gets a story in the same PR.** That covers anything in `components/ui/`: a new component gets a `<Component>.stories.tsx` in its folder, and a change that adds a variant, a state or a prop that changes how it looks gets a story for it. Storybook is where the platform team, and anyone building an app or viewer that has to look and behave like Prometheus, looks up what the shared components are and how to use them, so a component without a story is one they won't find and will rebuild. Feature components (`features/<area>/`) don't need one.
+
+A story file has a `meta` that names the component and its place in the sidebar, and one export per state worth showing:
+
+```tsx
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { StatusPill } from "./StatusPill";
+
+const meta = {
+  title: "UI/StatusPill",      // "UI/<Component>" for everything in components/ui
+  component: StatusPill,
+  args: { label: "Running", tone: "info" },  // shared by every story below
+} satisfies Meta<typeof StatusPill>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Info: Story = {};
+export const Failed: Story = { args: { label: "Failed", tone: "error" } };
+```
+
+- **Show every state someone would pick between:** each variant and size, disabled, loading, empty, and long text that wraps or truncates. One story per state, with `args`, so each can be opened and checked on its own.
+- **Use the app's real words** for labels and sample data ("Run workflow", "Failed"), not "Lorem ipsum" or "Click me", so a story shows how the component reads in place.
+- **Don't wrap stories in a theme or router;** the preview already does both. Switch the theme from the toolbar and check the story in both.
+- **Check the Accessibility tab** before opening the PR, and handle what it finds as in "Accessibility checks" below.
+- **A short comment above an export** (`/** ... */`) shows as that story's description in Storybook. Use it to say when to pick that state.
+
+`components/ui/Button/Button.stories.tsx` is the working example.
+
 ### Accessibility checks
 
 Every story is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
