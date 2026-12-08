@@ -2,7 +2,7 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
-The app runs on React 19 and uses [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) for Fast Refresh. Since Vite 8, Rolldown compiles the React code itself, so there is no separate Babel or SWC step.
+The app runs on React 19 with Vite. [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) turns JSX into JavaScript and does Fast Refresh (hot reload that keeps component state), using Vite's built-in compiler (oxc). Babel would only run if the React Compiler were turned on, and it isn't.
 
 ## Expanding the ESLint configuration
 
