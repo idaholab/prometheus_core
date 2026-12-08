@@ -69,6 +69,8 @@ The end-to-end tests need a browser; `make test-e2e` installs the one the curren
 
 `make test-storybook` also installs that browser first. Accessibility problems are **warnings** by default: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 (and CI fails) when a story set to `a11y: { test: "error" }` has a problem, when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
 
+A new or changed component in `frontend/src/components/ui/` needs a `<Component>.stories.tsx` beside it in the same change (see "Adding a story" in `frontend/README.md`); feature components don't.
+
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
 The client-agent and each specialist agent have their own `pyproject.toml` and `tests/` (e.g. `agents/client-agent/tests/test_workflow_library.py`). Run them per-agent with `uv run pytest` from inside that agent's directory.
