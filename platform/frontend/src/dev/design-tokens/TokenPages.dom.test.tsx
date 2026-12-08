@@ -45,13 +45,15 @@ test("color page shows each color in both themes and folds -content into its bas
   render(<ColorTokens tokens={TOKENS} />);
 
   const light = within(column("light"));
+  expect(light.getByRole("list", { name: "Surfaces and text" })).toBeInTheDocument();
   expect(light.getByText("#fff", { selector: "code" })).toBeInTheDocument();
-  expect(light.getByText("text: --color-primary-content")).toBeInTheDocument();
-  expect(light.queryByText("--color-primary-content")).not.toBeInTheDocument();
+  expect(light.getByText("text on it: primary-content")).toBeInTheDocument();
+  expect(light.getByText(/^The main action and the selected state/)).toBeInTheDocument();
+  expect(light.queryByText("primary-content", { selector: "code" })).not.toBeInTheDocument();
 
   const dark = within(column("dark"));
   expect(dark.getByText("#000")).toBeInTheDocument();
-  expect(dark.getByText("--color-only-light")).toBeInTheDocument();
+  expect(dark.getByText("only-light")).toBeInTheDocument();
   expect(dark.getByText("not set in this theme")).toBeInTheDocument();
 });
 
@@ -70,17 +72,34 @@ test("type page shows every heading level and text size in both themes", () => {
   }
 });
 
-test("spacing page draws each shape token and says what DaisyUI uses it for", () => {
+test("spacing page explains each shape token, and flags a token with no note", () => {
   render(<SpacingTokens tokens={TOKENS} />);
 
   const light = within(column("light"));
   expect(light.getByRole("list", { name: "Spacing steps" }).children).toHaveLength(12);
+  expect(light.getAllByText("most used")).toHaveLength(4);
+  expect(light.getByRole("button", { name: "Button" })).toBeInTheDocument();
+
   const shapes = within(light.getByRole("list", { name: "Shape tokens" }));
-  expect(shapes.getByText("corner radius")).toBeInTheDocument();
-  expect(shapes.getByText("border width")).toBeInTheDocument();
-  expect(shapes.getByText("× 10 = input and button height")).toBeInTheDocument();
-  expect(shapes.getByText("× 6 = checkbox and radio size")).toBeInTheDocument();
-  expect(shapes.getByText("used inside DaisyUI's components")).toBeInTheDocument();
+  expect(shapes.getByText(/^Corner radius of containers/)).toBeInTheDocument();
+  expect(shapes.getByText(/^Border width of DaisyUI components/)).toBeInTheDocument();
+  expect(shapes.getByText(/^Base unit for fields/)).toBeInTheDocument();
+  expect(shapes.getByText(/^Base unit for small controls/)).toBeInTheDocument();
+  expect(shapes.getByText(/^Whether DaisyUI adds its shading/)).toBeInTheDocument();
 
   expect(within(column("dark")).getAllByText("not set in this theme")).toHaveLength(4);
+});
+
+test("a token with no note says where to add one", () => {
+  const tokens = parseThemeTokens(`@plugin "daisyui/theme" { name: "light"; --color-made-up: red; }`);
+  render(<ColorTokens tokens={tokens} />);
+  expect(within(column("light")).getByText(/^No note yet/)).toBeInTheDocument();
+});
+
+test("type page names the fonts it measured, falling back when it can't", () => {
+  render(<TypeTokens />);
+  // jsdom computes no font family, so the intro uses its fallback words
+  expect(screen.getByText("the heading font")).toBeInTheDocument();
+  expect(screen.getByText("the body font")).toBeInTheDocument();
+  expect(within(column("light")).getByText("JOB-4829 · v1.4 · S3_BUCKET")).toBeInTheDocument();
 });
