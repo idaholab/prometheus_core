@@ -136,7 +136,7 @@ async function openEmptyConversation(): Promise<void> {
   await act(() => chatStore.loadConversation("c-send"));
 }
 
-function renderChat(state: Partial<ComposerState> = {}) {
+function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HTMLDivElement>()) {
   mocks.state = {
     items: [],
     awaiting: false,
@@ -145,7 +145,7 @@ function renderChat(state: Partial<ComposerState> = {}) {
     conversationId: null,
     ...state,
   };
-  return render(<Chat scrollContainerRef={createRef<HTMLDivElement>()} />);
+  return render(<Chat scrollContainerRef={scrollRef} />);
 }
 
 function deferred<T>() {
@@ -925,15 +925,13 @@ describe("scroll_to_latest_inert", () => {
   // tree, not just transparent. React 19 renders `inert` from a boolean only, so
   // this pins the attribute, not just the styling.
   test("the hidden button's wrapper is inert until the reader scrolls up", () => {
-    renderChat({ items: [{ id: "u1", kind: "user", text: "hello", uploads: [] }] });
-    const wrapper = () => document.querySelector("[inert]");
+    const scrollRef = createRef<HTMLDivElement>();
+    renderChat({ items: [{ id: "u1", kind: "user", text: "hello", uploads: [] }] }, scrollRef);
     const button = screen.getByRole("button", { name: "Scroll to latest message", hidden: true });
-    expect(wrapper()).not.toBeNull();
-    expect(wrapper()!.contains(button)).toBe(true);
+    expect(button.closest("[inert]")).not.toBeNull();
 
-    const scroller = button.closest(".relative")!.querySelector(".overflow-y-auto")!;
-    fireEvent.scroll(scroller, { target: { scrollTop: 400 } });
-    fireEvent.scroll(scroller, { target: { scrollTop: 100 } });
-    expect(wrapper()).toBeNull();
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 400 } });
+    fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 100 } });
+    expect(button.closest("[inert]")).toBeNull();
   });
 });
