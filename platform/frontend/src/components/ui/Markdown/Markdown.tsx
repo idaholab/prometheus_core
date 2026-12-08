@@ -18,19 +18,23 @@
  * copy buttons, same table/heading styling.
  */
 
-import { useState } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-function CodeBlock({ children, className }: { children?: React.ReactNode; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const code = String(children).replace(/\n$/, "");
-  const isBlock = code.includes("\n");
+type CodeProps = { children?: ReactNode; className?: string };
 
-  if (!isBlock) {
-    return <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>;
-  }
+/**
+ * A fenced block. react-markdown wraps every fence, even a one-line one, in
+ * <pre><code>, so the block is decided here, at the <pre>, and not by whether
+ * the code has a newline. Inline `code` never reaches this. The code is read
+ * from that inner <code>; an empty fence has no text in it.
+ */
+function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
+  const [copied, setCopied] = useState(false);
+  const { className, children: text } = children.props;
+  const code = String(text ?? "").replace(/\n$/, "");
 
   const handleCopy = () => {
     navigator.clipboard.writeText(code).then(() => {
@@ -44,7 +48,7 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
       <button
         onClick={handleCopy}
         className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-base-100/50 hover:bg-base-100 text-base-content/50 hover:text-base-content"
-        aria-label="Copy code"
+        aria-label={copied ? "Copied" : "Copy code"}
       >
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
@@ -56,8 +60,15 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
 }
 
 const markdownComponents = {
-  code: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
-    <CodeBlock className={className}>{children}</CodeBlock>
+  // react-markdown only makes a <pre> for a code block, always with one <code>
+  // inside (raw HTML in the text stays text), so the child is that element.
+  pre: ({ children }: { children?: ReactNode }) => (
+    <CodeBlock>{children as ReactElement<CodeProps>}</CodeBlock>
+  ),
+  // Inline code. Inside a fence, CodeBlock reads this element's own props and
+  // draws the code itself, so this styling never applies there.
+  code: ({ children, className }: CodeProps) => (
+    <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>
   ),
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="overflow-x-auto my-2">
