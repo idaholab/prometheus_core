@@ -265,9 +265,34 @@ rename, because they read the field. They would not catch it if the author updat
 the tests along with the code, and they say nothing about clients outside the
 repository, which is what the oasdiff check adds.
 
-Draft PR result: **to be filled in** after the PR runs in CI (link, whether the
-`platform: backend openapi breaking changes` job failed, and how the annotation
-looked). The PR is to be closed, not merged.
+Draft PR: idaholab/prometheus_core#586, opened from a fork as a draft against
+`devel`, to be closed without merging. Results from the first run (2026-12-08):
+
+| Job | Result |
+| --- | --- |
+| `platform: backend openapi breaking changes` | **failed**, in 6 seconds. Steps for the base fetch, change detection and the sha256-checked oasdiff download succeeded; only "Compare with the base" failed. |
+| `platform: backend openapi` (stale check and lint) | passed, as expected, since the spec was regenerated |
+| `platform: backend python 3.12`, `3.13`, `3.14` | failed in the `Test` step, as the 6 local failures predict |
+| `gitleaks`, `ruff`, `image pins`, docs, docker, alembic | passed |
+
+A fork PR's workflows ran without a maintainer's approval in this case.
+
+The job's annotations on the PR:
+
+1. `response-required-property-removed`: "in API POST /v1/interactions removed the
+   required property `agent_token` from the response with the `200` status". This
+   is the right finding, but its path is the runner's temporary base file
+   (`/home/runner/work/_temp/base.json`), so GitHub cannot attach it to the diff.
+2. The closing message "The API change above breaks existing clients. If it is
+   intentional, see platform/docs/design/api-change-validation.md", on
+   `openapi.json` at line 0. It appears on the file, not at the changed lines.
+3. A generic "Process completed with exit code 1".
+
+So the check works on a real runner, and a reviewer sees which route and field
+broke, but the finding is not shown next to the changed lines. Annotating the spec
+at the right line would need either oasdiff to report a location in the new file
+(its `githubactions` format names the file it read) or a small script to find the
+line of the removed property in the base and map it to the new file.
 
 ## 9. Proposed follow-up task
 
@@ -275,11 +300,10 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
 
 1. Merge the `platform: backend openapi breaking changes` job from the branch
    (`.github/workflows/test.yml`, `platform/backend/openapi/oasdiff-severity.txt`).
-   Check it on a real merge queue run (`merge_group.base_sha` is untested) and with
-   zizmor.
-2. Make the annotation land on the line in `openapi.json` (currently the tool's own
-   annotation points at a temporary file; only the closing `::error` message lands on
-   the PR).
+   It ran correctly on PR #586. Check it on a real merge queue run
+   (`merge_group.base_sha` is untested) and with zizmor.
+2. Make the annotation land on the line in `openapi.json` (on #586 the tool's
+   finding points at a temporary file, and the closing message lands at line 0).
 3. A repo admin adds the job to the required checks, and adds
    `platform: backend openapi` as well, which is missing today.
 4. Write the "Breaking API changes" section in `DEVELOPMENT.md` and the severity
@@ -291,8 +315,7 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
 
 ## 10. Not tested
 
-- The job on GitHub, including a fork PR, which may need a maintainer to approve the
-  first workflow run.
+- The job in the merge queue (`merge_group`); only the `pull_request` path has run.
 - oasdiff's GitHub Action, and reading the rules file from the base revision so a PR
   cannot weaken its own policy (openapi-changes' Action documents that behavior).
 - `--warn-ignore` for per-finding overrides.
