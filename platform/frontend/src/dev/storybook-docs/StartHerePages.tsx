@@ -14,7 +14,7 @@
  * the app's CSS, fonts and theme like everything else in Storybook, follow the
  * toolbar's theme switch, and get the same accessibility checks. */
 import type { LucideIcon } from "lucide-react";
-import { ArrowRight, Blocks, History, Palette } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Blocks, History, Palette } from "lucide-react";
 import type { ReactNode } from "react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
@@ -72,10 +72,40 @@ const SECTIONS: { icon: LucideIcon; name: string; storyId: string; body: ReactNo
   },
 ];
 
+/** What the app's styling is built on, for anyone building a component of their own. */
+const BUILT_WITH: { name: string; version: string; href: string; body: ReactNode }[] = [
+  {
+    name: "Tailwind CSS",
+    version: "v4",
+    href: "https://tailwindcss.com/docs",
+    body: (
+      <>
+        Utility classes for layout, spacing and type (<Code>flex</Code>, <Code>gap-3</Code>,{" "}
+        <Code>text-sm</Code>). No separate stylesheets or inline styles.
+      </>
+    ),
+  },
+  {
+    name: "DaisyUI",
+    version: "v5",
+    href: "https://daisyui.com/components/",
+    body: (
+      <>
+        Component classes on top of Tailwind (<Code>btn</Code>, <Code>input</Code>, <Code>card</Code>), and
+        the light and dark themes the color tokens come from.
+      </>
+    ),
+  },
+];
+
 const RULES: { rule: string; why: ReactNode }[] = [
   {
     rule: "Use a shared component when one fits.",
     why: "If it nearly fits, ask for a new variant instead of building your own. A copy drifts the first time the original changes.",
+  },
+  {
+    rule: "Build new components with DaisyUI and Tailwind.",
+    why: "Start from a DaisyUI class when one fits, and add Tailwind utilities for the rest, so a new component picks up the themes and shape tokens like everything else. Don't add another component library or CSS framework.",
   },
   {
     rule: "Use the tokens.",
@@ -123,6 +153,35 @@ export function WelcomePage() {
                 </span>
                 <h2 className="m-0 text-base">{name}</h2>
                 <p className="m-0 text-sm text-base-content/70">{body}</p>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </DocSection>
+
+      <DocSection title="Built with">
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
+          {BUILT_WITH.map(({ name, version, href, body }) => (
+            <li key={name} className="grid">
+              <a
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="flex items-baseline gap-2">
+                    <h2 className="m-0 text-base">{name}</h2>
+                    <Tag label={version} mono />
+                  </span>
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    size={16}
+                    className="text-base-content/40 transition-colors group-hover:text-primary"
+                  />
+                </span>
+                <p className="m-0 text-sm text-base-content/70">{body}</p>
+                <span className="sr-only">(opens in a new tab)</span>
               </a>
             </li>
           ))}

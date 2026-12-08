@@ -30,13 +30,26 @@ test("Welcome names what's in Storybook and the rules for following Prometheus",
 
 test("each card on Welcome opens its section of Storybook in the top window", () => {
   render(<WelcomePage />);
-  const links = screen.getAllByRole("link");
-  expect(links.map((a) => [a.getAttribute("href"), a.getAttribute("target")])).toEqual([
-    ["/?path=/story/design-tokens--color", "_top"],
-    ["/?path=/story/ui-button--primary", "_top"],
-    ["/?path=/story/start-here--updates", "_top"],
+  const links = screen.getAllByRole("link").filter((a) => a.getAttribute("target") === "_top");
+  expect(links.map((a) => a.getAttribute("href"))).toEqual([
+    "/?path=/story/design-tokens--color",
+    "/?path=/story/ui-button--primary",
+    "/?path=/story/start-here--updates",
   ]);
   expect(screen.getByRole("link", { name: /Design tokens/ })).toBeInTheDocument();
+});
+
+test("Welcome names Tailwind and DaisyUI, links their docs in a new tab, and asks new components to use them", () => {
+  render(<WelcomePage />);
+  const tailwind = screen.getByRole("link", { name: /Tailwind CSS/ });
+  expect(tailwind).toHaveAttribute("href", "https://tailwindcss.com/docs");
+  expect(tailwind).toHaveAttribute("target", "_blank");
+  expect(tailwind).toHaveAccessibleName(expect.stringContaining("opens in a new tab"));
+  expect(screen.getByRole("link", { name: /DaisyUI/ })).toHaveAttribute(
+    "href",
+    "https://daisyui.com/components/",
+  );
+  expect(screen.getByText("Build new components with DaisyUI and Tailwind.")).toBeInTheDocument();
 });
 
 test("Updates has no logo", () => {
