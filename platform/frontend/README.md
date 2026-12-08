@@ -130,6 +130,7 @@ Each is also `npm run <name>` (`npm run test:storybook` for the last), and from 
 - **The toolbar's theme switch** sets `data-theme` on `<html>` to `light` or `dark`, as the app's theme setting does.
 - **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
 - **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
+- **"Start here"** is the first section in the sidebar: **Welcome** (who Storybook is for and the rules for following Prometheus) and **Updates** (what changed in the shared components and tokens, and what someone building on them has to change). They're MDX pages in `src/dev/storybook-docs/`. **A change to a shared component or token adds an entry to Updates** in the same PR.
 - Story files don't count toward test coverage. Telemetry is off.
 
 ### Adding a story

@@ -1,0 +1,25 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="Start here/Welcome" />
+
+# Prometheus UI
+
+This is the reference for how Prometheus looks and behaves: its shared components, its design tokens, and the rules for using them. It's for anyone building on Prometheus, not just the platform team. If you're building a sub-app, a viewer or an agent's output that shows up in Prometheus, use what's here instead of building your own, so everything looks and works like one product.
+
+## What's here
+
+- **Design tokens:** the colors, type, spacing and shapes, in the light and dark themes side by side. Use the token names (`bg-base-200`, `text-error`), never a raw color or pixel value.
+- **UI:** the shared components from `platform/frontend/src/components/ui/`, one page per component, with a story for each state. The toolbar's theme switch shows each one in light and dark.
+- **Updates:** what changed in the components and tokens, and what you need to change because of it.
+
+## Following Prometheus
+
+- **Use a shared component when one fits.** If it nearly fits, ask for a new variant before you build your own. A copy drifts the first time the original changes.
+- **Use the tokens.** A color or size picked by eye won't follow the theme or the next design change.
+- **Check both themes.** Contrast that passes in dark can fail in light.
+- **Meet WCAG 2.1 AA.** Each story's **Accessibility** tab lists the problems axe finds for the theme you're viewing. Automated checks catch only some problems, so also try your screen with only a keyboard.
+- **Use plain words.** American English, sentence case, and the same words the app already uses for the same things.
+
+## Adding to it
+
+A new or changed shared component gets a story in the same pull request. "Adding a story" in `platform/frontend/README.md` says how to write one, and "Accessibility checks" says how to read what the checks find.

@@ -1,0 +1,29 @@
+import { Meta } from "@storybook/addon-docs/blocks";
+
+<Meta title="Start here/Updates" />
+
+# Updates
+
+What changed in the shared components, design tokens and patterns, newest first. Each entry says what you need to do in your own app or viewer, or "Nothing" when nothing is needed.
+
+**When you change a shared component or token,** add an entry here in the same pull request: the date it merges, what changed, the ticket, and what someone building on Prometheus has to change.
+
+---
+
+### 2026-12 · Storybook (PPLT-506)
+
+The shared components and design tokens now have this Storybook, with an accessibility check on every story in both themes.
+
+**What to do:** look here before building a component of your own.
+
+### 2026-12-08 · ListCard and ListDetailLayout (PPLT-551)
+
+New shared components for list/detail screens: a list of cards on the left and the selected item's detail on the right, as in the Jobs Console and Artifacts pages.
+
+**What to do:** if your screen hand-rolls this list/detail pattern, move it to these components.
+
+### 2026-12-08 · React 19 (PPLT-325)
+
+The app moved from React 18 to React 19.
+
+**What to do:** a sub-app or viewer that shares the app's components needs React 19 too.
