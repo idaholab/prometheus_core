@@ -34,12 +34,6 @@ export const token = (name: string, percent?: number) => cssColor(`var(--color-$
 
 export const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
-/** The alpha channel of a computed color (1 when it has none). */
-export function alpha(color: string): number {
-  const match = /\/\s*([\d.]+)\)|rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/.exec(color);
-  return match ? Number(match[1] ?? match[2]) : 1;
-}
-
 export const THEMES = ["dark", "light"] as const;
 
 /** Switches the page to a theme the way the app does, on <html data-theme>. */
