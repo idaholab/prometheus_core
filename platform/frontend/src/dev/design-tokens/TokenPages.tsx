@@ -86,7 +86,16 @@ function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
   useLayoutEffect(() => {
-    setValue(getComputedStyle(ref.current!)[property]);
+    const measure = () => setValue(getComputedStyle(ref.current!)[property]);
+    measure();
+    // A size or font read before the web fonts finish loading can be the
+    // fallback font's, so measure again once they have. live stops a late
+    // re-measure after unmount, when the ref is gone
+    let live = true;
+    document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+    };
   }, [property]);
   return [ref, value] as const;
 }
