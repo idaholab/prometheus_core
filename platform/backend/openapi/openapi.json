@@ -4386,7 +4386,7 @@
           "organizations"
         ],
         "summary": "Update an organization",
-        "description": "Change an organization's fields. Requires the platform `admin` role.\n\nOnly the fields in the body change. Sending `null` clears `description`,\n`metadata` or `deeplynx_organization_id`; `name` and `oidc_provider_id` can't be\ncleared. A new `oidc_provider_id` applies to members' next sign-in.",
+        "description": "Change an organization's fields. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. A field left out of the body is left unchanged. A field sent as `null` is\ncleared, so don't send `null` for fields you aren't changing. `description`,\n`metadata` and `deeplynx_organization_id` can be cleared; `name` and\n`oidc_provider_id` can't, and sending `null` for them is a 422. A new\n`oidc_provider_id` applies to members' next sign-in.",
         "operationId": "update_organization",
         "security": [
           {
@@ -8386,7 +8386,7 @@
               }
             ],
             "title": "Name",
-            "description": "Display name."
+            "description": "Display name. Can't be cleared: don't send `null`."
           },
           "oidc_provider_id": {
             "anyOf": [
@@ -8399,7 +8399,7 @@
               }
             ],
             "title": "Oidc Provider Id",
-            "description": "Id of an existing OIDC provider."
+            "description": "Id of an existing OIDC provider. Can't be cleared: don't send `null`."
           },
           "description": {
             "anyOf": [
@@ -8412,7 +8412,7 @@
               }
             ],
             "title": "Description",
-            "description": "Free-text description."
+            "description": "Free-text description. `null` clears it."
           },
           "metadata": {
             "anyOf": [
@@ -8425,7 +8425,7 @@
               }
             ],
             "title": "Metadata",
-            "description": "Free-form attributes; replaces the old value."
+            "description": "Free-form attributes; replaces the old value. `null` clears it."
           },
           "deeplynx_organization_id": {
             "anyOf": [
@@ -8440,12 +8440,17 @@
               }
             ],
             "title": "Deeplynx Organization Id",
-            "description": "The matching organization's numeric id in DeepLynx. Stored as given: Prometheus doesn't check that the DeepLynx organization exists, and doesn't keep the two in sync."
+            "description": "The matching organization's numeric id in DeepLynx. `null` clears it. Stored as given: Prometheus doesn't check that the DeepLynx organization exists, and doesn't keep the two in sync."
           }
         },
         "type": "object",
         "title": "OrganizationUpdate",
-        "description": "A partial update: only the fields sent are changed. Send `null` to clear an optional field."
+        "description": "A partial update, with JSON Merge Patch (RFC 7396) semantics. Send only the fields\nto change: a field left out of the body is left unchanged, and a field sent as `null`\nis cleared. Don't send every field with `null` for the ones you aren't changing, as\nsome generated clients and form serializers do, or those fields are erased.",
+        "examples": [
+          {
+            "name": "Reactor Design and Safety"
+          }
+        ]
       },
       "ProviderInfo": {
         "properties": {

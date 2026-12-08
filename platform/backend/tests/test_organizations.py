@@ -685,3 +685,31 @@ async def test_a_member_user_id_that_isnt_a_uuid_is_422(monkeypatch, wire_db_ses
     org = await make_org(wire_db_session, provider)
     client = client_as(monkeypatch, username="root", role="admin")
     assert client.delete(f"/api/organizations/{org.id}/members/not-a-uuid").status_code == 422
+
+
+async def test_patch_leaves_omitted_fields_alone_and_clears_only_explicit_nulls(monkeypatch, wire_db_session):
+    """The documented merge-patch rule: an omitted field is unchanged, an explicit null
+    clears. A client that only sends what it changes can't erase the rest."""
+    provider = await make_provider(wire_db_session)
+    org = await make_org(
+        wire_db_session, provider, description="keep me", metadata_={"k": "v"}, deeplynx_organization_id=5
+    )
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    body = client.patch(f"/api/organizations/{org.id}", json={"name": "Renamed", "metadata": None}).json()
+    assert body["name"] == "Renamed"
+    assert body["metadata"] is None  # sent as null: cleared
+    assert body["description"] == "keep me"  # omitted: unchanged
+    assert body["deeplynx_organization_id"] == 5  # omitted: unchanged
+
+
+def test_patch_docs_state_the_merge_patch_rule():
+    """The spec tells clients the rule, and its example body sends one field, not every
+    field as null."""
+    from app.main import app
+
+    spec = app.openapi()
+    update = spec["components"]["schemas"]["OrganizationUpdate"]
+    assert update["examples"] == [{"name": "Reactor Design and Safety"}]
+    assert "RFC 7396" in update["description"]
+    assert "RFC 7396" in spec["paths"]["/api/organizations/{org_id}"]["patch"]["description"]

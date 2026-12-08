@@ -129,17 +129,29 @@ class OrganizationCreate(BaseModel):
 
 
 class OrganizationUpdate(BaseModel):
-    """A partial update: only the fields sent are changed. Send `null` to clear an optional field."""
+    """A partial update, with JSON Merge Patch (RFC 7396) semantics. Send only the fields
+    to change: a field left out of the body is left unchanged, and a field sent as `null`
+    is cleared. Don't send every field with `null` for the ones you aren't changing, as
+    some generated clients and form serializers do, or those fields are erased."""
 
-    name: Optional[Name] = Field(default=None, description="Display name.")
-    oidc_provider_id: Optional[uuid.UUID] = Field(default=None, description="Id of an existing OIDC provider.")
-    description: Optional[str] = Field(default=None, max_length=3000, description="Free-text description.")
+    name: Optional[Name] = Field(default=None, description="Display name. Can't be cleared: don't send `null`.")
+    oidc_provider_id: Optional[uuid.UUID] = Field(
+        default=None, description="Id of an existing OIDC provider. Can't be cleared: don't send `null`."
+    )
+    description: Optional[str] = Field(
+        default=None, max_length=3000, description="Free-text description. `null` clears it."
+    )
     metadata: Optional[dict[str, Any]] = Field(
-        default=None, description="Free-form attributes; replaces the old value."
+        default=None, description="Free-form attributes; replaces the old value. `null` clears it."
     )
     deeplynx_organization_id: Optional[DeepLynxId] = Field(
-        default=None, description="The matching organization's numeric id in DeepLynx. " + _DEEPLYNX_NOTE
+        default=None,
+        description="The matching organization's numeric id in DeepLynx. `null` clears it. " + _DEEPLYNX_NOTE,
     )
+
+    # The example sends only the changed field, so Swagger's "Try it out" body doesn't
+    # start with every field set to null, which would clear them
+    model_config = {"json_schema_extra": {"examples": [{"name": "Reactor Design and Safety"}]}}
 
 
 class MemberOut(BaseModel):
@@ -274,9 +286,12 @@ async def update_organization(
 ) -> OrganizationOut:
     """Change an organization's fields. Requires the platform `admin` role.
 
-    Only the fields in the body change. Sending `null` clears `description`,
-    `metadata` or `deeplynx_organization_id`; `name` and `oidc_provider_id` can't be
-    cleared. A new `oidc_provider_id` applies to members' next sign-in.
+    A partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to
+    change. A field left out of the body is left unchanged. A field sent as `null` is
+    cleared, so don't send `null` for fields you aren't changing. `description`,
+    `metadata` and `deeplynx_organization_id` can be cleared; `name` and
+    `oidc_provider_id` can't, and sending `null` for them is a 422. A new
+    `oidc_provider_id` applies to members' next sign-in.
     """
     return _org_out(await rbac.update_organization(db, org_id, payload.model_dump(exclude_unset=True)))
 
