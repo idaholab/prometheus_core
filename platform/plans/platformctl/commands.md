@@ -206,7 +206,7 @@ beat `.env`. Each forwarded target prints the command it runs.
 ## Staying in the Makefile
 
 `help`, `test-static`, `test-integration`, `test-infra`, `test-system`,
-`check-markings`, `react-dev`, `react-build`, `react-check`, `cluster-up`,
+`check-markings`, `react-dev`, `react-build`, `react-check`, `react-storybook`, `cluster-up`,
 `cluster-down`, `cluster-reset`.
 
 `-include .env` stays only for `test-system`, which exports values from it.
