@@ -187,19 +187,22 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
     <>
       <Intro title="Color">
         <p>
-          Each theme defines the same set of colors (DaisyUI's names). Use the class, never the value:{" "}
-          <Code>bg-base-200</Code>, <Code>text-error</Code>, <Code>border-base-300</Code>. A color with a
-          matching <Code>-content</Code> color is shown with that text on it ("Aa"): use the pair together, as
-          a filled button or badge does.
+          Both themes have the same set of colors, each with the same name. In code, use the color's class,
+          such as <Code>bg-base-200</Code> or <Code>text-error</Code>, never the color value itself, so it
+          changes with the theme.
         </p>
         <p>
-          <b>Surfaces</b> stack: the page is base-100, panels on it are base-200, and base-300 is for borders
-          and the third level. Text is base-content, faded with opacity for anything secondary.
+          <b>Some colors come in pairs:</b> a fill color and the text color made to sit on it. The "Aa" on a
+          swatch is that text color. Use the two together, as a filled button or badge does.
         </p>
         <p>
-          <b>Status colors</b> (info, success, warning, error) carry meaning. As text or a dot on the page
-          they need 4.5:1 (text) or 3:1 (dot) contrast; in the light theme success, warning and secondary
-          don't meet that yet (PPLT-274).
+          <b>Surfaces stack:</b> the page is base-100, a panel on the page is base-200, and base-300 is mostly
+          for borders. Text is base-content; lighter text is the same color made partly see-through.
+        </p>
+        <p>
+          <b>Status colors</b> (info, success, warning, error) carry meaning. Used as text or a dot on the
+          page, they need enough contrast to read: 4.5:1 for text, 3:1 for a dot. In the light theme, success,
+          warning and secondary are too light for that, and new values are being picked.
         </p>
       </Intro>
       <ThemeColumns>
@@ -316,7 +319,7 @@ export function TypeTokens() {
               <Note
                 note={{
                   use: "Mono (font-mono) is only for text someone might copy or compare character by character: IDs, versions, code, raw field names.",
-                  detail: "Labels, statuses and numbers use the body font (the rule from PPLT-274).",
+                  detail: "Labels, statuses and numbers use the body font.",
                 }}
               />
             </div>
