@@ -120,6 +120,7 @@ const [createUser] = useCreateAdminUserMutation();
 ```bash
 npm run storybook        # http://localhost:6006, reloads on save (also: make storybook; make react-storybook from platform/)
 npm run build-storybook  # a static build in dist-storybook/, as CI checks (also: make build-storybook)
+npm run test:storybook   # check every story for accessibility problems; see "Accessibility checks" (also: make test-storybook)
 ```
 
 - **Stories sit beside their component** as `<Component>.stories.tsx`, as `components/ui/Button/Button.stories.tsx` does. Storybook picks up any `*.stories.tsx` under `src/`.
@@ -128,6 +129,38 @@ npm run build-storybook  # a static build in dist-storybook/, as CI checks (also
 - **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
 - **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
 - Story files don't count toward test coverage. Telemetry is off.
+
+### Accessibility checks
+
+Every story is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
+
+```bash
+npm run test:storybook   # every story in Chromium, once in the light theme and once in dark (also: make test-storybook)
+```
+
+- **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
+- **In the terminal and CI,** a story with a problem fails its test, named with the theme: `|storybook-light (chromium)| ...Button.stories.tsx > Primary`. CI runs them in the "platform: frontend e2e" job.
+- **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
+
+**A new story must pass.** When a story shows a problem that can't be fixed in the same PR, file a backlog ticket and mark the story as a known violation:
+
+```tsx
+export const Warning: Story = {
+  // PPLT-123: warning text is too light on the light theme
+  parameters: { a11y: { test: "todo" } },
+};
+```
+
+A `"todo"` story still runs and passes, and its problems are listed after the run and in the CI job summary ("Known accessibility violations"), so they stay visible. To switch it back to failing once the ticket is fixed, delete the `parameters` line. `"todo"` can also go on a whole file's `meta` when every story in it has the same problem. Don't use `"off"`, which hides the problem entirely.
+
+**What these checks can't catch.** Automated checks find roughly a third to a half of accessibility problems. They can't tell whether:
+
+- the page can be used with only a keyboard, in a sensible order, with focus always visible
+- a screen reader announces things in a way that makes sense, including live updates and errors
+- text alternatives and labels are actually meaningful, not just present
+- the page still works zoomed to 200% or at phone width
+
+Those need a person to test by hand with a keyboard and a screen reader. Whole screens are scanned separately in the end-to-end tests (PPLT-318).
 
 ## Testing
 
