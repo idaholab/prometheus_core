@@ -85,7 +85,7 @@ test("shows the top row, meta line and extra content only when given", () => {
     <ListCard
       title="Thermal solve"
       itemId="JOB-4029"
-      icon={<svg data-testid="icon" />}
+      icon={<svg role="img" aria-label="Job icon" />}
       status={{ label: "Running", tone: "progress" }}
       meta="TH-COUPLED-RC7 · Thermal-Hydraulic Modeler v2.4"
       onSelect={() => {}}
@@ -95,7 +95,8 @@ test("shows the top row, meta line and extra content only when given", () => {
   );
 
   expect(screen.getByText("JOB-4029")).toBeInTheDocument();
-  expect(screen.getByTestId("icon")).toBeInTheDocument();
+  // The icon wrapper is aria-hidden, so the icon is found with hidden: true.
+  expect(screen.getByRole("img", { name: "Job icon", hidden: true })).toBeInTheDocument();
   expect(screen.getByText("Running")).toBeInTheDocument();
   expect(screen.getByText("TH-COUPLED-RC7 · Thermal-Hydraulic Modeler v2.4")).toBeInTheDocument();
   expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
@@ -103,4 +104,5 @@ test("shows the top row, meta line and extra content only when given", () => {
   rerender(<ListCard title="Thermal solve" onSelect={() => {}} />);
 
   expect(screen.getByRole("button")).toHaveTextContent(/^Thermal solve$/);
+  expect(screen.queryByRole("img", { hidden: true })).not.toBeInTheDocument();
 });
