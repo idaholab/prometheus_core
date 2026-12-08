@@ -1,0 +1,55 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+import { render, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { UpdatesPage, WelcomePage } from "./StartHerePages";
+
+test("Welcome names what's in Storybook and the rules for following Prometheus", () => {
+  render(<WelcomePage />);
+  expect(screen.getByRole("heading", { level: 1, name: "Prometheus UI" })).toBeInTheDocument();
+  for (const name of ["Design tokens", "UI", "Updates"]) {
+    expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
+  }
+  expect(screen.getByText("Use a shared component when one fits.")).toBeInTheDocument();
+});
+
+test("an update shows its date, ticket and what to do", () => {
+  render(
+    <UpdatesPage
+      updates={[
+        {
+          date: "2026-12-08",
+          title: "New thing",
+          ticket: "PPLT-1",
+          summary: "It changed.",
+          action: "Nothing.",
+        },
+      ]}
+    />,
+  );
+  const entry = within(screen.getByRole("list", { name: "Updates" })).getByRole("listitem");
+  expect(within(entry).getByRole("heading", { name: "New thing" })).toBeInTheDocument();
+  expect(within(entry).getByText("PPLT-1")).toBeInTheDocument();
+  expect(within(entry).getByText("Dec 8, 2026")).toHaveAttribute("dateTime", "2026-12-08");
+  expect(within(entry).getByText("Nothing.")).toBeInTheDocument();
+});
+
+test("an update whose PR hasn't merged says it's in review instead of a date", () => {
+  render(
+    <UpdatesPage
+      updates={[{ date: null, title: "Pending", ticket: "PPLT-2", summary: "Soon.", action: "Wait." }]}
+    />,
+  );
+  expect(screen.getByText("In review")).toBeInTheDocument();
+  expect(screen.queryByRole("time")).not.toBeInTheDocument();
+});

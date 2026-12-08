@@ -48,8 +48,6 @@ const preview: Preview = {
     }),
   ],
   parameters: {
-    // "Start here" comes first in the sidebar, then the tokens, then the components
-    options: { storySort: { order: ["Start here", ["Welcome", "Updates"], "Design tokens", "UI"] } },
     // The theme sets the page color, so the backgrounds tool would only fight it
     backgrounds: { disable: true },
     controls: { expanded: true },
