@@ -1,0 +1,262 @@
+# Backend API Change Validation: Detecting Breaking Changes in `openapi.json`
+
+| | |
+| --- | --- |
+| **Ticket** | PPLT-343 (spike) |
+| **Status** | Proposed 2026-12-08, for discussion with the backend, SDK and frontend developers. Not built. |
+| **Approver** | To be decided |
+| **Evidence** | Everything marked "ran" below was run locally on 2026-12-08. A draft PR with a deliberate breaking change is in [section 8](#8-the-test-run); its CI result is filled in after it runs. |
+
+CI checks that `platform/backend/openapi/openapi.json` matches the app and lints it,
+but nothing tells a reviewer that a change *breaks a client*. This document records
+what was tried, what was found, and what is proposed.
+
+Readers: backend, SDK and frontend developers, and CODEOWNERS.
+
+## 1. Context and problem
+
+- The snapshot test (#163) was removed in idaholab/prometheus_core#423. The committed
+  `openapi.json` is now the only record of an API change, and its diff mixes
+  behavior changes with wording edits.
+- The `platform: backend openapi` job regenerates the file and fails if it is stale,
+  then lints it with Redocly. It does not compare against the previous API.
+- **That job is not in the `default branch` ruleset's required checks**, so today a
+  stale or lint-failing document can still merge. (Read from the ruleset page on
+  2026-12-08; a repo admin should confirm.)
+- The ruleset requires one approval and does not require code owner review, so any
+  approver can merge an `openapi.json` change.
+- `DEVELOPMENT.md` already asks for a version bump and a migration note for SDK
+  changes, but for a backend API change it only asks the PR to explain a non-wording
+  diff. It does not link the two, although the SDK and agents outside this
+  repository call `/v1/*`.
+
+Who calls what (grep of `sdk/` and `agent-template/`; not exhaustive):
+
+| Surface | Called by | Evidence |
+| --- | --- | --- |
+| `/v1/agents` | the SDK's registry client, every agent | `sdk/prometheus_api/agent/registry.py` |
+| `/v1/interactions`, `/a2a/{agent_name}` | agents, the client-agent | route docs; no SDK Python found calling them |
+| `/.well-known/jwks.json` | agents verifying identity tokens (`JWKS_URL`) | `sdk/docs/agent/IDENTITY_KEY_MANAGEMENT.md`; the SDK's fetch is in `identity.py` |
+| `/api/*` | the in-repo React frontend | no other caller found; **to be confirmed** |
+
+## 2. Questions the spike was asked
+
+1. Is reviewing the diff enough, or should CI flag breaking changes with a tool?
+2. Which changes fail the build, and does that differ for SDK-facing and frontend routes?
+3. Must a backend code owner approve spec changes?
+
+## 3. Tools tried
+
+Run on a copy of the real spec (OpenAPI 3.1.0, about 45 paths) with 20 deliberate
+mutations, and on the last 16 committed diffs of `openapi.json`.
+
+| Tool | Result |
+| --- | --- |
+| **oasdiff** v1.42.0 | Works on 3.1. Reports per operation ("in API POST /v1/interactions"). Exit code and severity are configurable, and it can include or exclude paths by regex. |
+| **openapi-changes** (pb33f) v0.4.4, built from source | Works on 3.1. Exits 1 on breaking changes. Reports per schema, not per route. No path filter. |
+| **openapi-diff** (Atlassian) 0.24.1 | Rejected: supports OpenAPI 3.0.x only. |
+
+oasdiff and openapi-changes disagree on real history, in both directions:
+
+| Commit | What changed | oasdiff | openapi-changes | Right |
+| --- | --- | --- | --- | --- |
+| `4e1678a2` | response field optional/nullable became required/non-null | info | breaking | oasdiff |
+| `a07fe27c` | `pattern` added to request `agent_name` | error | not breaking | oasdiff |
+| `b4a059fc` | `format: password` annotation added to a request field | error | not breaking | openapi-changes |
+| `88e02ea0` | login `requestBody` appeared as required (documentation added) | error | breaking | neither can tell |
+| `8e4b4f3d`, `f618c8f0` | `operationId` renames | not reported | breaking | depends on whether a client is generated from the spec |
+
+Other mutations (exit 1 means the build fails):
+
+| Mutation | oasdiff, default | oasdiff, with severity file | openapi-changes |
+| --- | --- | --- | --- |
+| response field removed or renamed (required) | fail | fail | fail |
+| **optional response field renamed** | **pass** | fail | fail |
+| route removed | fail | fail | fail |
+| request field became required | fail | fail | fail |
+| request `maxLength` tightened | fail | fail | **pass** |
+| response enum value added | fail | fail | **pass** |
+| route became anonymous (`security` emptied) | pass | fail | fail |
+| `503` status removed | pass | warn | fail |
+| `operationId` or tag renamed | pass | pass | fail |
+| wording-only edit, route added | pass | pass | pass |
+
+Reading: oasdiff follows what a client experiences more closely, and its gaps can be
+closed with a configuration file. openapi-changes misses request tightening and
+response enum widening, and I found no setting that changes that (not tested: its
+rules file is keyed by element type, and I did not try every key). Neither tool is a
+superset of the other.
+
+**The default oasdiff misses the README's own example** (renaming a response field),
+because most response fields are optional in the generated schema. It needs a
+severity file; see [section 5](#5-what-fails-the-build).
+
+## 4. Is reading the diff enough?
+
+No, in my assessment. The `agent_token` to `token` rename in [section 8](#8-the-test-run)
+is a 6-line spec diff. Nothing in it says an SDK client breaks. History shows
+error-level findings in 3 of 16 spec diffs (about one per five to six changes), and
+each was a real contract change or an annotation worth a second look, so a
+mechanical check would have been noticed, not constant noise. Sample size is small
+and spans a period when the document was being brought up to a documentation
+standard.
+
+## 5. What fails the build
+
+Proposed, for discussion.
+
+**Strict** on `^/(v1|a2a|\.well-known)/` (what agents and other SDK clients call), using
+the three overrides below with `--fail-on ERR`:
+
+```
+response-optional-property-removed err
+response-non-success-status-removed warn
+api-security-anonymous-access-added err
+```
+
+oasdiff's severity file does not allow comments, so the reasons are here:
+
+- `response-optional-property-removed`: a renamed or removed optional response field
+  breaks the client that reads it; default level is `info`.
+- `response-non-success-status-removed`: only a warning, since clients rarely depend
+  on an error status being absent.
+- `api-security-anonymous-access-added`: a route that stops requiring authentication;
+  default level is `info`. Authentication is declared per route under "Documenting a
+  route" in `platform/backend/README.md`.
+
+**Everything else** (`/api/*`, probes) uses oasdiff's default levels with
+`--fail-on ERR`, which still fails on a removed route, a removed required response
+field, a request field that became required, and a type change.
+
+Open: whether the default-level run on `/api/*` should fail the build or only
+report. The frontend ships from this repository, so a break is caught by its own
+tests if it uses the field, but a field the frontend does not read is not caught by
+anything. Failing and requiring an explicit override is the safer default, and costs
+a reviewer step.
+
+`.well-known` is in the strict set because `/.well-known/jwks.json` is the route
+third-party agents point `JWKS_URL` at. Its response schema is an untyped object, so
+oasdiff sees a rename of the route or of `keys` but not a change inside a key.
+Typing it would be a follow-up. The agents' own `/.well-known/*` routes come from
+the SDK base class and are not in this document at all.
+
+Known false positives with this setup: annotation-only changes such as
+`format: password` (`b4a059fc`) and generated-documentation changes (`88e02ea0`)
+fail. They need the override path in [section 6](#6-getting-an-intended-break-through).
+
+## 6. Getting an intended break through
+
+The tool cannot tell an intended break from an accident, so a person must say so. The
+options below are not exclusive; the choice is open.
+
+**A. Document only.** Add a "Breaking API changes" section to `DEVELOPMENT.md`: a
+break on `/v1/*`, `/a2a/*` or `/.well-known/*` needs an SDK version bump
+(`make bump-minor`), a section in `sdk/docs/agent/AGENT_MIGRATIONS.md`, and updated
+callers, the same as an SDK change. CI still fails; the author explains in the PR and
+a reviewer decides. Cheapest. Relies on the reviewer noticing the failure and
+asking for the migration note.
+
+**B. CI checks the workflow was followed.** When the strict run fails, the job passes
+only if the same PR also changes `sdk/pyproject.toml` and `AGENT_MIGRATIONS.md`.
+Mechanical. Easy to satisfy with a one-line edit, so it proves the files were
+touched, not that the migration note is right.
+
+**C. Label plus owner approval.** A PR label (for example `breaking-api`) turns the
+failure into a pass, and a code owner must approve `openapi.json` changes
+([section 7](#7-code-owner-approval)). Human judgment decides. The label can be added
+by anyone with triage permission, so the owner rule carries the real approval.
+
+Recommendation (mine, not agreed): A for the written rule, plus C for enforcement,
+with B left as a possible later step. Not thought through: how a label interacts with
+the merge queue (the label would have to be present when the group is checked), and
+whether a label can be applied by the PR author who also wants the merge.
+
+## 7. Code owner approval
+
+Facts:
+
+- `CODEOWNERS` lists `/platform/` as dschwen, brandonbiggs, zachmprince, maxnezdyur,
+  `/platform/frontend/` as samthuey and adampluth, `/sdk/` as dschwen, brandonbiggs
+  and isaachuffman37, and `/.github/` as brandonbiggs, dschwen and loganharbour.
+  `openapi.json` falls under `/platform/`.
+- The `default branch` ruleset's "Require review from Code Owners" is not set.
+
+Commits touching each area in the last 300 non-merge commits (2026-11-20 to
+2026-12-02; commits, not PRs):
+
+| Area | Commits |
+| --- | --- |
+| platform, not frontend | 151 |
+| platform/frontend | 120 |
+| sdk | 46 |
+| `.github` | 10 |
+| `openapi.json` | 16 |
+
+| Option | Effect |
+| --- | --- |
+| Turn on "Require review from Code Owners" in the ruleset | Applies to every path in `CODEOWNERS`. An owner must approve nearly every PR, and the frontend owners about 40% of commits. Simple; changes how every PR is reviewed. |
+| A rule scoped to `openapi.json` | Affects about 5% of commits. Needs a ruleset or a check that is path-aware; I did not verify what the repository's plan supports for path-scoped required reviewers. |
+| Do not require it | Any approver can merge a break. The tool then only informs. |
+
+A new `CODEOWNERS` line for `openapi.json` (backend owners) would be needed either way
+the owner approval is by path, because without one the `/platform/` owners apply.
+Not measured: who has actually been approving `openapi.json` PRs (`gh` was not
+available).
+
+## 8. The test run
+
+Branch `pplt-343-oasdiff-breaking-change-test`. The change renames
+`CreateInteractionResponse.agent_token` to `token` in
+`platform/backend/app/routers/interactions.py` and regenerates `openapi.json` with
+`scripts/export_openapi.py`. The spec diff is:
+
+```diff
+-          "agent_token": {
++          "token": {
+             "type": "string",
+-            "title": "Agent Token",
++            "title": "Token",
+...
+-          "agent_token"
++          "token"
+```
+
+Locally, oasdiff reports `response-required-property-removed` on
+`POST /v1/interactions` and the job script exits 1; with the spec unchanged it exits
+0. The backend unit tests could not run on the machine used (the unpublished
+`deeplynx_nexus_client` package, see `sdk/CLAUDE.md`), so whether they fail on the
+rename is not observed here.
+
+Draft PR result: **to be filled in** after the PR runs in CI (link, whether the
+`platform: backend openapi breaking changes` job failed, and how the annotation
+looked). The PR is to be closed, not merged.
+
+## 9. Proposed follow-up task
+
+Title: Enforce breaking-change detection on the backend OpenAPI document.
+
+1. Merge the `platform: backend openapi breaking changes` job from the branch
+   (`.github/workflows/test.yml`, `platform/backend/openapi/oasdiff-severity.txt`).
+   Check it on a real merge queue run (`merge_group.base_sha` is untested) and with
+   zizmor.
+2. Make the annotation land on the line in `openapi.json` (currently the tool's own
+   annotation points at a temporary file; only the closing `::error` message lands on
+   the PR).
+3. A repo admin adds the job to the required checks, and adds
+   `platform: backend openapi` as well, which is missing today.
+4. Write the "Breaking API changes" section in `DEVELOPMENT.md` and the severity
+   reasons into `platform/backend/README.md`.
+5. Implement the chosen override (section 6) and code owner rule (section 7).
+6. Type the `/.well-known/jwks.json` response so a change inside a key is visible.
+7. Decide `/api/*` strictness and whether `operationId` renames matter (is a client
+   generated from this spec? not checked).
+
+## 10. Not tested
+
+- The job on GitHub, including a fork PR, which may need a maintainer to approve the
+  first workflow run.
+- oasdiff's GitHub Action, and reading the rules file from the base revision so a PR
+  cannot weaken its own policy (openapi-changes' Action documents that behavior).
+- `--warn-ignore` for per-finding overrides.
+- Path-scoped required reviewers in the repository's plan.
+- Whether anything outside the repository calls `/api/*`.

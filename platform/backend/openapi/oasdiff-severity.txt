@@ -1,0 +1,3 @@
+response-optional-property-removed err
+response-non-success-status-removed warn
+api-security-anonymous-access-added err

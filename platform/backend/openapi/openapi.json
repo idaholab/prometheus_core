@@ -6463,9 +6463,9 @@
             "title": "Expires At",
             "description": "ISO 8601 UTC time the request expires unanswered."
           },
-          "agent_token": {
+          "token": {
             "type": "string",
-            "title": "Agent Token",
+            "title": "Token",
             "description": "Send as `X-Interaction-Token` to poll or cancel. Returned once; only its hash is stored."
           }
         },
@@ -6473,7 +6473,7 @@
         "required": [
           "id",
           "expires_at",
-          "agent_token"
+          "token"
         ],
         "title": "CreateInteractionResponse",
         "description": "Returned by ``POST /v1/interactions``."
