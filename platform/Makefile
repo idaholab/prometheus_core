@@ -602,7 +602,7 @@ react-check: ##@ Run React frontend lint + typecheck + unit and component tests 
 react-test-e2e: ##@ Run React frontend end-to-end tests in headless Chromium (frontend/)
 	$(MAKE) -C frontend test-e2e
 
-react-storybook: ##@ Run Storybook for the shared React components on port 6006 (frontend/)
+react-storybook: ##@ Run the Storybook dev server for the shared React components on port 6006, until stopped (frontend/)
 	$(MAKE) -C frontend storybook
 
 react-test-storybook: ##@ Check every Storybook story for WCAG 2.1 AA problems in Chromium, both themes (frontend/)

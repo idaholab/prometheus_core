@@ -10,7 +10,7 @@ dev: ##@ Start Vite dev server
 build: ##@ Build for production
 	npm run build
 
-storybook: ##@ Start Storybook (the shared components, on port 6006)
+storybook: ##@ Start the Storybook dev server on port 6006 (runs until stopped; build-storybook is the one-shot check)
 	npm run storybook
 
 build-storybook: ##@ Build Storybook as a static site, into dist-storybook/ (as CI does)
