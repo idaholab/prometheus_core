@@ -70,7 +70,7 @@ test("defaults_a_missing_impact_to_unknown", () => {
 
 test("formats_a_table_with_the_theme_and_rule_link", () => {
   const text = formatWarnings([warningFrom("Status/Warning", "storybook-light", TODO_META)!]);
-  assert.match(text, /Known accessibility violations \(1 story runs, not failing\)/);
+  assert.match(text, /Accessibility warnings \(1 story runs\)/);
   assert.match(
     text,
     /\| Status\/Warning \| light \| \[color-contrast\]\(https:\/\/dequeuniversity\.com\/rules\/axe\/4\.14\/color-contrast\): Elements must meet minimum color contrast ratio thresholds \| serious \| 2 \|/,
@@ -99,7 +99,7 @@ test("collector_prints_once_at_the_end_and_saves_the_list", () => {
     /\| src\/components\/ui\/StatusPill\/StatusPill\.stories\.tsx › Warning \| dark \|/,
   );
   assert.equal(saved.length, 1);
-  assert.match(saved[0], /Known accessibility violations/);
+  assert.match(saved[0], /Accessibility warnings/);
 });
 
 test("collector_stays_quiet_and_saves_an_empty_list_when_nothing_is_known", () => {

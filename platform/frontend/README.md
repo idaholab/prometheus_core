@@ -139,19 +139,26 @@ npm run test:storybook   # every story in Chromium, once in the light theme and 
 ```
 
 - **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
-- **In the terminal and CI,** a story with a problem fails its test, named with the theme: `|storybook-light (chromium)| ...Button.stories.tsx > Primary`. CI runs them in the "platform: frontend e2e" job.
+- **In the terminal and CI,** problems are **warnings: they never fail the build or block a merge**, while the app's testing is still being set up. After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". The step itself is also non-blocking, so a story that can't render shows as a failed step without failing the job.
 - **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
 
-**A new story must pass.** When a story shows a problem that can't be fixed in the same PR, file a backlog ticket and mark the story as a known violation:
+**When a story shows a problem,** fix it in the same PR if you can; otherwise file a backlog ticket for it, and say so with a comment on the story:
 
 ```tsx
 export const Warning: Story = {
   // PPLT-123: warning text is too light on the light theme
-  parameters: { a11y: { test: "todo" } },
 };
 ```
 
-A `"todo"` story still runs and passes, and its problems are listed after the run and in the CI job summary ("Known accessibility violations"), so they stay visible. To switch it back to failing once the ticket is fixed, delete the `parameters` line. `"todo"` can also go on a whole file's `meta` when every story in it has the same problem. Don't use `"off"`, which hides the problem entirely.
+**To make a story fail on new problems** once it's clean, opt it in. Nothing does this yet; it's for when the team decides accessibility should block merges:
+
+```tsx
+export const Primary: Story = {
+  parameters: { a11y: { test: "error" } },
+};
+```
+
+It also works on a whole file's `meta`. Don't use `"off"`, which hides the problems entirely.
 
 **What these checks can't catch.** Automated checks find roughly a third to a half of accessibility problems. They can't tell whether:
 

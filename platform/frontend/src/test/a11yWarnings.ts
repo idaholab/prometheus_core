@@ -10,9 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Lists the accessibility violations of stories set to a11y test "todo" (known
- * problems with a backlog ticket). Those stories pass, so Vitest's own output
- * would hide them; this prints them after the run and writes them to
+/* Lists the stories' accessibility violations. Violations are warnings (a11y
+ * test "todo", the default in .storybook/preview.tsx), so the stories pass and
+ * Vitest's own output would hide them; this prints them after the run and writes them to
  * test-results/a11y-warnings.md, which CI adds to the job summary. Used by
  * vitest.storybook.config.ts. */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -61,9 +61,9 @@ export function warningFrom(story: string, project: string, meta: unknown): Stor
 export function formatWarnings(warnings: StoryA11yWarning[]): string {
   if (warnings.length === 0) return "";
   const lines = [
-    `### Known accessibility violations (${warnings.length} story runs, not failing)`,
+    `### Accessibility warnings (${warnings.length} story runs)`,
     "",
-    'These stories are set to `a11y: { test: "todo" }` and each should name its backlog ticket. Fix them and remove the setting.',
+    "Warnings only: these don't fail the build. Each problem should have a backlog ticket; see the frontend README's \"Accessibility checks\".",
     "",
     "| Story | Theme | Rule | Impact | Elements |",
     "|---|---|---|---|---|",

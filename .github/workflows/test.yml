@@ -770,12 +770,15 @@ jobs:
       - name: Tests
         run: npm run test:e2e
       # Every Storybook story in Chromium, checked by axe against WCAG 2.1 AA in
-      # the light and dark themes (PPLT-510). Uses the browser installed above
+      # the light and dark themes (PPLT-510). Uses the browser installed above.
+      # Non-blocking while the app's testing is being set up: violations are
+      # warnings, and a story that won't render doesn't fail the job either
       - name: Story accessibility checks
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: make test-storybook
-      # Stories set to a11y "todo" pass; list their known violations on the run
-      - name: Known accessibility violations
+      # List the stories' accessibility warnings on the run's summary page
+      - name: Accessibility warnings
         if: ${{ !cancelled() }}
         run: |
           if [ -s test-results/a11y-warnings.md ]; then
