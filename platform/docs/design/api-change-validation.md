@@ -21,8 +21,9 @@ Readers: backend, SDK and frontend developers, and CODEOWNERS.
 - The `platform: backend openapi` job regenerates the file and fails if it is stale,
   then lints it with Redocly. It does not compare against the previous API.
 - **That job is not in the `default branch` ruleset's required checks**, so today a
-  stale or lint-failing document can still merge. (Read from the ruleset page on
-  2026-12-08; a repo admin should confirm.)
+  stale or lint-failing document can still merge. (Confirmed on 2026-12-08 by
+  reading the ruleset through the API: 51 required checks, none with "openapi" in
+  the name.)
 - The ruleset requires one approval and does not require code owner review, so any
   approver can merge an `openapi.json` change.
 - `DEVELOPMENT.md` already asks for a version bump and a migration note for SDK
@@ -182,7 +183,10 @@ Facts:
   `/platform/frontend/` as samthuey and adampluth, `/sdk/` as dschwen, brandonbiggs
   and isaachuffman37, and `/.github/` as brandonbiggs, dschwen and loganharbour.
   `openapi.json` falls under `/platform/`.
-- The `default branch` ruleset's "Require review from Code Owners" is not set.
+- The `default branch` ruleset's "Require review from Code Owners" is not set. Read
+  through the API on 2026-12-08 (`require_code_owner_review: false`, one approval,
+  51 required checks, none matching "openapi", `required_reviewers: []`, no bypass
+  actors listed). A third ruleset, `block`, exists and is disabled.
 
 Commits touching each area in the last 300 non-merge commits (2026-11-20 to
 2026-12-02; commits, not PRs):
@@ -204,11 +208,32 @@ Commits touching each area in the last 300 non-merge commits (2026-11-20 to
 A new `CODEOWNERS` line for `openapi.json` (backend owners) would be needed either way
 the owner approval is by path, because without one the `/platform/` owners apply.
 
-Who has been approving `openapi.json` PRs: **not yet measured.** Git history has no
-approver data (no `Reviewed-by` trailers). The first-parent history of `origin/devel`
-has 10 merged PRs that touched the file (#402, #422, #451, #456, #513, #521, #522,
-#537, #544, #547), which may undercount changes that did not come in through a merge
-commit. Their reviews need to be read from GitHub, with `gh` logged in.
+Who has been approving `openapi.json` PRs (read with `gh` on 2026-12-08). The 21
+commits that touched the file on `devel` belong to 10 merged PRs; the approver is
+whoever left an `APPROVED` review:
+
+| PR | Author | Approved by | Approver in `/platform/` owners? |
+| --- | --- | --- | --- |
+| #402 | MengnanLi91 | samthuey | no (frontend owner) |
+| #422 | loganharbour | drew-rizk | no (not in `CODEOWNERS`) |
+| #451 | maxnezdyur | zachmprince | yes |
+| #456 | brandonbiggs | dschwen | yes |
+| #513 | maxnezdyur | drew-rizk | no (not in `CODEOWNERS`) |
+| #521 | dschwen | maxnezdyur | yes |
+| #522 | dschwen | maxnezdyur | yes |
+| #537 | maxnezdyur | drew-rizk | no (not in `CODEOWNERS`) |
+| #544 | maxnezdyur | dschwen | yes |
+| #547 | dschwen | maxnezdyur | yes |
+
+Six of the ten were approved by a `/platform/` owner; four were not (drew-rizk three
+times, samthuey once). In #422, the PR that added the document and its check, the
+only approver was not an owner. So a code owner rule on `openapi.json` would have
+changed who reviewed four of ten changes, and would not have blocked anything in the
+other six. Of the ten PRs, #521, #522 and #547 also had a `CHANGES_REQUESTED` review
+from the eventual approver before it. These counts say who approved, not whether
+the approver read the spec diff. The `/platform/` owners are four people, and three
+of them (dschwen, maxnezdyur, brandonbiggs) wrote or approved most of these PRs,
+so an owner rule would rarely lack an available reviewer.
 
 ## 8. The test run
 
@@ -272,5 +297,4 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
   cannot weaken its own policy (openapi-changes' Action documents that behavior).
 - `--warn-ignore` for per-finding overrides.
 - Path-scoped required reviewers in the repository's plan.
-- Who approved the `openapi.json` PRs (needs a GitHub login for `gh`).
 - Whether anything outside the repository calls `/api/*`.
