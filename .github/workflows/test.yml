@@ -769,6 +769,18 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - name: Tests
         run: npm run test:e2e
+      # Every Storybook story in Chromium, checked by axe against WCAG 2.1 AA in
+      # the light and dark themes (PPLT-510). Uses the browser installed above
+      - name: Story accessibility checks
+        if: ${{ !cancelled() }}
+        run: make test-storybook
+      # Stories set to a11y "todo" pass; list their known violations on the run
+      - name: Known accessibility violations
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s test-results/a11y-warnings.md ]; then
+            cat test-results/a11y-warnings.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       # The repo is public, so anyone signed in to GitHub can download this.
       # e2e tests must only use made-up credentials and data
       - name: Upload report
