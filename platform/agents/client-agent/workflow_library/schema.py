@@ -72,6 +72,7 @@ class WorkflowUiInputOverride(BaseModel):
     type: Optional[str] = None
     unit: Optional[str] = None
     options: Optional[List[Any]] = None
+    example: Optional[Any] = None
 
 
 class WorkflowUi(BaseModel):

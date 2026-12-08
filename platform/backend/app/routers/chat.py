@@ -131,6 +131,12 @@ def _get_a2a_client() -> A2AClient:
 
 _TURN_ID_REUSED = "This turn id was already used; send a new turn with a new id."
 _NO_SUCH_TURN = "No such turn."
+_INPUTS_NEED_WORKFLOW = "workflow_inputs needs a workflow_id."
+_INPUTS_WITH_ANSWERS = "Send workflow_inputs or followup_answers, not both."
+_INPUTS_WITH_PLAN_DECISION = "Send workflow_inputs without a plan decision."
+_EMPTY_REQUEST = (
+    "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+)
 
 
 async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
@@ -149,17 +155,45 @@ async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
 @router.post(
     "/messages",
     response_model=ChatMessageResponse,
-    responses=error(
-        http_status.HTTP_409_CONFLICT,
-        "This session already sent a turn with this `turn_id`; the agent is not run again.",
-        _TURN_ID_REUSED,
-    ),
+    responses={
+        **error(
+            http_status.HTTP_409_CONFLICT,
+            "This session already sent a turn with this `turn_id`; the agent is not run again.",
+            _TURN_ID_REUSED,
+        ),
+        **error(
+            http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or "
+            "with a plan decision. A body that fails schema validation also answers 422, with FastAPI's list of "
+            "validation errors as `detail`.",
+            _EMPTY_REQUEST,
+            _INPUTS_NEED_WORKFLOW,
+            _INPUTS_WITH_ANSWERS,
+            _INPUTS_WITH_PLAN_DECISION,
+        ),
+    },
 )
 async def post_message(
     request: Request,
     body: ChatMessageRequest,
     claims: TokenClaims = Depends(current_claims),
 ) -> ChatMessageResponse:
+    if body.workflow_inputs is not None and not body.workflow_id:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_NEED_WORKFLOW,
+        )
+    if body.workflow_inputs is not None and body.followup_answers is not None:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_WITH_ANSWERS,
+        )
+    if body.workflow_inputs is not None and (body.plan_approved or body.plan_rejected):
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_WITH_PLAN_DECISION,
+        )
+
     store = get_store(request)
 
     # A conversation is normally started via POST /api/sessions; tolerate a
@@ -171,13 +205,14 @@ async def post_message(
     if (
         not query
         and not body.followup_answers
+        and not body.workflow_id
         and not body.plan_approved
         and not body.plan_rejected
         and not body.upload_ids
     ):
         raise HTTPException(
             status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Request must include a query, followup_answers, a plan decision, or uploads.",
+            detail=_EMPTY_REQUEST,
         )
     # Uploads with no caption is a supported flow (T-1): supply the neutral default
     # query the agent expects (ports message_handler.py:227) so the turn isn't empty.
@@ -202,7 +237,7 @@ async def post_message(
             claims.sid,
             turn_id=turn_id,
             query=query,
-            followup_answers=body.followup_answers,
+            followup_answers=body.workflow_inputs or body.followup_answers,
             plan_approved=body.plan_approved,
             plan_rejected=body.plan_rejected,
             workflow_id=body.workflow_id,

@@ -26,8 +26,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import yaml
 
-from param_schema import flatten_schema_properties, has_param_path
+from param_schema import has_param_path
 from .compiler import WorkflowCompileError, compile_workflow
+from .input_fields import input_metadata, skill_input_properties
 from .schema import CompiledWorkflow
 
 if TYPE_CHECKING:
@@ -173,7 +174,12 @@ class WorkflowRegistry:
         capabilities_by_skill: Dict[str, AgentCapability],
         params: Optional[Dict[str, Any]] = None,
         context: Optional[Dict[str, Any]] = None,
+        include_optional: bool = False,
     ) -> Dict[str, Any]:
+        """Return the form fields of the required inputs not in `params` or `context`.
+
+        With `include_optional`, the declared optional inputs follow, with `required` false.
+        """
         workflow = self.get(workflow_id, version=version)
         if workflow is None:
             raise KeyError(f"Workflow '{workflow_id}' not found")
@@ -186,57 +192,31 @@ class WorkflowRegistry:
                 for key, value in ctx.items():
                     merged["context"].setdefault(key, value)
 
-        # Aggregate schema metadata from all referenced capabilities.
-        properties: Dict[str, Dict[str, Any]] = {}
-        for step in workflow.definition.steps:
-            cap = capabilities_by_skill.get(step.skill_id)
-            if not cap:
-                continue
-            properties.update(flatten_schema_properties(cap.input_schema))
+        properties = skill_input_properties(workflow, capabilities_by_skill)
+
+        paths = [(path, True) for path in workflow.required_input_paths]
+        if include_optional:
+            optional = dict.fromkeys(workflow.definition.inputs.optional)
+            paths += [(path, False) for path in optional if path not in workflow.required_input_paths]
 
         fields: List[Dict[str, Any]] = []
-        for path in workflow.required_input_paths:
+        for path, required in paths:
             if has_param_path(merged, path):
                 continue
 
-            override = workflow.definition.ui.input_overrides.get(path)
-            prop = properties.get(path)
-            if not prop and "." in path:
-                prop = properties.get(path.split(".", 1)[1])
-            prop = prop or {}
-
-            label = (
-                (override.label if override else None)
-                or prop.get("title")
-                or path.split(".")[-1].replace("_", " ").title()
-            )
-            description = (
-                (override.description if override else None) or prop.get("description") or f"Provide value for {path}"
-            )
-            unit = (
-                (override.unit if override and override.unit else None)
-                or prop.get("unit")
-                or prop.get("x_unit")
-                or prop.get("x-unit")
-            )
-            description = _append_unit_to_description(description, unit)
-            field_type = (override.type if override else None) or prop.get("type") or "text"
-            enum = prop.get("enum") if isinstance(prop, dict) else None
-            source = (
-                "workflow_override"
-                if override and (override.label or override.description or override.type)
-                else ("agent_card" if prop else "fallback")
-            )
+            metadata = input_metadata(workflow, path, properties)
             fields.append(
                 {
                     "field": path,
-                    "label": label,
-                    "description": description,
-                    "type": field_type,
-                    "required": True,
-                    "options": (override.options if override and override.options else enum),
-                    "unit": unit,
-                    "source": source,
+                    "label": metadata.label,
+                    "description": _append_unit_to_description(
+                        metadata.description or f"Provide value for {path}", metadata.unit
+                    ),
+                    "type": metadata.type,
+                    "required": required,
+                    "options": metadata.options,
+                    "unit": metadata.unit,
+                    "source": metadata.source,
                 }
             )
 

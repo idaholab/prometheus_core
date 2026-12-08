@@ -301,12 +301,14 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
             if args:
                 # Free-text arguments: let the model fill the workflow's inputs from them.
                 state["llm_messages"][-1]["content"] += f"\n\n[Use the {spec.name} tool for this request.]"
+                if request.followup_answers:
+                    agent_loop.hold_start_inputs(state, spec, request.followup_answers)
             else:
                 agent_loop.inject_tool_call(
                     state,
                     catalog,
                     spec,
-                    dict(request.followup_answers or {}),
+                    request.followup_answers or {},
                     f"Running workflow '{workflow_id}'.",
                     workflow_version=request.workflow_version,
                     selection_source=request.selection_source or ("slash_command" if workflow_slash else None),

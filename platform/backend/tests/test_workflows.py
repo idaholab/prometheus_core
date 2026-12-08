@@ -46,6 +46,28 @@ WORKFLOW_KEYS = {
 }
 
 
+def _field(field_id: str, label: str, *, required: bool, **overrides: Any) -> dict[str, Any]:
+    """One workflow input exactly as the client-agent serves it: a `WorkflowInputField` with every key present."""
+    field: dict[str, Any] = {
+        "id": field_id,
+        "label": label,
+        "input_type": "text",
+        "required": required,
+        "options": None,
+        "default": None,
+        "help": None,
+        "placeholder": None,
+        "rows": None,
+        "min": None,
+        "max": None,
+        "step": None,
+        "unit": None,
+        "example": None,
+    }
+    field.update(overrides)
+    return field
+
+
 def _template(workflow_id: str, name: str, **overrides: Any) -> dict[str, Any]:
     """One template exactly as the client-agent serves it: every key present, graph and inputs included."""
     template: dict[str, Any] = {
@@ -62,7 +84,18 @@ def _template(workflow_id: str, name: str, **overrides: Any) -> dict[str, Any]:
         "requires_approval": True,
         "agent_count": 2,
         "checkpoint_count": 1,
-        "inputs": {"required": ["mesh_path"], "optional": ["notes"]},
+        "inputs": {
+            "required": [
+                _field(
+                    "mesh_path",
+                    "Mesh file",
+                    required=True,
+                    help="Path of the mesh to load.",
+                    example="meshes/plate.e",
+                )
+            ],
+            "optional": [_field("notes", "Notes", required=False, input_type="textarea")],
+        },
         "graph": {
             "workflow_id": workflow_id,
             "mode": "dag",
@@ -281,10 +314,48 @@ def test_workflow_detail_from_library(monkeypatch, library):
     body = resp.json()
     # The whole template round-trips: every Workflow field, the inputs and the graph.
     assert body == heat
-    assert body["inputs"] == {"required": ["mesh_path"], "optional": ["notes"]}
+    assert [f["id"] for f in body["inputs"]["required"]] == ["mesh_path"]
+    assert [f["id"] for f in body["inputs"]["optional"]] == ["notes"]
     edges = {edge["edge_id"]: edge for edge in body["graph"]["edges"]}
     assert (edges["heat-survey-e1"]["kind"], edges["heat-survey-e1"]["port"]) == ("data", "mesh")
     assert (edges["heat-survey-e3"]["kind"], edges["heat-survey-e3"]["port"]) == ("order", None)
+
+
+def test_workflow_detail_serves_input_fields(monkeypatch, library):
+    """The detail answers each input as a `WorkflowInputField`; no inputs stay empty; an unknown type is `text`."""
+    temperature = _field(
+        "context.temperature_c",
+        "Coolant temperature",
+        required=True,
+        input_type="number",
+        unit="C",
+        example=300,
+    )
+    with_fields = _template("heat-survey", "Heat Survey", inputs={"required": [temperature], "optional": []})
+    no_inputs = _template("no-inputs", "No Inputs", inputs={"required": [], "optional": []})
+    radio = _field("context.mode", "Mode", required=False, input_type="radio")
+    with_radio = _template("radio-survey", "Radio Survey", inputs={"required": [], "optional": [radio]})
+    library.result = _library(with_fields, no_inputs, with_radio)
+    client = _client_as(monkeypatch)
+
+    resp = client.get("/api/workflows/heat-survey")
+
+    assert resp.status_code == 200
+    first = resp.json()["inputs"]["required"][0]
+    assert (first["label"], first["input_type"], first["unit"], first["example"]) == (
+        "Coolant temperature",
+        "number",
+        "C",
+        300,
+    )
+
+    empty = client.get("/api/workflows/no-inputs")
+    assert empty.status_code == 200
+    assert empty.json()["inputs"] == {"required": [], "optional": []}
+
+    coerced = client.get("/api/workflows/radio-survey")
+    assert coerced.status_code == 200
+    assert coerced.json()["inputs"]["optional"] == [{**radio, "input_type": "text"}]
 
 
 def test_workflow_detail_from_library_unknown_id_404(monkeypatch, library):

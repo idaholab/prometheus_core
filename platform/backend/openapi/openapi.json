@@ -808,11 +808,37 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or with a plan decision. A body that fails schema validation also answers 422, with FastAPI's list of validation errors as `detail`.",
             "content": {
               "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads.",
+                    "value": {
+                      "detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+                    }
+                  },
+                  "example_2": {
+                    "summary": "workflow_inputs needs a workflow_id.",
+                    "value": {
+                      "detail": "workflow_inputs needs a workflow_id."
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Send workflow_inputs or followup_answers, not both.",
+                    "value": {
+                      "detail": "Send workflow_inputs or followup_answers, not both."
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Send workflow_inputs without a plan decision.",
+                    "value": {
+                      "detail": "Send workflow_inputs without a plan decision."
+                    }
+                  }
+                },
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -5870,6 +5896,19 @@
             ],
             "title": "Workflow Id"
           },
+          "workflow_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Inputs",
+            "description": "Input values for the run that `workflow_id` starts, keyed by `WorkflowInputField.id`; needs `workflow_id`, and cannot be sent with `followup_answers` or with `plan_approved` or `plan_rejected`."
+          },
           "upload_ids": {
             "anyOf": [
               {
@@ -6526,11 +6565,13 @@
         "properties": {
           "id": {
             "type": "string",
-            "title": "Id"
+            "title": "Id",
+            "description": "The key the field's answer is sent under."
           },
           "label": {
             "type": "string",
-            "title": "Label"
+            "title": "Label",
+            "description": "The question or label shown with the field."
           },
           "input_type": {
             "type": "string",
@@ -6546,11 +6587,13 @@
               "checkbox"
             ],
             "title": "Input Type",
+            "description": "The kind of input to show; an unknown agent type becomes `text`.",
             "default": "text"
           },
           "required": {
             "type": "boolean",
             "title": "Required",
+            "description": "Whether the form needs a value before it is sent.",
             "default": true
           },
           "options": {
@@ -6565,11 +6608,12 @@
                 "type": "null"
               }
             ],
-            "title": "Options"
+            "title": "Options",
+            "description": "The choices of a `select` field; null for other fields."
           },
           "default": {
             "title": "Default",
-            "description": "Any JSON value, or null."
+            "description": "The value the field starts with; null when none."
           },
           "help": {
             "anyOf": [
@@ -6580,7 +6624,8 @@
                 "type": "null"
               }
             ],
-            "title": "Help"
+            "title": "Help",
+            "description": "Help text shown with the field; null when none."
           },
           "placeholder": {
             "anyOf": [
@@ -6591,7 +6636,8 @@
                 "type": "null"
               }
             ],
-            "title": "Placeholder"
+            "title": "Placeholder",
+            "description": "Placeholder text for an empty field; null when none."
           },
           "rows": {
             "anyOf": [
@@ -6602,7 +6648,8 @@
                 "type": "null"
               }
             ],
-            "title": "Rows"
+            "title": "Rows",
+            "description": "The height in rows of a `textarea` field; null for the default."
           },
           "min": {
             "anyOf": [
@@ -6613,7 +6660,8 @@
                 "type": "null"
               }
             ],
-            "title": "Min"
+            "title": "Min",
+            "description": "The lowest value of a `number` field; null when none."
           },
           "max": {
             "anyOf": [
@@ -6624,7 +6672,8 @@
                 "type": "null"
               }
             ],
-            "title": "Max"
+            "title": "Max",
+            "description": "The highest value of a `number` field; null when none."
           },
           "step": {
             "anyOf": [
@@ -6635,7 +6684,8 @@
                 "type": "null"
               }
             ],
-            "title": "Step"
+            "title": "Step",
+            "description": "The step of a `number` field; null for any step."
           }
         },
         "type": "object",
@@ -7947,7 +7997,7 @@
           },
           "inputs": {
             "$ref": "#/components/schemas/WorkflowInputs",
-            "description": "The input paths the workflow declares."
+            "description": "The inputs the workflow declares, as form fields."
           },
           "graph": {
             "$ref": "#/components/schemas/WorkflowGraph",
@@ -8019,23 +8069,174 @@
         "title": "WorkflowGraph",
         "description": "The nodes and edges of one workflow template."
       },
+      "WorkflowInputField": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The key the field's answer is sent under."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "The question or label shown with the field."
+          },
+          "input_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "number",
+              "email",
+              "password",
+              "date",
+              "datetime",
+              "textarea",
+              "select",
+              "checkbox"
+            ],
+            "title": "Input Type",
+            "description": "The kind of input to show; an unknown agent type becomes `text`.",
+            "default": "text"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "Whether the form needs a value before it is sent.",
+            "default": true
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SelectOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options",
+            "description": "The choices of a `select` field; null for other fields."
+          },
+          "default": {
+            "title": "Default",
+            "description": "The value the field starts with; null when none."
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help",
+            "description": "Help text shown with the field; null when none."
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder",
+            "description": "Placeholder text for an empty field; null when none."
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows",
+            "description": "The height in rows of a `textarea` field; null for the default."
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min",
+            "description": "The lowest value of a `number` field; null when none."
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max",
+            "description": "The highest value of a `number` field; null when none."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "The step of a `number` field; null for any step."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "The unit of the value, for example `C` or `MPa`; null when none is known."
+          },
+          "example": {
+            "title": "Example",
+            "description": "An example value for the input; null when none is known."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "WorkflowInputField",
+        "description": "One workflow input as a form field: the follow-up form's `FormField` plus a unit and an example.\n\n`id` is the input path. An unknown `input_type` validates as `text`, as in `normalize_followup_questions`."
+      },
       "WorkflowInputs": {
         "properties": {
           "required": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WorkflowInputField"
             },
             "type": "array",
             "title": "Required",
-            "description": "The input paths the workflow needs before it runs."
+            "description": "The inputs the workflow needs before it runs, each with `required: true`."
           },
           "optional": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WorkflowInputField"
             },
             "type": "array",
             "title": "Optional",
-            "description": "The input paths the workflow uses when they are given."
+            "description": "The inputs the workflow uses when they are given, each with `required: false`."
           }
         },
         "type": "object",
@@ -8044,7 +8245,7 @@
           "optional"
         ],
         "title": "WorkflowInputs",
-        "description": "The input paths a workflow declares."
+        "description": "The inputs a workflow declares, as form fields."
       },
       "WorkflowListResponse": {
         "properties": {

@@ -139,6 +139,8 @@ export interface ChatMessageRequest {
   plan_approved?: boolean;
   plan_rejected?: boolean;
   workflow_id?: string | null;
+  /** Input values for the run that `workflow_id` starts, keyed by input path. */
+  workflow_inputs?: Record<string, unknown> | null;
   upload_ids?: UploadDescriptor[] | null;
   /** Client-made id for this turn (see `backend/CONTRACT.md`, "Delivery"). */
   turn_id?: string | null;

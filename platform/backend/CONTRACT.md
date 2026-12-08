@@ -101,6 +101,7 @@ Mirrors the args `A2AClient.send()` accepts. `conversation_id` is **not** here.
   "plan_approved": false,
   "plan_rejected": false,
   "workflow_id": null,
+  "workflow_inputs": null,
   "upload_ids": [
     { "upload_id": "u-1a2b", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 40213 }
   ]
@@ -126,6 +127,43 @@ A follow-up submission reuses the same endpoint with `followup_answers` populate
 ```json
 { "query": "Perform a thermal analysis of SS316", "followup_answers": { "temp_c": 400 } }
 ```
+
+A workflow run with its inputs sends `workflow_id` and `workflow_inputs`. The keys are the
+`WorkflowInputField.id`s of `GET /api/workflows/{workflow_id}`:
+
+```json
+{ "query": "", "workflow_id": "comprehensive_material_analysis",
+  "workflow_inputs": { "material_id": "SS316", "context.temperature_c": 300 } }
+```
+
+The backend sends `workflow_inputs` to the client-agent as its `followup_answers`, so the run
+starts with these values. A `workflow_id` counts as content, so `query` can be empty.
+
+The client-agent matches each `workflow_inputs` key to a declared input, required or
+optional, by its full path or by its leaf key (`temperature_c` for `context.temperature_c`). A
+nested object, for example `{"context": {"temperature_c": 300}}`, matches like its dotted form. The
+client-agent coerces each value by the field's type, as it coerces a follow-up answer. A value
+that does not parse, for example `"ten"` for a `number` field, is discarded. For a `number` or
+`integer` field, a boolean, a non-finite value (`"nan"`, `"Infinity"`) and, for `integer`, a
+value with a fraction (`8760.5`) do not parse; a whole float such as `8760.0` becomes `8760`.
+Follow-up answers obey the same rule. A discarded required input is
+missing, so the follow-up form asks for it again. A discarded optional input is dropped, and the
+form does not ask for it.
+
+| Request | Result |
+|---|---|
+| `workflow_id` and every required input | No follow-up form: `plan_ready` when the workflow has `requires_approval`, else the run's result. |
+| `workflow_id` and some required inputs | `needs_info`; `followup_questions` holds only the missing required inputs. |
+| `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
+| A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer. An optional input is dropped and not asked for. |
+| `workflow_id`, `workflow_inputs`, and a `query` that is a workflow slash command with free-text args | The slash command's workflow runs, also when it differs from `workflow_id`. The values fill that workflow's call, and the model fills only the inputs that the values leave out. Without `workflow_id`, the backend answers the `422` below. |
+| `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
+| `workflow_inputs` and `followup_answers` together | `422` with `{"detail": "Send workflow_inputs or followup_answers, not both."}` |
+| `workflow_inputs` and `plan_approved` or `plan_rejected` | `422` with `{"detail": "Send workflow_inputs without a plan decision."}` |
+| Empty `query`, and no `followup_answers`, `workflow_id`, `workflow_inputs`, plan decision or uploads | `422` with `{"detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."}` |
+
+The three `workflow_inputs` `422` checks apply to any `workflow_inputs` that is not `null`,
+`{}` included. They run before the turn starts, so the agent is not called.
 
 Plan approval / rejection:
 
@@ -947,10 +985,29 @@ absent.
 
 **Detail fields (`WorkflowDetail`).** The detail has every `Workflow` field, plus:
 
-- `inputs` (`WorkflowInputs`): `required` and `optional`, the input paths that the definition
-  declares.
+- `inputs` (`WorkflowInputs`): `required` and `optional`, each a list of `WorkflowInputField`.
+  `required` holds the inputs that the definition declares as required, then the paths that the
+  compiler adds (`required_input_paths`), sorted. `optional` holds the declared optional inputs
+  that are not required. A template with no inputs answers
+  `{"required": [], "optional": []}`.
 - `graph` (`WorkflowGraph`): `workflow_id`, `mode` (`dag`, `sequential` or `parallel`, from
   `execution.mode`), `nodes` in definition order, and `edges`.
+
+**Inputs (`WorkflowInputField`).** A `WorkflowInputField` has every key of the follow-up
+form's `FormField`, plus `unit` and `example`. Every key is always present; a nullable field is
+`null`, never absent.
+
+- `id` is the input path, for example `context.temperature_c`. It is the key of the value in
+  `ChatMessageRequest.workflow_inputs`.
+- `required` is `true` in `inputs.required` and `false` in `inputs.optional`.
+- `input_type` is a `FieldInputType`. An unknown value validates as `text`.
+- `unit` (string or null) is the unit of the value, for example `C` or `MPa`.
+- `example` (any JSON value or null) is an example value for the input.
+- `default`, `placeholder` and `rows` are `null`.
+
+The client-agent takes each field from the template's `ui.input_overrides` first, then from the
+step skill's `inputSchema`, then from a label made from the path. The
+site page `platform/docs/docs/workflow-templates.md` (section `ui`) gives the full rule and the type mapping.
 
 **Nodes (`GraphNode`).** One node per step. `node_id` is the step id, and it contains no `.`.
 `kind` is `skill`, `checkpoint` or `qa_gate`; every library step is a `skill` node today.
@@ -1020,8 +1077,14 @@ library does not have answers `404` with `{"detail": "Workflow not found"}`. Whe
 cannot be read or is off, the route answers `503` with
 `{"detail": "Workflow library is unavailable"}`.
 
-The example shows two of the five nodes of `comprehensive_material_analysis`, two inputs of
-each, and two of its seven edges (three `order`, four `data`).
+Ship the backend and the client-agent together: the `inputs` shape changed, and a backend
+with a mismatched client-agent reads the workflow library as unavailable.
+
+The example shows part of `comprehensive_material_analysis`. Of its five graph nodes, it
+shows two, each with two input ports. Of its five workflow inputs, it shows one required and
+one optional input. Of its seven edges (three `order`, four `data`), it shows two.
+The `inputs` values come from the client-agent's
+`tests/golden/comprehensive_material_analysis.template.json`.
 
 ```json
 {
@@ -1039,8 +1102,22 @@ each, and two of its seven edges (three `order`, four `data`).
   "agent_count": 5,
   "checkpoint_count": 0,
   "inputs": {
-    "required": ["material_id", "context.temperature_c"],
-    "optional": ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"]
+    "required": [
+      {
+        "id": "material_id", "label": "Material ID", "input_type": "text", "required": true,
+        "options": null, "default": null, "help": "Material identifier from the materials database.",
+        "placeholder": null, "rows": null, "min": null, "max": null, "step": null,
+        "unit": null, "example": "SS316"
+      }
+    ],
+    "optional": [
+      {
+        "id": "context.operating_hours", "label": "Operating duration", "input_type": "number",
+        "required": false, "options": null, "default": null,
+        "help": "Expected operating duration in hours.", "placeholder": null, "rows": null,
+        "min": null, "max": null, "step": 1, "unit": "h", "example": 8760
+      }
+    ]
   },
   "graph": {
     "workflow_id": "comprehensive_material_analysis",
