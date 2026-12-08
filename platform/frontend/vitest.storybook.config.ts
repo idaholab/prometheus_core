@@ -17,7 +17,7 @@ import path from "path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
-import appConfig from "./vite.config";
+import appConfig from "./vite.config.ts";
 
 const configDir = path.join(import.meta.dirname, ".storybook");
 

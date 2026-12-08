@@ -15,6 +15,9 @@
      * under node_modules rather than the frontend folder */
     "composite": true,
     "emitDeclarationOnly": true,
+    /* So configs can import each other as "./vite.config.ts": Vite's native
+     * config loader, planned as its default, needs the extension */
+    "allowImportingTsExtensions": true,
     "outDir": "./node_modules/.tmp/tsconfig.node",
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
 
