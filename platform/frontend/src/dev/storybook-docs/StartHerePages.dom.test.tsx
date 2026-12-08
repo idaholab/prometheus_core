@@ -21,6 +21,27 @@ test("Welcome names what's in Storybook and the rules for following Prometheus",
     expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
   }
   expect(screen.getByText("Use a shared component when one fits.")).toBeInTheDocument();
+  // One logo per theme; the theme's CSS hides the other
+  expect(screen.getAllByRole("img", { name: "Prometheus" }).map((img) => img.getAttribute("src"))).toEqual([
+    "/logo_light.png",
+    "/logo_dark.png",
+  ]);
+});
+
+test("each card on Welcome opens its section of Storybook in the top window", () => {
+  render(<WelcomePage />);
+  const links = screen.getAllByRole("link");
+  expect(links.map((a) => [a.getAttribute("href"), a.getAttribute("target")])).toEqual([
+    ["/?path=/story/design-tokens--color", "_top"],
+    ["/?path=/story/ui-button--primary", "_top"],
+    ["/?path=/story/start-here--updates", "_top"],
+  ]);
+  expect(screen.getByRole("link", { name: /Design tokens/ })).toBeInTheDocument();
+});
+
+test("Updates has no logo", () => {
+  render(<UpdatesPage updates={[]} />);
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
 });
 
 test("an update shows its date, ticket and what to do", () => {

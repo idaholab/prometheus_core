@@ -14,7 +14,7 @@
  * the app's CSS, fonts and theme like everything else in Storybook, follow the
  * toolbar's theme switch, and get the same accessibility checks. */
 import type { LucideIcon } from "lucide-react";
-import { Blocks, History, Palette } from "lucide-react";
+import { ArrowRight, Blocks, History, Palette } from "lucide-react";
 import type { ReactNode } from "react";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -22,11 +22,23 @@ import { Tag } from "@/components/ui/Tag";
 import { formatUpdateDate, type Update, UPDATES } from "./updates";
 
 /** The page frame: the theme's page color, and a readable column. */
-function Page({ title, lead, children }: { title: string; lead: ReactNode; children: ReactNode }) {
+function Page({
+  title,
+  lead,
+  logo = false,
+  children,
+}: {
+  title: string;
+  lead: ReactNode;
+  /** The Prometheus logo above the title, as on the sign-in screen. */
+  logo?: boolean;
+  children: ReactNode;
+}) {
   return (
     <main className="min-h-screen bg-base-100 px-6 py-12 text-base-content sm:px-10">
       <div className="mx-auto grid max-w-3xl gap-10">
         <header className="grid gap-3">
+          {logo ? <Logo /> : null}
           <h1 className="m-0 text-3xl">{title}</h1>
           <p className="m-0 text-base text-base-content/70">{lead}</p>
         </header>
@@ -34,6 +46,26 @@ function Page({ title, lead, children }: { title: string; lead: ReactNode; child
       </div>
     </main>
   );
+}
+
+/** The logo files the app serves from public/: gray letters for the light
+ * theme, white for dark. CSS picks one, so it follows the toolbar. It keys off
+ * data-theme="light" because dark is the default: with no data-theme at all
+ * (as Storybook leaves it for the default theme) the page is dark, and
+ * Tailwind's dark: variant wouldn't match. */
+function Logo() {
+  return (
+    <div className="mx-auto mb-6 w-80 max-w-full">
+      <img src="/logo_light.png" alt="Prometheus" className="hidden w-full [[data-theme=light]_&]:block" />
+      <img src="/logo_dark.png" alt="Prometheus" className="block w-full [[data-theme=light]_&]:hidden" />
+    </div>
+  );
+}
+
+/** A link to another page of this Storybook. Stories render in an iframe, so
+ * it opens in the top window, where Storybook reads ?path=. */
+function storyHref(storyId: string): string {
+  return `/?path=/story/${storyId}`;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -49,10 +81,11 @@ function Code({ children }: { children: ReactNode }) {
   return <code className="rounded bg-base-200 px-1 py-0.5 font-mono text-xs">{children}</code>;
 }
 
-const SECTIONS: { icon: LucideIcon; name: string; body: ReactNode }[] = [
+const SECTIONS: { icon: LucideIcon; name: string; storyId: string; body: ReactNode }[] = [
   {
     icon: Palette,
     name: "Design tokens",
+    storyId: "design-tokens--color",
     body: (
       <>
         Colors, type, spacing and shapes, in both themes. Use the token names (<Code>bg-base-200</Code>,{" "}
@@ -63,6 +96,7 @@ const SECTIONS: { icon: LucideIcon; name: string; body: ReactNode }[] = [
   {
     icon: Blocks,
     name: "UI",
+    storyId: "ui-button--primary",
     body: (
       <>
         The shared components from <Code>components/ui</Code>, with a story for each state. Switch the theme
@@ -73,6 +107,7 @@ const SECTIONS: { icon: LucideIcon; name: string; body: ReactNode }[] = [
   {
     icon: History,
     name: "Updates",
+    storyId: "start-here--updates",
     body: "What changed in the components and tokens, and what you need to change because of it.",
   },
 ];
@@ -105,16 +140,30 @@ const RULES: { rule: string; why: ReactNode }[] = [
 export function WelcomePage() {
   return (
     <Page
+      logo
       title="Prometheus UI"
       lead="How Prometheus looks and behaves: its shared components, its design tokens and the rules for using them. It's for anyone building on Prometheus. If you're building a sub-app, a viewer or an agent's output that shows up in Prometheus, use what's here instead of building your own, so everything looks and works like one product."
     >
       <Section title="What's here">
         <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-3">
-          {SECTIONS.map(({ icon: Icon, name, body }) => (
-            <li key={name} className="grid content-start gap-2 rounded-box border border-base-content/10 p-4">
-              <Icon aria-hidden="true" size={18} className="text-primary" />
-              <h2 className="m-0 text-base">{name}</h2>
-              <p className="m-0 text-sm text-base-content/70">{body}</p>
+          {SECTIONS.map(({ icon: Icon, name, storyId, body }) => (
+            <li key={name} className="grid">
+              <a
+                href={storyHref(storyId)}
+                target="_top"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span className="flex items-center justify-between">
+                  <Icon aria-hidden="true" size={18} className="text-primary" />
+                  <ArrowRight
+                    aria-hidden="true"
+                    size={16}
+                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                  />
+                </span>
+                <h2 className="m-0 text-base">{name}</h2>
+                <p className="m-0 text-sm text-base-content/70">{body}</p>
+              </a>
             </li>
           ))}
         </ul>
