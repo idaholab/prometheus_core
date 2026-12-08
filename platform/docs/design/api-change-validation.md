@@ -277,7 +277,16 @@ Draft PR: idaholab/prometheus_core#586, opened from a fork as a draft against
 | `platform: backend openapi breaking changes` | **failed**, in 6 seconds. Steps for the base fetch, change detection and the sha256-checked oasdiff download succeeded; only "Compare with the base" failed. |
 | `platform: backend openapi` (stale check and lint) | passed, as expected, since the spec was regenerated |
 | `platform: backend python 3.12`, `3.13`, `3.14` | failed in the `Test` step, as the 6 local failures predict |
-| `gitleaks`, `ruff`, `image pins`, docs, docker, alembic | passed |
+| `codecov/project` | failed. Codecov's comment says all modified lines are covered and project coverage is 77.78%, and does not say why the check failed. My guess is that the 6 failing tests uploaded incomplete coverage; not verified. |
+| every other job (about 50: `gitleaks`, `ruff`, `image pins`, docs, docker, alembic, infrastructure, frontend, agents) | passed |
+
+CI's backend run matched the local one exactly: 6 failed, 838 passed, and coverage
+91.2% against a floor of 82.5%. All five failing checks are explained by the rename
+or by the test failures it causes. Nothing unexpected failed.
+
+In the job's log, the strict group (`^/(v1|a2a|\.well-known)/`) reported the
+`agent_token` removal, and the default-level group for the remaining routes ran and
+reported nothing, so the path split worked on a runner as it did locally.
 
 The fork PR's workflows ran without a maintainer approving them first. That may not
 hold for a first-time contributor; GitHub's default is to ask.
@@ -292,6 +301,10 @@ The job's annotations on the PR:
    intentional, see platform/docs/design/api-change-validation.md", on
    `openapi.json` at line 0. It appears on the file, not at the changed lines.
 3. A generic "Process completed with exit code 1".
+
+The log shows why the second and third land where they do: a `::error` message
+without a `file=` and line is attached to the workflow file, and one with `file=` but
+no `line=` goes to line 0.
 
 So the check works on a real runner, and a reviewer sees which route and field
 broke, but the finding is not shown next to the changed lines. Annotating the spec
