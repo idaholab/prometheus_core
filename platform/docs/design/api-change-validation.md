@@ -5,7 +5,7 @@
 | **Ticket** | PPLT-343 (spike) |
 | **Status** | Proposed 2026-12-08, for discussion with the backend, SDK and frontend developers. Not built. |
 | **Approver** | To be decided |
-| **Evidence** | Everything marked "ran" below was run locally on 2026-12-08. A draft PR with a deliberate breaking change is in [section 8](#8-the-test-run); its CI result is filled in after it runs. |
+| **Evidence** | The tool comparisons in section 3 were run locally on 2026-12-08, on copies of the spec. A draft PR with a deliberate breaking change, and its CI result, is in [section 8](#8-the-test-run). Ruleset and approver facts were read from GitHub on the same day. |
 
 CI checks that `platform/backend/openapi/openapi.json` matches the app and lints it,
 but nothing tells a reviewer that a change *breaks a client*. This document records
@@ -48,8 +48,10 @@ Who calls what (grep of `sdk/` and `agent-template/`; not exhaustive):
 
 ## 3. Tools tried
 
-Run on a copy of the real spec (OpenAPI 3.1.0, about 45 paths) with 20 deliberate
-mutations, and on the last 16 committed diffs of `openapi.json`.
+Run on a copy of the real spec (OpenAPI 3.1.0, 45 paths) with about 20 deliberate
+mutations, and on the last 16 committed diffs of `openapi.json`. The history runs used
+an untagged oasdiff Docker build; ten of the mutations were re-run on the tagged
+v1.42.0 release that CI uses, with the same results.
 
 | Tool | Result |
 | --- | --- |
@@ -98,7 +100,7 @@ No, in my assessment. The `agent_token` to `token` rename in [section 8](#8-the-
 is a 6-line spec diff. Nothing in it says an SDK client breaks. History shows
 error-level findings in 3 of 16 spec diffs (about one per five to six changes), and
 each was a real contract change or an annotation worth a second look, so a
-mechanical check would have been noticed, not constant noise. Sample size is small
+mechanical check would have been noticeable without being constant noise. Sample size is small
 and spans a period when the document was being brought up to a documentation
 standard.
 
@@ -135,8 +137,8 @@ tests if it uses the field, but a field the frontend does not read is not caught
 anything. Failing and requiring an explicit override is the safer default, and costs
 a reviewer step.
 
-`.well-known` is in the strict set because `/.well-known/jwks.json` is the route
-third-party agents point `JWKS_URL` at. Its response schema is an untyped object, so
+`.well-known` is in the strict set (agreed with the spike's author) because
+`/.well-known/jwks.json` is the route third-party agents point `JWKS_URL` at. Its response schema is an untyped object, so
 oasdiff sees a rename of the route or of `keys` but not a change inside a key.
 Typing it would be a follow-up. The agents' own `/.well-known/*` routes come from
 the SDK base class and are not in this document at all.
@@ -202,11 +204,13 @@ Commits touching each area in the last 300 non-merge commits (2026-11-20 to
 | Option | Effect |
 | --- | --- |
 | Turn on "Require review from Code Owners" in the ruleset | Applies to every path in `CODEOWNERS`. An owner must approve nearly every PR, and the frontend owners about 40% of commits. Simple; changes how every PR is reviewed. |
-| A rule scoped to `openapi.json` | Affects about 5% of commits. Needs a ruleset or a check that is path-aware; I did not verify what the repository's plan supports for path-scoped required reviewers. |
+| A rule scoped to `openapi.json` | Affects about 5% of commits. Needs a path-aware ruleset rule or check. The ruleset's `pull_request` rule has a `required_reviewers` field (empty today), which suggests path-scoped reviewers are available, but I did not try configuring one. |
 | Do not require it | Any approver can merge a break. The tool then only informs. |
 
-A new `CODEOWNERS` line for `openapi.json` (backend owners) would be needed either way
-the owner approval is by path, because without one the `/platform/` owners apply.
+A new `CODEOWNERS` line for `openapi.json` is needed only if its approvers should
+differ from the `/platform/` owners, which cover it today. Note that GitHub does not
+count an author's own approval: when the author is the only owner on a path, another
+owner must review, which is why a small owner list matters.
 
 Who has been approving `openapi.json` PRs (read with `gh` on 2026-12-08). The 21
 commits that touched the file on `devel` belong to 10 merged PRs; the approver is
@@ -229,11 +233,11 @@ Six of the ten were approved by a `/platform/` owner; four were not (drew-rizk t
 times, samthuey once). In #422, the PR that added the document and its check, the
 only approver was not an owner. So a code owner rule on `openapi.json` would have
 changed who reviewed four of ten changes, and would not have blocked anything in the
-other six. Of the ten PRs, #521, #522 and #547 also had a `CHANGES_REQUESTED` review
-from the eventual approver before it. These counts say who approved, not whether
-the approver read the spec diff. The `/platform/` owners are four people, and three
-of them (dschwen, maxnezdyur, brandonbiggs) wrote or approved most of these PRs,
-so an owner rule would rarely lack an available reviewer.
+other six. In #521, #522, #544 and #547 the eventual approver first requested changes. These
+counts say who approved, not whether the approver read the spec diff. The
+`/platform/` owners are four people, and two of them (dschwen and maxnezdyur)
+authored or approved eight of the ten PRs, so an owner rule would rarely lack an
+available reviewer.
 
 ## 8. The test run
 
@@ -275,7 +279,8 @@ Draft PR: idaholab/prometheus_core#586, opened from a fork as a draft against
 | `platform: backend python 3.12`, `3.13`, `3.14` | failed in the `Test` step, as the 6 local failures predict |
 | `gitleaks`, `ruff`, `image pins`, docs, docker, alembic | passed |
 
-A fork PR's workflows ran without a maintainer's approval in this case.
+The fork PR's workflows ran without a maintainer approving them first. That may not
+hold for a first-time contributor; GitHub's default is to ask.
 
 The job's annotations on the PR:
 
@@ -317,7 +322,9 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
 
 - The job in the merge queue (`merge_group`); only the `pull_request` path has run.
 - oasdiff's GitHub Action, and reading the rules file from the base revision so a PR
-  cannot weaken its own policy (openapi-changes' Action documents that behavior).
+  cannot weaken its own policy (openapi-changes' Action documents that behavior). As
+  built, the job and the severity file come from the PR's own head, so a PR could
+  edit either; changes to them fall under the `/.github/` and `/platform/` owners.
 - `--warn-ignore` for per-finding overrides.
 - Path-scoped required reviewers in the repository's plan.
 - Whether anything outside the repository calls `/api/*`.
