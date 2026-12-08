@@ -10,12 +10,16 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The Storybook design token pages (PPLT-508): color, type and spacing, each in
- * the light and dark themes side by side. Theme tokens come from index.css
+/* The Storybook design token pages (PPLT-508): color, type and spacing. Color
+ * shows each token's light and dark values side by side, to compare; type and
+ * spacing don't change between themes, so they follow the toolbar's theme
+ * switch instead. Theme tokens come from index.css
  * itself (themeTokens.ts); everything drawn uses the live CSS variables, and the
  * sizes shown are measured in the page, so nothing here can drift from the CSS.
  * tokenNotes.ts says what each token is for. */
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Code, DocPage, DocSection, Panel } from "@/dev/storybook-docs/DocPage";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { contentPair, isColor, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
 import {
   COLOR_NOTES,
@@ -32,49 +36,10 @@ import {
 const THEMES = ["light", "dark"] as const;
 
 /** DaisyUI's theme rule sets a bare `sans-serif` on any [data-theme] element
- * (it drops the quoted font name in index.css, PPLT-561), so each column takes
- * the page's font back from body. That keeps it the app's font when it changes. */
+ * (it drops the quoted font name in index.css, PPLT-561), so each theme-scoped
+ * swatch takes the page's font back from body. That keeps it the app's font
+ * when it changes. */
 const APP_FONT: CSSProperties = { fontFamily: "inherit" };
-
-/** The page's title and how to read it, as plain page text above the two theme cards. */
-function Intro({
-  title,
-  titleRef,
-  children,
-}: {
-  title: string;
-  titleRef?: Ref<HTMLHeadingElement>;
-  children: ReactNode;
-}) {
-  return (
-    <header className="mx-4 mt-6 mb-2 max-w-3xl" style={APP_FONT}>
-      <h1 ref={titleRef} className="m-0 mb-2">
-        {title}
-      </h1>
-      <div className="grid gap-2 text-base-content/80 [&_p]:m-0">{children}</div>
-    </header>
-  );
-}
-
-/** One column per theme, each scoped with data-theme, as DaisyUI themes any element. */
-function ThemeColumns({ children }: { children: (theme: string) => ReactNode }) {
-  return (
-    <div className="grid gap-4 p-4 md:grid-cols-2">
-      {THEMES.map((theme) => (
-        <section
-          key={theme}
-          data-theme={theme}
-          aria-label={`${theme} theme`}
-          style={APP_FONT}
-          className="rounded-box border border-base-content/10 bg-base-100 p-4 text-base-content"
-        >
-          <h2 className="mb-3 capitalize">{theme}</h2>
-          {children(theme)}
-        </section>
-      ))}
-    </div>
-  );
-}
 
 /** The CSS properties the pages measure: each reads as a string. */
 type MeasuredProperty = "backgroundColor" | "fontSize" | "fontFamily" | "width";
@@ -118,7 +83,8 @@ function useRenderedHex<T extends HTMLElement>() {
   return [ref, background ? toHex(background) : ""] as const;
 }
 
-const Code = ({ children }: { children: ReactNode }) => (
+/** A token's name or value, as plain mono text. */
+const Mono = ({ children }: { children: ReactNode }) => (
   <code className="font-mono text-xs text-base-content/70">{children}</code>
 );
 
@@ -133,44 +99,73 @@ function Note({ note }: { note: TokenNote | undefined }) {
   );
 }
 
-const SectionTitle = ({ children }: { children: ReactNode }) => (
-  <h3 className="m-0 mb-2 text-xs font-semibold tracking-wide text-base-content/60 uppercase">{children}</h3>
-);
-
 const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
 
-/** One color: its swatch, with its -content text on it when it has one; its
- * value as index.css writes it; and its hex as rendered, to compare with Figma. */
-function ColorRow({
+/** One theme's value of a color: its swatch, scoped to that theme, with its
+ * -content text on it when it has one; its value as index.css writes it; and
+ * its hex as rendered, to compare with Figma. */
+function Swatch({
+  theme,
   name,
   value,
   content,
 }: {
+  theme: string;
   name: string;
   value: string | undefined;
   content: string | null;
 }) {
   const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
   return (
-    <li className="flex items-start gap-3">
+    <div className="grid min-w-0 gap-1.5" aria-label={`${theme}: ${value ?? "not set"}`} role="group">
       <span
-        ref={swatch}
-        className="flex size-12 shrink-0 items-center justify-center rounded-field border border-base-content/10 text-sm font-semibold"
-        style={{ background: `var(${name})`, color: content ? `var(${content})` : undefined }}
-        aria-hidden
+        data-theme={theme}
+        style={APP_FONT}
+        className="flex h-14 items-center justify-center rounded-field border border-base-content/25 bg-base-100"
       >
-        {content ? "Aa" : null}
+        <span
+          ref={swatch}
+          className="flex size-full items-center justify-center rounded-field text-sm font-semibold"
+          style={{ background: `var(${name})`, color: content ? `var(${content})` : undefined }}
+          aria-hidden
+        >
+          {content ? "Aa" : null}
+        </span>
       </span>
-      <span className="grid min-w-0 gap-1">
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          <Code>{name.replace("--color-", "")}</Code>
-          {/* Skipped when index.css already writes the hex */}
-          {hex && hex !== value?.toLowerCase() ? <Code>{hex}</Code> : null}
-          <Code>{value ?? "not set in this theme"}</Code>
+      <span className="grid gap-0.5">
+        <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
+        {/* Skipped when index.css already writes the hex */}
+        {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
+        <span className={`break-all ${value ? "" : "text-warning"}`}>
+          <Mono>{value ?? "not set in this theme"}</Mono>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** One color token: what it's for, then its light and dark values side by side. */
+function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens; content: string | null }) {
+  return (
+    <li className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className="grid content-start gap-1.5">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-sm font-semibold">{name.replace("--color-", "")}</span>
+          {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
         </span>
         <Note note={COLOR_NOTES[name]} />
-        {content ? <Code>text on it: {content.replace("--color-", "")}</Code> : null}
-      </span>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {THEMES.map((theme) => (
+          <Swatch
+            key={theme}
+            theme={theme}
+            name={name}
+            value={tokenValue(tokens, theme, name)}
+            content={content}
+          />
+        ))}
+      </div>
     </li>
   );
 }
@@ -184,60 +179,76 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
     { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
   ];
   return (
-    <>
-      <Intro title="Color">
-        <p>
-          Both themes have the same set of colors, each with the same name. In code, use the color's class,
-          such as <Code>bg-base-200</Code> or <Code>text-error</Code>, never the color value itself, so it
-          changes with the theme.
-        </p>
-        <p>
-          <b>Some colors come in pairs:</b> a fill color and the text color made to sit on it. The "Aa" on a
-          swatch is that text color. Use the two together, as a filled button or badge does.
-        </p>
-        <p>
-          <b>Surfaces stack:</b> the page is base-100, a panel on the page is base-200, and base-300 is mostly
-          for borders. Text is base-content; lighter text is the same color made partly see-through.
-        </p>
-        <p>
-          <b>Status colors</b> (info, success, warning, error) carry meaning. Used as text or a dot on the
-          page, they need enough contrast to read: 4.5:1 for text, 3:1 for a dot. In the light theme, success,
-          warning and secondary are too light for that, and new values are being picked.
-        </p>
-      </Intro>
-      <ThemeColumns>
-        {(theme) => (
-          <div className="grid gap-6">
-            {groups.map((group) => (
-              <div key={group.title}>
-                <SectionTitle>{group.title}</SectionTitle>
-                <ul className="grid gap-4" aria-label={group.title}>
-                  {group.names.map((name) => (
-                    <ColorRow
-                      key={name}
-                      name={name}
-                      value={tokenValue(tokens, theme, name)}
-                      content={colors.includes(contentPair(name)) ? contentPair(name) : null}
-                    />
-                  ))}
-                </ul>
-              </div>
+    <DocPage
+      wide
+      title="Color"
+      lead={
+        <>
+          <p>
+            Both themes have the same colors under the same names; each row shows a color's light and dark
+            values side by side. In code, use the color's class, such as <Code>bg-base-200</Code> or{" "}
+            <Code>text-error</Code>, never its value, so it changes with the theme.
+          </p>
+        </>
+      }
+    >
+      <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
+        <Rule title="Pairs">
+          A fill and the text color made for it, shown as "Aa" on the swatch. Use the two together, as a
+          filled button or badge does.
+        </Rule>
+        <Rule title="Surfaces stack">
+          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
+          base-content made partly see-through.
+        </Rule>
+        <Rule title="Status colors carry meaning">
+          As text or a dot they need 4.5:1 contrast for text, 3:1 for a dot. In light, success, warning and
+          secondary fall short, and new values are being picked.
+        </Rule>
+      </ul>
+      {groups.map((group) => (
+        <DocSection key={group.title} title={group.title}>
+          <Panel label={group.title}>
+            {group.names.map((name) => (
+              <ColorRow
+                key={name}
+                name={name}
+                tokens={tokens}
+                content={colors.includes(contentPair(name)) ? contentPair(name) : null}
+              />
             ))}
-          </div>
-        )}
-      </ThemeColumns>
-    </>
+          </Panel>
+        </DocSection>
+      ))}
+    </DocPage>
+  );
+}
+
+/** One short rule for reading a page, as a card. */
+function Rule({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <li className="grid content-start gap-1 rounded-box border border-base-content/10 bg-base-200/50 p-4">
+      <span className="text-sm font-semibold">{title}</span>
+      <span className="text-sm text-base-content/70">{children}</span>
+    </li>
+  );
+}
+
+/** A size label and its measured value, as "text-sm · 14px". */
+function SizeLabel({ label, size }: { label: string; size: string }) {
+  return (
+    <Mono>
+      {label}
+      {size ? ` · ${size}` : ""}
+    </Mono>
   );
 }
 
 function TypeRow({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const [ref, size] = useComputed<HTMLSpanElement>("fontSize");
   return (
-    <li className="grid gap-1">
-      <Code>
-        {label}
-        {size ? ` · ${size}` : ""}
-      </Code>
+    <li className="grid gap-3 p-4 md:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)] md:items-baseline">
+      <SizeLabel label={label} size={size} />
       <span ref={ref} className={className}>
         {children}
       </span>
@@ -253,15 +264,37 @@ function HeadingRow({ level }: { level: 1 | 2 | 3 | 4 | 5 | 6 }) {
   const Tag = `h${level}` as const;
   const [ref, size] = useComputed<HTMLHeadingElement>("fontSize");
   return (
-    <li className="grid gap-0.5">
-      <Code>
-        {Tag}
-        {size ? ` · ${size}` : ""}
-      </Code>
+    <li className="grid gap-2 p-4 md:grid-cols-[9rem_minmax(0,1fr)] md:items-baseline">
+      <SizeLabel label={Tag} size={size} />
       {/* role="presentation": a sample, not part of the page's outline */}
       <Tag ref={ref} role="presentation" className="m-0">
         Jobs Console
       </Tag>
+    </li>
+  );
+}
+
+/** A font family, shown in itself, with what it's for. */
+function FontCard({
+  name,
+  sample,
+  use,
+  mono = false,
+}: {
+  name: string;
+  sample: string;
+  use: string;
+  mono?: boolean;
+}) {
+  return (
+    <li className="grid content-start gap-3 rounded-box border border-base-content/10 p-5">
+      <span className={`text-4xl leading-none ${mono ? "font-mono" : ""}`} aria-hidden>
+        {sample}
+      </span>
+      <span className="grid gap-0.5">
+        <span className="text-sm font-semibold">{name}</span>
+        <span className="text-sm text-base-content/70">{use}</span>
+      </span>
     </li>
   );
 }
@@ -271,62 +304,62 @@ const TEXT_SIZES = ["text-xs", "text-sm", "text-base", "text-lg", "text-xl", "te
 
 export function TypeTokens() {
   const [headingRef, headingFamily] = useComputed<HTMLHeadingElement>("fontFamily");
-  const [bodyRef, bodyFamily] = useComputed<HTMLParagraphElement>("fontFamily");
+  const [bodyRef, bodyFamily] = useComputed<HTMLSpanElement>("fontFamily");
+  const heading = firstFamily(headingFamily) || "the heading font";
+  const body = firstFamily(bodyFamily) || "the body font";
   return (
-    <>
-      <Intro title="Type" titleRef={headingRef}>
-        <p ref={bodyRef}>
-          Headings (<Code>h1</Code>–<Code>h6</Code>) are in{" "}
-          <b>{firstFamily(headingFamily) || "the heading font"}</b>; everything else is in{" "}
-          <b>{firstFamily(bodyFamily) || "the body font"}</b>. Font names and sizes are measured in the page,
-          so they're what the app renders today.
-        </p>
-        <p>
-          <b>Use a real heading element</b> (<Code>h1</Code>–<Code>h6</Code>) for a heading, not a styled{" "}
-          <Code>div</Code>, so screen readers can move between headings. Give it a text class below if its
-          default size doesn't fit, as the header's page title does with <Code>text-lg</Code>.
-        </p>
-        <p>{HEADING_NOTE.detail}</p>
-      </Intro>
-      <ThemeColumns>
-        {() => (
-          <div className="grid gap-6">
-            <div>
-              <SectionTitle>Headings</SectionTitle>
-              <ul className="grid gap-3" aria-label="Headings">
-                {([1, 2, 3, 4, 5, 6] as const).map((level) => (
-                  <HeadingRow key={level} level={level} />
-                ))}
-              </ul>
-            </div>
-            <div>
-              <SectionTitle>Text sizes</SectionTitle>
-              <ul className="grid gap-4" aria-label="Text sizes">
-                <TypeRow label="body">The thermal analysis finished in 4 minutes.</TypeRow>
-                {TEXT_SIZES.map((size) => (
-                  <TypeRow key={size} label={size} className={size}>
-                    The thermal analysis finished in 4 minutes.
-                  </TypeRow>
-                ))}
-              </ul>
-              <div className="mt-4">
-                <Note note={OFF_SCALE_NOTE} />
-              </div>
-            </div>
-            <div>
-              <SectionTitle>Mono</SectionTitle>
-              <p className="m-0 font-mono text-xs">JOB-4829 · v1.4 · S3_BUCKET</p>
-              <Note
-                note={{
-                  use: "Mono (font-mono) is only for text someone might copy or compare character by character: IDs, versions, code, raw field names.",
-                  detail: "Labels, statuses and numbers use the body font.",
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </ThemeColumns>
-    </>
+    <DocPage
+      wide
+      title="Type"
+      titleRef={headingRef}
+      lead={
+        <>
+          <p>
+            Headings (<Code>h1</Code>–<Code>h6</Code>) are in <b>{heading}</b>; everything else is in{" "}
+            <b ref={bodyRef}>{body}</b>. Font names and sizes are measured in the page, so they're what the
+            app renders today.
+          </p>
+          <p>
+            <b>Use a real heading element</b> (<Code>h1</Code>–<Code>h6</Code>) for a heading, not a styled{" "}
+            <Code>div</Code>, so screen readers can move between headings. Give it a text class below if its
+            default size doesn't fit, as the header's page title does with <Code>text-lg</Code>.
+          </p>
+          <p>{HEADING_NOTE.detail}</p>
+        </>
+      }
+    >
+      <DocSection title="Fonts">
+        <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
+          <FontCard name={heading} sample="Ag" use="Headings, h1 to h6." />
+          <FontCard name={body} sample="Ag" use="Everything else: body text, labels, statuses, numbers." />
+          <FontCard
+            name="Mono (font-mono)"
+            sample="0O"
+            mono
+            use="Only for text someone might copy or compare character by character: IDs, versions, code, raw field names."
+          />
+        </ul>
+        <p className="m-0 font-mono text-xs text-base-content/70">JOB-4829 · v1.4 · S3_BUCKET</p>
+      </DocSection>
+      <DocSection title="Headings">
+        <Panel label="Headings">
+          {([1, 2, 3, 4, 5, 6] as const).map((level) => (
+            <HeadingRow key={level} level={level} />
+          ))}
+        </Panel>
+      </DocSection>
+      <DocSection title="Text sizes">
+        <Panel label="Text sizes">
+          <TypeRow label="body">The thermal analysis finished in 4 minutes.</TypeRow>
+          {TEXT_SIZES.map((size) => (
+            <TypeRow key={size} label={size} className={size}>
+              The thermal analysis finished in 4 minutes.
+            </TypeRow>
+          ))}
+        </Panel>
+        <Note note={OFF_SCALE_NOTE} />
+      </DocSection>
+    </DocPage>
   );
 }
 
@@ -338,15 +371,12 @@ function SpacingRow({ step }: { step: number }) {
   const style: CSSProperties = { width: `calc(var(--spacing) * ${step})` };
   const common = SPACING_COMMON.has(step);
   return (
-    <li className="flex items-center gap-3">
+    <li className="flex items-center gap-4 px-4 py-2.5">
       <span className="w-28 shrink-0">
-        <Code>
-          {step}
-          {width ? ` · ${width}` : ""}
-        </Code>
+        <SizeLabel label={String(step)} size={width} />
       </span>
-      <span ref={ref} className="h-3 bg-primary" style={style} aria-hidden />
-      {common ? <span className="text-xs text-base-content/60">most used</span> : null}
+      <span ref={ref} className="h-4 rounded-sm bg-primary" style={style} aria-hidden />
+      {common ? <StatusPill label="Most used" tone="info" /> : null}
     </li>
   );
 }
@@ -401,61 +431,73 @@ function ShapeExamples() {
 export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
   const shape = tokenNames(tokens, (name) => !isColor(name));
   return (
-    <>
-      <Intro title="Spacing and shape">
-        <p>{SPACING_NOTE.use}</p>
-        <p>{SPACING_NOTE.detail}</p>
-        <p>
-          <b>Shape tokens</b> are DaisyUI's: they set the corner radius, size, border and shading of its
-          components (<Code>btn</Code>, <Code>input</Code>, <Code>card</Code>, ...), so changing one here
-          changes every component that reads it. Each row says which components.
-        </p>
-      </Intro>
-      <ThemeColumns>
-        {(theme) => (
-          <div className="grid gap-6">
-            <div>
-              <SectionTitle>Spacing steps</SectionTitle>
-              <ul className="grid gap-2" aria-label="Spacing steps">
-                {SPACING_STEPS.map((step) => (
-                  <SpacingRow key={step} step={step} />
-                ))}
-              </ul>
-            </div>
-            <div>
-              <SectionTitle>In use</SectionTitle>
+    <DocPage
+      wide
+      title="Spacing and shape"
+      lead={
+        <>
+          <p>{SPACING_NOTE.use}</p>
+          <p>{SPACING_NOTE.detail}</p>
+        </>
+      }
+    >
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <DocSection title="Spacing steps">
+          <Panel label="Spacing steps">
+            {SPACING_STEPS.map((step) => (
+              <SpacingRow key={step} step={step} />
+            ))}
+          </Panel>
+        </DocSection>
+        <div className="grid content-start gap-10">
+          <DocSection title="In use">
+            <div className="rounded-box border border-base-content/10 p-5">
               <ShapeExamples />
             </div>
-            <div>
-              <SectionTitle>Shape tokens</SectionTitle>
-              <ul className="grid gap-4" aria-label="Shape tokens">
-                {shape.map((name) => {
-                  const sample = SHAPE_SAMPLES.find((s) => s.match(name));
-                  return (
-                    <li key={name} className="flex items-start gap-3">
-                      <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden>
-                        {sample ? (
-                          <span
-                            className="block border-base-content/40 bg-base-200"
-                            style={sample.style(name)}
-                          />
-                        ) : null}
+          </DocSection>
+          <DocSection title="Shape tokens">
+            <p className="m-0 text-sm text-base-content/70">
+              DaisyUI's: they set the corner radius, size, border and shading of its components (
+              <Code>btn</Code>, <Code>input</Code>, <Code>card</Code>, ...), so changing one changes every
+              component that reads it. Each row says which, with its light and dark values.
+            </p>
+            <Panel label="Shape tokens">
+              {shape.map((name) => {
+                const sample = SHAPE_SAMPLES.find((s) => s.match(name));
+                return (
+                  <li key={name} className="flex items-start gap-4 p-4">
+                    <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden>
+                      {sample ? (
+                        <span
+                          className="block border-base-content/40 bg-base-200"
+                          style={sample.style(name)}
+                        />
+                      ) : null}
+                    </span>
+                    <span className="grid min-w-0 gap-1.5">
+                      <span className="font-mono text-sm font-semibold">{name}</span>
+                      <Note note={SHAPE_NOTES[name]} />
+                      <span className="flex flex-wrap gap-x-4 gap-y-1">
+                        {THEMES.map((theme) => {
+                          const value = tokenValue(tokens, theme, name);
+                          return (
+                            <span key={theme} className={value ? "" : "text-warning"}>
+                              <span className="text-[10px] tracking-wide text-base-content/70 uppercase">
+                                {theme}{" "}
+                              </span>
+                              <Mono>{value ?? "not set in this theme"}</Mono>
+                            </span>
+                          );
+                        })}
                       </span>
-                      <span className="grid min-w-0 gap-1">
-                        <span className="flex flex-wrap items-baseline gap-x-2">
-                          <Code>{name}</Code>
-                          <Code>{tokenValue(tokens, theme, name) ?? "not set in this theme"}</Code>
-                        </span>
-                        <Note note={SHAPE_NOTES[name]} />
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-        )}
-      </ThemeColumns>
-    </>
+                    </span>
+                  </li>
+                );
+              })}
+            </Panel>
+          </DocSection>
+        </div>
+      </div>
+    </DocPage>
   );
 }

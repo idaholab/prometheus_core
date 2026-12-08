@@ -16,37 +16,10 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Blocks, History, Palette } from "lucide-react";
 import type { ReactNode } from "react";
-import { SectionLabel } from "@/components/ui/SectionLabel";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
+import { Code, DocPage, DocSection } from "./DocPage";
 import { formatUpdateDate, type Update, UPDATES } from "./updates";
-
-/** The page frame: the theme's page color, and a readable column. */
-function Page({
-  title,
-  lead,
-  logo = false,
-  children,
-}: {
-  title: string;
-  lead: ReactNode;
-  /** The Prometheus logo above the title, as on the sign-in screen. */
-  logo?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <main className="min-h-screen bg-base-100 px-6 py-12 text-base-content sm:px-10">
-      <div className="mx-auto grid max-w-3xl gap-10">
-        <header className="grid gap-3">
-          {logo ? <Logo /> : null}
-          <h1 className="m-0 text-3xl">{title}</h1>
-          <p className="m-0 text-base text-base-content/70">{lead}</p>
-        </header>
-        {children}
-      </div>
-    </main>
-  );
-}
 
 /** The logo files the app serves from public/: gray letters for the light
  * theme, white for dark. CSS picks one, so it follows the toolbar. It keys off
@@ -66,19 +39,6 @@ function Logo() {
  * it opens in the top window, where Storybook reads ?path=. */
 function storyHref(storyId: string): string {
   return `/?path=/story/${storyId}`;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-4">
-      <SectionLabel>{title}</SectionLabel>
-      {children}
-    </section>
-  );
-}
-
-function Code({ children }: { children: ReactNode }) {
-  return <code className="rounded bg-base-200 px-1 py-0.5 font-mono text-xs">{children}</code>;
 }
 
 const SECTIONS: { icon: LucideIcon; name: string; storyId: string; body: ReactNode }[] = [
@@ -139,12 +99,12 @@ const RULES: { rule: string; why: ReactNode }[] = [
 
 export function WelcomePage() {
   return (
-    <Page
-      logo
+    <DocPage
+      header={<Logo />}
       title="Prometheus UI"
       lead="How Prometheus looks and behaves: its shared components, its design tokens and the rules for using them. It's for anyone building on Prometheus. If you're building a sub-app, a viewer or an agent's output that shows up in Prometheus, use what's here instead of building your own, so everything looks and works like one product."
     >
-      <Section title="What's here">
+      <DocSection title="What's here">
         <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-3">
           {SECTIONS.map(({ icon: Icon, name, storyId, body }) => (
             <li key={name} className="grid">
@@ -167,9 +127,9 @@ export function WelcomePage() {
             </li>
           ))}
         </ul>
-      </Section>
+      </DocSection>
 
-      <Section title="Following Prometheus">
+      <DocSection title="Following Prometheus">
         <ol className="m-0 grid list-none gap-0 rounded-box border border-base-content/10 p-0">
           {RULES.map(({ rule, why }, i) => (
             <li
@@ -186,17 +146,17 @@ export function WelcomePage() {
             </li>
           ))}
         </ol>
-      </Section>
+      </DocSection>
 
-      <Section title="Adding to it">
+      <DocSection title="Adding to it">
         <p className="m-0 text-sm text-base-content/70">
           A new or changed shared component gets a story in the same pull request, and a change to a shared
           component or token adds an entry to Updates. "Adding a story" in{" "}
           <Code>platform/frontend/README.md</Code> says how to write one, and "Accessibility checks" says how
           to read what the checks find.
         </p>
-      </Section>
-    </Page>
+      </DocSection>
+    </DocPage>
   );
 }
 
@@ -229,7 +189,7 @@ function UpdateEntry({ update }: { update: Update }) {
 
 export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
   return (
-    <Page
+    <DocPage
       title="Updates"
       lead="What changed in the shared components, design tokens and patterns, newest first, and what you need to change in your own app or viewer."
     >
@@ -242,6 +202,6 @@ export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
         Changing a shared component or token? Add an entry in the same pull request, in{" "}
         <Code>src/dev/storybook-docs/updates.ts</Code>.
       </p>
-    </Page>
+    </DocPage>
   );
 }
