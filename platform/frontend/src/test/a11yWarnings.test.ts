@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { A11yWarningsCollector, formatWarnings, reportedRules, warningFrom } from "./a11yWarnings";
+import { A11yWarningsCollector, cell, formatWarnings, reportedRules, warningFrom } from "./a11yWarnings";
 import { FIXTURE_PROJECT, FIXTURE_RULE, themeProject } from "./storyProjects";
 
 // The shape the Storybook a11y addon records on a "todo" story's test meta
@@ -167,4 +167,12 @@ test("reads_rules_from_a_failed_or_passed_report_too", () => {
     [],
   );
   assert.deepEqual(reportedRules(undefined), []);
+});
+
+test("escapes_pipes_and_line_breaks_so_a_story_name_cant_break_the_table", () => {
+  assert.equal(cell("a | b\n  c"), "a \\| b c");
+  const text = formatWarnings([warningFrom("Odd | name", "storybook-light", TODO_META)!]);
+  const row = text.split("\n").find((line) => line.startsWith("| Odd"))!;
+  // Five cells: the escaped pipe isn't counted as a column edge
+  assert.equal(row.split(/(?<!\\)\|/).length - 2, 5);
 });

@@ -74,6 +74,10 @@ export function reportedRules(meta: unknown): string[] {
   return a11yReport(meta)?.result?.violations?.map((violation) => violation.id) ?? [];
 }
 
+/** Text made safe for one Markdown table cell: a `|` would end the cell and a
+ * line break the row. */
+export const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+
 /** The warnings as Markdown, for the terminal and the CI job summary. */
 export function formatWarnings(warnings: StoryA11yWarning[]): string {
   if (warnings.length === 0) return "";
@@ -88,7 +92,9 @@ export function formatWarnings(warnings: StoryA11yWarning[]): string {
   for (const w of warnings) {
     const theme = themeOf(w.project) ?? w.project;
     for (const v of w.violations) {
-      lines.push(`| ${w.story} | ${theme} | [${v.id}](${v.helpUrl}): ${v.help} | ${v.impact} | ${v.count} |`);
+      lines.push(
+        `| ${cell(w.story)} | ${cell(theme)} | [${cell(v.id)}](${v.helpUrl}): ${cell(v.help)} | ${cell(v.impact)} | ${v.count} |`,
+      );
     }
   }
   return lines.join("\n") + "\n";
