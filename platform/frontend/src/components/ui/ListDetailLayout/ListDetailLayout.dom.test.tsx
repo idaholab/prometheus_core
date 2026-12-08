@@ -68,12 +68,12 @@ test("shows the page's own empty state when given one", () => {
       empty={{
         title: "No artifact selected",
         hint: "Pick one from the list.",
-        icon: <svg data-testid="custom" />,
+        icon: <svg role="img" aria-label="Artifact icon" />,
       }}
     />,
   );
 
   expect(screen.getByText("No artifact selected")).toBeInTheDocument();
   expect(screen.getByText("Pick one from the list.")).toBeInTheDocument();
-  expect(screen.getByTestId("custom")).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Artifact icon" })).toBeInTheDocument();
 });
