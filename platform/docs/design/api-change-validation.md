@@ -47,8 +47,9 @@ How they interact:
 - Decision 3 does not turn the check green, so it does not replace 1 or 2. It
   works whether or not the job is required.
 - A label is awkward in the merge queue: a `merge_group` run has no
-  `pull_request` in its event, so the job would have to find the PR and read its
-  labels through the API (not tried).
+  `pull_request` in its event, so the job has to find the PR and read its labels
+  through the API. What is known and not known is under "The label in the merge
+  queue" in section 6.
 
 My lean, not agreed: 2 and 3, with 1 as a later addition once the `/v1/*` migration
 notes are routine.
@@ -213,9 +214,34 @@ failure into a pass, and a code owner must approve `openapi.json` changes
 by anyone with triage permission, so the owner rule carries the real approval.
 
 Recommendation (mine, not agreed): A for the written rule, plus C for enforcement,
-with B left as a possible later step. Not thought through: how a label interacts with
-the merge queue (the label would have to be present when the group is checked), and
-whether a label can be applied by the PR author who also wants the merge.
+with B left as a possible later step. Not thought through: whether a label can be
+applied by the PR author who also wants the merge.
+
+**The label in the merge queue.** Looked at on 2026-12-08, from the repository's
+real queue runs (`gh api actions/runs?event=merge_group`) and GitHub's webhook page.
+
+- GitHub's `merge_group` event page lists one payload field, `merge_group`, described
+  as "a group of pull requests that the merge queue has grouped together". It does not
+  list the fields inside it or any PR number or label. I did not find a fuller schema.
+- The queue's runs have an empty `pull_requests` array, so nothing hands the job a PR.
+- Every observed queue run is on a branch named
+  `gh-readonly-queue/devel/pr-<number>-<sha>`, and the queue's commit is
+  "Merge pull request #<number> from ...". Across about 30 distinct runs, each name
+  had exactly one PR number. The ruleset allows groups of up to 5 PRs, but no
+  multi-PR group appears in the history, so how a larger group is named is unknown.
+  Reading the PR number from the branch name would therefore work today, for
+  single-PR groups, and is not documented behavior.
+- Given the number, the job can read labels with `gh api repos/.../issues/<n>`.
+  That works for a closed PR (tried on #578). `test.yml` sets `permissions:
+  contents: read`, so the job may need `pull-requests: read` or `issues: read`; not
+  tried.
+- The repository already uses labels, among them `do not merge`, `pr: ready for
+  merge` and `pr: ready for review`, so a `breaking-api` label fits an existing habit.
+- Alternative: run the label-gated check only on `pull_request` and let a skipped
+  job stand in the queue (a job skipped by an `if:` is generally treated as passing
+  by required checks; I did not verify this). That avoids the lookup, but the queue
+  would not re-check a break introduced by two PRs that interact, or a label removed
+  after the PR passed.
 
 ## 7. Code owner approval
 
@@ -374,6 +400,8 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
 ## 10. Not tested
 
 - The job in the merge queue (`merge_group`); only the `pull_request` path has run.
+  Also untested: the label lookup, the permissions it needs, a multi-PR group, and
+  how a skipped job counts toward a required check.
 - oasdiff's GitHub Action, and reading the rules file from the base revision so a PR
   cannot weaken its own policy (openapi-changes' Action documents that behavior). As
   built, the job and the severity file come from the PR's own head, so a PR could
