@@ -22,6 +22,7 @@
  * `process` is Vite's stand-in. Used by vitest.storybook.config.ts. */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FIXTURE_RULE, isFixtureProject, themeOf } from "./storyProjects";
 
 /** Where the list goes after a run; CI appends it to the job summary. */
@@ -131,9 +132,13 @@ export class A11yWarningsCollector {
   }
 }
 
+/** The frontend folder, so the results land in the same place whatever
+ * folder Vitest was started from. This file is src/test/a11yWarnings.ts. */
+const FRONTEND_DIR = fileURLToPath(new URL("../..", import.meta.url));
+
 /** Writes `text` to a file under the frontend folder, creating its folder. */
 function writeResult(path: string, text: string) {
-  const file = resolve(path);
+  const file = resolve(FRONTEND_DIR, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
@@ -144,7 +149,7 @@ export default class A11yWarningsReporter extends A11yWarningsCollector {
     super(
       (text) => writeResult(WARNINGS_FILE, text),
       (caught) => {
-        if (caught === null) rmSync(resolve(FIXTURE_RESULT_FILE), { force: true });
+        if (caught === null) rmSync(resolve(FRONTEND_DIR, FIXTURE_RESULT_FILE), { force: true });
         else writeResult(FIXTURE_RESULT_FILE, caught ? "caught" : "missed");
       },
     );

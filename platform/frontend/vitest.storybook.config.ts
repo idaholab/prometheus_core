@@ -45,7 +45,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       // "todo" stories pass, so a11yWarnings lists their known violations after the run
-      reporters: ["default", "./src/test/a11yWarnings.ts"],
+      reporters: ["default", path.join(import.meta.dirname, "src/test/a11yWarnings.ts")],
       projects: [
         ...STORY_THEMES.map((theme) => ({
           extends: true as const,

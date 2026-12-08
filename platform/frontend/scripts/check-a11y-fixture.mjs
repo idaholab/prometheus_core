@@ -17,8 +17,10 @@
 // story file run on its own, writes none and passes. `--clear`, run before the
 // tests, removes the last run's result so it can't be read twice.
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const RESULT = "test-results/a11y-fixture.txt";
+// Beside the frontend folder's other results, whatever folder this runs from
+const RESULT = fileURLToPath(new URL("../test-results/a11y-fixture.txt", import.meta.url));
 
 if (process.argv.includes("--clear")) {
   rmSync(RESULT, { force: true });
