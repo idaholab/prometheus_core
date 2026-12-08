@@ -13,6 +13,46 @@ what was tried, what was found, and what is proposed.
 
 Readers: backend, SDK and frontend developers, and CODEOWNERS.
 
+## Decisions needed
+
+**Planned regardless (not a decision).** Add a "Breaking API changes" section to
+`DEVELOPMENT.md`. It says that a break on `/v1/*`, `/a2a/*` or `/.well-known/*` is
+handled like an SDK change (a version bump, a section in
+`sdk/docs/agent/AGENT_MIGRATIONS.md`, updated callers), and that a break on `/api/*`
+needs the frontend updated in the same PR and the difference explained. Also put the
+severity-file reasons into `platform/backend/README.md`, and make the new job and
+`platform: backend openapi` required checks (section 9).
+
+**Three decisions remain.** Options A, B and C in section 6 map onto them:
+
+1. **Require an SDK version bump?** CI would check that `version` in
+   `sdk/pyproject.toml` changed and that `AGENT_MIGRATIONS.md` gained a section
+   (option B). It applies only to breaks on the SDK-facing routes; a break on
+   `/api/*` has no SDK version to bump.
+2. **Require a PR label?** For example `breaking-api`, which turns the failure into a
+   pass (the first half of option C).
+3. **Require code owner approval for changes to `openapi.json`?** Repository-wide or
+   scoped to the file (section 7; the second half of option C).
+
+How they interact:
+
+- To be a *required* check, the job needs a way to go green on an intended break.
+  Decisions 1 and 2 are the two ways this document describes. With neither, an
+  intended break cannot get through the merge queue (the ruleset lists no bypass
+  actors), so the job would have to stay advisory.
+- Decision 1 alone leaves `/api/*` breaks with no way to pass, so that run would
+  have to stay advisory, or decision 2 is also needed.
+- Decision 2 alone is self-service: anyone with triage permission can add the label.
+  It needs decision 3 to mean anything.
+- Decision 3 does not turn the check green, so it does not replace 1 or 2. It
+  works whether or not the job is required.
+- A label is awkward in the merge queue: a `merge_group` run has no
+  `pull_request` in its event, so the job would have to find the PR and read its
+  labels through the API (not tried).
+
+My lean, not agreed: 2 and 3, with 1 as a later addition once the `/v1/*` migration
+notes are routine.
+
 ## 1. Context and problem
 
 - The snapshot test (#163) was removed in idaholab/prometheus_core#423. The committed
