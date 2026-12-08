@@ -2,7 +2,7 @@
 ##@ Frontend React
 ##@
 
-.PHONY: dev build storybook build-storybook lint format format-check typecheck test test-coverage e2e-browsers test-e2e test-e2e-full check install
+.PHONY: dev build storybook build-storybook test-storybook lint format format-check typecheck test test-coverage e2e-browsers test-e2e test-e2e-full check install
 
 dev: ##@ Start Vite dev server
 	npm run dev -- --port 5150
@@ -15,6 +15,9 @@ storybook: ##@ Start Storybook (the shared components, on port 6006)
 
 build-storybook: ##@ Build Storybook as a static site, into dist-storybook/ (as CI does)
 	npm run build-storybook
+
+test-storybook: e2e-browsers ##@ Render every story in Chromium and check it for WCAG 2.1 AA problems, in both themes
+	npm run test:storybook
 
 lint: ##@ Run eslint
 	npm run lint

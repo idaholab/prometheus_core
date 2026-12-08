@@ -40,6 +40,14 @@ const preview: Preview = {
     // The theme sets the page color, so the backgrounds tool would only fight it
     backgrounds: { disable: true },
     controls: { expanded: true },
+    a11y: {
+      // WCAG 2.1 AA (and the A rules under it), the level the platform must meet
+      options: { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+      // A violation fails the story's test. A story with a known violation is set
+      // to "todo" (reported, not failing) with a comment naming its backlog ticket.
+      // See the README's "Accessibility checks"
+      test: "error",
+    },
   },
 };
 
