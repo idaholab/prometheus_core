@@ -12,8 +12,8 @@
 
 /* The token pages list what index.css defines. jsdom has no real layout, so
  * the measured sizes here aren't the app's; Storybook shows the real ones. */
-import { render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parseThemeTokens } from "./themeTokens";
 import { ColorTokens, SpacingTokens, TypeTokens } from "./TokenPages";
 
@@ -38,6 +38,17 @@ const TOKENS = parseThemeTokens(`
     --radius-box: 1rem;
   }
 `);
+
+// jsdom has no canvas and prints a notice each time one is asked for; the
+// color page's hex readout asks for one per swatch. No canvas means no hex,
+// which is what the page expects, so say that without the noise
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const column = (theme: string) => screen.getByRole("region", { name: `${theme} theme` });
 
@@ -106,22 +117,65 @@ test("type page names the fonts it measured, falling back when it can't", () => 
   expect(within(column("light")).getByText("JOB-4829 · v1.4 · S3_BUCKET")).toBeInTheDocument();
 });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-test("type page shows each size it measured next to its label", () => {
-  // jsdom computes no sizes, so make every element read as 14px
+/** The real getComputedStyle, with some properties made to read as given. */
+function stubComputedStyle(values: () => Partial<Record<"backgroundColor" | "fontSize", string>>) {
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     const style = real(element);
     return new Proxy(style, {
-      get: (target, key) => (key === "fontSize" ? "14px" : Reflect.get(target, key)),
+      get: (target, key) => {
+        const given = values()[key as "backgroundColor"];
+        if (given !== undefined) return given;
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
     });
   });
+}
+
+/** jsdom has no canvas; this one reads every painted color back as `rgb`. */
+function stubCanvas(rgb: [number, number, number]) {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () =>
+      ({
+        fillStyle: "",
+        fillRect: () => {},
+        getImageData: () => ({ data: [...rgb, 255] }),
+      }) as unknown as CanvasRenderingContext2D,
+  );
+}
+
+test("color page shows each color's rendered hex, unless index.css already writes it", () => {
+  stubComputedStyle(() => ({ backgroundColor: "rgb(79, 70, 229)" }));
+  stubCanvas([0x4f, 0x46, 0xe5]);
+  render(<ColorTokens tokens={TOKENS} />);
+
+  const light = within(column("light"));
+  // base-100 is written #fff, so its rendered #4f46e5 differs and is shown
+  const base = light.getByText("base-100").parentElement!;
+  expect(within(base).getByText("#4f46e5")).toBeInTheDocument();
+  // primary is written #4f46e5 and renders the same, so it's shown once, not twice
+  const primary = light.getByText("primary").parentElement!;
+  expect(within(primary).getAllByText("#4f46e5")).toHaveLength(1);
+});
+
+test("measures again once the web fonts have loaded", async () => {
+  let fontsLoaded!: () => void;
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: new Promise<void>((resolve) => (fontsLoaded = resolve)) },
+  });
+  let size = "12px";
+  stubComputedStyle(() => ({ fontSize: size }));
+
   render(<TypeTokens />);
   const labelled = (text: string) => (_: string, el: Element | null) =>
     el?.tagName === "CODE" && el.textContent === text;
+  expect(within(column("light")).getByText(labelled("body · 12px"))).toBeInTheDocument();
+
+  size = "14px";
+  await act(async () => fontsLoaded());
   expect(within(column("light")).getByText(labelled("body · 14px"))).toBeInTheDocument();
-  expect(within(column("light")).getByText(labelled("h1 · 14px"))).toBeInTheDocument();
+
+  delete (document as { fonts?: unknown }).fonts;
 });
