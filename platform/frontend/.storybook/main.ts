@@ -30,6 +30,13 @@ const config: StorybookConfig = {
   core: {
     // Sends nothing to Storybook's servers (usage data, crash reports)
     disableTelemetry: true,
+    // No "Storybook 11 / what's new" pop-ups over the stories
+    disableWhatsNewNotifications: true,
+  },
+  features: {
+    // Storybook's own "Get started" checklist, about setting Storybook up;
+    // it's already set up here, so it's only clutter in the sidebar
+    sidebarOnboardingChecklist: false,
   },
 };
 
