@@ -130,11 +130,12 @@ function toNode(node: GraphNode, position: { x: number; y: number }): WorkflowGr
  * ROW_GAP below the last; a row keeps the order of `graph.nodes`, COLUMN_GAP
  * apart, centred on the widest row. Nodes on or after a cycle never get a
  * layer, so they go into one last row. Every node id must be unique and every
- * edge must name known nodes.
+ * edge must name known nodes; toPlan() makes sure of both, so `incoming` holds
+ * every node, and a node with no edge left to wait on already has its layer.
  */
 function layoutGraph(graph: WorkflowGraph): WorkflowGraphNode[] {
   const incoming = new Map<string, number>(graph.nodes.map((n) => [n.node_id, 0]));
-  for (const e of graph.edges) incoming.set(e.to_node, (incoming.get(e.to_node) ?? 0) + 1);
+  for (const e of graph.edges) incoming.set(e.to_node, incoming.get(e.to_node)! + 1);
 
   const layer = new Map<string, number>();
   const ready = graph.nodes.filter((n) => incoming.get(n.node_id) === 0).map((n) => n.node_id);
@@ -143,8 +144,8 @@ function layoutGraph(graph: WorkflowGraph): WorkflowGraphNode[] {
     const from = ready.shift() as string;
     for (const e of graph.edges) {
       if (e.from_node !== from) continue;
-      layer.set(e.to_node, Math.max(layer.get(e.to_node) ?? 0, (layer.get(from) ?? 0) + 1));
-      const left = (incoming.get(e.to_node) ?? 0) - 1;
+      layer.set(e.to_node, Math.max(layer.get(e.to_node) ?? 0, layer.get(from)! + 1));
+      const left = incoming.get(e.to_node)! - 1;
       incoming.set(e.to_node, left);
       if (left === 0) ready.push(e.to_node);
     }
@@ -154,11 +155,11 @@ function layoutGraph(graph: WorkflowGraph): WorkflowGraphNode[] {
   const unplaced: GraphNode[] = [];
   for (const node of graph.nodes) {
     // A node still waiting on an edge sits on or after a cycle.
-    if ((incoming.get(node.node_id) ?? 0) > 0) {
+    if (incoming.get(node.node_id)! > 0) {
       unplaced.push(node);
       continue;
     }
-    const row = layer.get(node.node_id) ?? 0;
+    const row = layer.get(node.node_id)!;
     (rows[row] ??= []).push(node);
   }
   if (unplaced.length > 0) rows.push(unplaced);
