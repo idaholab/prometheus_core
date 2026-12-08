@@ -19,11 +19,22 @@ import "@/index.css";
 import "./preview.css";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import type { Decorator, Preview } from "@storybook/react-vite";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, useRouteError } from "react-router";
 
-/** Each story in its own memory router, so navTo clicks stay in the story. */
+/** Each story in its own memory router, so navTo clicks stay in the story.
+ * Its ErrorBoundary throws the error the route caught, so a story that crashes
+ * fails its test; without it, React Router's own error page would catch the
+ * crash and the story test would pass. */
 const withRouter: Decorator = (Story) => {
-  const router = createMemoryRouter([{ path: "*", element: <Story /> }]);
+  const router = createMemoryRouter([
+    {
+      path: "*",
+      element: <Story />,
+      ErrorBoundary: () => {
+        throw useRouteError();
+      },
+    },
+  ]);
   return <RouterProvider router={router} />;
 };
 
