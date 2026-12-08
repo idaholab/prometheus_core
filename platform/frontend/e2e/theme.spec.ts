@@ -12,67 +12,11 @@
 
 /* The theme in a real browser: the saved choice is on the page before it first
  * paints, System follows the OS live, and a choice reaches the other tabs. */
-import type {
-  ConfigResponse,
-  ConversationDetailResponse,
-  ConversationHistoryResponse,
-  Interaction,
-  SessionResponse,
-  User,
-} from "../src/lib/api/types";
-import { expect, test } from "./fixtures";
+import type { User } from "../src/lib/api/types";
+import { expect, stubSignedInApp, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const USER: User = { identifier: "someone", role: "user", provider: "local" };
-
-/** What a signed-in app loads: config, a chat session, history and the event stream. */
-async function stubSignedInApp(page: Page) {
-  await page.route("/api/config", (route) =>
-    route.fulfill({
-      json: {
-        profiles: [],
-        chat_intro: "Welcome",
-        chat_suggestion_title: "What would you like to do today?",
-        workflow_suggestions: [],
-        auto_approve_steps: false,
-        max_upload_bytes: 10_000_000,
-      } satisfies ConfigResponse,
-    }),
-  );
-  await page.route("/api/sessions", (route) =>
-    route.fulfill({
-      json: {
-        conversation_id: "conversation-1",
-        profile: "",
-        chat_intro: "Welcome",
-        chat_suggestion_title: "What would you like to do today?",
-        workflow_suggestions: [],
-        auto_approve_steps: false,
-      } satisfies SessionResponse,
-    }),
-  );
-  await page.route("/api/conversations/recent*", (route) =>
-    route.fulfill({ json: { available: true, conversations: [] } satisfies ConversationHistoryResponse }),
-  );
-  // After a reload, chat resumes the conversation this tab remembers
-  await page.route("/api/conversations/*/resume", (route) =>
-    route.fulfill({
-      json: {
-        conversation_id: "conversation-1",
-        title: "",
-        profile: "",
-        auto_approve_steps: false,
-        messages: [],
-        artifacts: [],
-      } satisfies ConversationDetailResponse,
-    }),
-  );
-  await page.route("/api/events", (route) =>
-    route.fulfill({ headers: { "content-type": "text/event-stream" }, body: "" }),
-  );
-  // No approval requests waiting
-  await page.route("/api/interactions*", (route) => route.fulfill({ json: [] satisfies Interaction[] }));
-}
 
 async function openSignedIn(page: Page) {
   await stubSignedInApp(page);

@@ -36,6 +36,13 @@ Like the real client-agent, it registers each artifact in the conversation's cat
 (``artifacts:conv:{id}:by_id``) before replying, because the backend's
 conversation-scoped content route reads the artifact from there.
 
+It also serves the workflow library the backend reads, GET /workflows/templates on
+the A2A port, with one template: the client-agent's golden template itself
+(platform/agents/client-agent/tests/golden/comprehensive_material_analysis.template.json),
+which the image copies in and WORKFLOWS_FILE names, so the Workflow Console shows
+a loaded plan. The route sits behind the SDK's bearer auth, as the real
+client-agent's does, and answers in the real one's shape.
+
 It skips one step of the SDK's request lifecycle: the execution record every agent
 writes to DeepLynx before it runs. The e2e stack has no DeepLynx, and the stub
 stores only its sample artifacts' catalog entries, so there's nothing to record. PPLT-389 will decide how test stacks
@@ -44,6 +51,7 @@ parsing, bearer auth, the identity token, streaming, finalization) is the SDK's 
 """
 
 import asyncio
+import json
 import os
 import threading
 import uuid
@@ -57,11 +65,22 @@ from prometheus_api.agent import PrometheusAgent
 from prometheus_api.agent.base import DelegatingPrometheusAgentExecutor, PrometheusAgentExecutor
 from prometheus_api.agent.artifacts import ArtifactReference
 from prometheus_api.contract import ConversationResponse, ConversationStatus
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR", str(Path(__file__).resolve().parent / "samples")))
 SAMPLES_PORT = int(os.getenv("SAMPLES_PORT", "8100"))
 # How the backend reaches the samples server, on the compose network
 SAMPLES_BASE_URL = os.getenv("SAMPLES_BASE_URL", f"http://stub-client-agent:{SAMPLES_PORT}")
+
+# The one workflow template the stub's library serves. The default is the golden in
+# the repo checkout; `or`, not a getenv default, because /app/agent.py in the image
+# has no parents[2]
+WORKFLOWS_FILE = Path(
+    os.getenv("WORKFLOWS_FILE")
+    or Path(__file__).resolve().parents[2]
+    / "agents/client-agent/tests/golden/comprehensive_material_analysis.template.json"
+)
 
 # The e2e tests look for these texts, so changing one means changing them too
 TEXT_ANSWER = "This is the e2e stub agent. It gives this same answer to every message."
@@ -161,6 +180,15 @@ class StubClientAgent(PrometheusAgent):
                 raise ValueError(f"sample artifact {artifact.get('artifact_id')!r} has no content to register")
             self.artifact_registry.register(reference)
         return reply.model_dump(exclude_none=True)
+
+    def configure_app(self, app) -> None:
+        """Add the workflow library route; the SDK's bearer auth covers it."""
+        app.add_route("/workflows/templates", self._workflow_templates_endpoint, methods=["GET"])
+
+    async def _workflow_templates_endpoint(self, request: Request) -> JSONResponse:
+        """The library as the real client-agent sends it, with the one template in WORKFLOWS_FILE."""
+        template = json.loads(WORKFLOWS_FILE.read_text(encoding="utf-8"))
+        return JSONResponse({"enabled": True, "workflows": [template], "errors": []})
 
 
 async def serve_samples() -> None:
