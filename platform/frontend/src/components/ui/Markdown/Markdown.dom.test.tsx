@@ -113,23 +113,18 @@ test.each(["```\n```", "```bash\n```"])("an empty fenced block %j shows no text"
 });
 
 // Behavior: the copy button puts the block's code on the clipboard (without the
-// trailing newline), says so for two seconds, then goes back to "Copy".
+// trailing newline), is named "Copied" for two seconds, then "Copy code" again.
 test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
 
-  const copy = screen.getByRole("button", { name: "Copy code" });
-  // The confirmation is only an icon swap (the button's name stays "Copy
-  // code"), so the icon's lucide class is the one thing there is to check.
-  const icon = () => copy.querySelector("svg")?.getAttribute("class") ?? "";
-  expect(icon()).toMatch(/lucide-copy/);
-
-  await user.click(copy);
+  await user.click(screen.getByRole("button", { name: "Copy code" }));
   expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
-  await vi.waitFor(() => expect(icon()).toMatch(/lucide-check/));
+  expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
   await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect(icon()).toMatch(/lucide-copy/);
+  expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
 });

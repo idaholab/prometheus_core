@@ -48,7 +48,7 @@ function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
       <button
         onClick={handleCopy}
         className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-base-100/50 hover:bg-base-100 text-base-content/50 hover:text-base-content"
-        aria-label="Copy code"
+        aria-label={copied ? "Copied" : "Copy code"}
       >
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
