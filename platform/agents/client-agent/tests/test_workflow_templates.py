@@ -80,6 +80,23 @@ GRAPH_KEYS = {"workflow_id", "mode", "nodes", "edges"}
 NODE_KEYS = {"node_id", "kind", "skill_id", "label", "agent_name", "is_final", "inputs"}
 NODE_INPUT_KEYS = {"port", "source", "optional"}
 EDGE_KEYS = {"edge_id", "from_node", "to_node", "kind", "port"}
+# The keys of the backend wire `WorkflowInputField` (platform/backend/app/contract.py).
+INPUT_FIELD_KEYS = {
+    "id",
+    "label",
+    "input_type",
+    "required",
+    "options",
+    "default",
+    "help",
+    "placeholder",
+    "rows",
+    "min",
+    "max",
+    "step",
+    "unit",
+    "example",
+}
 
 
 def _capability(skill_id: str, agent_id: str | None = None) -> AgentCapability:
@@ -450,6 +467,55 @@ async def test_templates_route_returns_templates_with_bearer(templates_app, monk
     assert template["requires_approval"] is True
     assert len(template["graph"]["nodes"]) == 5
     assert len(template["graph"]["edges"]) == 7
+
+
+@pytest.mark.asyncio
+async def test_templates_route_describes_every_input_as_a_field(templates_app, monkeypatch) -> None:
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    resp = await _get_templates(templates_app, {"Authorization": f"Bearer {AGENT_SECRET}"})
+
+    assert resp.status_code == 200
+    (template,) = resp.json()["workflows"]
+    inputs = template["inputs"]
+    assert set(inputs) == {"required", "optional"}
+    for field in inputs["required"] + inputs["optional"]:
+        assert set(field) == INPUT_FIELD_KEYS
+
+    required = inputs["required"]
+    assert [field["id"] for field in required] == ["material_id", "context.temperature_c"]
+    assert [field["label"] for field in required] == ["Material ID", "Coolant temperature"]
+    assert all(field["required"] is True for field in required)
+    temperature = required[1]
+    assert temperature["input_type"] == "number"
+    assert temperature["unit"] == "C"
+
+    optional = {field["id"]: field for field in inputs["optional"]}
+    assert list(optional) == [
+        "context.pressure_mpa",
+        "context.neutron_flux_n_cm2_s",
+        "context.operating_hours",
+    ]
+    assert all(field["required"] is False for field in optional.values())
+    assert optional["context.operating_hours"]["step"] == 1
+    assert optional["context.operating_hours"]["unit"] == "h"
+
+
+def test_template_without_inputs_gives_empty_field_lists() -> None:
+    raw = {
+        "id": "no_inputs",
+        "name": "No Inputs",
+        "version": "1.0.0",
+        "description": "test",
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [{"id": "only", "skill_id": "skill_a"}],
+    }
+    capabilities = _capabilities_by_skill(["skill_a"])
+    workflow = compile_workflow(
+        raw=raw, source_path=Path("no_inputs.yaml"), capabilities_by_skill=capabilities, strict=True
+    )
+    template = workflow_template(workflow, capabilities)
+
+    assert template["inputs"] == {"required": [], "optional": []}
 
 
 @pytest.mark.asyncio

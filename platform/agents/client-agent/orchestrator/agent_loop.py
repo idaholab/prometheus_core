@@ -31,6 +31,7 @@ import contextlib
 import copy
 import json
 import logging
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -121,6 +122,8 @@ class ToolSpec:
     expected_duration_seconds: int = 30
     # Workflow tools only: form metadata per required input path.
     form_fields: Tuple[Dict[str, Any], ...] = ()
+    # Workflow tools only: form metadata per optional input path; never asked for.
+    optional_fields: Tuple[Dict[str, Any], ...] = ()
 
     def definition(self) -> ToolDefinition:
         return ToolDefinition(name=self.name, description=self.description, parameters=self.parameters)
@@ -295,9 +298,12 @@ def _workflow_spec(
         workflow_id=definition.id,
         version=definition.version,
         capabilities_by_skill=capabilities_by_skill,
+        include_optional=True,
     )
+    fields = form.get("fields", [])
+    required_fields = [form_field for form_field in fields if form_field.get("required", True)]
     properties: Dict[str, Any] = {}
-    for form_field in form.get("fields", []):
+    for form_field in required_fields:
         prop: Dict[str, Any] = {
             "type": _json_type(form_field.get("type")),
             "description": str(form_field.get("description") or form_field.get("label") or ""),
@@ -320,7 +326,8 @@ def _workflow_spec(
         user_required=tuple(workflow.required_input_paths),
         requires_approval=bool(definition.metadata.requires_approval),
         expected_duration_seconds=int(definition.metadata.estimated_duration_seconds or 120),
-        form_fields=tuple(form.get("fields", [])),
+        form_fields=tuple(required_fields),
+        optional_fields=tuple(form_field for form_field in fields if not form_field.get("required", True)),
     )
 
 
@@ -404,6 +411,7 @@ def begin_user_turn(
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
     state["turn_tool_inputs"] = {}
+    state.pop("start_inputs", None)
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -421,13 +429,18 @@ def inject_tool_call(
     state: Dict[str, Any],
     catalog: Mapping[str, ToolSpec],
     spec: ToolSpec,
-    arguments: Dict[str, Any],
+    values: Mapping[str, Any],
     note: str,
     *,
     workflow_version: Optional[str] = None,
     selection_source: Optional[str] = None,
 ) -> None:
-    """Record a platform-chosen call (explicit workflow start) as if the model made it."""
+    """Record a platform-chosen call (explicit workflow start) as if the model made it.
+
+    ``values`` are the inputs sent with the start, matched and coerced by ``start_values``.
+    """
+    inputs, extra = start_values(spec, values)
+    arguments = {**extra, **{path: value for path, value in inputs.items() if value is not None}}
     call_id = f"call_{uuid.uuid4().hex[:16]}"
     state["llm_messages"].append(
         {
@@ -443,18 +456,56 @@ def inject_tool_call(
         }
     )
     state["pending_note"] = note
-    # The arguments are the user's form answers, so credit them to the user.
     call = _new_call(
         {"id": call_id, "name": spec.name, "arguments": arguments, "arguments_error": None},
         catalog,
         state,
         source="user",
     )
+    if "input_sources" in call:
+        # Only the values that filled an input are the user's answers.
+        call["input_sources"] = {path: "user" for path, value in inputs.items() if value is not None}
     if workflow_version:
         call["workflow_version"] = workflow_version
     if selection_source:
         call["selection_source"] = selection_source
     state["pending_calls"] = [call]
+
+
+def hold_start_inputs(state: Dict[str, Any], spec: ToolSpec, values: Mapping[str, Any]) -> None:
+    """Keep the inputs sent with a workflow slash command for the model's call of that workflow."""
+    state["start_inputs"] = {"tool": spec.name, "values": dict(values)}
+
+
+def _fill_start_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> None:
+    """Put the held start inputs into the model's first call of their workflow.
+
+    The given values replace the model's, in the call and in its stored tool call, so every
+    later turn reads the values that ran. The model fills only the inputs the values leave
+    out; a value that does not parse counts as left out, and the form asks for the input if
+    the model did not fill it either.
+    """
+    held = state.get("start_inputs")
+    if not held:
+        return
+    for call in state.get("pending_calls") or []:
+        spec = catalog.get(call["name"])
+        if call["name"] != held["tool"] or call["status"] == "done" or spec is None:
+            continue
+        inputs, extra = start_values(spec, held["values"])
+        call["arguments"].update(extra)
+        for path, value in inputs.items():
+            if value is not None:
+                _pop_nested(call["arguments"], path)
+                call["arguments"][path] = value
+                call.setdefault("input_sources", {})[path] = "user"
+        for message in reversed(state["llm_messages"]):
+            for tool_call in message.get("tool_calls") or []:
+                if tool_call.get("id") == call["id"]:
+                    tool_call["function"]["arguments"] = json.dumps(call["arguments"])
+        _refresh_status(call, spec)
+        state.pop("start_inputs")
+        return
 
 
 # Bookkeeping keys conversation_store adds to persisted messages; never sent to the LLM.
@@ -696,10 +747,19 @@ def coerce_answer(value: Any, value_type: Any) -> Any:
         return None
     kind = str(value_type or "").strip().lower()
     try:
-        if kind in {"number", "float"}:
-            return float(value)
-        if kind == "integer":
-            return int(value)
+        if kind in {"number", "float", "integer"}:
+            # Unparseable (a bool, a non-finite or, for an integer, a fractional value):
+            # treat as absent so the form asks again.
+            if isinstance(value, bool):
+                return None
+            number = float(value)
+            if not math.isfinite(number):
+                return None
+            if kind != "integer":
+                return number
+            if isinstance(value, int):
+                return value
+            return int(number) if number.is_integer() else None
     except (TypeError, ValueError):
         return None  # unparseable: treat as absent so the form asks again
     if kind in {"boolean", "checkbox"} and not isinstance(value, bool):
@@ -712,6 +772,45 @@ def _answer_for(answers: Mapping[str, Any], path: str) -> Any:
         return answers[path]
     leaf = path.rsplit(".", 1)[-1]
     return answers.get(leaf)
+
+
+def start_values(spec: ToolSpec, values: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Match the values sent with a workflow start onto the workflow's declared inputs.
+
+    Returns ``(inputs, extra)``. ``inputs`` maps each required or optional input the values
+    name, by full path, as a nested object or by its leaf key, to its value coerced by the
+    input's type as a form answer is; an unparseable value maps to None, so a required
+    input stays missing and an optional one is dropped. ``extra`` holds the rest of the
+    values, nested as given.
+    """
+    types: Dict[str, Any] = {path: None for path in spec.user_required}
+    for form_field in (*spec.form_fields, *spec.optional_fields):
+        types[str(form_field["field"])] = form_field.get("type")
+    inputs: Dict[str, Any] = {}
+    extra = copy.deepcopy(dict(values))
+    for path, value_type in types.items():
+        raw = get_nested_value(values, path)
+        if raw is None:
+            raw = _answer_for(values, path)
+        if raw is not None:
+            inputs[path] = coerce_answer(raw, value_type)
+        extra.pop(path, None)
+        extra.pop(path.rsplit(".", 1)[-1], None)
+        _pop_nested(extra, path)
+    return inputs, extra
+
+
+def _pop_nested(data: Dict[str, Any], path: str) -> None:
+    """Remove a dotted path from nested dicts, and every parent the removal leaves empty."""
+    head, _, rest = path.partition(".")
+    if not rest:
+        data.pop(head, None)
+        return
+    child = data.get(head)
+    if isinstance(child, dict):
+        _pop_nested(child, rest)
+        if not child:
+            data.pop(head)
 
 
 def apply_answers(
@@ -1345,6 +1444,7 @@ async def _advance(
         state["llm_messages"].append(message)
         state["pending_note"] = response.text.strip()
         state["pending_calls"] = [_new_call(record, catalog, state) for record in records]
+        _fill_start_inputs(state, catalog)
         for call in state["pending_calls"]:
             if call["status"] in {"ready", "needs_args", "needs_approval"}:
                 runtime.store_status_update(conversation_id, f"Next step: '{call['target']}'.")

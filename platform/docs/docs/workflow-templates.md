@@ -347,7 +347,7 @@ ui:
       description: Operating coolant temperature.
       type: number
       unit: C
-      options: []
+      example: 300
 ```
 
 | Field | Type | Default | Description |
@@ -367,9 +367,48 @@ Input override fields:
 |-------|------|-------------|
 | `label` | string | Form label. |
 | `description` | string | Form help text. |
-| `type` | string | Form type hint such as `text`, `number`, or `integer`. |
-| `unit` | string | Unit hint appended to form descriptions when not already present. |
-| `options` | array | Selectable options. |
+| `type` | string | Form type hint such as `text`, `number`, or `integer`. See the type mapping below. |
+| `unit` | string | Unit of the value, for example `C` or `MPa`. The follow-up form appends it to the description when the description does not already contain it. |
+| `options` | array | Selectable options. Each entry is a string or a `{label, value}` object. A non-empty list makes the field a `select`. |
+| `example` | any | Example value for the input, for example `SS316` or `300`. |
+
+The Workflow Console and chat use these fields. `GET /api/workflows/{workflow_id}` returns each
+workflow input as a form field (`WorkflowInputField`). The chat follow-up form asks for a
+missing input with its label, help text, input type and options. The unit appears only inside
+the help text, and the follow-up form does not send the example.
+
+For each input path, the client-agent takes each value from the first source that sets it:
+
+1. The `ui.input_overrides` entry of the path.
+2. The `inputSchema` property of a step skill. A dotted path such as `context.temperature_c`
+   also matches the property `temperature_c`.
+3. A label made from the last part of the path, for example `Temperature C`.
+
+The skill property supplies these values:
+
+| Form value | Override field | Skill `inputSchema` property |
+|------------|----------------|------------------------------|
+| label | `label` | `title` |
+| help text | `description` | `description` |
+| type | `type` | `type` |
+| unit | `unit` | `unit`, else `x_unit`, else `x-unit` |
+| options | `options` | `enum` |
+| example | `example` | `example`, else the first `examples` entry |
+| min and max | -- | `minimum` and `maximum` |
+
+The client-agent sets the form `input_type` from the first row that matches:
+
+| Input | `input_type` |
+|-------|--------------|
+| Options (an override `options` or a schema `enum`), whatever the type | `select` |
+| Type `text`, `number`, `email`, `password`, `date`, `datetime`, `textarea`, `select`, or `checkbox` | The same value. |
+| Type `float` or `integer` | `number` |
+| Type `boolean` | `checkbox` |
+| Any other type | `text` |
+
+Type `integer` also sets `step` to `1`, with or without options.
+
+When neither the override nor the property sets a type, the type is `text`.
 
 ## Full example
 
@@ -443,11 +482,16 @@ ui:
   display_name: Comprehensive Material Analysis
   summary: Full multi-domain assessment with data retrieval and specialist analysis.
   input_overrides:
+    material_id:
+      label: Material ID
+      description: Material identifier from the materials database.
+      example: SS316
     context.temperature_c:
       label: Coolant temperature
-      description: Operating coolant temperature.
+      description: Operating coolant temperature in Celsius.
       unit: C
       type: number
+      example: 300
 ```
 
 ## Authoring notes

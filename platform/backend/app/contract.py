@@ -37,7 +37,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal, Optional, Union, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, field_validator
 
 # Any JSON value, including null. Pydantic writes ``Optional[Any]`` as
 # ``anyOf: [{}, {type: null}]``, and the ``{}`` branch already matches null, so that
@@ -119,18 +119,24 @@ class FormField(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    id: str
-    label: str
-    input_type: FieldInputType = "text"
-    required: bool = True
-    options: Optional[list[SelectOption]] = None
-    default: AnyJson = None
-    help: Optional[str] = None
-    placeholder: Optional[str] = None
-    rows: Optional[int] = None
-    min: Optional[float] = None
-    max: Optional[float] = None
-    step: Optional[float] = None
+    id: str = Field(description="The key the field's answer is sent under.")
+    label: str = Field(description="The question or label shown with the field.")
+    input_type: FieldInputType = Field(
+        default="text", description="The kind of input to show; an unknown agent type becomes `text`."
+    )
+    required: bool = Field(default=True, description="Whether the form needs a value before it is sent.")
+    options: Optional[list[SelectOption]] = Field(
+        default=None, description="The choices of a `select` field; null for other fields."
+    )
+    default: AnyJson = Field(default=None, description="The value the field starts with; null when none.")
+    help: Optional[str] = Field(default=None, description="Help text shown with the field; null when none.")
+    placeholder: Optional[str] = Field(default=None, description="Placeholder text for an empty field; null when none.")
+    rows: Optional[int] = Field(
+        default=None, description="The height in rows of a `textarea` field; null for the default."
+    )
+    min: Optional[float] = Field(default=None, description="The lowest value of a `number` field; null when none.")
+    max: Optional[float] = Field(default=None, description="The highest value of a `number` field; null when none.")
+    step: Optional[float] = Field(default=None, description="The step of a `number` field; null for any step.")
 
 
 def normalize_followup_questions(questions: list[dict[str, Any]]) -> list[FormField]:
@@ -332,6 +338,14 @@ class ChatMessageRequest(BaseModel):
     plan_approved: bool = False
     plan_rejected: bool = False
     workflow_id: Optional[str] = None
+    # Input values for the run that `workflow_id` starts, keyed by `WorkflowInputField.id`. The
+    # client-agent asks (needs_info) only for required inputs this leaves out.
+    workflow_inputs: Optional[dict[str, Any]] = Field(
+        default=None,
+        description="Input values for the run that `workflow_id` starts, keyed by `WorkflowInputField.id`; "
+        "needs `workflow_id`, and cannot be sent with `followup_answers` or with `plan_approved` or "
+        "`plan_rejected`.",
+    )
     upload_ids: Optional[list[UploadDescriptor]] = None
     # Client-made id for this turn. The POST reply, the turn's ``status`` events, its
     # ``turn_done`` event and ``GET /api/chat/turns/{turn_id}`` all carry it, so the
@@ -788,11 +802,32 @@ class WorkflowGraph(BaseModel):
     edges: list[GraphEdge] = Field(description="The data and order edges between the steps.")
 
 
-class WorkflowInputs(BaseModel):
-    """The input paths a workflow declares."""
+class WorkflowInputField(FormField):
+    """One workflow input as a form field: the follow-up form's `FormField` plus a unit and an example.
 
-    required: list[str] = Field(description="The input paths the workflow needs before it runs.")
-    optional: list[str] = Field(description="The input paths the workflow uses when they are given.")
+    `id` is the input path. An unknown `input_type` validates as `text`, as in `normalize_followup_questions`.
+    """
+
+    unit: Optional[str] = Field(
+        default=None, description="The unit of the value, for example `C` or `MPa`; null when none is known."
+    )
+    example: AnyJson = Field(default=None, description="An example value for the input; null when none is known.")
+
+    @field_validator("input_type", mode="before")
+    @classmethod
+    def _known_input_type(cls, value: Any) -> FieldInputType:
+        return _coerce_input_type(value)
+
+
+class WorkflowInputs(BaseModel):
+    """The inputs a workflow declares, as form fields."""
+
+    required: list[WorkflowInputField] = Field(
+        description="The inputs the workflow needs before it runs, each with `required: true`."
+    )
+    optional: list[WorkflowInputField] = Field(
+        description="The inputs the workflow uses when they are given, each with `required: false`."
+    )
 
 
 class Workflow(BaseModel):
@@ -824,7 +859,7 @@ class Workflow(BaseModel):
 class WorkflowDetail(Workflow):
     """Returned by ``GET /api/workflows/{workflow_id}``: one template with its inputs and graph."""
 
-    inputs: WorkflowInputs = Field(description="The input paths the workflow declares.")
+    inputs: WorkflowInputs = Field(description="The inputs the workflow declares, as form fields.")
     graph: WorkflowGraph = Field(description="The workflow's steps and the edges between them.")
 
 

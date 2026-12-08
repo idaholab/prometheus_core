@@ -129,21 +129,30 @@ ui:
   display_name: Comprehensive Material Analysis
   summary: Full multi-domain assessment with data retrieval and specialist analysis.
   input_overrides:
+    material_id:
+      label: Material ID
+      description: Material identifier from the materials database.
+      example: SS316
     context.temperature_c:
       label: Coolant temperature
       description: Operating coolant temperature in Celsius.
       unit: C
       type: number
+      example: 300
     context.pressure_mpa:
       label: System pressure
       description: Primary system pressure in MPa.
       unit: MPa
       type: number
+      example: 15.5
     context.neutron_flux_n_cm2_s:
       label: Neutron flux
       description: Neutron flux in n/cm^2/s.
       type: number
+      example: 1.0e+14
     context.operating_hours:
       label: Operating duration
       description: Expected operating duration in hours.
+      unit: h
       type: integer
+      example: 8760

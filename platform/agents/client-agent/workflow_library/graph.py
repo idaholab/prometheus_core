@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from .input_fields import describe_inputs
 from .registry import workflow_source_type
 from .schema import CompiledWorkflow, WorkflowStep
 
@@ -134,7 +135,7 @@ def workflow_template(
         "requires_approval": bool(metadata.requires_approval),
         "agent_count": len(agent_names),
         "checkpoint_count": sum(1 for node in nodes if node["kind"] == "checkpoint"),
-        "inputs": {"required": required, "optional": list(definition.inputs.optional)},
+        "inputs": describe_inputs(workflow, capabilities_by_skill),
         "graph": {
             "workflow_id": definition.id,
             "mode": definition.execution.mode,

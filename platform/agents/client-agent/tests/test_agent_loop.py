@@ -19,10 +19,12 @@ import copy
 import inspect
 import json
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import pytest
+import yaml
 
 import runtime_stub  # noqa: F401  (installs prometheus_api.agent stubs)
 
@@ -31,6 +33,8 @@ from prometheus_api.llm_client import ChatResponse, parse_finish_reason, parse_t
 from capability_cache import AgentCapability
 from orchestrator import agent_loop, chat_flow, runtime
 from orchestrator.models import ConversationRequest
+from workflow_library.input_fields import describe_inputs
+from workflow_library.registry import WorkflowRegistry
 
 CONV = "conv-loop"
 
@@ -1246,7 +1250,7 @@ def test_catalog_advertises_plain_schemas(harness) -> None:
 WORKFLOW_ID = "thermal.quick_check"
 
 
-def _workflow(version: str, *, approval: bool = False) -> SimpleNamespace:
+def _workflow(version: str, *, approval: bool = False, required: Sequence[str] = ("material_id",)) -> SimpleNamespace:
     definition = SimpleNamespace(
         id=WORKFLOW_ID,
         version=version,
@@ -1256,7 +1260,7 @@ def _workflow(version: str, *, approval: bool = False) -> SimpleNamespace:
         metadata=SimpleNamespace(requires_approval=approval, estimated_duration_seconds=60),
         ui=SimpleNamespace(display_name="Quick Thermal Check"),
     )
-    return SimpleNamespace(definition=definition, required_input_paths=["material_id"])
+    return SimpleNamespace(definition=definition, required_input_paths=list(required))
 
 
 def _screened(**extra: Any) -> Dict[str, Any]:
@@ -1277,15 +1281,23 @@ def _install_workflow(
     execute: Optional[Callable[..., Any]] = None,
     health_error: Optional[str] = None,
     approval: bool = False,
+    extra_fields: Sequence[Dict[str, Any]] = (),
+    material: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Install a one-step workflow registry; returns the recorded execute_workflow calls."""
-    workflows = {version: _workflow(version, approval=approval) for version in versions}
+    """Install a one-step workflow registry; returns the recorded execute_workflow calls.
+
+    ``extra_fields`` adds required inputs after ``material_id``; ``material=False`` leaves
+    ``material_id`` out.
+    """
+    material_field = {"field": "material_id", "label": "Material", "description": "Material id", "type": "string"}
+    form_fields = [*([material_field] if material else []), *extra_fields]
+    required = [form_field["field"] for form_field in form_fields]
+    workflows = {version: _workflow(version, approval=approval, required=required) for version in versions}
     newest = workflows[versions[-1]]
-    form_field = {"field": "material_id", "label": "Material", "description": "Material id", "type": "string"}
     registry = SimpleNamespace(
         list_all=lambda: [newest],
         get=lambda workflow_id, version=None: workflows.get(version) if version else newest,
-        build_input_form=lambda **kwargs: {"fields": [form_field]},
+        build_input_form=lambda **kwargs: {"fields": form_fields},
     )
     executed: List[Dict[str, Any]] = []
 
@@ -1340,6 +1352,430 @@ def test_explicit_workflow_start_runs_the_requested_version(harness, monkeypatch
 
     assert response.status == "completed"
     assert [run["version"] for run in executed] == ["1.0.0"]
+
+
+TEMPERATURE_FIELD = {
+    "field": "context.temperature_c",
+    "label": "Temperature (C)",
+    "description": "Operating temperature",
+    "type": "number",
+}
+
+
+def test_explicit_workflow_start_asks_only_missing_inputs(harness, monkeypatch) -> None:
+    """A start that carries some inputs asks only for the required ones still missing."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([reply("Screening passed.")])
+
+    first = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316"})
+
+    assert first.status == "needs_info"
+    assert [question["field"] for question in first.followup_questions] == ["context.temperature_c"]
+    assert llm.requests == []
+    assert executed == []
+
+    second = send(followup_answers={"context.temperature_c": 500})
+
+    assert second.status == "completed"
+    assert [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed] == [
+        ("SS316", {"temperature_c": 500})
+    ]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_explicit_workflow_start_with_every_input_asks_nothing(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.temperature_c": 500})
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed] == [
+        ("SS316", {"temperature_c": 500})
+    ]
+
+
+def _runs(executed: List[Dict[str, Any]]) -> List[tuple]:
+    return [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed]
+
+
+def test_explicit_workflow_start_coerces_values_by_field_type(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.temperature_c": "300"})
+
+    assert response.status == "completed"
+    (run,) = _runs(executed)
+    assert run == ("SS316", {"temperature_c": 300.0})
+    assert isinstance(run[1]["temperature_c"], float)
+
+
+def test_explicit_workflow_start_asks_again_for_an_unparseable_value(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([])
+
+    response = send(
+        workflow_id=WORKFLOW_ID,
+        followup_answers={"material_id": "SS316", "context.temperature_c": "ten", "notes": "made-up"},
+    )
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert llm.requests == []
+    assert executed == []
+    # Only a value that filled an input is the user's answer; a key that names no input is not.
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["input_sources"] == {"material_id": "user"}
+
+
+def test_explicit_workflow_start_fills_a_nested_input_from_its_leaf_key(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "temperature_c": 500})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"temperature_c": 500})]
+
+
+def test_workflow_slash_command_with_args_keeps_the_given_values(harness, monkeypatch) -> None:
+    """The model fills the inputs the slash args name; the values sent with the command stay."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    # chat_flow resolves the slash command against its own registry import.
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    llm = harness.script(
+        [
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    assert "workflow_thermal_quick_check" in llm.requests[0]["tools"]
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_workflow_slash_command_values_go_only_to_the_workflow_call(harness, monkeypatch) -> None:
+    """A call the model makes before the workflow call keeps its own arguments."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    harness.results.update(create_svg_artifact=svg_result)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call("create_svg_artifact", {"word": "x"}, "s1"),
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1"),
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    ((skill_id, params),) = harness.invocations
+    assert (skill_id, {key: value for key, value in params.items() if not key.startswith("_")}) == (
+        "create_svg_artifact",
+        {"word": "x"},
+    )
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+@pytest.mark.parametrize(
+    ("temperature", "context"),
+    [
+        pytest.param("ten", None, id="unparseable-is-asked-again"),
+        pytest.param("300", {"temperature_c": 300.0}, id="numeric-string-is-coerced"),
+    ],
+)
+def test_explicit_workflow_start_reads_a_nested_input_value(harness, monkeypatch, temperature, context) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([] if context is None else [reply("Screening passed.")])
+
+    response = send(
+        workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context": {"temperature_c": temperature}}
+    )
+
+    if context is None:
+        assert response.status == "needs_info"
+        assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+        assert llm.requests == []
+        assert executed == []
+    else:
+        assert response.status == "completed"
+        assert _runs(executed) == [("SS316", context)]
+        assert isinstance(executed[0]["inputs"]["context"]["temperature_c"], float)
+
+
+HOURS_FIELD = {"field": "context.operating_hours", "label": "Operating hours", "type": "integer"}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param(TEMPERATURE_FIELD, "nan", id="number-nan"),
+        pytest.param(TEMPERATURE_FIELD, "Infinity", id="number-infinity"),
+        pytest.param(TEMPERATURE_FIELD, True, id="number-json-true"),
+        pytest.param(HOURS_FIELD, 8760.5, id="integer-fraction"),
+    ],
+)
+def test_explicit_workflow_start_asks_again_for_a_value_its_type_rejects(harness, monkeypatch, field, value) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[field])
+    llm = harness.script([])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", field["field"]: value})
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == [field["field"]]
+    assert llm.requests == []
+    assert executed == []
+
+
+def test_explicit_workflow_start_keeps_an_integer_value_as_an_int(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[HOURS_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.operating_hours": 3})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"operating_hours": 3})]
+    assert type(executed[0]["inputs"]["context"]["operating_hours"]) is int
+
+
+def test_workflow_slash_command_value_wins_over_the_model_and_the_model_sees_it(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call(
+                        "workflow_thermal_quick_check", {"material_id": "SS316", "context.temperature_c": 200}, "w1"
+                    )
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316 at 200 C", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    (call,) = [
+        call
+        for message in harness.store[CONV]["llm_messages"]
+        for call in message.get("tool_calls") or []
+        if call["id"] == "w1"
+    ]
+    # The model's later turns read the value that ran, not its own 200.
+    assert json.loads(call["function"]["arguments"]) == {"material_id": "SS316", "context.temperature_c": 300}
+
+
+def _slash_workflow(monkeypatch) -> List[Dict[str, Any]]:
+    """The two-input workflow, reachable as ``/thermal_quick_check``."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    # chat_flow resolves the slash command against its own registry import.
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    return executed
+
+
+def test_workflow_slash_command_values_last_only_for_their_own_turn(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply("Which material grade did you mean?"),
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+        ]
+    )
+
+    first = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+    assert first.status == "answer"
+
+    second = send(query="Screen SS316 for me.")
+
+    assert second.status == "needs_info"
+    assert [question["field"] for question in second.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+
+
+def test_workflow_slash_command_keeps_an_unknown_key_as_an_argument_not_an_answer(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script([reply(calls=[tool_call("workflow_thermal_quick_check", {}, "w1")])])
+
+    response = send(
+        query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300, "notes": "made-up"}
+    )
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["material_id"]
+    assert executed == []
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["arguments"]["notes"] == "made-up"
+    assert paused["input_sources"] == {"context.temperature_c": "user"}
+
+
+def test_workflow_slash_command_values_fill_only_the_first_call_of_the_workflow(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1"),
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS347"}, "w2"),
+                ]
+            )
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316 and SS347", followup_answers={"context.temperature_c": 300})
+
+    # The second call still asks; the first holds the value and waits for it.
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+    calls = {call["id"]: call for call in harness.store[CONV]["pending_calls"]}
+    assert calls["w1"]["arguments"] == {"material_id": "SS316", "context.temperature_c": 300}
+    assert calls["w1"]["input_sources"]["context.temperature_c"] == "user"
+    assert calls["w2"]["arguments"] == {"material_id": "SS347"}
+    assert calls["w2"]["status"] == "needs_args"
+
+
+def test_workflow_slash_command_leaf_key_fills_the_full_path(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"temperature_c": 300})
+
+    assert response.status == "completed"
+    (run,) = executed
+    assert run["inputs"]["context"] == {"temperature_c": 300}
+    assert "temperature_c" not in run["inputs"]
+
+
+def test_explicit_start_of_a_workflow_without_inputs_runs_once(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, material=False)
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID)
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert len(executed) == 1
+
+
+def _install_workflow_with_optional_input(monkeypatch, tmp_path) -> List[Dict[str, Any]]:
+    """A real template loaded by the real registry: two required inputs and one optional,
+    each typed as a number in ``ui.input_overrides``; returns the recorded execute_workflow calls."""
+    template = {
+        "id": WORKFLOW_ID,
+        "name": "Quick Thermal Check",
+        "version": "1.0.0",
+        "description": "Thermal screening.",
+        "matching": {"patterns": ["x"]},
+        "inputs": {"required": ["material_id", "context.temperature_c"], "optional": ["context.pressure_mpa"]},
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [
+            {
+                "id": "s1",
+                "skill_id": "analyze_thermal",
+                "params": {
+                    "material_id": {"from": "input.material_id"},
+                    "temperature_c": {"from": "input.context.temperature_c"},
+                    "pressure_mpa": {"from": "input.context.pressure_mpa", "optional": True},
+                },
+            }
+        ],
+        "ui": {
+            "input_overrides": {
+                "context.temperature_c": {"label": "Temperature", "type": "number"},
+                "context.pressure_mpa": {"label": "Pressure", "type": "number", "unit": "MPa"},
+            }
+        },
+    }
+    (tmp_path / "quick_thermal_check.yaml").write_text(yaml.safe_dump(template))
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=True)
+    assert registry.refresh(list(CAPABILITIES))["errors"] == []
+    executed: List[Dict[str, Any]] = []
+
+    async def fake_execute_workflow(
+        workflow, input_params, context, invoke_skill, conversation_id, completed_steps=None
+    ):
+        executed.append({"inputs": copy.deepcopy(input_params)})
+        return _screened()
+
+    async def health(workflow):
+        return None
+
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    monkeypatch.setattr(agent_loop, "get_workflow_registry", lambda: registry)
+    monkeypatch.setattr(agent_loop, "execute_workflow", fake_execute_workflow)
+    monkeypatch.setattr(agent_loop, "verify_workflow_source_health", health)
+    return executed
+
+
+@pytest.mark.parametrize(
+    ("pressure", "context"),
+    [
+        pytest.param("15.5", {"temperature_c": 300, "pressure_mpa": 15.5}, id="numeric-string-is-coerced"),
+        pytest.param("high", {"temperature_c": 300}, id="unparseable-is-dropped-and-not-asked"),
+    ],
+)
+def test_explicit_workflow_start_coerces_an_optional_input_by_its_declared_type(
+    harness, monkeypatch, tmp_path, pressure, context
+) -> None:
+    executed = _install_workflow_with_optional_input(monkeypatch, tmp_path)
+    harness.script([reply("Screening passed.")])
+
+    response = send(
+        workflow_id=WORKFLOW_ID,
+        followup_answers={"material_id": "SS316", "context.temperature_c": 300, "context.pressure_mpa": pressure},
+    )
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert _runs(executed) == [("SS316", context)]
+    # Equality alone would not catch a numeric string; no value may reach the run as text.
+    assert all(not isinstance(value, str) for value in executed[0]["inputs"]["context"].values())
+
+
+SHIPPED_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "comprehensive_material_analysis.yaml"
+
+
+def test_shipped_workflow_describes_the_inputs_the_start_form_asks_for(tmp_path) -> None:
+    """With nothing given, the required inputs the API describes are the ones a start asks for.
+
+    Compared as sets: describe_inputs keeps the declared order, build_input_form the sorted one.
+    """
+    (tmp_path / SHIPPED_WORKFLOW.name).write_text(SHIPPED_WORKFLOW.read_text())
+    skill_ids = {step["skill_id"] for step in yaml.safe_load(SHIPPED_WORKFLOW.read_text())["steps"]}
+    capabilities = {skill_id: _capability(skill_id, {"type": "object", "properties": {}}) for skill_id in skill_ids}
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=True)
+    assert registry.refresh(list(capabilities.values()))["errors"] == []
+    (workflow,) = registry.list_all()
+
+    described = [field["id"] for field in describe_inputs(workflow, capabilities)["required"]]
+    asked = [
+        field["field"]
+        for field in registry.build_input_form(
+            workflow_id=workflow.definition.id, version=None, capabilities_by_skill=capabilities
+        )["fields"]
+    ]
+
+    assert len(described) == len(set(described)) and len(asked) == len(set(asked))
+    assert set(described) == set(asked) == {"material_id", "context.temperature_c"}
 
 
 def test_approval_gate_for_a_workflow_names_the_workflow(harness, monkeypatch) -> None:

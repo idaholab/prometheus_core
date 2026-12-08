@@ -24,6 +24,8 @@ therefore *re-read* the session after the call — which is also the stronger ch
 it proves the mutation reached Valkey rather than a local object.
 """
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -763,6 +765,129 @@ def test_post_message_uploads_only_uses_default_query(monkeypatch):
     )
     assert resp.status_code == 200
     assert captured["query"] == "Please process the uploaded file(s)."
+
+
+def _capture_turn(monkeypatch) -> list[dict]:
+    """Replace ``handle_turn`` with a fake that records the arguments of each call."""
+    calls: list[dict] = []
+
+    async def capture(client_arg, store_arg, sid_arg, *, turn_id, query, **kwargs):
+        calls.append({"query": query, **kwargs})
+        return ChatMessageResponse(turn_id=turn_id, status=ChatStatus.ANSWER, response_text="ok")
+
+    monkeypatch.setattr(chat_service, "handle_turn", capture)
+    return calls
+
+
+def test_post_message_forwards_workflow_inputs_as_followup_answers(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}},
+    )
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["followup_answers"] == {"material_id": "SS316"}
+    assert calls[0]["workflow_id"] == "w"
+
+
+def test_post_message_with_workflow_id_and_query_only_sends_no_followup_answers(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": "run it", "workflow_id": "w"})
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["followup_answers"] is None
+    assert calls[0]["workflow_id"] == "w"
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        pytest.param(
+            {"query": "", "workflow_inputs": {"material_id": "SS316"}},
+            "workflow_inputs needs a workflow_id.",
+            id="no-workflow-id",
+        ),
+        pytest.param(
+            {
+                "query": "",
+                "workflow_id": "w",
+                "workflow_inputs": {"material_id": "SS316"},
+                "followup_answers": {"material_id": "SS304"},
+            },
+            "Send workflow_inputs or followup_answers, not both.",
+            id="with-followup-answers",
+        ),
+        pytest.param(
+            {"query": "x", "workflow_inputs": {}},
+            "workflow_inputs needs a workflow_id.",
+            id="empty-inputs-no-workflow-id",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {}, "followup_answers": {"material_id": "SS304"}},
+            "Send workflow_inputs or followup_answers, not both.",
+            id="empty-inputs-with-followup-answers",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}, "plan_approved": True},
+            "Send workflow_inputs without a plan decision.",
+            id="with-plan-approved",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}, "plan_rejected": True},
+            "Send workflow_inputs without a plan decision.",
+            id="with-plan-rejected",
+        ),
+    ],
+)
+def test_post_message_rejects_invalid_workflow_inputs_before_the_turn(monkeypatch, session_store, body, detail):
+    client, sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json=body)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == detail
+    assert calls == []
+    # Rejected before the route mints a conversation for the session.
+    assert asyncio.run(session_store.get(sid)) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"query": "", "workflow_id": "w"}, id="workflow-id-only"),
+        pytest.param({"query": "", "workflow_id": "w", "workflow_inputs": {}}, id="empty-inputs"),
+    ],
+)
+def test_post_message_starts_a_workflow_with_no_query(monkeypatch, body):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json=body)
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["workflow_id"] == "w"
+
+
+def test_post_message_rejects_an_empty_request_with_its_detail(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": ""})
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == (
+        "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+    )
+    assert calls == []
 
 
 def test_post_message_requires_auth(monkeypatch):
