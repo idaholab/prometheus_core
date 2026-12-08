@@ -89,9 +89,9 @@ export default defineConfig([
       "no-restricted-imports": ["error", { patterns: [NO_PARENT_IMPORTS, ...featureBoundary(name)] }],
     },
   })),
-  // Playwright tests and their config run in Node, not the browser
+  // Playwright tests and their config, and the frontend's scripts, run in Node, not the browser
   {
-    files: ["e2e/**/*.ts", "playwright.config.ts", "playwright.full.config.ts"],
+    files: ["e2e/**/*.ts", "playwright.config.ts", "playwright.full.config.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: globals.node },
   },
   // Story files (*.stories.tsx) and the Storybook config (.storybook/)

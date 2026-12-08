@@ -12,7 +12,8 @@
 
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { A11yWarningsCollector, formatWarnings, warningFrom } from "./a11yWarnings";
+import { A11yWarningsCollector, formatWarnings, reportedRules, warningFrom } from "./a11yWarnings";
+import { FIXTURE_PROJECT, FIXTURE_RULE, themeProject } from "./storyProjects";
 
 // The shape the Storybook a11y addon records on a "todo" story's test meta
 const TODO_META = {
@@ -78,19 +79,43 @@ test("formats_a_table_with_the_theme_and_rule_link", () => {
   assert.equal(formatWarnings([]), "");
 });
 
+/** A collector whose saved list and fixture result the test can read. */
+function collect() {
+  const saved: string[] = [];
+  const fixture: (boolean | null)[] = [];
+  const collector = new A11yWarningsCollector(
+    (text) => saved.push(text),
+    (caught) => fixture.push(caught),
+  );
+  return { collector, saved, fixture };
+}
+
+const storyCase = (project: string, meta: unknown) => ({
+  fullName: "Warning",
+  module: { relativeModuleId: "src/components/ui/StatusPill/StatusPill.stories.tsx" },
+  project: { name: project },
+  meta: () => meta,
+});
+
+/** The a11y report the addon records on a story where axe found `rules`. */
+const reportWith = (rules: string[]) => ({
+  reports: [
+    {
+      type: "a11y",
+      status: "warning",
+      result: {
+        violations: rules.map((id) => ({ id, impact: "critical", help: id, helpUrl: "", nodes: [{}] })),
+      },
+    },
+  ],
+});
+
 test("collector_prints_once_at_the_end_and_saves_the_list", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const saved: string[] = [];
-  const collector = new A11yWarningsCollector((text) => saved.push(text));
+  const { collector, saved, fixture } = collect();
 
-  const testCase = (meta: unknown) => ({
-    fullName: "Warning",
-    module: { relativeModuleId: "src/components/ui/StatusPill/StatusPill.stories.tsx" },
-    project: { name: "storybook-dark (chromium)" },
-    meta: () => meta,
-  });
-  collector.onTestCaseResult(testCase({}));
-  collector.onTestCaseResult(testCase(TODO_META));
+  collector.onTestCaseResult(storyCase(`${themeProject("dark")} (chromium)`, {}));
+  collector.onTestCaseResult(storyCase(`${themeProject("dark")} (chromium)`, TODO_META));
   collector.onTestRunEnd();
 
   assert.equal(warn.mock.calls.length, 1);
@@ -100,12 +125,46 @@ test("collector_prints_once_at_the_end_and_saves_the_list", () => {
   );
   assert.equal(saved.length, 1);
   assert.match(saved[0], /Accessibility warnings/);
+  // The fixture didn't run, so there's no fixture result
+  assert.deepEqual(fixture, [null]);
 });
 
 test("collector_stays_quiet_and_saves_an_empty_list_when_nothing_is_known", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const saved: string[] = [];
-  new A11yWarningsCollector((text) => saved.push(text)).onTestRunEnd();
+  const { collector, saved } = collect();
+  collector.onTestRunEnd();
   assert.equal(warn.mock.calls.length, 0);
   assert.deepEqual(saved, [""]);
+});
+
+test("collector_records_the_fixture_as_caught_and_keeps_it_off_the_list", () => {
+  const { collector, saved, fixture } = collect();
+  collector.onTestCaseResult(storyCase(`${FIXTURE_PROJECT} (chromium)`, reportWith([FIXTURE_RULE])));
+  collector.onTestRunEnd();
+  assert.deepEqual(fixture, [true]);
+  assert.deepEqual(saved, [""]);
+});
+
+test("collector_records_the_fixture_as_missed_when_axe_reported_something_else_or_nothing", () => {
+  const other = collect();
+  other.collector.onTestCaseResult(
+    storyCase(`${FIXTURE_PROJECT} (chromium)`, reportWith(["color-contrast"])),
+  );
+  other.collector.onTestRunEnd();
+  assert.deepEqual(other.fixture, [false]);
+
+  const nothing = collect();
+  nothing.collector.onTestCaseResult(storyCase(`${FIXTURE_PROJECT} (chromium)`, {}));
+  nothing.collector.onTestRunEnd();
+  assert.deepEqual(nothing.fixture, [false]);
+});
+
+test("reads_rules_from_a_failed_or_passed_report_too", () => {
+  const failed = { reports: [{ type: "a11y", status: "failed", result: { violations: [{ id: "x" }] } }] };
+  assert.deepEqual(reportedRules(failed), ["x"]);
+  assert.deepEqual(
+    reportedRules({ reports: [{ type: "a11y", status: "passed", result: { violations: [] } }] }),
+    [],
+  );
+  assert.deepEqual(reportedRules(undefined), []);
 });

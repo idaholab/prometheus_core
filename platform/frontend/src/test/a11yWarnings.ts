@@ -12,14 +12,23 @@
 
 /* Lists the stories' accessibility violations. Violations are warnings (a11y
  * test "todo", the default in .storybook/preview.tsx), so the stories pass and
- * Vitest's own output would hide them; this prints them after the run and writes them to
- * test-results/a11y-warnings.md, which CI adds to the job summary. Used by
- * vitest.storybook.config.ts. */
-import { mkdirSync, writeFileSync } from "node:fs";
+ * Vitest's own output would hide them; this prints them after the run and writes
+ * them to test-results/a11y-warnings.md, which CI adds to the job summary.
+ *
+ * It also records whether the fixture story's known problem was found
+ * (src/test/A11yFixture.stories.tsx), and scripts/check-a11y-fixture.mjs fails
+ * the run when it wasn't. The reporter can't fail the run itself: Vitest has
+ * settled the result by the time a reporter hears of it, and the reporter's
+ * `process` is Vite's stand-in. Used by vitest.storybook.config.ts. */
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { FIXTURE_RULE, isFixtureProject, themeOf } from "./storyProjects";
 
 /** Where the list goes after a run; CI appends it to the job summary. */
 export const WARNINGS_FILE = "test-results/a11y-warnings.md";
+
+/** "caught" or "missed" for the fixture story; no file when it didn't run. */
+export const FIXTURE_RESULT_FILE = "test-results/a11y-fixture.txt";
 
 /** What the Storybook a11y addon records on a story test's meta. */
 interface A11yReport {
@@ -33,16 +42,18 @@ interface A11yReport {
 export interface StoryA11yWarning {
   /** The story file and the story's name. */
   story: string;
-  /** The Vitest project, which names the theme: storybook-light or storybook-dark. */
+  /** The Vitest project, which names the theme (see storyProjects.ts). */
   project: string;
   violations: { id: string; impact: string; help: string; helpUrl: string; count: number }[];
 }
 
+const a11yReport = (meta: unknown) =>
+  ((meta as { reports?: A11yReport[] } | undefined)?.reports ?? []).find((report) => report.type === "a11y");
+
 /** The warnings in one test's meta, or null when it has none. */
 export function warningFrom(story: string, project: string, meta: unknown): StoryA11yWarning | null {
-  const reports = (meta as { reports?: A11yReport[] } | undefined)?.reports ?? [];
-  const a11y = reports.find((report) => report.type === "a11y" && report.status === "warning");
-  const violations = a11y?.result?.violations ?? [];
+  const report = a11yReport(meta);
+  const violations = report?.status === "warning" ? (report.result?.violations ?? []) : [];
   if (violations.length === 0) return null;
   return {
     story,
@@ -57,6 +68,11 @@ export function warningFrom(story: string, project: string, meta: unknown): Stor
   };
 }
 
+/** The rule ids axe reported in one test's meta, whatever the status. */
+export function reportedRules(meta: unknown): string[] {
+  return a11yReport(meta)?.result?.violations?.map((violation) => violation.id) ?? [];
+}
+
 /** The warnings as Markdown, for the terminal and the CI job summary. */
 export function formatWarnings(warnings: StoryA11yWarning[]): string {
   if (warnings.length === 0) return "";
@@ -69,8 +85,7 @@ export function formatWarnings(warnings: StoryA11yWarning[]): string {
     "|---|---|---|---|---|",
   ];
   for (const w of warnings) {
-    // The project is "storybook-<theme>", and Vitest adds " (chromium)" for the browser
-    const theme = w.project.replace(/^storybook-/, "").replace(/ \(.*\)$/, "");
+    const theme = themeOf(w.project) ?? w.project;
     for (const v of w.violations) {
       lines.push(`| ${w.story} | ${theme} | [${v.id}](${v.helpUrl}): ${v.help} | ${v.impact} | ${v.count} |`);
     }
@@ -78,12 +93,18 @@ export function formatWarnings(warnings: StoryA11yWarning[]): string {
   return lines.join("\n") + "\n";
 }
 
-/** Collects as tests finish, prints once at the end and hands the list to `save`. */
+/** Collects as tests finish, and at the end hands the list and the fixture result on. */
 export class A11yWarningsCollector {
   private warnings: StoryA11yWarning[] = [];
+  /** null until the fixture story runs; then whether axe found its problem. */
+  private fixtureCaught: boolean | null = null;
 
-  /** `save` gets the Markdown, or "" when nothing is known, so a stale list is cleared. */
-  constructor(private readonly save: (text: string) => void) {}
+  /** `save` gets the Markdown, or "" when nothing is known, so a stale list is
+   * cleared. `saveFixture` gets the fixture result, or null when it didn't run. */
+  constructor(
+    private readonly save: (text: string) => void,
+    private readonly saveFixture: (caught: boolean | null) => void,
+  ) {}
 
   onTestCaseResult(testCase: {
     fullName: string;
@@ -91,6 +112,12 @@ export class A11yWarningsCollector {
     project: { name: string };
     meta(): unknown;
   }) {
+    // The fixture's problem is on purpose: record whether axe found it, don't list it
+    if (isFixtureProject(testCase.project.name)) {
+      const caught = reportedRules(testCase.meta()).includes(FIXTURE_RULE);
+      this.fixtureCaught = (this.fixtureCaught ?? true) && caught;
+      return;
+    }
     const story = `${testCase.module.relativeModuleId} › ${testCase.fullName}`;
     const warning = warningFrom(story, testCase.project.name, testCase.meta());
     if (warning) this.warnings.push(warning);
@@ -100,16 +127,26 @@ export class A11yWarningsCollector {
     const text = formatWarnings(this.warnings);
     if (text) console.warn(`\n${text}`);
     this.save(text);
+    this.saveFixture(this.fixtureCaught);
   }
+}
+
+/** Writes `text` to a file under the frontend folder, creating its folder. */
+function writeResult(path: string, text: string) {
+  const file = resolve(path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
 }
 
 /** The Vitest reporter. Vitest calls it with its own argument, so it takes none of ours. */
 export default class A11yWarningsReporter extends A11yWarningsCollector {
   constructor() {
-    super((text) => {
-      const file = resolve(WARNINGS_FILE);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, text);
-    });
+    super(
+      (text) => writeResult(WARNINGS_FILE, text),
+      (caught) => {
+        if (caught === null) rmSync(resolve(FIXTURE_RESULT_FILE), { force: true });
+        else writeResult(FIXTURE_RESULT_FILE, caught ? "caught" : "missed");
+      },
+    );
   }
 }
