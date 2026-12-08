@@ -157,9 +157,12 @@ a reviewer decides. Cheapest. Relies on the reviewer noticing the failure and
 asking for the migration note.
 
 **B. CI checks the workflow was followed.** When the strict run fails, the job passes
-only if the same PR also changes `sdk/pyproject.toml` and `AGENT_MIGRATIONS.md`.
-Mechanical. Easy to satisfy with a one-line edit, so it proves the files were
-touched, not that the migration note is right.
+only if the same PR also changes the `version` in `sdk/pyproject.toml` (the value
+differs from the base commit's, not just the file being touched) and adds a section
+to `sdk/docs/agent/AGENT_MIGRATIONS.md`. Mechanical. It proves a version was bumped
+and the file was edited, not that the migration note is right, and a bump in the
+wrong direction (patch for a break) would pass. Whether to require a minimum bump
+(minor, or major once the SDK is 1.0) is open.
 
 **C. Label plus owner approval.** A PR label (for example `breaking-api`) turns the
 failure into a pass, and a code owner must approve `openapi.json` changes
@@ -200,8 +203,12 @@ Commits touching each area in the last 300 non-merge commits (2026-11-20 to
 
 A new `CODEOWNERS` line for `openapi.json` (backend owners) would be needed either way
 the owner approval is by path, because without one the `/platform/` owners apply.
-Not measured: who has actually been approving `openapi.json` PRs (`gh` was not
-available).
+
+Who has been approving `openapi.json` PRs: **not yet measured.** Git history has no
+approver data (no `Reviewed-by` trailers). The first-parent history of `origin/devel`
+has 10 merged PRs that touched the file (#402, #422, #451, #456, #513, #521, #522,
+#537, #544, #547), which may undercount changes that did not come in through a merge
+commit. Their reviews need to be read from GitHub, with `gh` logged in.
 
 ## 8. The test run
 
@@ -223,9 +230,15 @@ Branch `pplt-343-oasdiff-breaking-change-test`. The change renames
 
 Locally, oasdiff reports `response-required-property-removed` on
 `POST /v1/interactions` and the job script exits 1; with the spec unchanged it exits
-0. The backend unit tests could not run on the machine used (the unpublished
-`deeplynx_nexus_client` package, see `sdk/CLAUDE.md`), so whether they fail on the
-rename is not observed here.
+0.
+
+Backend unit tests (`uv run --frozen pytest` in `platform/backend`, run 2026-12-08 on
+this branch): **6 failed, 838 passed**. All 6 failures are in
+`tests/test_interactions.py` with `KeyError: 'agent_token'`. The same file passes
+(21 of 21) on `origin/devel` without the rename. So the existing tests do catch this
+rename, because they read the field. They would not catch it if the author updated
+the tests along with the code, and they say nothing about clients outside the
+repository, which is what the oasdiff check adds.
 
 Draft PR result: **to be filled in** after the PR runs in CI (link, whether the
 `platform: backend openapi breaking changes` job failed, and how the annotation
@@ -259,4 +272,5 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
   cannot weaken its own policy (openapi-changes' Action documents that behavior).
 - `--warn-ignore` for per-finding overrides.
 - Path-scoped required reviewers in the repository's plan.
+- Who approved the `openapi.json` PRs (needs a GitHub login for `gh`).
 - Whether anything outside the repository calls `/api/*`.
