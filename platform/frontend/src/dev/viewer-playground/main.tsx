@@ -16,6 +16,7 @@ import ReactDOM from "react-dom/client";
 import { installSampleFetch } from "./sampleFetch";
 import type { ViewerCase } from "./viewerCase";
 import { ViewerPlayground } from "./ViewerPlayground";
+import { renderRoot } from "@/app/renderRoot";
 import { startThemeSync } from "@/lib/useTheme";
 import "@/index.css";
 
@@ -28,4 +29,4 @@ const cases = Object.keys(modules)
 startThemeSync();
 installSampleFetch(Object.assign({}, ...cases.map((c) => c.files)));
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<ViewerPlayground cases={cases} />);
+renderRoot(ReactDOM.createRoot(document.getElementById("root")!), <ViewerPlayground cases={cases} />);
