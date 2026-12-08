@@ -296,3 +296,53 @@ async def test_consume_json_response_surfaces_json_rpc_error():
 async def test_consume_rejects_unknown_content_type():
     with pytest.raises(A2AStreamError, match="content type"):
         await consume_stream_response(_FakeStreamResponse([], content_type="text/plain"))
+
+
+def _interaction_envelope() -> dict:
+    return {
+        "result": {
+            "statusUpdate": {
+                "taskId": "t-1",
+                "metadata": {"interaction": {"id": "ia_1", "kind": "approval", "message": "ok?"}},
+                "status": {
+                    "state": "TASK_STATE_WORKING",
+                    "message": {
+                        "role": "ROLE_AGENT",
+                        "parts": [{"text": "Waiting for your approval"}],
+                    },
+                },
+            }
+        }
+    }
+
+
+async def test_interaction_metadata_goes_to_interaction_callback_not_status():
+    """Covers REQ-011-17."""
+    interactions, statuses = [], []
+
+    async def on_interaction(metadata):
+        interactions.append(metadata)
+
+    async def on_status(text):
+        statuses.append(text)
+
+    await apply_stream_event(
+        new_task_accumulator(),
+        _interaction_envelope(),
+        status_callback=on_status,
+        interaction_callback=on_interaction,
+    )
+    assert interactions == [{"interaction": {"id": "ia_1", "kind": "approval", "message": "ok?"}}]
+    assert statuses == []
+
+
+async def test_interaction_falls_back_to_status_text_without_callback():
+    statuses = []
+
+    async def on_status(text):
+        statuses.append(text)
+
+    await apply_stream_event(
+        new_task_accumulator(), _interaction_envelope(), status_callback=on_status
+    )
+    assert statuses == ["Waiting for your approval"]

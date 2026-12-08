@@ -20,7 +20,7 @@
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
 	check-prerequisites base-image cluster-up cluster-down cluster-reset \
 	react-dev react-build react-check react-test-e2e \
-	down down-v logs ps clear-agent-registry clobber clear-admin-users \
+	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
 	check test-system test-integration test-infra
 #
 # `make -n` (dry run) leaves .env alone: Make would run the rule anyway, since it
@@ -32,14 +32,16 @@ NO_ENV_GOALS := help generate clean-generated regenerate test-static check-marki
 # assignments: only its first % is a wildcard.)
 INIT_ENV_ON_DRY_RUN ?= false
 DRY_RUN := $(strip $(foreach w,$(filter-out --% -O% -I%,$(MAKEFLAGS)),$(if $(findstring =,$(w)),,$(findstring n,$(w)))))
-NEEDS_ENV := $(filter-out $(NO_ENV_GOALS),$(or $(MAKECMDGOALS),help))
+# ENV_READY=true: an outer make (up-e2e) already prepared .env, so only read it
+ENV_READY ?= false
+NEEDS_ENV := $(if $(filter true,$(ENV_READY)),,$(filter-out $(NO_ENV_GOALS),$(or $(MAKECMDGOALS),help)))
 ifneq ($(and $(NEEDS_ENV),$(if $(DRY_RUN),$(filter true,$(INIT_ENV_ON_DRY_RUN)),x)),)
 ifeq ($(MAKE_RESTARTS),)
 # Without this, Ctrl-C while the script runs makes Make delete .env, with the
 # secrets and answers already saved in it.
 .PRECIOUS: .env
 .env: FORCE
-	@python3 scripts/init_env.py
+	@$(if $(filter up-e2e,$(MAKECMDGOALS)),$(E2E_INIT_ENV) )python3 scripts/init_env.py
 # Make 3.81 (macOS) warns "No such file or directory" for the include below
 # before it runs the rule above. It can't be silenced (-include would also hide
 # a failing script), so say first that it is expected.
@@ -54,6 +56,13 @@ COMPOSE_PROJECT_NAME ?= prometheus_platform
 export COMPOSE_PROJECT_NAME
 
 COMPOSE := docker compose -p $(COMPOSE_PROJECT_NAME)
+
+# frontend-dev runs as the developer's UID/GID so the Vite dev server can write
+# into the bind-mounted ./frontend (see docker-compose.yml). Not UID/GID: bash
+# has a read-only, unexported UID.
+HOST_UID ?= $(shell id -u)
+HOST_GID ?= $(shell id -g)
+export HOST_UID HOST_GID
 
 COMPOSE_BASE   := docker-compose.yml
 COMPOSE_AGENTS := docker-compose.agents.yml
@@ -109,12 +118,25 @@ LOCAL_DEEPLYNX ?= false
 DEEPLYNX_SERVER_PORT ?= 5000
 DEEPLYNX_DEP := $(if $(filter true,$(LOCAL_DEEPLYNX)),deeplynx-setup,)
 
+
+# Set DEEPLYNX_INSIGHT=true to also start the DeepLynx Insight stack
+# (docker-compose.deeplynx-insight.yml), which provides document ingestion and
+# RAG query on top of the local DeepLynx. Requires LOCAL_DEEPLYNX=true: Insight
+# builds from ./deeplynx.insight and connects to the DeepLynx database and
+# server. Only for local use and CI. Default: false.
+DEEPLYNX_INSIGHT ?= false
+
 # Publish the client-agent port for host-driven full-system tests without
 # changing the runtime API surface. The system-test suite itself never starts
 # or reconfigures Docker.
 PROMETHEUS_SYSTEM_TESTING ?= false
 CLIENT_AGENT_PORT ?= 8001
 PROMETHEUS_SYSTEM_TEST_URL ?= http://localhost:$(CLIENT_AGENT_PORT)
+
+# E2E_TESTING=true adds docker-compose.e2e.yml, which points the backend at
+# e2e/stub-client-agent: it answers chat turns with a fixed reply, so the
+# frontend's full-stack tests need no LLM key. `make up-e2e` sets it.
+E2E_TESTING ?= false
 
 # Set PROFILE=prod to bring up the React frontend in production mode instead,
 # or PROFILE= (empty) to exclude the React frontend entirely. Default: dev.
@@ -123,6 +145,25 @@ PROFILE_FLAGS := $(if $(PROFILE),--profile $(PROFILE),)
 
 # Extra flags for `docker compose up` in `make up`.
 UP_ARGS ?=
+
+# frontend-dev's node_modules is an anonymous volume, filled from the image when it
+# is created. Compose keeps it across `up` (it only ever has the dependencies from
+# the first image), and neither `up --renew-anon-volumes` nor compose's own `down`
+# delete it, so each recreation leaves ~550 MB behind. So make down and
+# clear-agent-registry (which every start target runs first) remove the container
+# together with its volume, so it is refilled on every start (a few seconds): a
+# rebuilt image's dependencies always show up and a root-owned copy from an older
+# image can't break the dev server.
+# A no-op when frontend-dev isn't running (e.g. PROFILE=prod).
+RM_FRONTEND_DEV = $(COMPOSE) $(COMPOSE_FILES_NG) --profile dev rm -fsv frontend-dev
+
+# That volume is refilled from whatever image frontend-dev already has, and the
+# restart targets don't pass --build (unlike up), so they rebuild just this image
+# first. Otherwise the first restart after an image change would refill it from the
+# old image: root-owned files the dev server can't write to, or the previous
+# dependencies. Every layer is cached unless package.json, the lockfile or the
+# Dockerfile changed. Empty (no build) unless PROFILE=dev.
+BUILD_FRONTEND_DEV = $(if $(filter dev,$(PROFILE)),$(COMPOSE) $(COMPOSE_FILES_NG) --profile dev build frontend-dev)
 
 # The detached start targets (up, restart, ng-up, ng-restart) wait for every
 # service with a healthcheck to report healthy (`docker compose up --wait`),
@@ -151,16 +192,31 @@ ifeq ($(OPTIONAL_AGENTS),true)
 AGENT_COMPOSE_FILES += $(shell find -L agents/optional -mindepth 2 -maxdepth 2 -name docker-compose.yml 2>/dev/null | sort)
 endif
 
+# Warn if insight is included but local deeplynx is false
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+ifneq ($(LOCAL_DEEPLYNX),true)
+$(warning DEEPLYNX_INSIGHT=true but LOCAL_DEEPLYNX is not true; DeepLynx Insight will not be included. Set LOCAL_DEEPLYNX=true to enable it.)
+endif
+endif
+
 # Build the -f flags for docker compose.
 COMPOSE_FILES := -f $(COMPOSE_BASE)
 ifeq ($(PROMETHEUS_SYSTEM_TESTING),true)
 COMPOSE_FILES += -f docker-compose.system-test.yml
+endif
+ifeq ($(E2E_TESTING),true)
+COMPOSE_FILES += -f docker-compose.e2e.yml
 endif
 ifneq ($(AGENT_COMPOSE_FILES),)
 COMPOSE_FILES += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES += -f docker-compose.deeplynx.yml
+# Include the Insight stack only when both LOCAL_DEEPLYNX and DEEPLYNX_INSIGHT
+# are true: Insight extends the DeepLynx services (database, server, volumes).
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES += -f docker-compose.deeplynx-insight.yml
+endif
 endif
 # Automatically include docker-compose.override.yml if present (local dev overrides).
 ifneq ($(wildcard docker-compose.override.yml),)
@@ -172,11 +228,17 @@ COMPOSE_FILES_NG := -f $(COMPOSE_BASE)
 ifeq ($(PROMETHEUS_SYSTEM_TESTING),true)
 COMPOSE_FILES_NG += -f docker-compose.system-test.yml
 endif
+ifeq ($(E2E_TESTING),true)
+COMPOSE_FILES_NG += -f docker-compose.e2e.yml
+endif
 ifneq ($(wildcard $(COMPOSE_AGENTS)),)
 COMPOSE_FILES_NG += -f $(COMPOSE_AGENTS)
 endif
 ifeq ($(LOCAL_DEEPLYNX),true)
 COMPOSE_FILES_NG += -f docker-compose.deeplynx.yml
+ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
+COMPOSE_FILES_NG += -f docker-compose.deeplynx-insight.yml
+endif
 endif
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES_NG += -f docker-compose.override.yml
@@ -258,7 +320,7 @@ PREREQUISITE_TARGETS := \
 
 $(PREREQUISITE_TARGETS): check-prerequisites
 
-.PHONY: all up up-fg down down-v build base-image build-plain logs ps generate clean-generated regenerate restart restart-fg ng-up ng-up-fg ng-restart ng-restart-fg init-env clear-agent-registry deeplynx-setup clear-admin-users clobber help
+.PHONY: all up up-fg down down-v build base-image build-plain logs ps generate clean-generated regenerate restart restart-fg up-e2e down-e2e ng-up ng-up-fg ng-restart ng-restart-fg init-env clear-agent-registry deeplynx-setup clear-admin-users clobber help
 
 FORCE:
 
@@ -332,15 +394,17 @@ up-fg: CLEAR_COMPOSE_FILES := $(COMPOSE_FILES) $(PROFILE_FLAGS)
 up-fg: $(BASE_IMAGE_DEP) generate clear-agent-registry $(DEEPLYNX_DEP)
 	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) up --build
 
-restart: ##@ Clear agent registrations, then restart all services without rebuilding.
+restart: ##@ Clear agent registrations, then restart all services without rebuilding (except the dev frontend image).
 restart: CLEAR_COMPOSE_FILES := $(COMPOSE_FILES) $(PROFILE_FLAGS)
 restart: generate clear-agent-registry $(DEEPLYNX_DEP)
+	$(BUILD_FRONTEND_DEV)
 	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) up -d $(UP_WAIT)
 	$(RUN_CHECK)
 
-restart-fg: ##@ Clear agent registrations, then restart all services without rebuilding (foreground).
+restart-fg: ##@ Clear agent registrations, then restart all services without rebuilding (except the dev frontend image) (foreground).
 restart-fg: CLEAR_COMPOSE_FILES := $(COMPOSE_FILES) $(PROFILE_FLAGS)
 restart-fg: generate clear-agent-registry $(DEEPLYNX_DEP)
+	$(BUILD_FRONTEND_DEV)
 	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) up
 
 ng-up: ##@ Clear agent registrations, then start without regenerating agents compose.
@@ -352,13 +416,15 @@ ng-up-fg: ##@ Clear agent registrations, then start without regenerating (foregr
 ng-up-fg: $(BASE_IMAGE_DEP) clear-agent-registry $(DEEPLYNX_DEP)
 	$(COMPOSE) $(COMPOSE_FILES_NG) $(PROFILE_FLAGS) up --build
 
-ng-restart: ##@ Clear agent registrations, then restart without rebuilding or regenerating.
+ng-restart: ##@ Clear agent registrations, then restart without rebuilding (except the dev frontend image) or regenerating.
 ng-restart: clear-agent-registry $(DEEPLYNX_DEP)
+	$(BUILD_FRONTEND_DEV)
 	$(COMPOSE) $(COMPOSE_FILES_NG) $(PROFILE_FLAGS) up -d $(UP_WAIT)
 	$(RUN_CHECK)
 
-ng-restart-fg: ##@ Clear agent registrations, then restart without rebuilding or regenerating (foreground).
+ng-restart-fg: ##@ Clear agent registrations, then restart without rebuilding (except the dev frontend image) or regenerating (foreground).
 ng-restart-fg: clear-agent-registry $(DEEPLYNX_DEP)
+	$(BUILD_FRONTEND_DEV)
 	$(COMPOSE) $(COMPOSE_FILES_NG) $(PROFILE_FLAGS) up
 
 # The work is done by the .env rule at the top, which runs for this goal as for
@@ -370,13 +436,14 @@ init-env: ##@ Create .env from .env.example if missing (asking about the local S
 # which persists across restarts. Clearing it on every launch keeps an agent that
 # was removed (or renamed) from lingering as a tool. Valkey must be up to clear
 # it, so this starts only redis; the start target that follows reuses it.
-clear-agent-registry: ##@ Stop services and delete only the agent registrations from Valkey
+clear-agent-registry: ##@ Stop services (removing the dev frontend container and its node_modules) and delete the agent registrations from Valkey
+	$(RM_FRONTEND_DEV)
 	$(COMPOSE) $(CLEAR_COMPOSE_FILES) down --remove-orphans
 	$(COMPOSE) $(CLEAR_COMPOSE_FILES) up -d redis
 	@$(COMPOSE) $(CLEAR_COMPOSE_FILES) exec -T redis sh -c '\
 		cli="valkey-cli --no-auth-warning -a $$REDIS_PASSWORD"; \
 		for i in $$(seq 1 30); do $$cli ping >/dev/null 2>&1 && break; sleep 1; done; \
-		printf "Cleared %s agent registration key(s).\n" "$$($$cli DEL prometheus:agent-registry)"'
+		printf "Cleared %s agent registration key(s).\n" "$$($$cli DEL prometheus:agent-registry prometheus:agent-registry:spiffe)"'
 
 # The agents read DEEPLYNX_* when they start, so DeepLynx has to be up and its
 # key in .env before the rest of the stack starts. Only the DeepLynx services
@@ -424,7 +491,54 @@ clobber: ##@ Stop services and delete the DB and Valkey volumes (users, keys, hi
 	done
 
 down: ##@ Stop all services
+	$(RM_FRONTEND_DEV)
 	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) down
+
+# The e2e stack: the platform for the frontend's full-stack tests
+# (frontend/e2e/full/), served by nginx (PROFILE=prod), with a stub agent
+# answering chat turns (E2E_TESTING=true). It's its own compose
+# project on its own host ports, so it runs beside a dev stack without touching
+# it, and it skips DeepLynx and the debug and optional agents. Those agent
+# settings change which agents `generate` lists, so the stack gets its own
+# generated agents file: a dev stack in the same checkout keeps
+# docker-compose.agents.yml, with its debug agents. up-e2e prepares .env itself,
+# so the make it starts only reads it (ENV_READY=true).
+# Every SDK agent checks at startup that DeepLynx has credentials and a project,
+# and exits if not, but .env.example leaves them blank. The tests never reach
+# DeepLynx, so the stack sets made-up ones (a command-line value beats .env), and
+# blanks the JWT token, which the check refuses to combine with a key. A
+# developer's real DeepLynx credentials stay out of this stack.
+# The same for the LLM: compose needs a profile, but a model is only called
+# while an agent handles a chat turn, and here the stub agent answers every turn
+# without one (E2E_TESTING=true, docker-compose.e2e.yml). So the stack sets a
+# profile with a made-up key, and blanks a custom LLM_CONFIG_FILE (which would
+# replace the profile) and the embedding key. A developer's real LLM key stays out
+# of this stack, and a fresh clone needs none.
+# Its ports are on loopback only (PUBLISH_ADDR): its admin, e2e-admin, has the
+# password in the repo, and Docker Engine's port rules bypass ufw and firewalld,
+# so on 0.0.0.0 anyone on the network could sign in as it.
+E2E_STACK := COMPOSE_PROJECT_NAME=prometheus_e2e PROFILE=prod E2E_TESTING=true \
+	COMPOSE_AGENTS=docker-compose.agents.e2e.yml \
+	LOCAL_DEEPLYNX=false DEBUG_AGENTS=false OPTIONAL_AGENTS=false \
+	DEEPLYNX_KEY=e2e-not-real DEEPLYNX_SECRET=e2e-not-real DEEPLYNX_JWT_TOKEN= \
+	DEEPLYNX_ORG_ID=1 DEEPLYNX_PROJECT_ID=1 \
+	LLM_CONFIG_PROFILE=anthropic LLM_CONFIG_FILE= LLM_API_KEY=e2e-not-real EMBEDDING_API_KEY= \
+	PUBLISH_ADDR=127.0.0.1 REDIS_LOCAL_PORT=6390 BACKEND_PORT=8610 FRONTEND_PROD_PORT=8090
+
+# What the .env rule at the top passes to init_env.py when the goal is up-e2e
+# (E2E_STACK only reaches the make that up-e2e starts, after .env is ready). The
+# stack never runs DeepLynx, so it doesn't ask whether to. A variable set in the
+# script's environment is neither asked about nor saved, so a later `make up`
+# still asks. The stack brings its own LLM profile and key, so the script doesn't
+# ask for, save or require one either (INIT_ENV_SKIP_LLM): a placeholder key typed
+# here would end up in .env and break chat on the next `make up`.
+E2E_INIT_ENV := LOCAL_DEEPLYNX=false INIT_ENV_SKIP_LLM=true
+
+up-e2e: ##@ Start the e2e stack for the frontend's full-stack tests (nginx on http://localhost:8090), beside any dev stack
+	$(MAKE) --no-print-directory up $(E2E_STACK) ENV_READY=true
+
+down-e2e: ##@ Stop the e2e stack and delete its data, so the next run starts fresh
+	$(MAKE) --no-print-directory down-v $(E2E_STACK)
 
 down-v: ##@ Stop all services and remove volumes
 	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) down -v

@@ -20,6 +20,9 @@ producers onto a single connection:
 - ``task_progress`` / ``task_done`` frames for backgrounded tasks, produced by the
   Redis subscriber this endpoint owns for the connection's lifetime
   (:func:`~app.services.events.run_task_subscriber`).
+- ``approval_requested`` / ``approval_resolved`` frames, sent to every session of
+  the user (the stream adds its sid to ``user:sids:{sub}``). Pending requests are
+  re-sent right after connect.
 
 The subscriber task is started on connect and cancelled on disconnect so a closed
 browser tab never leaks a Redis subscription. Heartbeat comments keep intermediaries
@@ -40,11 +43,12 @@ from fastapi.responses import StreamingResponse
 
 from app.api_responses import AUTH_RESPONSES
 from app.config import settings
-from app.contract import ServerEvent
+from app.contract import ApprovalRequestedEvent, ServerEvent
 from app.openapi import TAG_EVENTS
 from app.redis_client import RedisClient, get_redis
 from app.security import TokenClaims, current_claims
 from app.services.events import EventBus, StreamItem, run_task_subscriber
+from app.services.interactions import InteractionStore
 from app.sessions import SessionStore, get_store
 
 logger = logging.getLogger(__name__)
@@ -76,6 +80,7 @@ async def _event_stream(
     sid: str,
     redis: RedisClient,
     queue: "asyncio.Queue[StreamItem]",
+    user_id: str = "",
 ) -> AsyncIterator[str]:
     """Drain this connection's queue as SSE, heart-beating through idle gaps.
 
@@ -111,6 +116,15 @@ async def _event_stream(
         # Open the stream immediately so the client's EventSource fires `open`
         # before any real event (and so proxies flush the response headers).
         yield ": connected\n\n"
+        # Pending approvals aren't replayed by the bus, so re-send them on every
+        # (re)connect: a reloaded tab or a second device gets its cards back. With the
+        # bus, a request this read finds expired is announced as resolved everywhere.
+        if user_id:
+            try:
+                for record in await InteractionStore(redis, bus).list_pending(user_id):
+                    yield _sse_frame(ApprovalRequestedEvent(interaction=record))
+            except Exception as exc:  # noqa: BLE001 - the page also reloads them over REST
+                logger.warning("could not re-send pending approvals for sid=%s: %s", sid, exc)
         while True:
             if await request.is_disconnected():
                 break
@@ -157,8 +171,13 @@ async def events(
             detail="Event stream is unavailable (state store unreachable).",
         ) from exc
 
+    try:
+        await bus.add_user_session(claims.sub, claims.sid)
+    except Exception as exc:  # noqa: BLE001 - only per-user fan-out degrades
+        logger.warning("could not index sid=%s for user fan-out: %s", claims.sid, exc)
+
     return StreamingResponse(
-        _event_stream(request, bus, store, claims.sid, get_redis(request), queue),
+        _event_stream(request, bus, store, claims.sid, get_redis(request), queue, claims.sub),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

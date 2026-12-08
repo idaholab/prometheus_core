@@ -46,12 +46,12 @@ dependencies — builds are small and fast.
 git clone git@github.com:idaholab/prometheus_core.git
 cd prometheus_core/agent-template
 python setup_agent.py                        # prompts for everything
-python setup_agent.py "Plant Analysis" ../plant-agent   # name and output dir given
-python setup_agent.py --yes "Plant Analysis" ../plant-agent   # every other value defaulted, no prompts
-python setup_agent.py --env-only ../plant-agent         # only the .env, for an agent you cloned
+python setup_agent.py "Plant Analysis" ../../plant-agent   # name and output dir given
+python setup_agent.py --yes "Plant Analysis" ../../plant-agent   # every other value defaulted, no prompts
+python setup_agent.py --env-only ../../plant-agent      # only the .env, for an agent you cloned
 python setup_agent.py --list-patterns                   # the design-pattern catalog
-python setup_agent.py --yes --pattern corrective_rag "Doc QA" ../doc-qa             # pick the pattern
-python setup_agent.py --yes --pattern react --framework langgraph "Ops Bot" ../ops  # ...built with LangGraph
+python setup_agent.py --yes --pattern corrective_rag "Doc QA" ../../doc-qa             # pick the pattern
+python setup_agent.py --yes --pattern react --framework langgraph "Ops Bot" ../../ops  # ...built with LangGraph
 python setup_agent.py --llm "Plant Analysis"            # let the platform's LLM suggest the pattern
 ```
 
@@ -89,7 +89,7 @@ secrets to make the newly instantiated agent register with the platform out of t
 ### Run it
 
 ```bash
-cd ../my-agent
+cd ../../my-agent
 
 # optionally (only if you declined to have a .env created during setup)
 cp .env.example .env          # fill in real values

@@ -19,18 +19,16 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 const BACKEND_TARGET = process.env.VITE_BACKEND_URL || "http://localhost:8600";
 
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    nodePolyfills({ include: ["events"] }),
-  ],
+  plugins: [react(), tailwindcss(), nodePolyfills({ include: ["events"] })],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
+      // The shared viewer samples, imported by the viewer playground's cases
+      "@viewer-samples": path.resolve(import.meta.dirname, "./e2e/samples"),
     },
   },
   // mermaid is only reachable through a nested dynamic import inside a lazily
-  // loaded viewer (lib/elements/elements.ts -> viewers/MermaidElement.tsx ->
+  // loaded viewer (features/artifacts/elements.ts -> viewers/MermaidElement.tsx ->
   // `await import("mermaid")`), so on a cold cache Vite can miss it during
   // cold-start scanning, discover it when the first agent-rendered diagram
   // mounts, and then hard-reload the page ("optimized dependencies changed,
@@ -81,13 +79,7 @@ export default defineConfig({
       // HMR websocket close uncleanly, and Vite's client answers an unclean close
       // by calling location.reload() -- silently destroying the live conversation,
       // since the transcript lives only in module memory.
-      ignored: [
-        "**/.venv/**",
-        "**/__pycache__/**",
-        "**/.*_cache/**",
-        "**/tests/**",
-        "**/dist/**",
-      ],
+      ignored: ["**/.venv/**", "**/__pycache__/**", "**/.*_cache/**", "**/tests/**", "**/dist/**"],
       // Polling (also forced by CHOKIDAR_USEPOLLING in docker-compose.yml) is here
       // because host filesystem events don't reliably reach the container on
       // Docker Desktop. 1000ms is ample for a hand-edit workflow and costs ~10x

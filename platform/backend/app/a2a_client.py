@@ -32,6 +32,11 @@ from prometheus_api.contract import (  # noqa: F401
     ConversationStatus,
 )
 
+# The longest time GET /workflows/templates on the client-agent may take.
+WORKFLOW_TEMPLATES_TIMEOUT_S = 10.0
+# The longest time GET /commands on the client-agent may take.
+COMMANDS_TIMEOUT_S = 5.0
+
 
 def response_from_payload(data: Dict[str, Any]) -> ConversationResponse:
     """Build a ConversationResponse from a client-agent response payload dict.
@@ -86,6 +91,27 @@ class A2AClient:
             raise ValueError("Upload staging response did not include upload_id")
         return payload
 
+    async def _get_object(self, path: str, timeout: float, what: str) -> Dict[str, Any]:
+        """GET ``path`` on the client-agent with the agent secret; the body must be a JSON object."""
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(
+                f"{self.agent_url}{path}",
+                headers={"Authorization": f"Bearer {self.agent_secret}"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError(f"{what} response is not a JSON object")
+        return payload
+
+    async def list_workflow_templates(self) -> Dict[str, Any]:
+        """Return the client-agent's compiled workflow library (``GET /workflows/templates``)."""
+        return await self._get_object("/workflows/templates", WORKFLOW_TEMPLATES_TIMEOUT_S, "Workflow templates")
+
+    async def list_commands(self) -> Dict[str, Any]:
+        """Return the client-agent's slash command list, the body of its ``GET /commands``."""
+        return await self._get_object("/commands", COMMANDS_TIMEOUT_S, "Command list")
+
     async def _file_chunks(self, file_path: Path, chunk_size: int = 1024 * 1024):
         with Path(file_path).open("rb") as stream:
             while True:
@@ -106,6 +132,7 @@ class A2AClient:
         uploaded_files: Optional[List[Dict]] = None,
         on_status: Optional[Callable[[str], Coroutine]] = None,
         user_token: Optional[str] = None,
+        on_interaction: Optional[Callable[[Dict[str, Any]], Coroutine]] = None,
     ) -> ConversationResponse:
         """Send a message to the client-agent via A2A JSON-RPC streaming."""
         request_id = str(uuid.uuid4())
@@ -165,7 +192,7 @@ class A2AClient:
             "Authorization": f"Bearer {self.agent_secret}",
         }
 
-        result = await self._stream_request(message, headers, on_status=on_status)
+        result = await self._stream_request(message, headers, on_status=on_status, on_interaction=on_interaction)
 
         return self._parse_response(result)
 
@@ -175,8 +202,13 @@ class A2AClient:
         headers: Dict[str, str],
         *,
         on_status: Optional[Callable[[str], Coroutine]] = None,
+        on_interaction: Optional[Callable[[Dict[str, Any]], Coroutine]] = None,
     ) -> Dict[str, Any]:
-        """Stream A2A events and return a blocking-style JSON-RPC result."""
+        """Stream A2A events and return a blocking-style JSON-RPC result.
+
+        ``on_interaction`` receives the metadata of a relayed approval pause
+        (``metadata.interaction``) instead of ``on_status``.
+        """
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             async with client.stream(
                 "POST",
@@ -188,6 +220,7 @@ class A2AClient:
                 a2a_result = await consume_stream_response(
                     response,
                     status_callback=on_status,
+                    interaction_callback=on_interaction,
                 )
 
         return {"result": a2a_result}

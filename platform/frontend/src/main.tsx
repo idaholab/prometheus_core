@@ -14,7 +14,12 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/roboto";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { startThemeSync } from "./lib/useTheme";
 import "./index.css";
+
+// index.html applied the saved theme before paint; this keeps it following the
+// OS setting and other tabs.
+startThemeSync();
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 

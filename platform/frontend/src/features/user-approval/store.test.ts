@@ -1,0 +1,221 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+import assert from "node:assert/strict";
+import { afterEach, test, vi } from "vitest";
+import type { Interaction } from "@/lib/api/types";
+import { approvalStore } from "./store.ts";
+
+const api = vi.hoisted(() => ({
+  listPendingInteractions: vi.fn(),
+  answerInteraction: vi.fn(),
+}));
+vi.mock("@/lib/api/client", () => ({ api }));
+
+afterEach(() => {
+  approvalStore.clear();
+  vi.resetAllMocks();
+});
+
+function record(overrides: Partial<Interaction> = {}): Interaction {
+  return {
+    id: "ia_1",
+    kind: "approval",
+    conversation_id: "c-1",
+    task_id: "t-1",
+    agent: "thermal-agent",
+    skill: "run",
+    message: "Delete?",
+    state: "pending",
+    created_at: "2026-11-17T12:00:00Z",
+    expires_at: "2026-11-17T12:15:00Z",
+    ...overrides,
+  };
+}
+
+test("approval_requested adds a pending entry", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "pending");
+});
+
+test("approval_resolved updates the entry; a late re-send cannot reopen it", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "expired",
+    resolved_by: "timeout",
+  });
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "expired");
+  assert.equal(entry?.interaction.resolved_by, "timeout");
+});
+
+test("resolved events for unknown ids are ignored", () => {
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "nope",
+    state: "accepted",
+    resolved_by: "user",
+  });
+  assert.equal(approvalStore.get("nope"), undefined);
+});
+
+test("answer posts once and stores the returned record", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let release: (r: Interaction) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((r) => (release = r)));
+
+  const first = approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.answering, true);
+  await approvalStore.answer("ia_1", "decline"); // ignored while in flight
+  release(record({ state: "accepted", resolved_by: "user" }));
+  await first;
+
+  assert.equal(api.answerInteraction.mock.calls.length, 1);
+  assert.deepEqual(api.answerInteraction.mock.calls[0], ["ia_1", "accept"]);
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "accepted");
+  assert.equal(entry?.answering, false);
+});
+
+test("a 409 body (already declined elsewhere) is shown as the outcome", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockResolvedValue(record({ state: "declined", resolved_by: "user" }));
+  await approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "declined");
+});
+
+test("a failed POST keeps the request pending with an error", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockRejectedValue(new Error("network down"));
+  await approvalStore.answer("ia_1", "accept");
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "pending");
+  assert.equal(entry?.error, "network down");
+});
+
+test("a failed POST that isn't an Error shows a generic message", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockRejectedValue("boom");
+  await approvalStore.answer("ia_1", "accept");
+  assert.equal(approvalStore.get("ia_1")?.error, "Could not send your answer.");
+});
+
+test("a resolution that lands while the POST is in flight is kept on failure", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let fail: (e: Error) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  const answering = approvalStore.answer("ia_1", "accept");
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "expired",
+    resolved_by: "timeout",
+  });
+  fail(new Error("network down"));
+  await answering;
+  const entry = approvalStore.get("ia_1");
+  assert.equal(entry?.interaction.state, "expired");
+  assert.equal(entry?.interaction.resolved_by, "timeout");
+});
+
+test("an answer that settles after clear() (sign-out) writes nothing back", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let fail: (e: Error) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  const failing = approvalStore.answer("ia_1", "accept");
+  approvalStore.clear();
+  fail(new Error("network down"));
+  await failing;
+  assert.equal(approvalStore.get("ia_1"), undefined);
+
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  let ok: (r: Interaction) => void = () => {};
+  api.answerInteraction.mockReturnValue(new Promise((r) => (ok = r)));
+  const succeeding = approvalStore.answer("ia_1", "accept");
+  approvalStore.clear();
+  ok(record({ state: "accepted", resolved_by: "user" }));
+  await succeeding;
+  assert.equal(approvalStore.get("ia_1"), undefined);
+});
+
+test("a re-sent pending request keeps an answer in flight", () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  api.answerInteraction.mockReturnValue(new Promise(() => {}));
+  void approvalStore.answer("ia_1", "accept");
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1")?.answering, true);
+});
+
+test("a resolved record keeps its own resolved_at", () => {
+  approvalStore.onRequested({
+    type: "approval_requested",
+    interaction: record({ state: "accepted", resolved_at: "2026-11-17T12:05:00Z" }),
+  });
+  approvalStore.onResolved({
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "accepted",
+    resolved_by: "user",
+  });
+  assert.equal(approvalStore.get("ia_1")?.interaction.resolved_at, "2026-11-17T12:05:00Z");
+});
+
+test("reloadPending merges the server list and swallows failures", async () => {
+  api.listPendingInteractions.mockResolvedValue([record(), record({ id: "ia_2" })]);
+  await approvalStore.reloadPending();
+  assert.ok(approvalStore.get("ia_2"));
+
+  api.listPendingInteractions.mockRejectedValue(new Error("down"));
+  await approvalStore.reloadPending();
+  assert.ok(approvalStore.get("ia_1"));
+});
+
+test("reloadPending drops a pending entry the server no longer lists", async () => {
+  approvalStore.onRequested({ type: "approval_requested", interaction: record() });
+  approvalStore.onRequested({ type: "approval_requested", interaction: record({ id: "ia_2" }) });
+  api.listPendingInteractions.mockResolvedValue([record({ id: "ia_2" })]);
+  await approvalStore.reloadPending();
+  assert.equal(approvalStore.get("ia_1"), undefined); // answered elsewhere during an outage
+  assert.ok(approvalStore.get("ia_2"));
+});
+
+test("reloadPending keeps resolved entries, a request that arrived during the GET, and an answer in flight", async () => {
+  approvalStore.onRequested({
+    type: "approval_requested",
+    interaction: record({ id: "ia_done", state: "accepted", resolved_by: "user" }),
+  });
+  approvalStore.onRequested({ type: "approval_requested", interaction: record({ id: "ia_busy" }) });
+  api.answerInteraction.mockReturnValue(new Promise(() => {}));
+  void approvalStore.answer("ia_busy", "accept");
+  let list: (r: Interaction[]) => void = () => {};
+  api.listPendingInteractions.mockReturnValue(new Promise((r) => (list = r)));
+  const reloading = approvalStore.reloadPending();
+  approvalStore.onRequested({ type: "approval_requested", interaction: record({ id: "ia_new" }) });
+  list([]);
+  await reloading;
+  assert.equal(approvalStore.get("ia_done")?.interaction.state, "accepted");
+  assert.ok(approvalStore.get("ia_new"));
+  assert.equal(approvalStore.get("ia_busy")?.answering, true);
+});
+
+test("a reload that lands after clear() (sign-out) writes nothing back", async () => {
+  let list: (r: Interaction[]) => void = () => {};
+  api.listPendingInteractions.mockReturnValue(new Promise((r) => (list = r)));
+  const reloading = approvalStore.reloadPending();
+  approvalStore.clear();
+  list([record()]);
+  await reloading;
+  assert.equal(approvalStore.get("ia_1"), undefined);
+});

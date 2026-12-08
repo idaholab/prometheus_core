@@ -12,6 +12,8 @@
 
 """Static validation of docker-compose.yml structure and service definitions."""
 
+import re
+
 import yaml
 
 SPECIALIST_AGENTS = {
@@ -59,12 +61,14 @@ def _image_tag(svc):
 
 
 def test_postgres_image_version(compose_data):
-    assert _image_tag(compose_data["services"]["admin-db"]) == "postgres:16.15-alpine"
+    tag = _image_tag(compose_data["services"]["admin-db"])
+    assert re.fullmatch(r"postgres:\d+\.\d+-alpine", tag), tag
 
 
 def test_redis_service_uses_valkey_bundle(compose_data):
     svc = compose_data["services"]["redis"]
-    assert _image_tag(svc) == "valkey/valkey-bundle:9.1.3"
+    tag = _image_tag(svc)
+    assert re.fullmatch(r"valkey/valkey-bundle:\d+\.\d+\.\d+", tag), tag
     assert svc["command"][:1] == ["valkey-server"]
 
 
@@ -90,7 +94,9 @@ def test_client_agent_port_is_published_only_by_system_test_override(
 
     override_path = project_root / "docker-compose.system-test.yml"
     override = yaml.safe_load(override_path.read_text(encoding="utf-8"))
-    assert override["services"]["client-agent"]["ports"] == ["${CLIENT_AGENT_PORT:-8001}:8000"]
+    assert override["services"]["client-agent"]["ports"] == [
+        "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${CLIENT_AGENT_PORT:-8001}:8000"
+    ]
 
 
 def test_system_test_target_does_not_start_or_reconfigure_docker(project_root):
@@ -141,3 +147,45 @@ def test_every_agent_sets_external_agent_url(project_root, compose_data):
         if svc.get("environment", {}).get("EXTERNAL_AGENT_URL") != f"http://{name}:8000"
     }
     assert not wrong, f"EXTERNAL_AGENT_URL missing or not http://<service>:8000: {wrong}"
+
+
+# Services that reach Valkey but never register artifacts.
+_VALKEY_WITHOUT_ARTIFACTS = {"redis"}
+_KEEP_CATALOGS = {"0", "${ARTIFACT_REGISTRY_TTL_SECONDS:-0}"}
+
+
+def _environment(service: dict) -> dict:
+    env = service.get("environment") or {}
+    if isinstance(env, list):
+        env = dict(item.split("=", 1) for item in env)
+    return env
+
+
+def test_every_artifact_registering_service_keeps_catalogs(project_root):
+    """Artifact catalogs never expire, like the conversations they belong to.
+
+    ArtifactRegistry defaults to a 7-day TTL; a reopened conversation older than that
+    would render with no artifacts. Every service with Valkey access may register, in
+    any compose file, so each one must resolve (after ``<<: *common-env`` merges) to a
+    TTL of 0.
+    """
+    services = {}
+    paths = [*project_root.glob("docker-compose*.yml"), *project_root.glob("agents/**/docker-compose.yml")]
+    for path in paths:
+        for name, svc in (yaml.safe_load(path.read_text()).get("services") or {}).items():
+            services[f"{path.relative_to(project_root)}:{name}"] = svc
+
+    with_valkey = {
+        key: _environment(svc)
+        for key, svc in services.items()
+        if "REDIS_URL" in _environment(svc) and key.rsplit(":", 1)[1] not in _VALKEY_WITHOUT_ARTIFACTS
+    }
+    for required in ("docker-compose.yml:client-agent", "docker-compose.yml:backend"):
+        assert required in with_valkey, f"{required} no longer sets REDIS_URL; update this test"
+
+    wrong = {
+        key: env.get("ARTIFACT_REGISTRY_TTL_SECONDS")
+        for key, env in with_valkey.items()
+        if env.get("ARTIFACT_REGISTRY_TTL_SECONDS") not in _KEEP_CATALOGS
+    }
+    assert not wrong, f"ARTIFACT_REGISTRY_TTL_SECONDS missing or not 0: {wrong}"

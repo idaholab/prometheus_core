@@ -223,7 +223,7 @@ def test_collect_agent_info_prompts_for_output_dir_when_only_name_given(monkeypa
 
     info = setup_agent.collect_agent_info("Data Validator")
 
-    assert info["OUTPUT_DIR"] == "../data-validator"
+    assert info["OUTPUT_DIR"] == "../../data-validator"
     assert any("Output directory" in p for p in prompts)
     assert not any("Agent name" in p for p in prompts)
 
