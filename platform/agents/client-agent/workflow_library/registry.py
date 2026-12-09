@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 from copy import deepcopy
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from capability_cache import AgentCapability
 else:
     AgentCapability = Any
+
+logger = logging.getLogger(__name__)
 
 
 def _version_key(raw_version: str) -> tuple[int, tuple[Any, ...]]:
@@ -343,6 +346,10 @@ class WorkflowRegistry:
             by_id[workflow_id] = sorted(items, key=lambda wf: _version_key(wf.definition.version), reverse=True)
 
         checksum = hashlib.sha256("\n".join(sorted(checksum_parts)).encode("utf-8")).hexdigest()
+        previous_errors = set(self._snapshot.errors)
+        for error in errors:
+            if error not in previous_errors:
+                logger.warning("Workflow dropped from the library: %s", error)
         next_snapshot = WorkflowSnapshot(
             by_key=by_key,
             by_id=by_id,
