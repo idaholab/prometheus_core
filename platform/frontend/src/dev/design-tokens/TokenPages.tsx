@@ -20,7 +20,7 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Code, DocPage, DocSection, Panel } from "@/dev/storybook-docs/DocPage";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { contentPair, isColor, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
+import { contentPair, isColor, textPair, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
 import {
   COLOR_NOTES,
   HEADING_NOTE,
@@ -102,18 +102,21 @@ function Note({ note }: { note: TokenNote | undefined }) {
 const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
- * -content text on it when it has one; its value as index.css writes it; and
- * its hex as rendered, to compare with Figma. */
+ * -content text on it when it has one, and its -text color as text on the page
+ * when it has one; its value as index.css writes it; and its hex as rendered,
+ * to compare with Figma. */
 function Swatch({
   theme,
   name,
   value,
   content,
+  text,
 }: {
   theme: string;
   name: string;
   value: string | undefined;
   content: string | null;
+  text: string | null;
 }) {
   const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
   return (
@@ -131,6 +134,15 @@ function Swatch({
         >
           {content ? "Aa" : null}
         </span>
+        {text ? (
+          <span
+            className="flex h-full shrink-0 items-center px-3 text-sm font-semibold"
+            style={{ color: `var(${text})` }}
+            aria-hidden
+          >
+            Aa
+          </span>
+        ) : null}
       </span>
       <span className="grid gap-0.5">
         <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
@@ -145,7 +157,17 @@ function Swatch({
 }
 
 /** One color token: what it's for, then its light and dark values side by side. */
-function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens; content: string | null }) {
+function ColorRow({
+  name,
+  tokens,
+  content,
+  text,
+}: {
+  name: string;
+  tokens: ThemeTokens;
+  content: string | null;
+  text: string | null;
+}) {
   const nameId = useId();
   // The group sits inside the li, so the list keeps its items; it's named by the token
   return (
@@ -161,6 +183,7 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
               {name.replace("--color-", "")}
             </span>
             {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
+            {text ? <Mono>+ {text.replace("--color-", "")}</Mono> : null}
           </span>
           <Note note={COLOR_NOTES[name]} />
         </div>
@@ -172,6 +195,7 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
               name={name}
               value={tokenValue(tokens, theme, name)}
               content={content}
+              text={text}
             />
           ))}
         </div>
@@ -182,8 +206,10 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
 
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
-  // A -content color is shown on its base color, not as its own row
-  const rows = colors.filter((name) => !colors.some((base) => contentPair(base) === name));
+  // A -content or -text color is shown on its base color's row, not as its own
+  const paired = (name: string) =>
+    colors.some((base) => contentPair(base) === name || textPair(base) === name);
+  const rows = colors.filter((name) => !paired(name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
     { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
@@ -205,15 +231,16 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
       <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
         <Rule title="Pairs">
           A fill and the text color made for it, shown as "Aa" on the swatch. Use the two together, as a
-          filled button or badge does.
+          filled button or badge does. The "Aa" beside it is the color's -text, for the color as text on the
+          page: links, outline and soft buttons.
         </Rule>
         <Rule title="Surfaces stack">
           The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
           base-content made partly see-through.
         </Rule>
         <Rule title="Status colors carry meaning">
-          As text or a dot they need 4.5:1 contrast for text, 3:1 for a dot. In the light theme, success,
-          warning and secondary fall short, and new values are being picked.
+          As text they need 4.5:1 contrast, as a dot 3:1. For text, use the color's -text, such as{" "}
+          <Code>text-success-text</Code>, which passes on every surface in both themes.
         </Rule>
       </ul>
       {groups.map((group) => (
@@ -225,6 +252,7 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
                 name={name}
                 tokens={tokens}
                 content={colors.includes(contentPair(name)) ? contentPair(name) : null}
+                text={colors.includes(textPair(name)) ? textPair(name) : null}
               />
             ))}
           </Panel>

@@ -61,3 +61,6 @@ export const isColor = (name: string) => name.startsWith("--color-");
 
 /** A color's paired text color (`--color-primary` → `--color-primary-content`). */
 export const contentPair = (name: string) => `${name}-content`;
+
+/** A color's text color for the page (`--color-primary` → `--color-primary-text`). */
+export const textPair = (name: string) => `${name}-text`;

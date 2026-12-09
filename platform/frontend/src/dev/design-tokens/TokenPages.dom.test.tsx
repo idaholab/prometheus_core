@@ -23,6 +23,7 @@ const TOKENS = parseThemeTokens(`
     --color-base-100: #fff;
     --color-primary: #4f46e5;
     --color-primary-content: #fff;
+    --color-primary-text: #4f46e5;
     --color-only-light: red;
     --radius-box: 1rem;
     --border: 1px;
@@ -35,6 +36,7 @@ const TOKENS = parseThemeTokens(`
     --color-base-100: #000;
     --color-primary: #4f46e5;
     --color-primary-content: #fff;
+    --color-primary-text: #818cf8;
     --radius-box: 1rem;
   }
 `);
@@ -69,15 +71,35 @@ test("color page shows each color once, with its light and dark values side by s
   expect(within(primary).getByText(/^The main action and the selected state/)).toBeInTheDocument();
   expect(screen.queryByText("primary-content")).not.toBeInTheDocument();
   // Each theme's swatch is scoped to that theme, so its var() resolves there
-  expect(
-    within(primary)
-      .getAllByText("Aa")
-      .map((aa) => aa.closest("[data-theme]")?.getAttribute("data-theme")),
-  ).toEqual(["light", "dark"]);
+  for (const theme of ["light", "dark"]) {
+    for (const aa of within(themeValue(primary, theme)).getAllByText("Aa")) {
+      expect(aa.closest("[data-theme]")).toHaveAttribute("data-theme", theme);
+    }
+  }
 
   expect(
     within(themeValue(colorRow("only-light"), "dark")).getByText("not set in this theme"),
   ).toBeInTheDocument();
+});
+
+// Behavior: a color's -text color sits on its row, beside the -content pair:
+// an "Aa" in the -text color on each theme's page, not a row of its own.
+test("color page shows each color's -text on its row, in each theme", () => {
+  render(<ColorTokens tokens={TOKENS} />);
+
+  const primary = colorRow("primary");
+  expect(within(primary).getByText("+ primary-text")).toBeInTheDocument();
+  expect(screen.queryByText("primary-text", { selector: "span.font-mono" })).not.toBeInTheDocument();
+  for (const theme of ["light", "dark"]) {
+    const samples = within(themeValue(primary, theme)).getAllByText("Aa");
+    // The -content pair on the fill, then the -text sample on the page
+    expect(samples.map((aa) => (aa as HTMLElement).style.color)).toEqual([
+      "var(--color-primary-content)",
+      "var(--color-primary-text)",
+    ]);
+  }
+  // A color with no -text gets no sample
+  expect(within(colorRow("base-100")).queryByText("Aa")).not.toBeInTheDocument();
 });
 
 test("type page shows the fonts, every heading level and every text size", () => {
