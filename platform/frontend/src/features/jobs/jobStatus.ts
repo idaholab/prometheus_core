@@ -68,8 +68,9 @@ export function stripText(job: Job): string {
       if (job.byStage) {
         const stage = detail?.stages[index - 1];
         const names = stage?.steps.map((s) => s.name).join(", ");
+        const parallel = (stage?.steps.length ?? 0) > 1 ? " in parallel" : "";
         const done = segment.stepsTotal ? ` · ${segment.stepsDone ?? 0} of ${segment.stepsTotal} done` : "";
-        return `Stage ${index} of ${total}${names ? ` · ${names} in parallel` : ""}${done}`;
+        return `Stage ${index} of ${total}${names ? ` · ${names}${parallel}` : ""}${done}`;
       }
       const step = detail?.stages.flatMap((s) => s.steps)[index - 1];
       const percent = segment.percent !== undefined ? ` · ${segment.percent}%` : "";

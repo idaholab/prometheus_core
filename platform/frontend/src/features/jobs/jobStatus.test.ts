@@ -61,6 +61,21 @@ describe("stripText", () => {
     expect(stripText(run)).toBe("Stage 2 of 3 · Radiation, Corrosion, Thermal in parallel · 1 of 3 done");
   });
 
+  // Behavior: a stage of one step names it without "in parallel".
+  test("a stage of one step", () => {
+    const run = job({
+      byStage: true,
+      segments: [{ state: "done" }, { state: "running" }],
+      detail: detail({
+        stages: [
+          { steps: [step("Retrieve Material", "done")] },
+          { steps: [step("Synthesize Report", "running")] },
+        ],
+      }),
+    });
+    expect(stripText(run)).toBe("Stage 2 of 2 · Synthesize Report");
+  });
+
   // Behavior: a step-by-step run names the running step and its reported percent.
   test("a running step with a percent", () => {
     const run = job({
