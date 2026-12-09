@@ -457,7 +457,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
           </DocSection>
           <DocSection title="Shape tokens">
             <p className="m-0 text-sm text-base-content/70">
-              DaisyUI's: they set the corner radius, size, border and shading of its components (
+              These are DaisyUI's: they set the corner radius, size, border and shading of its components (
               <Code>btn</Code>, <Code>input</Code>, <Code>card</Code>, ...), so changing one changes every
               component that reads it. Each row says which, with its light and dark values.
             </p>
