@@ -272,8 +272,7 @@ async def get_organization(
             "Another organization already uses this DeepLynx organization id.",
             rbac.DEEPLYNX_ORG_TAKEN,
         ),
-        **error(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
+        **unprocessable(
             "The OIDC provider doesn't exist, or a required field was sent as `null`.",
             rbac.UNKNOWN_PROVIDER,
             rbac.REQUIRED_NOT_CLEARABLE,

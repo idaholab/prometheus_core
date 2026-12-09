@@ -850,3 +850,20 @@ async def test_post_documents_and_returns_both_422_shapes(monkeypatch, wire_db_s
     assert unknown.status_code == 422 and isinstance(unknown.json()["detail"], str)
     malformed = client.post("/api/organizations", json={"name": "X"})  # oidc_provider_id missing
     assert malformed.status_code == 422 and isinstance(malformed.json()["detail"], list)
+
+
+async def test_patch_documents_and_returns_both_422_shapes(monkeypatch, wire_db_session):
+    """PATCH answers its own 422 for clearing a required field and FastAPI's for a
+    malformed body or path id; the spec lists both."""
+    assert _documented_422("patch", "/api/organizations/{org_id}") == {"ErrorResponse", "HTTPValidationError"}
+    provider = await make_provider(wire_db_session)
+    org = await make_org(wire_db_session, provider)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    own = client.patch(f"/api/organizations/{org.id}", json={"name": None})
+    assert own.status_code == 422 and isinstance(own.json()["detail"], str)
+    for resp in (
+        client.patch(f"/api/organizations/{org.id}", json={"deeplynx_organization_id": 0}),
+        client.patch("/api/organizations/not-a-uuid", json={"name": "X"}),
+    ):
+        assert resp.status_code == 422 and isinstance(resp.json()["detail"], list)
