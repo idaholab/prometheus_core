@@ -36,13 +36,12 @@ organizations they belong to, and anything hidden is reported as not found.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import Base
 from app.db.models import (
     GroupUser,
     OidcProvider,
@@ -214,25 +213,25 @@ def _is_foreign_key_violation(exc: IntegrityError) -> bool:
 
 
 async def _write_or_conflict(
-    db: AsyncSession, detail: str, constraint: tuple[str, str], new: Optional[Base] = None
+    db: AsyncSession, detail: str, constraint: tuple[str, str], apply: Callable[[], None]
 ) -> None:
-    """Add *new* (if given) and flush, inside a SAVEPOINT; a violation of *constraint*
-    (its name and, for SQLite, its columns) becomes :class:`Conflict`.
+    """Run *apply* and flush, inside a SAVEPOINT; a violation of *constraint* (its name
+    and, for SQLite, its columns) becomes :class:`Conflict`.
+
+    *apply* makes the change: ``db.add(row)`` for a new row, or setting attributes for an
+    update. It must run inside the SAVEPOINT. ``begin_nested()`` first flushes whatever
+    is already pending, so a change made before it would be written outside the
+    SAVEPOINT, and its violation would break the whole request's transaction rather
+    than undo just this write.
 
     The pre-checks in the callers give the clear message in the common case. This
     catches the race where two requests both pass a pre-check before either commits.
     Any other integrity error, such as a foreign key to a row deleted meanwhile, is not
     the caller's conflict, so it propagates as a 500 rather than a wrong message.
-
-    The SAVEPOINT has to open *before* the row is added: rolling it back then discards
-    the failed row as well, so earlier writes in the same request survive and the
-    request's session stays usable. For an update, the changed object is already in
-    the session, so call this without *new* right after setting its attributes.
     """
     try:
         async with db.begin_nested():
-            if new is not None:
-                db.add(new)
+            apply()
             await db.flush()
     except IntegrityError as exc:
         if _violates(exc, *constraint):
@@ -266,7 +265,7 @@ async def create_organization(
         metadata_=metadata,
         deeplynx_organization_id=deeplynx_organization_id,
     )
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, org)
+    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, lambda: db.add(org))
     await db.refresh(org)
     return org
 
@@ -285,9 +284,12 @@ async def update_organization(db: AsyncSession, org_id: uuid.UUID, changes: dict
     deeplynx_id = changes.get("deeplynx_organization_id")
     if deeplynx_id is not None and await _deeplynx_org_taken(db, deeplynx_id, exclude=org_id):
         raise Conflict(DEEPLYNX_ORG_TAKEN)
-    for field, value in changes.items():
-        setattr(org, "metadata_" if field == "metadata" else field, value)
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE)
+
+    def _apply() -> None:
+        for field, value in changes.items():
+            setattr(org, "metadata_" if field == "metadata" else field, value)
+
+    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, _apply)
     await db.refresh(org)
     return org
 
@@ -317,7 +319,7 @@ async def add_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) ->
     if await is_member(db, org_id, user_id):
         raise Conflict(ALREADY_MEMBER)
     membership = OrganizationUser(user_id=user_id, organization_id=org_id)
-    await _write_or_conflict(db, ALREADY_MEMBER, _MEMBERSHIP_PK, membership)
+    await _write_or_conflict(db, ALREADY_MEMBER, _MEMBERSHIP_PK, lambda: db.add(membership))
     await db.refresh(membership)
     return membership, user
 

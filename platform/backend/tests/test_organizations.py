@@ -375,6 +375,36 @@ async def test_a_conflict_keeps_earlier_writes_in_the_same_request(monkeypatch, 
     assert names == ["A", "After", "Kept"]
 
 
+async def test_a_raced_update_keeps_earlier_writes_in_the_same_request(monkeypatch, wire_db_session):
+    """The same guarantee as for a create, on the update path: the changed attributes are
+    applied inside the SAVEPOINT, so a raced unique violation undoes only that update.
+    Applied before it, the flush that opens the SAVEPOINT runs the UPDATE outside it, and
+    the violation breaks the whole request's transaction."""
+    from sqlalchemy import select
+
+    from app.db.models import Organization
+    from app.services import rbac
+
+    db = wire_db_session
+    provider = await make_provider(db)
+    await make_org(db, provider, name="A", deeplynx_organization_id=7)
+    target = await make_org(db, provider, name="B")
+    await rbac.create_organization(db, name="Kept", oidc_provider_id=provider.id)
+
+    async def _not_taken(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(rbac, "_deeplynx_org_taken", _not_taken)
+    with pytest.raises(rbac.Conflict):
+        await rbac.update_organization(db, target.id, {"deeplynx_organization_id": 7})
+
+    # The session is still usable, and the earlier write in this request survives
+    await rbac.create_organization(db, name="After", oidc_provider_id=provider.id)
+    await db.commit()
+    names = sorted((await db.scalars(select(Organization.name))).all())
+    assert names == ["A", "After", "B", "Kept"]
+
+
 def test_rbac_errors_answer_with_their_status_and_detail():
     """The handler app.main registers turns any service error into the same
     ``{"detail": ...}`` body HTTPException produces.
