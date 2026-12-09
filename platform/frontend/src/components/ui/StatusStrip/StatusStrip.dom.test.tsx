@@ -23,14 +23,19 @@ test("is a status with its text, trailing content and action", () => {
     <StatusStrip
       tone="warning"
       text="Paused at step 2 · waiting on a review · 4m"
-      icon={<svg data-testid="icon" />}
+      icon={<svg role="img" aria-label="Paused" />}
       trailing={<a href="#details">Details</a>}
       action={<button type="button">Review in Approval Queue</button>}
     />,
   );
 
   expect(screen.getByRole("status")).toHaveTextContent("Paused at step 2 · waiting on a review · 4m");
-  expect(screen.getByTestId("icon").parentElement).toHaveAttribute("aria-hidden", "true");
+  // The icon sits in an aria-hidden wrapper, so it's only found with `hidden`.
+  expect(screen.queryByRole("img", { name: "Paused" })).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Paused", hidden: true }).parentElement).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
   expect(screen.getByRole("link", { name: "Details" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Review in Approval Queue" })).toBeInTheDocument();
 });
