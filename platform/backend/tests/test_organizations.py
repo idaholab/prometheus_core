@@ -510,7 +510,7 @@ def test_violates_matches_by_constraint_name_or_sqlite_columns():
 
 async def test_a_group_added_after_the_member_check_still_gives_409(monkeypatch, wire_db_session):
     """The pre-check can miss a group membership added by a concurrent request; the
-    foreign key then fails the delete, which must still answer 409, not 500 (TECH-1).
+    foreign key then fails the delete, which must still answer 409, not 500.
 
     SQLite enforces foreign keys only with the pragma, so this test turns it on for its
     own connection."""
