@@ -54,10 +54,9 @@ const preview: Preview = {
     a11y: {
       // WCAG 2.1 AA (and the A rules under it), the level the platform must meet
       options: { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
-      // Violations are reported as warnings and never fail a test, so they don't
-      // block a merge while the app's testing is still being set up. A story
-      // can opt into failing with test: "error" once it's clean. See the
-      // README's "Accessibility checks"
+      // Violations are warnings by default and don't fail a test. A story opts
+      // into failing with test: "error" once it's clean, and a problem in it
+      // then blocks the merge. See the README's "Accessibility checks"
       test: "todo",
     },
   },

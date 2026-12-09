@@ -157,7 +157,7 @@ export const Warning: Story = {
 };
 ```
 
-**To make a story fail on new problems** once it's clean, opt it in. Shared components in `components/ui` do this, so a problem in one blocks the merge; stories elsewhere, such as viewers, stay as warnings:
+**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Nothing opts in yet: shared components in `components/ui` will, once their colors pass (PPLT-602), while stories elsewhere, such as viewers, stay as warnings:
 
 ```tsx
 export const Primary: Story = {
