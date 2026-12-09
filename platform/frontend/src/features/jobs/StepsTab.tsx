@@ -30,6 +30,7 @@ const STATUS_CLASS: Record<JobStep["state"], string> = {
   running: "text-base-content/70",
   paused: "text-warning",
   failed: "text-error",
+  stopped: "text-base-content/70",
   pending: "text-base-content/50",
 };
 

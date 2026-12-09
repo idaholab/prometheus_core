@@ -13,8 +13,11 @@
 /** Where a job is, as the list shows it (Figma J.1). Canceled is a job someone stopped. */
 export type JobStatus = "queued" | "running" | "needs-input" | "failed" | "finished" | "canceled";
 
-/** Where one step (or stage) of a job is; each draws its own step bar segment. */
-export type StepState = "done" | "running" | "paused" | "failed" | "pending";
+/**
+ * Where one step (or stage) of a job is; each draws its own step bar segment.
+ * Stopped is a step that was running or paused when someone canceled the job.
+ */
+export type StepState = "done" | "running" | "paused" | "failed" | "stopped" | "pending";
 
 /** One segment of a job's step bar: a step, or a stage of steps run together. */
 export interface JobSegment {

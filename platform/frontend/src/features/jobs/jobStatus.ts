@@ -94,7 +94,10 @@ export function stripText(job: Job): string {
   }
 }
 
-/** The job after someone cancels it: whatever was running or waiting stops. */
+/**
+ * The job after someone cancels it: whatever was running or waiting stops.
+ * Its steps read as stopped; its step bar segments empty, as for steps not run.
+ */
 export function cancelJob(job: Job): Job {
   const stop = (state: JobSegment["state"]) =>
     state === "running" || state === "paused" ? "pending" : state;
@@ -109,7 +112,7 @@ export function cancelJob(job: Job): Job {
         ...stage,
         steps: stage.steps.map((step) =>
           step.state === "running" || step.state === "paused"
-            ? { ...step, state: "pending" as const, status: "Stopped when the job was canceled" }
+            ? { ...step, state: "stopped" as const, status: "Stopped when the job was canceled" }
             : step,
         ),
       })),

@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { CircleCheck, CircleDashed, CirclePause, CircleX, LoaderCircle } from "lucide-react";
+import { Ban, CircleCheck, CircleDashed, CirclePause, CircleX, LoaderCircle } from "lucide-react";
 import type { StepState } from "./types";
 
 /** Each step state's icon and color, the StatusPill tones (Figma J.1, J.4). */
@@ -19,6 +19,8 @@ const ICONS = {
   running: { Icon: LoaderCircle, className: "text-primary motion-safe:animate-spin" },
   paused: { Icon: CirclePause, className: "text-warning" },
   failed: { Icon: CircleX, className: "text-error" },
+  // The canceled job's icon in the status strip, so the two agree.
+  stopped: { Icon: Ban, className: "text-base-content/70" },
   pending: { Icon: CircleDashed, className: "text-base-content/50" },
 } as const;
 
@@ -28,6 +30,7 @@ const LABELS: Record<StepState, string> = {
   running: "Running",
   paused: "Paused",
   failed: "Failed",
+  stopped: "Stopped",
   pending: "Not started",
 };
 

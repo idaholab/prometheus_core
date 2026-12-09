@@ -113,7 +113,7 @@ export function cardTone(status: JobStatus): ListCardTone {
  * as the agent reports (all the way when it reports nothing), a stage as far
  * as its steps are done; finished, paused and failed ones fill completely. */
 export function segmentFill(segment: JobSegment): number {
-  if (segment.state === "pending") return 0;
+  if (segment.state === "pending" || segment.state === "stopped") return 0;
   if (segment.state !== "running") return 100;
   if (segment.stepsTotal) return Math.round(((segment.stepsDone ?? 0) / segment.stepsTotal) * 100);
   return segment.percent ?? 100;

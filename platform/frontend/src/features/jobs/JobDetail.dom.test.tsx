@@ -285,7 +285,9 @@ test("canceling a job asks first, then marks it canceled everywhere", async () =
   );
   expect(screen.getByRole("tab", { name: "Active 0" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Finished 2" })).toBeInTheDocument();
+  // The stopped step says so in its icon's spoken label and its status line,
+  // and keeps the time it ran.
   expect(details().getByRole("region", { name: "Stage 2" })).toHaveTextContent(
-    "Stopped when the job was canceled",
+    "Stopped: 3. Corrosion17mCorrosion Agent · skillStopped when the job was canceled",
   );
 });

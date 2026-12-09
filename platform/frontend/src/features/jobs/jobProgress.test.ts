@@ -127,6 +127,7 @@ describe("segmentFill", () => {
     ["paused", { state: "paused" }, 100],
     ["failed", { state: "failed" }, 100],
     ["pending", { state: "pending" }, 0],
+    ["stopped", { state: "stopped" }, 0],
     ["running, no percent", { state: "running" }, 100],
     ["running at 68%", { state: "running", percent: 68 }, 68],
     ["a stage 1 of 3 done", { state: "running", stepsDone: 1, stepsTotal: 3 }, 33],

@@ -247,7 +247,7 @@ test("cancelJob stops the job and it reads as canceled", () => {
   expect(after.segments?.map((s) => s.state)).toEqual(["done", "pending", "pending"]);
   expect(after.segments?.[1].percent).toBeUndefined();
   expect(after.detail?.waiting).toBeUndefined();
-  expect(after.detail?.stages[0].steps.map((s) => s.state)).toEqual(["done", "pending", "pending"]);
+  expect(after.detail?.stages[0].steps.map((s) => s.state)).toEqual(["done", "stopped", "pending"]);
   expect(after.detail?.stages[0].steps[1].status).toBe("Stopped when the job was canceled");
   expect(pillFor(after.status)).toEqual({ label: "Canceled", tone: "neutral" });
   expect(footerText(after)).toEqual({ text: "Canceled at step 2 of 3", error: false });
