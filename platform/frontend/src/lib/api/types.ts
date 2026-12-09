@@ -407,10 +407,16 @@ export interface WorkflowGraph {
   edges: GraphEdge[];
 }
 
-/** The input paths a workflow declares. */
+/** One workflow input as a form field: `id` is the input path; `unit` and `example` are null when unknown. */
+export interface WorkflowInputField extends FormField {
+  unit: string | null;
+  example: unknown;
+}
+
+/** The inputs a workflow declares, as form fields: the required ones, then the optional ones. */
 export interface WorkflowInputs {
-  required: string[];
-  optional: string[];
+  required: WorkflowInputField[];
+  optional: WorkflowInputField[];
 }
 
 /** `GET /api/workflows/{workflow_id}`: one template with its inputs and graph. */

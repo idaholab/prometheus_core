@@ -46,10 +46,7 @@ function detail(nodes: GraphNode[], edges: GraphEdge[], overrides: Partial<Workf
   return {
     ...SEED,
     ...overrides,
-    inputs: {
-      required: ["material_id", "context.temperature_c"],
-      optional: ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"],
-    },
+    inputs: SEED_DETAIL.inputs,
     graph: { workflow_id: SEED.workflow_id, mode: "dag", nodes, edges },
   };
 }
