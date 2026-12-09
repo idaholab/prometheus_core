@@ -75,7 +75,7 @@ export function inDateRange(jobs: readonly Job[], range: DateRange, now: number)
   return jobs.filter((job) => now - job.startedAt <= RANGE_MS[range]);
 }
 
-/** List order, "needs attention first": waiting on you, then running, failed, queued, finished. */
+/** List order, "needs attention first": waiting on you, then running, failed, queued, finished, canceled. */
 const RANK: Record<JobStatus, number> = {
   "needs-input": 0,
   running: 1,
