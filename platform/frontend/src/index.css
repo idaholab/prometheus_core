@@ -23,7 +23,7 @@
   name: "light";
   default: false;
   color-scheme: "light";
-  font-family: "Roboto Variable", sans-serif;
+  font-family: var(--font-sans);
 
   /* Define colors for the light theme */
   --color-base-100: oklch(98% 0.003 247.858);
@@ -63,7 +63,7 @@
   default: true;
   prefersdark: true;
   color-scheme: "dark";
-  font-family: "Roboto Variable", sans-serif;
+  font-family: var(--font-sans);
 
   /* Define colors for the dark theme */
   --color-base-100: oklch(20.768% 0.039 265.754);
@@ -101,9 +101,19 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* The app's fonts: Geist for all text, Geist Mono for machine text (IDs, code,
+   raw values). Tailwind's font-sans and font-mono read these, and so do the
+   body and the theme blocks above, so an element with its own data-theme keeps
+   the app font. (A quoted family name written in a DaisyUI theme block is
+   dropped to plain sans-serif.) */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   body {
-    font-family: "Roboto Variable", sans-serif;
+    font-family: var(--font-sans);
     font-size: 0.875rem; /* 14px */
     line-height: 1.5;
     color: theme("colors.base-content");
@@ -126,7 +136,7 @@
   h4,
   h5,
   h6 {
-    font-family: "Geist Variable", sans-serif;
+    font-family: var(--font-sans);
     font-weight: 600;
     line-height: 1.2;
     color: theme("colors.base-content");

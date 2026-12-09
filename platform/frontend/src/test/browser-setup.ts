@@ -15,7 +15,7 @@
  * in the app, with transitions off so a test reads the end state at once; the
  * jest-dom matchers; and an unmount after each test. */
 import "@fontsource-variable/geist";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/geist-mono";
 import "@/index.css";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
