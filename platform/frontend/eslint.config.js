@@ -42,6 +42,90 @@ function featureBoundary(own) {
   }));
 }
 
+/* Server data (see the README's "Server data"): screens read it through RTK Query.
+ * In src/features, src/pages, src/layouts and src/app, @/lib/api/client may be
+ * imported only for these names: none of them loads server data. The rule matches the
+ * exact import string, so it lists the bare form and the .ts form the tsconfig allows. */
+const SERVER_DATA_IMPORTS = ["@/lib/api/client", "@/lib/api/client.ts"].map((name) => ({
+  name,
+  allowImportNames: ["ApiError", "artifactContentUrl", "loginUrl", "logout"],
+  message: 'Read server data through RTK Query; see "Server data" in platform/frontend/README.md',
+}));
+
+/* Files that still import api, each mapped to the api methods it may call today, with its
+ * reason. The PPLT-504 subtask that moves a call to RTK Query deletes its method, and the file's
+ * entry when none is left. */
+const SERVER_DATA_ALLOWLIST = {
+  // permanent: the signed-in session probe
+  "src/app/session.ts": ["me", "setupStatus"],
+  // permanent: sign-in and the public provider list
+  "src/features/auth/Login.tsx": ["listAuthProviders", "login", "me"],
+  // permanent: first-run setup
+  "src/features/auth/SetupWizard.tsx": ["bootstrap"],
+  "src/features/chat/store/chat.ts": [
+    // permanent: the running turn
+    "sendMessage",
+    "getTurn",
+    // permanent: the session check after the event stream closes (onStreamError)
+    "me",
+    // until PPLT-529: config and session setup
+    "getConfig",
+    "createSession",
+    "resumeConversation",
+  ],
+  // until PPLT-529: uploads and slash commands
+  "src/features/chat/Chat.tsx": ["uploadFile", "listCommands"],
+  // until PPLT-529: the history list
+  "src/features/chat/ChatHistory.tsx": ["getRecentConversations"],
+  // until PPLT-529: rename and delete
+  "src/features/chat/ChatHistoryItem.tsx": ["renameConversation", "deleteConversation"],
+  // until PPLT-530: approval requests
+  "src/features/user-approval/store.ts": ["listPendingInteractions", "answerInteraction"],
+};
+
+/* The method rule matches the identifier api, so an allowlisted file imports api under its own
+ * name and not through a namespace. Elsewhere in the covered folders the paths rule already
+ * rejects both. */
+const CLIENT_IMPORT = "ImportDeclaration[source.value=/^@\\/lib\\/api\\/client(\\.ts)?$/]";
+const SERVER_DATA_SYNTAX = [
+  {
+    selector: `${CLIENT_IMPORT} > ImportSpecifier[imported.name="api"][local.name!="api"]`,
+    message: 'Import api under its own name; see "Server data" in platform/frontend/README.md',
+  },
+  {
+    selector: `${CLIENT_IMPORT} > ImportNamespaceSpecifier`,
+    message: 'Import api by name, not as a namespace; see "Server data" in platform/frontend/README.md',
+  },
+];
+
+/** The import rules for a file in feature `own` (or none). `serverData` is false outside the
+ * covered folders, true inside them, and an allowlisted file's api methods for that file. */
+function importRules(own, serverData) {
+  const rules = {
+    "no-restricted-imports": [
+      "error",
+      {
+        ...(serverData === true ? { paths: SERVER_DATA_IMPORTS } : {}),
+        patterns: [NO_PARENT_IMPORTS, ...featureBoundary(own)],
+      },
+    ],
+  };
+  if (Array.isArray(serverData)) {
+    rules["no-restricted-syntax"] = ["error", ...SERVER_DATA_SYNTAX];
+    rules["no-restricted-properties"] = [
+      "error",
+      {
+        object: "api",
+        allowProperties: serverData,
+        message: 'Read other server data through RTK Query; see "Server data" in platform/frontend/README.md',
+      },
+    ];
+  }
+  return rules;
+}
+
+const featureOf = (file) => file.match(/^src\/features\/([^/]+)\//)?.[1] ?? null;
+
 export default defineConfig([
   globalIgnores([
     "dist",
@@ -79,15 +163,20 @@ export default defineConfig([
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [NO_PARENT_IMPORTS, ...featureBoundary(null)] }],
-    },
+    rules: importRules(null, false),
+  },
+  {
+    files: ["src/{app,pages,layouts}/**/*.{ts,tsx}"],
+    rules: importRules(null, true),
   },
   ...FEATURES.map((name) => ({
     files: [`src/features/${name}/**/*.{ts,tsx}`],
-    rules: {
-      "no-restricted-imports": ["error", { patterns: [NO_PARENT_IMPORTS, ...featureBoundary(name)] }],
-    },
+    rules: importRules(name, true),
+  })),
+  // After the folder blocks: an allowlisted file keeps its folder rules and may call only its own api methods
+  ...Object.entries(SERVER_DATA_ALLOWLIST).map(([file, methods]) => ({
+    files: [file],
+    rules: importRules(featureOf(file), methods),
   })),
   // Playwright tests and their config run in Node, not the browser
   {

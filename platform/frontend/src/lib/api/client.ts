@@ -73,6 +73,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** POST /api/auth/logout. The caller clears client state whatever the result (endSession). */
+export function logout(): Promise<void> {
+  return request<void>("/auth/logout", { method: "POST" });
+}
+
+/** URL for GET /api/auth/login/{provider_id} -- a full-page navigation
+ * (`window.location.href = ...`), never a fetch: it's a server redirect to
+ * the identity provider, not a JSON response. */
+export function loginUrl(providerId: string): string {
+  return `${API_BASE}/auth/login/${encodeURIComponent(providerId)}`;
+}
+
+/** URL for an artifact's bytes; used directly as an <img>/<embed> src or fetch
+ * target. The backend's `content_url` when it sent one (conversation-scoped, so it
+ * keeps working when another tab rebinds the shared session), else the older
+ * session-scoped route. */
+export function artifactContentUrl(artifact: Pick<ArtifactMeta, "artifact_id" | "content_url">): string {
+  return artifact.content_url || `${API_BASE}/artifacts/${encodeURIComponent(artifact.artifact_id)}/content`;
+}
+
 export const api = {
   // --- setup (first-run wizard) ---
   /** GET /api/setup/status — unauthenticated; true until the first admin exists. */
@@ -102,10 +122,6 @@ export const api = {
     return body.user;
   },
 
-  logout(): Promise<void> {
-    return request<void>("/auth/logout", { method: "POST" });
-  },
-
   /** GET /api/auth/me — resolves to the user, or throws ApiError(401) if not authed. */
   me(): Promise<User> {
     return request<User>("/auth/me");
@@ -114,13 +130,6 @@ export const api = {
   /** GET /api/auth/providers — public; enabled OIDC providers for <Login> to render. */
   listAuthProviders(): Promise<AuthProvider[]> {
     return request<AuthProvider[]>("/auth/providers");
-  },
-
-  /** URL for GET /api/auth/login/{provider_id} -- a full-page navigation
-   * (`window.location.href = ...`), never a fetch: it's a server redirect to
-   * the identity provider, not a JSON response. */
-  loginUrl(providerId: string): string {
-    return `${API_BASE}/auth/login/${encodeURIComponent(providerId)}`;
   },
 
   // --- config / session ---
@@ -196,16 +205,6 @@ export const api = {
     return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, {
       method: "DELETE",
     });
-  },
-
-  /** URL for an artifact's bytes; used directly as an <img>/<embed> src or fetch
-   * target. The backend's `content_url` when it sent one (conversation-scoped, so it
-   * keeps working when another tab rebinds the shared session), else the older
-   * session-scoped route. */
-  artifactContentUrl(artifact: Pick<ArtifactMeta, "artifact_id" | "content_url">): string {
-    return (
-      artifact.content_url || `${API_BASE}/artifacts/${encodeURIComponent(artifact.artifact_id)}/content`
-    );
   },
 
   // --- interactions (mid-execution user approval) ---

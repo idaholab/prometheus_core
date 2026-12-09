@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { ApiError, api } from "./client.ts";
+import { ApiError, api, artifactContentUrl, loginUrl, logout } from "./client.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -84,19 +84,32 @@ test("answerInteraction's other errors are ApiErrors with the detail or status t
   );
 });
 
+test("logout POSTs /api/auth/logout with the auth cookie", async () => {
+  const calls = stubFetch(200, {});
+  await logout();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "/api/auth/logout");
+  assert.equal(calls[0][1]?.method, "POST");
+  assert.equal(calls[0][1]?.credentials, "include");
+});
+
+test("loginUrl is the provider's login route with the id quoted", () => {
+  assert.equal(loginUrl("entra id/x?y"), "/api/auth/login/entra%20id%2Fx%3Fy");
+});
+
 test("artifactContentUrl uses the backend's conversation content_url as given", () => {
   const content_url = "/api/conversations/c1/artifacts/a1/content";
 
-  assert.equal(api.artifactContentUrl({ artifact_id: "a1", content_url }), content_url);
+  assert.equal(artifactContentUrl({ artifact_id: "a1", content_url }), content_url);
 });
 
 test("artifactContentUrl falls back to the session route when content_url is empty or absent", () => {
   // The backend sends "" when it knows no conversation; fixtures and samples omit it.
   for (const artifact of [{ artifact_id: "a1", content_url: "" }, { artifact_id: "a1" }]) {
-    assert.equal(api.artifactContentUrl(artifact), "/api/artifacts/a1/content");
+    assert.equal(artifactContentUrl(artifact), "/api/artifacts/a1/content");
   }
 });
 
 test("artifactContentUrl quotes the artifact id in the fallback", () => {
-  assert.equal(api.artifactContentUrl({ artifact_id: "a b/c?d" }), "/api/artifacts/a%20b%2Fc%3Fd/content");
+  assert.equal(artifactContentUrl({ artifact_id: "a b/c?d" }), "/api/artifacts/a%20b%2Fc%3Fd/content");
 });

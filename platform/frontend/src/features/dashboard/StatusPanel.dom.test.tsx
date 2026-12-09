@@ -47,11 +47,8 @@ vi.mock("@/features/artifacts", async (importOriginal) => ({
     <section aria-label="Artifact viewer">{elements.map((e) => e.name).join(",")}</section>
   ),
 }));
-vi.mock("@/lib/api/client", () => ({
-  api: {
-    artifactContentUrl: (a: { artifact_id: string; content_url?: string }) =>
-      a.content_url || `/api/artifacts/${a.artifact_id}/content`,
-  },
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  artifactContentUrl: (await importOriginal<typeof import("@/lib/api/client")>()).artifactContentUrl,
 }));
 
 function artifact(id: string, overrides: Partial<ArtifactMeta> = {}): ArtifactMeta {
