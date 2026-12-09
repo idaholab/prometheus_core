@@ -27,7 +27,7 @@ const TODO_META = {
             id: "color-contrast",
             impact: "serious",
             help: "Elements must meet minimum color contrast ratio thresholds",
-            helpUrl: "https://dequeuniversity.com/rules/axe/4.14/color-contrast",
+            helpUrl: "https://example.test/rules/axe/color-contrast",
             nodes: [{}, {}],
           },
         ],
@@ -49,7 +49,7 @@ test("reads_the_violations_of_a_todo_story", () => {
         id: "color-contrast",
         impact: "serious",
         help: "Elements must meet minimum color contrast ratio thresholds",
-        helpUrl: "https://dequeuniversity.com/rules/axe/4.14/color-contrast",
+        helpUrl: "https://example.test/rules/axe/color-contrast",
         count: 2,
       },
     ],
@@ -74,7 +74,7 @@ test("formats_a_table_with_the_theme_and_rule_link", () => {
   assert.match(text, /Accessibility warnings \(1 story run\)/);
   assert.match(
     text,
-    /\| Status\/Warning \| light \| \[color-contrast\]\(https:\/\/dequeuniversity\.com\/rules\/axe\/4\.14\/color-contrast\): Elements must meet minimum color contrast ratio thresholds \| serious \| 2 \|/,
+    /\| Status\/Warning \| light \| \[color-contrast\]\(https:\/\/example\.test\/rules\/axe\/color-contrast\): Elements must meet minimum color contrast ratio thresholds \| serious \| 2 \|/,
   );
   assert.equal(formatWarnings([]), "");
 });
