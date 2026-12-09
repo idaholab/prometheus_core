@@ -289,8 +289,7 @@ async def update_organization(
     change. A field left out of the body is left unchanged. A field sent as `null` is
     cleared, so don't send `null` for fields you aren't changing. `description`,
     `metadata` and `deeplynx_organization_id` can be cleared; `name` and
-    `oidc_provider_id` can't, and sending `null` for them is a 422. A new
-    `oidc_provider_id` applies to members' next sign-in.
+    `oidc_provider_id` can't, and sending `null` for them is a 422.
     """
     return _org_out(await rbac.update_organization(db, org_id, payload.model_dump(exclude_unset=True)))
 

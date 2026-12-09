@@ -4435,7 +4435,7 @@
           "organizations"
         ],
         "summary": "Update an organization",
-        "description": "Change an organization's fields. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. A field left out of the body is left unchanged. A field sent as `null` is\ncleared, so don't send `null` for fields you aren't changing. `description`,\n`metadata` and `deeplynx_organization_id` can be cleared; `name` and\n`oidc_provider_id` can't, and sending `null` for them is a 422. A new\n`oidc_provider_id` applies to members' next sign-in.",
+        "description": "Change an organization's fields. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. A field left out of the body is left unchanged. A field sent as `null` is\ncleared, so don't send `null` for fields you aren't changing. `description`,\n`metadata` and `deeplynx_organization_id` can be cleared; `name` and\n`oidc_provider_id` can't, and sending `null` for them is a 422.",
         "operationId": "update_organization",
         "security": [
           {
