@@ -62,10 +62,12 @@ test("an icon doesn't change the name", () => {
       options={RANGES}
       value="week"
       onChange={() => {}}
-      icon={<svg data-testid="icon" />}
+      icon={<svg role="img" aria-label="Calendar" />}
     />,
   );
 
-  expect(screen.getByTestId("icon").parentElement).toHaveAttribute("aria-hidden", "true");
+  // A role query skips aria-hidden content, so this fails if the icon stops being hidden.
+  expect(screen.queryByRole("img", { name: "Calendar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Calendar", hidden: true })).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Date range" })).toBeInTheDocument();
 });
