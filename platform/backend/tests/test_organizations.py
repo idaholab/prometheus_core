@@ -907,3 +907,40 @@ async def test_a_membership_added_after_the_user_check_still_gives_409(monkeypat
     resp = client.delete(f"/api/admin/users/{bob.id}")
     assert resp.status_code == 409
     assert resp.json()["detail"] == admin_users.USER_IN_USE
+
+
+async def test_an_org_added_after_the_provider_check_still_gives_409(monkeypatch, wire_db_session):
+    """The in-use check can miss an organization a concurrent request commits; the
+    foreign key then fails the delete, which must still answer 409, not 500. The
+    provider stays registered, since nothing was deleted."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routers import admin_oidc
+
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    await make_org(db, provider)
+    unregistered = []
+    monkeypatch.setattr(admin_oidc, "unregister_provider", lambda provider_id: unregistered.append(provider_id))
+
+    # Simulate the race: the in-use check (the only EXISTS on organizations.oidc_provider_id)
+    # runs before the organization exists
+    real_scalar = db.scalar
+
+    async def _scalar(stmt, *args, **kwargs):
+        sql = str(stmt)
+        if "EXISTS" in sql.upper() and "organizations.oidc_provider_id" in sql:
+            return False
+        return await real_scalar(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db, "scalar", _scalar)
+    signed_in = client_as(monkeypatch, username="root", role="admin")
+    client = TestClient(app, raise_server_exceptions=False)
+    client.cookies = signed_in.cookies
+
+    resp = client.delete(f"/api/admin/oidc-providers/{provider.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == admin_oidc.PROVIDER_IN_USE
+    assert unregistered == []

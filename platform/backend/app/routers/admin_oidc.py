@@ -228,5 +228,13 @@ async def delete_oidc_provider(provider_row_id: uuid.UUID, db: AsyncSession = De
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=PROVIDER_IN_USE)
     provider_id = row.provider_id
     await db.delete(row)
-    await db.commit()
+    # An organization created or moved to this provider after the check above still
+    # violates the foreign key, which has no ON DELETE rule; that race is the same 409,
+    # not a 500. It's raised before unregister_provider, so a refused delete leaves the
+    # provider's sign-in route registered
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=PROVIDER_IN_USE) from None
     unregister_provider(provider_id)
