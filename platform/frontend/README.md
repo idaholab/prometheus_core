@@ -145,9 +145,9 @@ A passing run is not the same as accessible: problems are warnings, and automate
 `make test-storybook` downloads the Chromium build Playwright needs. **On Linux and WSL2** it also needs system libraries the first time; if Chromium won't start ("missing dependencies" or "error while loading shared libraries"), run `sudo npx playwright install-deps chromium` once. macOS needs nothing extra.
 
 - **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
-- **In the terminal and CI,** problems are **warnings: they never fail the build or block a merge**, while the app's testing is still being set up. After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". The step itself is also non-blocking, so a story that can't render shows as a failed step without failing the job.
+- **In the terminal and CI,** a story's problems are **warnings by default: they don't fail the build or block a merge.** After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". A story set to fail (below) does fail the build.
 - **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
-- **What does fail the run:** a story that crashes while rendering, and the checks not running at all. `src/test/A11yFixture.stories.tsx` breaks a rule on purpose (it's hidden from the sidebar); if axe stops reporting it, the run fails, so an empty warnings list really means no warnings.
+- **What does fail the run:** a problem in a story set to fail, a story that crashes while rendering, and the checks not running at all. `src/test/A11yFixture.stories.tsx` breaks a rule on purpose (it's hidden from the sidebar); if axe stops reporting it, the run fails, so an empty warnings list really means no warnings.
 
 **When a story shows a problem,** fix it in the same PR if you can; otherwise file a backlog ticket for it, and say so with a comment on the story:
 
@@ -157,7 +157,7 @@ export const Warning: Story = {
 };
 ```
 
-**To make a story fail on new problems** once it's clean, opt it in. Nothing does this yet; it's for when the team decides accessibility should block merges:
+**To make a story fail on new problems** once it's clean, opt it in. Shared components in `components/ui` do this, so a problem in one blocks the merge; stories elsewhere, such as viewers, stay as warnings:
 
 ```tsx
 export const Primary: Story = {

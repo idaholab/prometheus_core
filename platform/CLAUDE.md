@@ -67,7 +67,7 @@ make check       # format-check + lint + typecheck + test (not the end-to-end te
 
 The end-to-end tests need a browser; `make test-e2e` installs the one the current Playwright needs (`make e2e-browsers` on its own). CI runs them in the `platform: frontend e2e` job.
 
-`make test-storybook` also installs that browser first. Accessibility problems are **warnings**: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
+`make test-storybook` also installs that browser first. Accessibility problems are **warnings** by default: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 (and CI fails) when a story set to `a11y: { test: "error" }` has a problem, when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
 
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
