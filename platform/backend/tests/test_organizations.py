@@ -743,3 +743,86 @@ def test_patch_docs_state_the_merge_patch_rule():
     assert update["examples"] == [{"name": "Reactor Design and Safety"}]
     assert "RFC 7396" in update["description"]
     assert "RFC 7396" in spec["paths"]["/api/organizations/{org_id}"]["patch"]["description"]
+
+
+# --------------------------------------------------------------------------- #
+# Existing admin deletes, now that organizations can reference users and providers
+# --------------------------------------------------------------------------- #
+
+
+async def _enforce_foreign_keys(db) -> None:
+    """SQLite enforces foreign keys only with this pragma; Postgres always does."""
+    from sqlalchemy import text
+
+    await db.execute(text("PRAGMA foreign_keys=ON"))
+
+
+async def test_deleting_a_user_who_is_an_org_member_is_a_409(monkeypatch, wire_db_session):
+    from app.routers.admin_users import USER_IN_USE
+
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/admin/users/{bob.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == USER_IN_USE
+
+
+async def test_deleting_a_user_with_a_project_role_is_a_409(monkeypatch, wire_db_session):
+    from app.db.models import Project, ProjectUserRole, Role
+    from app.routers.admin_users import USER_IN_USE
+
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    project = Project(organization_id=org.id, name="Core")
+    db.add(project)
+    await db.commit()
+    role = Role(project_id=project.id, name="Designer")
+    db.add(role)
+    await db.commit()
+    carol = await make_user(db, "carol")
+    db.add(ProjectUserRole(project_id=project.id, user_id=carol.id, role_id=role.id))
+    await db.commit()
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/admin/users/{carol.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == USER_IN_USE
+
+
+async def test_deleting_an_unreferenced_user_still_works(monkeypatch, wire_db_session):
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    await make_user(db, "root", role="admin")
+    dave = await make_user(db, "dave")
+    client = client_as(monkeypatch, username="root", role="admin")
+    assert client.delete(f"/api/admin/users/{dave.id}").status_code == 204
+
+
+async def test_deleting_a_provider_an_org_uses_is_a_409(monkeypatch, wire_db_session):
+    from app.routers.admin_oidc import PROVIDER_IN_USE
+
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    await make_org(db, provider)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    resp = client.delete(f"/api/admin/oidc-providers/{provider.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == PROVIDER_IN_USE
+
+
+async def test_deleting_an_unused_provider_still_works(monkeypatch, wire_db_session):
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    client = client_as(monkeypatch, username="root", role="admin")
+    assert client.delete(f"/api/admin/oidc-providers/{provider.id}").status_code == 204

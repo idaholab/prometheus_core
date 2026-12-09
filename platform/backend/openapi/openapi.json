@@ -3086,6 +3086,30 @@
               }
             }
           },
+          "409": {
+            "description": "The user is the last active admin, or still has an organization membership or project role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Cannot remove the last active admin",
+                    "value": {
+                      "detail": "Cannot remove the last active admin"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Remove the user's organization memberships and project roles first",
+                    "value": {
+                      "detail": "Remove the user's organization memberships and project roles first"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -4017,6 +4041,24 @@
                     "summary": "Admin role required",
                     "value": {
                       "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An organization still uses the provider.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "An organization still uses this provider; move or delete those organizations first",
+                    "value": {
+                      "detail": "An organization still uses this provider; move or delete those organizations first"
                     }
                   }
                 },

@@ -33,14 +33,14 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api_responses import ADMIN_RESPONSES, ENCRYPTION_RESPONSES
+from app.api_responses import ADMIN_RESPONSES, ENCRYPTION_RESPONSES, error
 from app.crypto import encrypt
 from app.db import get_db_session
-from app.db.models import OidcProvider
+from app.db.models import OidcProvider, Organization
 from app.openapi import TAG_ADMIN_OIDC_PROVIDERS
 from app.security import GenericOidcProvider, register_provider, require_admin, unregister_provider
 
@@ -211,9 +211,21 @@ async def update_oidc_provider(
     return _out(row)
 
 
-@router.delete("/{provider_row_id}", summary="Delete an OIDC provider", status_code=status.HTTP_204_NO_CONTENT)
+PROVIDER_IN_USE = "An organization still uses this provider; move or delete those organizations first"
+
+
+@router.delete(
+    "/{provider_row_id}",
+    summary="Delete an OIDC provider",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=error(status.HTTP_409_CONFLICT, "An organization still uses the provider.", PROVIDER_IN_USE),
+)
 async def delete_oidc_provider(provider_row_id: uuid.UUID, db: AsyncSession = Depends(get_db_session)) -> None:
     row = await _get_or_404(db, provider_row_id)
+    # Organizations reference their provider with no ON DELETE rule, so deleting one in
+    # use would fail on Postgres with a 500; refusing first gives a clear 409 instead
+    if await db.scalar(select(exists().where(Organization.oidc_provider_id == row.id))):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=PROVIDER_IN_USE)
     provider_id = row.provider_id
     await db.delete(row)
     await db.commit()
