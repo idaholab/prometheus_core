@@ -10,12 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* "Start here", first in the sidebar (preview.tsx's storySort). */
+/* "Start here", first in the sidebar (main.ts's storySorts). */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { UpdatesPage, WelcomePage } from "./StartHerePages";
 
 const meta = {
   title: "Start here",
+  // A reading page: shown without the addons panel (.storybook/manager.ts)
+  tags: ["page"],
   parameters: { layout: "fullscreen" },
 } satisfies Meta;
 

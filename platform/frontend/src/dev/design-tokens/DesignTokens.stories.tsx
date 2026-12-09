@@ -22,6 +22,8 @@ const tokens = parseThemeTokens(indexCss);
 
 const meta = {
   title: "Design tokens",
+  // A reading page: shown without the addons panel (.storybook/manager.ts)
+  tags: ["page"],
   parameters: { layout: "fullscreen" },
 } satisfies Meta;
 
