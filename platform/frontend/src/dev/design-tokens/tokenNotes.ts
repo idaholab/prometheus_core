@@ -39,7 +39,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-base-content": {
     use: "Text and icons on any base surface.",
     detail:
-      "Secondary text fades it with opacity: the app uses /80 down to /40, most often /60 and /50. Hairline borders use /10.",
+      "Lighter text is this color made partly see-through (the app uses 40–80% strength, most often 50–60%). Thin borders use 10%.",
   },
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",
@@ -47,7 +47,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   },
   "--color-secondary": {
     use: "Not used by the app yet.",
-    detail: "Left at DaisyUI's slot. Too light for text on the light theme (PPLT-274).",
+    detail: "A spare color from the component library. Too light for text in the light theme.",
   },
   "--color-accent": {
     use: "Not used by the app yet.",
@@ -59,15 +59,15 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   },
   "--color-info": {
     use: "Informational states: invited, notices, tips. Cyan.",
-    detail: "A StatusPill tone. As text in light, it's below 4.5:1 for small text.",
+    detail: "One of the status pill colors. As small text in the light theme, it's a little too light.",
   },
   "--color-success": {
     use: "Something worked: active, online, finished.",
-    detail: "A StatusPill tone. Too light in the light theme (PPLT-274).",
+    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
   },
   "--color-warning": {
     use: "Needs attention but isn't broken: inactive keys, warnings.",
-    detail: "A StatusPill tone. Too light in the light theme (PPLT-274).",
+    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
   },
   "--color-error": {
     use: "Something failed or is destructive: errors, Delete, disconnected.",
@@ -106,7 +106,7 @@ export const SHAPE_NOTES: Record<string, TokenNote> = {
   },
   "--input-color": {
     use: "Text color inside inputs, selects and textareas.",
-    detail: "Set in the light theme only; dark uses DaisyUI's default (also base-content).",
+    detail: "Set in the light theme only; dark uses the library's default, which is also base-content.",
   },
 };
 
@@ -142,7 +142,7 @@ export const OFF_SCALE_NOTE: TokenNote = {
 export const HEADING_NOTE: TokenNote = {
   use: "Headings are Geist; everything else is the body font.",
   detail:
-    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14 and the body font is Geist too; PPLT-561 brings the app in line.",
+    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14, and Figma uses Geist for body text too; the app is being changed to match.",
 };
 
 export const SPACING_NOTE: TokenNote = {

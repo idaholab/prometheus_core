@@ -118,9 +118,12 @@ const [createUser] = useCreateAdminUserMutation();
 [Storybook](https://storybook.js.org) shows the shared components on their own, outside the app, in both themes.
 
 ```bash
-npm run storybook        # http://localhost:6006, reloads on save (also: make storybook; make react-storybook from platform/)
-npm run build-storybook  # a static build in dist-storybook/, as CI checks (also: make build-storybook)
+make storybook        # http://localhost:6006, reloads on save; runs until you stop it (Ctrl-C)
+make build-storybook  # a static build in dist-storybook/, as CI checks
+make test-storybook   # check every story for accessibility problems; see "Accessibility checks"
 ```
+
+Each is also `npm run <name>` (`npm run test:storybook` for the last), and from `platform/` it's `make react-storybook` / `make react-test-storybook`.
 
 - **Stories sit beside their component** as `<Component>.stories.tsx`, as `components/ui/Button/Button.stories.tsx` does. Storybook picks up any `*.stories.tsx` under `src/`.
 - **Stories look like the app.** `.storybook/preview.tsx` loads the app's fonts and `index.css` (Tailwind and DaisyUI), and Storybook builds with `vite.config.ts`, so `@/` imports work.
@@ -128,6 +131,50 @@ npm run build-storybook  # a static build in dist-storybook/, as CI checks (also
 - **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
 - **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
 - Story files don't count toward test coverage. Telemetry is off.
+
+### Accessibility checks
+
+Every story is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
+
+```bash
+make test-storybook   # every story in Chromium, once in the light theme and once in dark
+```
+
+A passing run is not the same as accessible: problems are warnings, and automated checks catch only some of them (see "What these checks can't catch" below).
+
+`make test-storybook` downloads the Chromium build Playwright needs. **On Linux and WSL2** it also needs system libraries the first time; if Chromium won't start ("missing dependencies" or "error while loading shared libraries"), run `sudo npx playwright install-deps chromium` once. macOS needs nothing extra.
+
+- **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
+- **In the terminal and CI,** a story's problems are **warnings by default: they don't fail the build or block a merge.** After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". A story set to fail (below) does fail the build.
+- **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
+- **What does fail the run:** a problem in a story set to fail, a story that crashes while rendering, and the checks not running at all. `src/test/A11yFixture.stories.tsx` breaks a rule on purpose (it's hidden from the sidebar); if axe stops reporting it, the run fails, so an empty warnings list really means no warnings.
+
+**When a story shows a problem,** fix it in the same PR if you can; otherwise file a backlog ticket for it, and say so with a comment on the story:
+
+```tsx
+export const Warning: Story = {
+  // PPLT-123: warning text is too light on the light theme
+};
+```
+
+**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Nothing opts in yet: shared components in `components/ui` will, once their colors pass (PPLT-602), while stories elsewhere, such as viewers, stay as warnings:
+
+```tsx
+export const Primary: Story = {
+  parameters: { a11y: { test: "error" } },
+};
+```
+
+It also works on a whole file's `meta`. Don't use `"off"`, which hides the problems entirely.
+
+**What these checks can't catch.** Automated checks find roughly a third to a half of accessibility problems. They can't tell whether:
+
+- the page can be used with only a keyboard, in a sensible order, with focus always visible
+- a screen reader announces things in a way that makes sense, including live updates and errors
+- text alternatives and labels are actually meaningful, not just present
+- the page still works zoomed to 200% or at phone width
+
+Those need a person to test by hand with a keyboard and a screen reader. Scanning whole screens in the end-to-end tests is still to come (PPLT-318).
 
 ## Testing
 

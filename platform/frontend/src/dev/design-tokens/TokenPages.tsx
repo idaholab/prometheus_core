@@ -77,7 +77,7 @@ function ThemeColumns({ children }: { children: (theme: string) => ReactNode }) 
 }
 
 /** The CSS properties the pages measure: each reads as a string. */
-type MeasuredProperty = "fontSize" | "fontFamily" | "width";
+type MeasuredProperty = "backgroundColor" | "fontSize" | "fontFamily" | "width";
 
 /** A computed style of the element, read after render (it's empty in jsdom).
  * The ref is always attached by then: a layout effect runs after React sets
@@ -86,9 +86,36 @@ function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
   useLayoutEffect(() => {
-    setValue(getComputedStyle(ref.current!)[property]);
+    const measure = () => setValue(getComputedStyle(ref.current!)[property]);
+    measure();
+    // A size or font read before the web fonts finish loading can be the
+    // fallback font's, so measure again once they have. live stops a late
+    // re-measure after unmount, when the ref is gone
+    let live = true;
+    document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+    };
   }, [property]);
   return [ref, value] as const;
+}
+
+/** A CSS color as the browser renders it, as #rrggbb: painted onto a 1×1
+ * canvas and read back, so it's exact for oklch() and color-mix() too. Empty
+ * where there's no canvas (jsdom). */
+function toHex(color: string): string {
+  const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!context || !color) return "";
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The hex of the color an element's background renders as, for comparing with Figma. */
+function useRenderedHex<T extends HTMLElement>() {
+  const [ref, background] = useComputed<T>("backgroundColor");
+  return [ref, background ? toHex(background) : ""] as const;
 }
 
 const Code = ({ children }: { children: ReactNode }) => (
@@ -112,6 +139,42 @@ const SectionTitle = ({ children }: { children: ReactNode }) => (
 
 const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
 
+/** One color: its swatch, with its -content text on it when it has one; its
+ * value as index.css writes it; and its hex as rendered, to compare with Figma. */
+function ColorRow({
+  name,
+  value,
+  content,
+}: {
+  name: string;
+  value: string | undefined;
+  content: string | null;
+}) {
+  const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
+  return (
+    <li className="flex items-start gap-3">
+      <span
+        ref={swatch}
+        className="flex size-12 shrink-0 items-center justify-center rounded-field border border-base-content/10 text-sm font-semibold"
+        style={{ background: `var(${name})`, color: content ? `var(${content})` : undefined }}
+        aria-hidden
+      >
+        {content ? "Aa" : null}
+      </span>
+      <span className="grid min-w-0 gap-1">
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <Code>{name.replace("--color-", "")}</Code>
+          {/* Skipped when index.css already writes the hex */}
+          {hex && hex !== value?.toLowerCase() ? <Code>{hex}</Code> : null}
+          <Code>{value ?? "not set in this theme"}</Code>
+        </span>
+        <Note note={COLOR_NOTES[name]} />
+        {content ? <Code>text on it: {content.replace("--color-", "")}</Code> : null}
+      </span>
+    </li>
+  );
+}
+
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
   // A -content color is shown on its base color, not as its own row
@@ -124,19 +187,22 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
     <>
       <Intro title="Color">
         <p>
-          Each theme defines the same set of colors (DaisyUI's names). Use the class, never the value:{" "}
-          <Code>bg-base-200</Code>, <Code>text-error</Code>, <Code>border-base-300</Code>. A color with a
-          matching <Code>-content</Code> color is shown with that text on it ("Aa"): use the pair together, as
-          a filled button or badge does.
+          Both themes have the same set of colors, each with the same name. In code, use the color's class,
+          such as <Code>bg-base-200</Code> or <Code>text-error</Code>, never the color value itself, so it
+          changes with the theme.
         </p>
         <p>
-          <b>Surfaces</b> stack: the page is base-100, panels on it are base-200, and base-300 is for borders
-          and the third level. Text is base-content, faded with opacity for anything secondary.
+          <b>Some colors come in pairs:</b> a fill color and the text color made to sit on it. The "Aa" on a
+          swatch is that text color. Use the two together, as a filled button or badge does.
         </p>
         <p>
-          <b>Status colors</b> (info, success, warning, error) carry meaning. As text or a dot on the page
-          they need 4.5:1 (text) or 3:1 (dot) contrast; in the light theme success, warning and secondary
-          don't meet that yet (PPLT-274).
+          <b>Surfaces stack:</b> the page is base-100, a panel on the page is base-200, and base-300 is mostly
+          for borders. Text is base-content; lighter text is the same color made partly see-through.
+        </p>
+        <p>
+          <b>Status colors</b> (info, success, warning, error) carry meaning. Used as text or a dot on the
+          page, they need enough contrast to read: 4.5:1 for text, 3:1 for a dot. In the light theme, success,
+          warning and secondary are too light for that, and new values are being picked.
         </p>
       </Intro>
       <ThemeColumns>
@@ -146,31 +212,14 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
               <div key={group.title}>
                 <SectionTitle>{group.title}</SectionTitle>
                 <ul className="grid gap-4" aria-label={group.title}>
-                  {group.names.map((name) => {
-                    const content = colors.includes(contentPair(name)) ? contentPair(name) : null;
-                    return (
-                      <li key={name} className="flex items-start gap-3">
-                        <span
-                          className="flex size-12 shrink-0 items-center justify-center rounded-field border border-base-content/10 text-sm font-semibold"
-                          style={{
-                            background: `var(${name})`,
-                            color: content ? `var(${content})` : undefined,
-                          }}
-                          aria-hidden
-                        >
-                          {content ? "Aa" : null}
-                        </span>
-                        <span className="grid min-w-0 gap-1">
-                          <span className="flex flex-wrap items-baseline gap-x-2">
-                            <Code>{name.replace("--color-", "")}</Code>
-                            <Code>{tokenValue(tokens, theme, name) ?? "not set in this theme"}</Code>
-                          </span>
-                          <Note note={COLOR_NOTES[name]} />
-                          {content ? <Code>text on it: {content.replace("--color-", "")}</Code> : null}
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {group.names.map((name) => (
+                    <ColorRow
+                      key={name}
+                      name={name}
+                      value={tokenValue(tokens, theme, name)}
+                      content={colors.includes(contentPair(name)) ? contentPair(name) : null}
+                    />
+                  ))}
                 </ul>
               </div>
             ))}
@@ -270,7 +319,7 @@ export function TypeTokens() {
               <Note
                 note={{
                   use: "Mono (font-mono) is only for text someone might copy or compare character by character: IDs, versions, code, raw field names.",
-                  detail: "Labels, statuses and numbers use the body font (the rule from PPLT-274).",
+                  detail: "Labels, statuses and numbers use the body font.",
                 }}
               />
             </div>
