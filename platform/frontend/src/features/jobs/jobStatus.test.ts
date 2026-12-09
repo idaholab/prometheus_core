@@ -184,11 +184,14 @@ describe("stripText", () => {
       "Step 2 of 2",
     ],
     ["running with every step done", { segments: [{ state: "done" }, { state: "done" }] }, "Step 2 of 2"],
+    // A finished chat turn has no plan, so it counts the steps it took, not "0 of 0".
+    ["a finished chat turn", { status: "finished", time: "1m", stepsSoFar: 3 }, "3 steps · 1m · Finished"],
     [
-      "a job with no steps at all",
-      { status: "finished", time: "1m", segments: undefined },
-      "0 of 0 steps · 1m · Finished",
+      "a finished chat turn of one step",
+      { status: "finished", time: "1m", stepsSoFar: 1 },
+      "1 step · 1m · Finished",
     ],
+    ["a finished chat turn with no step count", { status: "finished", time: "1m" }, "1m · Finished"],
     // A chat turn has no steps to count, so it doesn't say "at step 0".
     [
       "a paused chat turn",

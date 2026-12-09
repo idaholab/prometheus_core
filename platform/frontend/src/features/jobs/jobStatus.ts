@@ -50,8 +50,12 @@ export function stripText(job: Job): string {
       return `Paused${where("paused")} · waiting on ${waitingOn} · ${waitingFor}`;
     case "failed":
       return `Failed${where("failed")}${detail?.failedAt ? ` · ${detail.failedAt}` : ""} · ${job.time}`;
-    case "finished":
-      return `${total} of ${total} ${unit.toLowerCase()}s · ${job.time} · Finished`;
+    case "finished": {
+      if (segments) return `${total} of ${total} ${unit.toLowerCase()}s · ${job.time} · Finished`;
+      // A chat turn with no plan has no total, only the steps it took.
+      const n = job.stepsSoFar;
+      return `${n ? `${n} ${n === 1 ? "step" : "steps"} · ` : ""}${job.time} · Finished`;
+    }
     case "canceled":
       return segments
         ? `Canceled · ${doneCount(segments)} of ${total} ${unit.toLowerCase()}s done`
