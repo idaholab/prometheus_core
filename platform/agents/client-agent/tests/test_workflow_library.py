@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -997,6 +998,47 @@ steps:
     assert len(errors) == 1
     assert errors[0].startswith("bad.yaml: ")
     assert "reads unknown step" in errors[0]
+
+
+def test_registry_logs_each_new_drop_once(caplog: pytest.LogCaptureFixture) -> None:
+    bad_workflow = """
+id: bad_source
+name: Bad Source
+version: "1.0.0"
+description: test
+matching:
+  patterns: ["bad source"]
+execution:
+  mode: sequential
+  on_error: fail_fast
+steps:
+  - id: a
+    skill_id: analyze_thermal
+  - id: b
+    skill_id: analyze_thermal
+    params:
+      material:
+        from: step.a.result
+"""
+
+    with TemporaryDirectory() as tmpdir:
+        base = Path(tmpdir)
+        (base / "bad.yaml").write_text(bad_workflow, encoding="utf-8")
+        registry = WorkflowRegistry(workflows_dir=str(base), strict=False)
+
+        with caplog.at_level(logging.WARNING, logger="workflow_library.registry"):
+            registry.refresh([_capability("analyze_thermal")])
+            first = [r for r in caplog.records if r.name == "workflow_library.registry"]
+            caplog.clear()
+            registry.refresh([_capability("analyze_thermal")])
+            second = [r for r in caplog.records if r.name == "workflow_library.registry"]
+
+    assert registry.get("bad_source") is None
+    assert len(first) == 1
+    assert first[0].levelno == logging.WARNING
+    assert first[0].getMessage().startswith("Workflow dropped from the library: bad.yaml: ")
+    assert "is not an ancestor through depends_on" in first[0].getMessage()
+    assert second == []
 
 
 def test_registry_drops_agent_card_workflow_with_bad_step_source() -> None:
