@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   SquareArrowOutUpRight,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -71,6 +71,18 @@ interface JobDetailProps {
  */
 export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
   const [confirming, setConfirming] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Set when the user confirms a cancel. The Cancel job button that opened the
+  // dialog is gone once the job is canceled, so focus goes to the job's heading
+  // rather than falling back to the page. This effect runs after the dialog's
+  // own close, since a child's effects run before its parent's.
+  const focusAfterCancel = useRef(false);
+  useEffect(() => {
+    if (focusAfterCancel.current && job.status === "canceled") {
+      focusAfterCancel.current = false;
+      heading.current?.focus();
+    }
+  }, [job.status]);
   const detail = job.detail;
   const tone = stripTone(job.status);
   const canceled = job.status === "canceled";
@@ -81,7 +93,9 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <span className="font-mono text-[11px] text-base-content/70">{job.id}</span>
-            <h2 className="m-0 text-lg font-bold text-base-content">{job.title}</h2>
+            <h2 ref={heading} tabIndex={-1} className="m-0 text-lg font-bold text-base-content outline-none">
+              {job.title}
+            </h2>
           </div>
           <StatusPill {...pillFor(job.status)} />
         </div>
@@ -190,6 +204,7 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
         onKeep={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
+          focusAfterCancel.current = true;
           onCancel(job.id);
         }}
       />

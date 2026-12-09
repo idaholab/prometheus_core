@@ -19,7 +19,7 @@ import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test } from "vitest";
 import { LayoutJobsConsole } from "./LayoutJobsConsole";
-import { sortJobs, tabCounts } from "./jobProgress";
+import { sortJobs, tabCounts, tabOf, type JobTab } from "./jobProgress";
 import { cancelJob } from "./jobStatus";
 import type { Job, JobStep } from "./types";
 
@@ -127,15 +127,16 @@ const FINISHED: Job = {
 };
 
 /** The console with its state held the way PageJobsConsole holds it. */
-function Console({ initial }: { initial: Job[] }) {
+function Console({ initial, tab }: { initial: Job[]; tab: JobTab }) {
   const [jobs, setJobs] = useState(initial);
   const [selectedId, setSelectedId] = useState(initial[0].id);
+  const sorted = sortJobs(jobs);
   return (
     <LayoutJobsConsole
       hasJobs
-      jobs={sortJobs(jobs)}
+      jobs={tab === "all" ? sorted : sorted.filter((j) => tabOf(j.status) === tab)}
       counts={tabCounts(jobs)}
-      tab="all"
+      tab={tab}
       onTabChange={() => {}}
       query=""
       onQueryChange={() => {}}
@@ -149,10 +150,10 @@ function Console({ initial }: { initial: Job[] }) {
   );
 }
 
-function renderConsole(jobs: Job[]) {
+function renderConsole(jobs: Job[], tab: JobTab = "all") {
   const router = createMemoryRouter(
     [
-      { path: "/jobs", element: <Console initial={jobs} /> },
+      { path: "/jobs", element: <Console initial={jobs} tab={tab} /> },
       { path: "/chat", element: <p>Chat page</p> },
       { path: "/workflows", element: <p>Workflows page</p> },
       { path: "/approval-queue", element: <p>Approval Queue page</p> },
@@ -290,4 +291,33 @@ test("canceling a job asks first, then marks it canceled everywhere", async () =
   expect(details().getByRole("region", { name: "Stage 2" })).toHaveTextContent(
     "Stopped: 3. Corrosion17mCorrosion Agent · skillStopped when the job was canceled",
   );
+});
+
+// Behavior: the Cancel job button is gone once the job is canceled, so focus
+// moves to the job's heading instead of falling back to the page.
+test("after a cancel, focus goes to the job's heading", async () => {
+  const user = userEvent.setup();
+  renderConsole([BY_STAGE]);
+
+  await user.click(details().getByRole("button", { name: "Cancel job" }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Cancel JOB-1?" })).getByRole("button", { name: "Cancel job" }),
+  );
+
+  expect(details().getByRole("heading", { name: "Material analysis" })).toHaveFocus();
+});
+
+// Behavior: on the Active tab a canceled job moves to Finished and its panel
+// closes, so focus moves to the job list to pick the next job.
+test("after a cancel takes the job off the tab, focus goes to the list", async () => {
+  const user = userEvent.setup();
+  renderConsole([BY_STAGE], "active");
+
+  await user.click(details().getByRole("button", { name: "Cancel job" }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Cancel JOB-1?" })).getByRole("button", { name: "Cancel job" }),
+  );
+
+  expect(details().getByText("No job selected")).toBeInTheDocument();
+  expect(screen.getByRole("tabpanel", { name: "Active jobs" })).toHaveFocus();
 });
