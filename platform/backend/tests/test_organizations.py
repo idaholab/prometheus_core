@@ -460,7 +460,7 @@ async def test_deactivated_member_loses_access_before_the_session_expires(monkey
 
 
 async def test_only_the_expected_constraint_is_reported_as_the_conflict(monkeypatch, wire_db_session):
-    """A different integrity error isn't mislabeled as the DeepLynx conflict (BE-3)."""
+    """A different integrity error isn't mislabeled as the DeepLynx conflict."""
     from sqlalchemy.exc import IntegrityError
 
     from app.services import rbac
