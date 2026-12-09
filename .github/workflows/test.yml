@@ -1032,17 +1032,23 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         run: |
           git show "$BASE_SHA:$SPEC" > "$RUNNER_TEMP/base.json"
-          # Both documents are compared as files, so the paths in the report are
-          # the temp one for the base and the repo one for the new document
+          # oasdiff writes the findings as JSON and report_api_changes.py turns
+          # them into annotations on the route in the new document, and into a
+          # table in the job summary. oasdiff lists every level, so the script
+          # decides what fails: errors do, warnings only show in the summary
           status=0
           echo "::group::SDK-facing routes (strict)"
           oasdiff breaking "$RUNNER_TEMP/base.json" "$SPEC" \
             --match-path "$SDK_PATHS" --severity-levels "$SEVERITY" \
-            --fail-on ERR --format githubactions || status=1
+            --format json > "$RUNNER_TEMP/strict.json"
+          python3 platform/scripts/report_api_changes.py "$RUNNER_TEMP/strict.json" "$SPEC" \
+            --summary "$GITHUB_STEP_SUMMARY" --title "SDK-facing routes (strict)" || status=1
           echo "::endgroup::"
           echo "::group::Frontend routes and the rest (default levels)"
           oasdiff breaking "$RUNNER_TEMP/base.json" "$SPEC" \
-            --unmatch-path "$SDK_PATHS" --fail-on ERR --format githubactions || status=1
+            --unmatch-path "$SDK_PATHS" --format json > "$RUNNER_TEMP/rest.json"
+          python3 platform/scripts/report_api_changes.py "$RUNNER_TEMP/rest.json" "$SPEC" \
+            --summary "$GITHUB_STEP_SUMMARY" --title "Frontend routes and the rest" || status=1
           echo "::endgroup::"
           if [ "$status" -ne 0 ]; then
             echo "::error file=$SPEC::The API change above breaks existing clients. If it is intentional, see platform/docs/design/api-change-validation.md"

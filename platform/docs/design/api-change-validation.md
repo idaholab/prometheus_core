@@ -389,10 +389,21 @@ without a `file=` and line is attached to the workflow file, and one with `file=
 no `line=` goes to line 0.
 
 So the check works on a real runner, and a reviewer sees which route and field
-broke, but the finding is not shown next to the changed lines. Annotating the spec
-at the right line would need either oasdiff to report a location in the new file
-(its `githubactions` format names the file it read) or a small script to find the
-line of the removed property in the base and map it to the new file.
+broke, but the finding is not shown next to the changed lines.
+
+Follow-up commit on the branch, not yet run in CI: the job now asks oasdiff for JSON
+and passes it through `platform/scripts/report_api_changes.py`. oasdiff's JSON gives
+each finding's rule, route, level and a location in the *base* document only
+(`revisionSource` is null for a removed property), and base lines are not lines of the
+pull request's version of the file. So the script puts the annotation on the line
+where the finding's route starts in the new document, which exists in both, with
+`file=` and `line=` set. It also writes a table of errors and warnings to the job
+summary. oasdiff lists findings of every level in its JSON whatever `--fail-on` says
+(checked: a removed `503`, a warning, exits 0 but appears in the JSON), so the script
+applies the threshold itself: errors annotate and fail, warnings only appear in the
+summary. The script has 17 tests in `platform/tests/infrastructure/`. Locally the
+step, run against `origin/devel`, printed one annotation on the `"/v1/interactions"`
+line and exited 1.
 
 ## 9. Proposed follow-up task
 
@@ -402,8 +413,9 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
    (`.github/workflows/test.yml`, `platform/backend/openapi/oasdiff-severity.txt`).
    It ran correctly on PR #586. Check it on a real merge queue run
    (`merge_group.base_sha` is untested) and with zizmor.
-2. Make the annotation land on the line in `openapi.json` (on #586 the tool's
-   finding points at a temporary file, and the closing message lands at line 0).
+2. Check that the annotation lands on the route in `openapi.json` and the summary
+   renders (built, not yet seen on GitHub; on #586 the tool's finding pointed at a
+   temporary file, and the closing message landed at line 0).
 3. A repo admin adds the job to the required checks, and adds
    `platform: backend openapi` as well, which is missing today.
 4. Write the "Breaking API changes" section in `DEVELOPMENT.md` and the severity
