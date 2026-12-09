@@ -583,7 +583,7 @@ def test_is_foreign_key_violation():
 
 
 async def test_clearing_a_required_field_is_rejected_by_the_service(wire_db_session):
-    """The rule lives in the service, so every caller gets it, not just this route (TECH-2).
+    """The rule lives in the service, so every caller gets it, not just this route.
     It's a request-shape error, checked before the organization is looked up."""
     import uuid
 
@@ -596,7 +596,7 @@ async def test_clearing_a_required_field_is_rejected_by_the_service(wire_db_sess
 
 @pytest.mark.parametrize("bad", [0, -1, 2**63])
 async def test_deeplynx_id_must_fit_a_bigint_and_be_positive(monkeypatch, wire_db_session, bad):
-    """Out-of-range ids are a 422 at the edge, not a Postgres 500 (BE-1)."""
+    """Out-of-range ids are a 422 at the edge, not a Postgres 500."""
     provider = await make_provider(wire_db_session)
     org = await make_org(wire_db_session, provider)
     client = client_as(monkeypatch, username="root", role="admin")
@@ -620,14 +620,14 @@ async def test_deeplynx_id_accepts_the_bigint_maximum(monkeypatch, wire_db_sessi
 
 
 async def test_make_provider_can_be_called_twice(wire_db_session):
-    """Each provider gets its own provider_id, so a test can create several (CI-5)."""
+    """Each provider gets its own provider_id, so a test can create several."""
     first = await make_provider(wire_db_session)
     second = await make_provider(wire_db_session)
     assert first.provider_id != second.provider_id
 
 
 # --------------------------------------------------------------------------- #
-# Partial updates (BE-5)
+# Partial updates
 # --------------------------------------------------------------------------- #
 
 
@@ -666,7 +666,7 @@ async def test_clearing_the_deeplynx_id_frees_it_for_another_org(monkeypatch, wi
 
 
 # --------------------------------------------------------------------------- #
-# Behavior the PR states, pinned so a change to it fails visibly (CI-4)
+# Behavior the PR states, pinned so a change to it fails visibly
 # --------------------------------------------------------------------------- #
 
 
@@ -684,7 +684,7 @@ async def test_an_admin_session_without_a_user_row_keeps_full_access(monkeypatch
 
 async def test_a_deactivated_user_can_be_added_as_a_member(monkeypatch, wire_db_session):
     """Allowed on purpose, so admins can manage inactive accounts. Once added, the
-    deactivated member still sees nothing (SEC-1)."""
+    deactivated member still sees nothing."""
     db = wire_db_session
     provider = await make_provider(db)
     org = await make_org(db, provider)
