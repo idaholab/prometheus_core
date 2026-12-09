@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Text colors for each tone",
+    ticket: "PPLT-602",
+    summary:
+      "Each color has a -text version for text on the page, such as text-primary-text, that passes contrast on every surface in both themes. Outline and soft buttons use it, so their labels read in both themes; in dark, primary's is a lighter indigo. Button's stories now fail the build on an accessibility problem.",
+    action:
+      "For a color as text on the page (a link, a label, an outline), use its -text class instead of text-primary or text-success. Fills and their -content text don't change.",
+  },
+  {
+    date: null,
     title: "DetailsPopover",
     ticket: "PPLT-554",
     summary:
