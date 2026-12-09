@@ -879,3 +879,31 @@ def test_deeplynx_id_is_int64_in_requests_and_responses():
         field = schemas[name]["properties"]["deeplynx_organization_id"]
         integer = next(option for option in field["anyOf"] if option.get("type") == "integer")
         assert integer["format"] == "int64", name
+
+
+async def test_a_membership_added_after_the_user_check_still_gives_409(monkeypatch, wire_db_session):
+    """The pre-check can miss a membership a concurrent request commits; the foreign key
+    then fails the delete, which must still answer 409, not 500."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routers import admin_users
+
+    db = wire_db_session
+    await _enforce_foreign_keys(db)
+    provider = await make_provider(db)
+    org = await make_org(db, provider)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+
+    async def _missed(*args, **kwargs) -> bool:
+        return False  # simulate the race: the check ran before the membership existed
+
+    monkeypatch.setattr(admin_users, "_user_in_use", _missed)
+    signed_in = client_as(monkeypatch, username="root", role="admin")
+    client = TestClient(app, raise_server_exceptions=False)
+    client.cookies = signed_in.cookies
+
+    resp = client.delete(f"/api/admin/users/{bob.id}")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == admin_users.USER_IN_USE

@@ -211,4 +211,10 @@ async def delete_user(user_id: uuid.UUID, db: AsyncSession = Depends(get_db_sess
     if await _user_in_use(db, row.id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USER_IN_USE)
     await db.delete(row)
-    await db.commit()
+    # A membership or project role committed after the check above still violates the
+    # foreign key, which has no ON DELETE rule; that race is the same 409, not a 500
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USER_IN_USE) from None
