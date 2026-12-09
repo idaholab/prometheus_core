@@ -82,7 +82,7 @@ export const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s*\n\
 export function formatWarnings(warnings: StoryA11yWarning[]): string {
   if (warnings.length === 0) return "";
   const lines = [
-    `### Accessibility warnings (${warnings.length} story runs)`,
+    `### Accessibility warnings (${warnings.length} ${warnings.length === 1 ? "story run" : "story runs"})`,
     "",
     "Warnings only: these don't fail the build. Each problem should have a backlog ticket; see the frontend README's \"Accessibility checks\".",
     "",

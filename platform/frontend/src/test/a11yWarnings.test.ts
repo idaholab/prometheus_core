@@ -71,12 +71,17 @@ test("defaults_a_missing_impact_to_unknown", () => {
 
 test("formats_a_table_with_the_theme_and_rule_link", () => {
   const text = formatWarnings([warningFrom("Status/Warning", "storybook-light", TODO_META)!]);
-  assert.match(text, /Accessibility warnings \(1 story runs\)/);
+  assert.match(text, /Accessibility warnings \(1 story run\)/);
   assert.match(
     text,
     /\| Status\/Warning \| light \| \[color-contrast\]\(https:\/\/dequeuniversity\.com\/rules\/axe\/4\.14\/color-contrast\): Elements must meet minimum color contrast ratio thresholds \| serious \| 2 \|/,
   );
   assert.equal(formatWarnings([]), "");
+});
+
+test("counts_more_than_one_story_run_in_the_plural", () => {
+  const w = warningFrom("Status/Warning", "storybook-light", TODO_META)!;
+  assert.match(formatWarnings([w, w]), /Accessibility warnings \(2 story runs\)/);
 });
 
 /** A collector whose saved list and fixture result the test can read. */
