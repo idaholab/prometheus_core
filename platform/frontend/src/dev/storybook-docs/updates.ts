@@ -39,7 +39,7 @@ export const UPDATES: Update[] = [
     title: "ListCard and ListDetailLayout",
     ticket: "PPLT-551",
     summary:
-      "New shared components for list/detail screens: a list of cards on the left and the selected item's detail on the right, as in the Jobs Console and Artifacts pages.",
+      "New shared components for list/detail screens: a list of cards on the left and the selected item's detail on the right, as in the Jobs Console.",
     action: "If your screen hand-rolls this list/detail pattern, move it to these components.",
   },
   {
