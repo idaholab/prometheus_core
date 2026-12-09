@@ -211,7 +211,7 @@ async def update_oidc_provider(
     return _out(row)
 
 
-PROVIDER_IN_USE = "An organization still uses this provider; move or delete those organizations first"
+PROVIDER_IN_USE = "An organization still uses this provider; move those organizations to another provider first"
 
 
 @router.delete(

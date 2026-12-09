@@ -4056,9 +4056,9 @@
               "application/json": {
                 "examples": {
                   "example_1": {
-                    "summary": "An organization still uses this provider; move or delete those organizations first",
+                    "summary": "An organization still uses this provider; move those organizations to another provider first",
                     "value": {
-                      "detail": "An organization still uses this provider; move or delete those organizations first"
+                      "detail": "An organization still uses this provider; move those organizations to another provider first"
                     }
                   }
                 },
