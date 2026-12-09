@@ -70,14 +70,14 @@ async def test_admin_creates_and_reads_an_organization(monkeypatch, wire_db_sess
             "name": "  Reactor Design ",
             "oidc_provider_id": str(provider.id),
             "description": "Core team",
-            "metadata": {"site": "INL"},
+            "metadata": {"site": "Example Site"},
             "deeplynx_organization_id": 7,
         },
     )
     assert resp.status_code == 201
     body = resp.json()
     assert body["name"] == "Reactor Design"
-    assert body["metadata"] == {"site": "INL"}
+    assert body["metadata"] == {"site": "Example Site"}
     assert body["deeplynx_organization_id"] == 7
 
     got = client.get(f"/api/organizations/{body['id']}")
