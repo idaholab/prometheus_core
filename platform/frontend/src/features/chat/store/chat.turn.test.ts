@@ -16,7 +16,7 @@
  * a stream stub that hands the test the store's event handlers. */
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import type { EventStreamHandlers } from "@/lib/api/events";
 import type { ChatMessageRequest, ChatMessageResponse } from "@/lib/api/types";
@@ -307,8 +307,8 @@ test("a stream (re)connect reloads pending approvals as well as awaited turns", 
   assert.equal(listed, 1);
 });
 
-test("a send before a conversation is open shows an error and sends nothing", async () => {
-  chatStore.clear(); // as before bootstrap() has created a session, or after it failed
+test("a send with no conversation and no bootstrap in flight shows an error and sends nothing", async () => {
+  chatStore.clear(); // no conversation is open and no bootstrap is running to open one
   await chatStore.sendTurn("q");
   assert.equal(sends.length, 0);
   assert.deepEqual(kinds(), ["user:q", "error"]);
@@ -779,4 +779,327 @@ test("a stopped turn that paused at a form adds no form; the next message is sen
   await send("steel");
   assert.equal(sends.length, 2);
   assert.equal(sends[1].body.query, "steel");
+});
+
+describe("send during bootstrap", () => {
+  /** Drop beforeEach's session and start a bootstrap whose createSession the test holds. */
+  function holdBootstrap() {
+    chatStore.clear();
+    const create = deferred<unknown>();
+    g.__chatTestApi.createSession = () => create.promise;
+    const boot = chatStore.bootstrap();
+    return { create, boot };
+  }
+
+  /** Drop beforeEach's session, save conv-A as this tab's open conversation, and start a
+   * bootstrap whose resume of it the test holds. afterEach's clear() removes the saved id. */
+  function holdResume() {
+    chatStore.clear();
+    sessionStorage.setItem("prometheus.openConversationId", "conv-A");
+    const resume = deferred<unknown>();
+    g.__chatTestApi.resumeConversation = () => resume.promise;
+    g.__chatTestApi.createSession = () => Promise.reject(new Error("createSession not expected"));
+    const boot = chatStore.bootstrap();
+    return { resume, boot };
+  }
+
+  test("send_during_bootstrap_waits_and_sends_once: a send made while bootstrap creates the session posts once into it", async () => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    void chatStore.sendTurn("q");
+    await tick();
+    assert.equal(sends.length, 0, "nothing is sent before the session exists");
+    assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
+    assert.deepEqual(kinds(), ["user:q"]);
+
+    await chatStore.sendTurn("q2");
+    assert.deepEqual(kinds(), ["user:q"], "a second send while waiting adds no bubble");
+
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q");
+    assert.equal(readState().conversationId, "conv-A");
+
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    sends[0].reply.resolve(answer(id, "a"));
+    await tick();
+    assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
+    assert.equal(readState().awaiting, false);
+  });
+
+  test("send_during_resume_bootstrap_lands_in_resumed_conversation: a send made while bootstrap resumes a saved conversation posts once into it, after the transcript", async () => {
+    const { resume, boot } = holdResume();
+    await tick();
+    void chatStore.sendTurn("q");
+    await tick();
+    assert.equal(sends.length, 0, "nothing is sent before the resume lands");
+    assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
+
+    const turn = { timestamp: "2026-12-01T10:00:00Z", artifact_ids: [], uploads: [] };
+    resume.resolve({
+      conversation_id: "conv-A",
+      auto_approve_steps: false,
+      messages: [
+        { role: "user", content: "past q", ...turn },
+        { role: "assistant", content: "past a", ...turn },
+      ],
+      artifacts: [],
+    });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-A");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q");
+    assert.deepEqual(
+      kinds(),
+      ["user:past q", "assistant:past a", "user:q"],
+      "the bubble stays after the transcript",
+    );
+
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    sends[0].reply.resolve(answer(id, "a"));
+    await tick();
+    assert.deepEqual(kinds(), ["user:past q", "assistant:past a", "user:q", "assistant:a"]);
+    assert.equal(readState().awaiting, false);
+  });
+
+  test("send_during_resume_bootstrap_lands_in_resumed_conversation: a saved id that reads 404 waits for the new session", async () => {
+    chatStore.clear();
+    sessionStorage.setItem("prometheus.openConversationId", "conv-A");
+    g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
+    const create = deferred<unknown>();
+    let creates = 0;
+    g.__chatTestApi.createSession = () => {
+      creates += 1;
+      return create.promise;
+    };
+    const boot = chatStore.bootstrap();
+    await tick();
+    assert.equal(creates, 1, "the 404 falls through to a new session");
+    void chatStore.sendTurn("q");
+    await tick();
+    assert.equal(sends.length, 0, "nothing is sent before the new session exists");
+    assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
+
+    create.resolve({ conversation_id: "conv-new", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-new");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q");
+    assert.deepEqual(kinds(), ["user:q"], "no error item, and the bubble is last");
+
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    sends[0].reply.resolve(answer(id, "a"));
+    await tick();
+    assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
+    assert.equal(readState().awaiting, false);
+  });
+
+  test("send_after_failed_bootstrap_keeps_error: a send that waited for a failed bootstrap posts nothing and shows both errors", async () => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    const sent = chatStore.sendTurn("q", [
+      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
+    ]);
+    await tick();
+    assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+
+    create.reject(new Error("offline"));
+    await boot;
+    await sent;
+    assert.equal(sends.length, 0, "nothing is sent without a conversation");
+    assert.deepEqual(kinds(), ["user:q", "error", "error"]);
+    assert.equal(items()[1].text, "offline", "bootstrap's own error comes first");
+    assert.equal(items().at(-1)?.text, "Error communicating with agent: no conversation is open yet.");
+    assert.equal(readState().awaiting, false);
+    const lines = (items()[0] as { uploads?: { status: string }[] }).uploads ?? [];
+    assert.deepEqual(
+      lines.map((line) => line.status),
+      ["unknown"],
+      "the upload line settles to unknown",
+    );
+  });
+
+  test.each([
+    { end: "suspendForReauth", cancel: () => chatStore.suspendForReauth() },
+    { end: "clear", cancel: () => chatStore.clear() },
+  ])(
+    "reauth_during_wait_sends_nothing: $end during the wait posts nothing, from that bootstrap or the next",
+    async ({ cancel }) => {
+      const { create, boot } = holdBootstrap();
+      await tick();
+      const sent = chatStore.sendTurn("q");
+      await tick();
+      assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+
+      cancel();
+      create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+      await boot;
+      await sent;
+
+      g.__chatTestApi.createSession = async () => ({ conversation_id: "conv-B", auto_approve_steps: false });
+      await chatStore.bootstrap();
+      await tick();
+      assert.equal(readState().conversationId, "conv-B", "the next bootstrap opened its session");
+      assert.equal(sends.length, 0, "the cancelled send is not posted");
+      assert.equal(readState().awaiting, false);
+      assert.deepEqual(kinds(), []);
+
+      await send("q2");
+      assert.equal(sends.length, 1);
+      assert.equal(sends[0].body.query, "q2");
+    },
+  );
+
+  /** Record the conversation on screen at each POST: the body carries no conversation id,
+   * because the server posts into the conversation its session has bound. */
+  function recordPostConversations(): (string | null)[] {
+    const postedInto: (string | null)[] = [];
+    const sendMessage = g.__chatTestApi.sendMessage;
+    g.__chatTestApi.sendMessage = (body) => {
+      postedInto.push(readState().conversationId as string | null);
+      return sendMessage(body);
+    };
+    return postedInto;
+  }
+
+  test("reauth_during_wait_sends_nothing: a send after re-auth waits for the new session", async () => {
+    assert.equal(readState().conversationId, "conv-A", "beforeEach's bootstrap opened and saved conv-A");
+    chatStore.suspendForReauth();
+    g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
+    const create = deferred<unknown>();
+    let creates = 0;
+    g.__chatTestApi.createSession = () => {
+      creates += 1;
+      return create.promise;
+    };
+    const postedInto = recordPostConversations();
+    const boot = chatStore.bootstrap();
+    await tick();
+    assert.equal(creates, 1, "the saved id read 404, so bootstrap creates a new session");
+    assert.equal(readState().resumingConversationId, null);
+
+    void chatStore.sendTurn("q");
+    await tick();
+    assert.equal(sends.length, 0, "nothing is sent into the conversation from before the re-auth");
+    assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
+
+    create.resolve({ conversation_id: "conv-new", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-new");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q");
+    assert.deepEqual(postedInto, ["conv-new"], "the POST goes into the new session's conversation");
+
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    sends[0].reply.resolve(answer(id, "a"));
+    await tick();
+    assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
+    assert.equal(readState().awaiting, false);
+  });
+
+  test("reauth_during_wait_sends_nothing: a send in a sidebar conversation opened during bootstrap posts into it", async () => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    await chatStore.loadConversation("conv-B");
+    const postedInto = recordPostConversations();
+    void chatStore.sendTurn("q");
+    await tick();
+
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-B", "the sidebar conversation stays open");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q");
+    assert.deepEqual(postedInto, ["conv-B"], "the POST goes into the sidebar conversation");
+
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    sends[0].reply.resolve(answer(id, "a"));
+    await tick();
+    assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
+    assert.equal(readState().awaiting, false);
+  });
+
+  test("stop_or_navigation_during_wait_cancels: Stop during the wait keeps the bubble, settles its upload and posts nothing", async () => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    void chatStore.sendTurn("q", [
+      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
+    ]);
+    await tick();
+    assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+
+    chatStore.stop();
+    assert.equal(readState().awaiting, false, "Stop ends the wait at once");
+    assert.deepEqual(kinds(), ["user:q"], "the bubble stays");
+    const lines = (items()[0] as { uploads?: { status: string }[] }).uploads ?? [];
+    assert.deepEqual(
+      lines.map((line) => line.status),
+      ["unknown"],
+      "the upload line settles to unknown",
+    );
+
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-A", "the bootstrap still opened its session");
+    assert.equal(sends.length, 0, "the stopped send is not posted");
+  });
+
+  test("stop_or_navigation_during_wait_cancels: Stop during the wait of a text-only send ends the wait and posts nothing", async () => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    void chatStore.sendTurn("q");
+    await tick();
+    assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+
+    chatStore.stop();
+    assert.equal(readState().awaiting, false, "Stop ends the wait at once");
+    assert.deepEqual(kinds(), ["user:q"], "the bubble stays");
+
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, "conv-A", "the bootstrap still opened its session");
+    assert.equal(sends.length, 0, "the stopped send is not posted");
+  });
+
+  test.each([
+    { end: "loadConversation", opened: "conv-B", navigate: () => chatStore.loadConversation("conv-B") },
+    { end: "reset", opened: "conv-new", navigate: () => chatStore.reset() },
+  ])(
+    "stop_or_navigation_during_wait_cancels: $end during the wait posts nothing into the conversation it opens",
+    async ({ opened, navigate }) => {
+      const { create, boot } = holdBootstrap();
+      await tick();
+      void chatStore.sendTurn("q", [
+        { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
+      ]);
+      await tick();
+      assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+
+      // New chat creates its own session; the held one stays the bootstrap's.
+      g.__chatTestApi.createSession = async () => ({
+        conversation_id: "conv-new",
+        auto_approve_steps: false,
+      });
+      await navigate();
+      create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+      await boot;
+      await tick();
+      assert.equal(readState().conversationId, opened);
+      assert.equal(sends.length, 0, "the cancelled send is not posted");
+      assert.ok(!kinds().includes("user:q"), `the open conversation holds no user:q: ${kinds().join(", ")}`);
+    },
+  );
 });
