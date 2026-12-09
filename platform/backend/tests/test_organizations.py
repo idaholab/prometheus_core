@@ -826,3 +826,27 @@ async def test_deleting_an_unused_provider_still_works(monkeypatch, wire_db_sess
     provider = await make_provider(db)
     client = client_as(monkeypatch, username="root", role="admin")
     assert client.delete(f"/api/admin/oidc-providers/{provider.id}").status_code == 204
+
+
+# --------------------------------------------------------------------------- #
+# Documented 422 shapes
+# --------------------------------------------------------------------------- #
+
+
+def _documented_422(method: str, path: str) -> set[str]:
+    from app.main import app
+
+    schema = app.openapi()["paths"][path][method]["responses"]["422"]["content"]["application/json"]["schema"]
+    return {ref["$ref"].rsplit("/", 1)[-1] for ref in schema.get("oneOf", [schema])}
+
+
+async def test_post_documents_and_returns_both_422_shapes(monkeypatch, wire_db_session):
+    """POST answers its own 422 (detail is a string) for an unknown provider and
+    FastAPI's (detail is a list) for a malformed body; the spec lists both."""
+    assert _documented_422("post", "/api/organizations") == {"ErrorResponse", "HTTPValidationError"}
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    unknown = client.post("/api/organizations", json={"name": "X", "oidc_provider_id": str(uuid.uuid4())})
+    assert unknown.status_code == 422 and isinstance(unknown.json()["detail"], str)
+    malformed = client.post("/api/organizations", json={"name": "X"})  # oidc_provider_id missing
+    assert malformed.status_code == 422 and isinstance(malformed.json()["detail"], list)

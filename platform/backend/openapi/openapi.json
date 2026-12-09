@@ -4287,7 +4287,7 @@
             }
           },
           "422": {
-            "description": "The OIDC provider doesn't exist.",
+            "description": "The OIDC provider doesn't exist. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
                 "examples": {
@@ -4299,7 +4299,14 @@
                   }
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             }

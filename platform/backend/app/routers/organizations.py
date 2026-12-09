@@ -47,7 +47,7 @@ from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api_responses import ADMIN_RESPONSES, AUTH_RESPONSES, Responses, error
+from app.api_responses import ADMIN_RESPONSES, AUTH_RESPONSES, Responses, error, unprocessable
 from app.db import get_db_session
 from app.db.models import Organization, OrganizationUser, User as UserRow
 from app.openapi import SESSION_COOKIE, TAG_ORGANIZATIONS
@@ -229,7 +229,7 @@ async def list_organizations(
             "Another organization already uses this DeepLynx organization id.",
             rbac.DEEPLYNX_ORG_TAKEN,
         ),
-        **error(status.HTTP_422_UNPROCESSABLE_CONTENT, "The OIDC provider doesn't exist.", rbac.UNKNOWN_PROVIDER),
+        **unprocessable("The OIDC provider doesn't exist.", rbac.UNKNOWN_PROVIDER),
     },
     dependencies=[Depends(require_admin)],
 )
