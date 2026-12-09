@@ -131,6 +131,15 @@ async def test_stale_version_raises_conflict(backend, client):
         await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
 
 
+async def test_replace_of_vanished_state_raises_conflict(backend, client):
+    """State that expired or was deleted since the load is a conflict, not a wrong URL."""
+    v1 = await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
+    await client.delete("conversation", conversation_id=CONV, user_token=TOKEN)
+    with pytest.raises(AgentStateConflict, match="state is gone") as exc:
+        await client.save("conversation", {}, version=v1, conversation_id=CONV, user_token=TOKEN)
+    assert exc.value.status == 404
+
+
 @pytest.mark.parametrize("status", [401, 413, 500])
 async def test_backend_errors_raise(backend, client, status):
     backend.force_status = status
@@ -199,16 +208,6 @@ async def test_error_without_a_json_body_reports_the_text(monkeypatch, client):
     with pytest.raises(AgentStateError, match="Bad Gateway") as exc:
         await client.load("conversation", conversation_id=CONV, user_token=TOKEN)
     assert exc.value.status == 502
-
-
-async def test_replace_of_vanished_state_raises_conflict(backend, client):
-    v1 = await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
-    await client.delete("conversation", conversation_id=CONV, user_token=TOKEN)
-    with pytest.raises(AgentStateConflict) as exc:
-        await client.save(
-            "conversation", {"n": 1}, version=v1, conversation_id=CONV, user_token=TOKEN
-        )
-    assert exc.value.status == 404
 
 
 async def test_create_answered_404_is_not_a_conflict(backend, client):
