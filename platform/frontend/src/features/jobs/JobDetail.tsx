@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   SquareArrowOutUpRight,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -49,13 +49,22 @@ const STRIP_ICON: Record<StatusStripTone, ReactNode> = {
   error: <CircleX size={16} className="text-error" />,
 };
 
-/** A label and value pair in the header's meta rows: same size and baseline (mono label, medium value). */
+/**
+ * A label and value pair in the header's meta rows: same size and baseline
+ * (mono label, medium value). A term and its definition, with the definition
+ * named by its term, so "Started by" reads with its value.
+ */
 function Meta({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
   return (
-    <span className="flex items-baseline gap-1.5 text-xs leading-4">
-      <span className="font-mono text-xs leading-4 uppercase text-base-content/50">{label}</span>
-      <span className="text-xs leading-4 font-medium text-base-content">{children}</span>
-    </span>
+    <div className="flex items-baseline gap-1.5 text-xs leading-4">
+      <dt id={id} className="font-mono text-xs leading-4 uppercase text-base-content/50">
+        {label}
+      </dt>
+      <dd aria-labelledby={id} className="m-0 text-xs leading-4 font-medium text-base-content">
+        {children}
+      </dd>
+    </div>
   );
 }
 
@@ -100,7 +109,7 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
           <StatusPill {...pillFor(job.status)} />
         </div>
         {detail && (
-          <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+          <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1.5">
             {detail.source.kind === "workflow" ? (
               <Meta label="Workflow">
                 <Link
@@ -123,7 +132,7 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
             <Meta label="Started by">{detail.startedBy}</Meta>
             <Meta label="Started">{detail.started}</Meta>
             <Meta label={timeLabel(job.status)}>{job.time}</Meta>
-          </div>
+          </dl>
         )}
         <div className="flex flex-wrap items-center gap-2">
           <Button

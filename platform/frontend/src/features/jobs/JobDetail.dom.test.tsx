@@ -186,8 +186,8 @@ test("a workflow run shows its header, strip, stages and artifacts", () => {
 
   expect(details().getByRole("heading", { name: "Material analysis" })).toBeInTheDocument();
   expect(details().getByRole("link", { name: "material v1" })).toHaveAttribute("href", "/workflows");
-  expect(details().getByText("Started by").nextSibling).toHaveTextContent("Dr. A. Vance");
-  expect(details().getByText("Elapsed").nextSibling).toHaveTextContent("24m 10s");
+  expect(details().getByRole("definition", { name: "Started by" })).toHaveTextContent("Dr. A. Vance");
+  expect(details().getByRole("definition", { name: "Elapsed" })).toHaveTextContent("24m 10s");
   expect(details().getByRole("status")).toHaveTextContent(
     "Stage 2 of 3 · Radiation, Corrosion in parallel · 1 of 2 done",
   );
@@ -254,7 +254,7 @@ test("switching jobs switches the panel", async () => {
   await user.click(screen.getByRole("button", { name: /Mesh refinement/ }));
 
   expect(details().getByRole("heading", { name: "Mesh refinement" })).toBeInTheDocument();
-  expect(details().getByText("Duration").nextSibling).toHaveTextContent("32m 10s");
+  expect(details().getByRole("definition", { name: "Duration" })).toHaveTextContent("32m 10s");
   expect(details().getByRole("status")).toHaveTextContent("1 of 1 steps · 32m 10s · Finished");
   expect(details().queryByRole("button", { name: "Cancel job" })).not.toBeInTheDocument();
 });
