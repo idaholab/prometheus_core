@@ -202,8 +202,8 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
           base-content made partly see-through.
         </Rule>
         <Rule title="Status colors carry meaning">
-          As text or a dot they need 4.5:1 contrast for text, 3:1 for a dot. In light, success, warning and
-          secondary fall short, and new values are being picked.
+          As text or a dot they need 4.5:1 contrast for text, 3:1 for a dot. In the light theme, success,
+          warning and secondary fall short, and new values are being picked.
         </Rule>
       </ul>
       {groups.map((group) => (
