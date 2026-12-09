@@ -442,7 +442,7 @@ def test_is_platform_admin():
 
 
 async def test_deactivated_member_loses_access_before_the_session_expires(monkeypatch, wire_db_session):
-    """is_active is checked only at sign-in, so the RBAC routes check it again (SEC-1)."""
+    """is_active is checked only at sign-in, so the RBAC routes check it again."""
     db = wire_db_session
     provider = await make_provider(db)
     org = await make_org(db, provider)
