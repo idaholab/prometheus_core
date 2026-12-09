@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 /** A color token's row: its name, its note, and its light and dark values. */
-const colorRow = (name: string) => screen.getByText(name, { selector: "span.font-mono" }).closest("li")!;
+const colorRow = (name: string) => screen.getByRole("group", { name });
 const themeValue = (row: HTMLElement, theme: string) =>
   within(row).getByRole("group", { name: new RegExp(`^${theme}: `) });
 

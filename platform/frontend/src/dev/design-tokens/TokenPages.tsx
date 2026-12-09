@@ -17,7 +17,7 @@
  * itself (themeTokens.ts); everything drawn uses the live CSS variables, and the
  * sizes shown are measured in the page, so nothing here can drift from the CSS.
  * tokenNotes.ts says what each token is for. */
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Code, DocPage, DocSection, Panel } from "@/dev/storybook-docs/DocPage";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { contentPair, isColor, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
@@ -146,25 +146,35 @@ function Swatch({
 
 /** One color token: what it's for, then its light and dark values side by side. */
 function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens; content: string | null }) {
+  const nameId = useId();
+  // The group sits inside the li, so the list keeps its items; it's named by the token
   return (
-    <li className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      <div className="grid content-start gap-1.5">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-semibold">{name.replace("--color-", "")}</span>
-          {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
-        </span>
-        <Note note={COLOR_NOTES[name]} />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        {THEMES.map((theme) => (
-          <Swatch
-            key={theme}
-            theme={theme}
-            name={name}
-            value={tokenValue(tokens, theme, name)}
-            content={content}
-          />
-        ))}
+    <li className="p-4">
+      <div
+        role="group"
+        aria-labelledby={nameId}
+        className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+      >
+        <div className="grid content-start gap-1.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span id={nameId} className="font-mono text-sm font-semibold">
+              {name.replace("--color-", "")}
+            </span>
+            {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
+          </span>
+          <Note note={COLOR_NOTES[name]} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {THEMES.map((theme) => (
+            <Swatch
+              key={theme}
+              theme={theme}
+              name={name}
+              value={tokenValue(tokens, theme, name)}
+              content={content}
+            />
+          ))}
+        </div>
       </div>
     </li>
   );
