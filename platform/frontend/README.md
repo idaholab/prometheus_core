@@ -126,7 +126,7 @@ npm run build-storybook  # a static build in dist-storybook/, as CI checks (also
 - **Stories look like the app.** `.storybook/preview.tsx` loads the app's fonts and `index.css` (Tailwind and DaisyUI), and Storybook builds with `vite.config.ts`, so `@/` imports work.
 - **The toolbar's theme switch** sets `data-theme` on `<html>` to `light` or `dark`, as the app's theme setting does.
 - **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
-- **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens. The sizes shown are measured in the page.
+- **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
 - Story files don't count toward test coverage. Telemetry is off.
 
 ## Testing
