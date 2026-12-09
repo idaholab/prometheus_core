@@ -14,4 +14,5 @@
 // folder is internal to it.
 export { LayoutJobsConsole } from "./LayoutJobsConsole";
 export { inDateRange, sortJobs, tabCounts, tabOf, type DateRange, type JobTab } from "./jobProgress";
+export { cancelJob } from "./jobStatus";
 export type { Job } from "./types";

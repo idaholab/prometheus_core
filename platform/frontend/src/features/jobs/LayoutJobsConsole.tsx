@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Calendar, SquareTerminal } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
@@ -18,6 +19,7 @@ import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
 import { JobCard } from "./JobCard";
+import { JobDetail, type JobDetailPaths } from "./JobDetail";
 import {
   DATE_RANGE_LABELS,
   DATE_RANGES,
@@ -42,9 +44,10 @@ interface LayoutJobsConsoleProps {
   onRangeChange: (range: DateRange) => void;
   selectedId?: string;
   onSelect: (id: string) => void;
-  /** Where the empty page's buttons go. */
-  chatPath: string;
-  workflowsPath: string;
+  /** Cancels a job, after the user confirms. */
+  onCancel: (id: string) => void;
+  /** Where the empty page's and the detail's buttons go. */
+  paths: JobDetailPaths;
 }
 
 /**
@@ -64,9 +67,21 @@ export function LayoutJobsConsole({
   onRangeChange,
   selectedId,
   onSelect,
-  chatPath,
-  workflowsPath,
+  onCancel,
+  paths,
 }: LayoutJobsConsoleProps) {
+  const list = useRef<HTMLDivElement>(null);
+  // Set when a job is canceled. If the canceled job leaves the list (it moves
+  // from Active to Finished), its panel goes with it, so focus goes to the list
+  // to pick the next job. A job still listed focuses its own heading (JobDetail).
+  const canceling = useRef(false);
+  const selectedShown = jobs.some((job) => job.id === selectedId);
+  useEffect(() => {
+    if (!canceling.current) return;
+    canceling.current = false;
+    if (!selectedShown) list.current?.focus();
+  }, [jobs, selectedShown]);
+
   if (!hasJobs) {
     return (
       <EmptyState
@@ -76,8 +91,8 @@ export function LayoutJobsConsole({
         hint="Jobs show up here when a workflow runs: started from chat, or from a workflow template. You'll see each step's progress, what it produced, and a full record of how it was made."
         actions={
           <>
-            <Button label="Start from chat" variant="primary" size="sm" navTo={chatPath} />
-            <Button label="Browse workflows" outline size="sm" navTo={workflowsPath} />
+            <Button label="Start from chat" variant="primary" size="sm" navTo={paths.conversation} />
+            <Button label="Browse workflows" outline size="sm" navTo={paths.workflows} />
           </>
         }
       />
@@ -135,7 +150,14 @@ export function LayoutJobsConsole({
       list={
         // 4px more than the layout's 16px, for Figma's 20px between the label row and the first card.
         <div className="pt-1">
-          <div id="jobs-list" role="tabpanel" aria-label={`${tabLabel} jobs`}>
+          <div
+            ref={list}
+            id="jobs-list"
+            role="tabpanel"
+            aria-label={`${tabLabel} jobs`}
+            tabIndex={-1}
+            className="outline-none"
+          >
             {jobs.length === 0 ? (
               <p className="m-0 py-8 text-center text-sm text-base-content/60">No matching jobs.</p>
             ) : (
@@ -152,11 +174,15 @@ export function LayoutJobsConsole({
       }
       detail={
         selected && (
-          // The detail panel comes with PPLT-553; for now it names the job.
-          <div className="flex flex-col gap-0.5">
-            <span className="font-mono text-[11px] text-base-content/70">{selected.id}</span>
-            <h2 className="m-0 text-lg font-semibold text-base-content">{selected.title}</h2>
-          </div>
+          <JobDetail
+            key={selected.id}
+            job={selected}
+            paths={paths}
+            onCancel={(id) => {
+              canceling.current = true;
+              onCancel(id);
+            }}
+          />
         )
       }
     />

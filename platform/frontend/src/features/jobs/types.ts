@@ -10,11 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-/** Where a job is, as the list shows it (Figma J.1). */
-export type JobStatus = "queued" | "running" | "needs-input" | "failed" | "finished";
+/** Where a job is, as the list shows it (Figma J.1). Canceled is a job someone stopped. */
+export type JobStatus = "queued" | "running" | "needs-input" | "failed" | "finished" | "canceled";
 
-/** Where one step (or stage) of a job is; each draws its own step bar segment. */
-export type StepState = "done" | "running" | "paused" | "failed" | "pending";
+/**
+ * Where one step (or stage) of a job is; each draws its own step bar segment.
+ * Stopped is a step that was running or paused when someone canceled the job.
+ */
+export type StepState = "done" | "running" | "paused" | "failed" | "stopped" | "pending";
 
 /** One segment of a job's step bar: a step, or a stage of steps run together. */
 export interface JobSegment {
@@ -24,6 +27,50 @@ export interface JobSegment {
   /** For a stage: how many of its steps are done, and how many it has. */
   stepsDone?: number;
   stepsTotal?: number;
+}
+
+/** One step of a job, as the Steps tab lists it (Figma J.1, J.4, J.8). */
+export interface JobStep {
+  name: string;
+  state: StepState;
+  /** The agent and skill that ran it, e.g. "Data Agent · retrieve_material". */
+  agent: string;
+  /** The latest status line, e.g. "Fitting rate model · 2 of 3 temperatures". */
+  status: string;
+  /** How long it took or has taken, already formatted; leave out for a step not started. */
+  elapsed?: string;
+}
+
+/** A group of steps for a workflow run; steps in a stage run in parallel. */
+export interface JobStage {
+  steps: JobStep[];
+  /** A review before the next stage starts, e.g. "SME review before stage 3". */
+  checkpointAfter?: string;
+}
+
+/** A file a job has made so far, and the step that made it. */
+export interface JobArtifact {
+  name: string;
+  type: string;
+  step: number;
+}
+
+/** What the detail panel shows about a job beyond its card. */
+export interface JobDetail {
+  /** Where it came from: a workflow (with a link) or a chat. */
+  source: { kind: "workflow"; name: string } | { kind: "chat"; name: string };
+  startedBy: string;
+  /** When it started, already formatted, e.g. "Today 10:42". */
+  started: string;
+  /** Workflow runs group their steps into stages; chat turns list them flat. */
+  stages: JobStage[];
+  /** A chat turn with no plan: the agent picks the next step after this one. */
+  nextStepAfter?: number;
+  artifacts: JobArtifact[];
+  /** For a job waiting on input: what it's waiting on, and for how long. */
+  waiting?: { on: string; for: string };
+  /** For a failed job: the step it failed at, by name. */
+  failedAt?: string;
 }
 
 export interface Job {
@@ -42,4 +89,6 @@ export interface Job {
   time: string;
   /** When the job started, as milliseconds since the epoch; the date range filters on it. */
   startedAt: number;
+  /** What the detail panel shows; leave out to show the job's title only. */
+  detail?: JobDetail;
 }

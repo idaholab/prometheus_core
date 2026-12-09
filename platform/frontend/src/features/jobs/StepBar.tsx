@@ -19,6 +19,7 @@ const FILL: Record<StepState, string> = {
   running: "bg-primary",
   paused: "bg-warning",
   failed: "bg-error",
+  stopped: "",
   pending: "",
 };
 

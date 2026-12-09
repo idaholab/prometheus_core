@@ -19,6 +19,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
 import { LayoutJobsConsole } from "./LayoutJobsConsole";
 import { inDateRange, sortJobs, tabCounts, tabOf, type DateRange, type JobTab } from "./jobProgress";
+import { cancelJob } from "./jobStatus";
 import type { Job } from "./types";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -64,7 +65,8 @@ const JOBS: Job[] = [
 ];
 
 /** The layout with its state held the way PageJobsConsole holds it. */
-function Console({ jobs }: { jobs: Job[] }) {
+function Console({ jobs: initial }: { jobs: Job[] }) {
+  const [jobs, setJobs] = useState(initial);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<JobTab>("all");
   const [range, setRange] = useState<DateRange>("all");
@@ -86,8 +88,8 @@ function Console({ jobs }: { jobs: Job[] }) {
       onRangeChange={setRange}
       selectedId={selectedId}
       onSelect={setSelectedId}
-      chatPath="/"
-      workflowsPath="/workflows"
+      onCancel={(id) => setJobs((all) => all.map((j) => (j.id === id ? cancelJob(j) : j)))}
+      paths={{ conversation: "/", workflows: "/workflows", approvalQueue: "/approval-queue" }}
     />
   );
 }
@@ -98,6 +100,7 @@ function renderConsole(jobs: Job[] = JOBS) {
       { path: "/jobs", element: <Console jobs={jobs} /> },
       { path: "/", element: <p>Chat home</p> },
       { path: "/workflows", element: <p>Workflows page</p> },
+      { path: "/approval-queue", element: <p>Approval Queue page</p> },
     ],
     { initialEntries: ["/jobs"] },
   );
