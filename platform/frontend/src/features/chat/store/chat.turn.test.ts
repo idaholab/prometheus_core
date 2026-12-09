@@ -803,7 +803,7 @@ describe("send during bootstrap", () => {
     return { resume, boot };
   }
 
-  test("send_during_bootstrap_waits_and_sends_once: a send made while bootstrap creates the session posts once into it", async () => {
+  test("a send made while bootstrap creates the session posts once into it", async () => {
     const { create, boot } = holdBootstrap();
     await tick();
     void chatStore.sendTurn("q");
@@ -830,7 +830,7 @@ describe("send during bootstrap", () => {
     assert.equal(readState().awaiting, false);
   });
 
-  test("send_during_resume_bootstrap_lands_in_resumed_conversation: a send made while bootstrap resumes a saved conversation posts once into it, after the transcript", async () => {
+  test("a send made while bootstrap resumes a saved conversation posts once into it, after the transcript", async () => {
     const { resume, boot } = holdResume();
     await tick();
     void chatStore.sendTurn("q");
@@ -867,7 +867,7 @@ describe("send during bootstrap", () => {
     assert.equal(readState().awaiting, false);
   });
 
-  test("send_during_resume_bootstrap_lands_in_resumed_conversation: a saved id that reads 404 waits for the new session", async () => {
+  test("a saved id that reads 404 waits for the new session", async () => {
     chatStore.clear();
     sessionStorage.setItem("prometheus.openConversationId", "conv-A");
     g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
@@ -901,7 +901,7 @@ describe("send during bootstrap", () => {
     assert.equal(readState().awaiting, false);
   });
 
-  test("send_after_failed_bootstrap_keeps_error: a send that waited for a failed bootstrap posts nothing and shows both errors", async () => {
+  test("a send that waited for a failed bootstrap posts nothing and shows both errors", async () => {
     const { create, boot } = holdBootstrap();
     await tick();
     const sent = chatStore.sendTurn("q", [
@@ -929,33 +929,30 @@ describe("send during bootstrap", () => {
   test.each([
     { end: "suspendForReauth", cancel: () => chatStore.suspendForReauth() },
     { end: "clear", cancel: () => chatStore.clear() },
-  ])(
-    "reauth_during_wait_sends_nothing: $end during the wait posts nothing, from that bootstrap or the next",
-    async ({ cancel }) => {
-      const { create, boot } = holdBootstrap();
-      await tick();
-      const sent = chatStore.sendTurn("q");
-      await tick();
-      assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+  ])("$end during the wait posts nothing, from that bootstrap or the next", async ({ cancel }) => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    const sent = chatStore.sendTurn("q");
+    await tick();
+    assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
-      cancel();
-      create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
-      await boot;
-      await sent;
+    cancel();
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await sent;
 
-      g.__chatTestApi.createSession = async () => ({ conversation_id: "conv-B", auto_approve_steps: false });
-      await chatStore.bootstrap();
-      await tick();
-      assert.equal(readState().conversationId, "conv-B", "the next bootstrap opened its session");
-      assert.equal(sends.length, 0, "the cancelled send is not posted");
-      assert.equal(readState().awaiting, false);
-      assert.deepEqual(kinds(), []);
+    g.__chatTestApi.createSession = async () => ({ conversation_id: "conv-B", auto_approve_steps: false });
+    await chatStore.bootstrap();
+    await tick();
+    assert.equal(readState().conversationId, "conv-B", "the next bootstrap opened its session");
+    assert.equal(sends.length, 0, "the cancelled send is not posted");
+    assert.equal(readState().awaiting, false);
+    assert.deepEqual(kinds(), []);
 
-      await send("q2");
-      assert.equal(sends.length, 1);
-      assert.equal(sends[0].body.query, "q2");
-    },
-  );
+    await send("q2");
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].body.query, "q2");
+  });
 
   /** Record the conversation on screen at each POST: the body carries no conversation id,
    * because the server posts into the conversation its session has bound. */
@@ -969,7 +966,7 @@ describe("send during bootstrap", () => {
     return postedInto;
   }
 
-  test("reauth_during_wait_sends_nothing: a send after re-auth waits for the new session", async () => {
+  test("a send after re-auth waits for the new session", async () => {
     assert.equal(readState().conversationId, "conv-A", "beforeEach's bootstrap opened and saved conv-A");
     chatStore.suspendForReauth();
     g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
@@ -1006,7 +1003,7 @@ describe("send during bootstrap", () => {
     assert.equal(readState().awaiting, false);
   });
 
-  test("reauth_during_wait_sends_nothing: a send in a sidebar conversation opened during bootstrap posts into it", async () => {
+  test("a send in a sidebar conversation opened during bootstrap posts into it", async () => {
     const { create, boot } = holdBootstrap();
     await tick();
     await chatStore.loadConversation("conv-B");
@@ -1030,7 +1027,7 @@ describe("send during bootstrap", () => {
     assert.equal(readState().awaiting, false);
   });
 
-  test("stop_or_navigation_during_wait_cancels: Stop during the wait keeps the bubble, settles its upload and posts nothing", async () => {
+  test("Stop during the wait keeps the bubble, settles its upload and posts nothing", async () => {
     const { create, boot } = holdBootstrap();
     await tick();
     void chatStore.sendTurn("q", [
@@ -1056,7 +1053,7 @@ describe("send during bootstrap", () => {
     assert.equal(sends.length, 0, "the stopped send is not posted");
   });
 
-  test("stop_or_navigation_during_wait_cancels: Stop during the wait of a text-only send ends the wait and posts nothing", async () => {
+  test("Stop during the wait of a text-only send ends the wait and posts nothing", async () => {
     const { create, boot } = holdBootstrap();
     await tick();
     void chatStore.sendTurn("q");
@@ -1077,29 +1074,26 @@ describe("send during bootstrap", () => {
   test.each([
     { end: "loadConversation", opened: "conv-B", navigate: () => chatStore.loadConversation("conv-B") },
     { end: "reset", opened: "conv-new", navigate: () => chatStore.reset() },
-  ])(
-    "stop_or_navigation_during_wait_cancels: $end during the wait posts nothing into the conversation it opens",
-    async ({ opened, navigate }) => {
-      const { create, boot } = holdBootstrap();
-      await tick();
-      void chatStore.sendTurn("q", [
-        { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
-      ]);
-      await tick();
-      assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
+  ])("$end during the wait posts nothing into the conversation it opens", async ({ opened, navigate }) => {
+    const { create, boot } = holdBootstrap();
+    await tick();
+    void chatStore.sendTurn("q", [
+      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
+    ]);
+    await tick();
+    assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
-      // New chat creates its own session; the held one stays the bootstrap's.
-      g.__chatTestApi.createSession = async () => ({
-        conversation_id: "conv-new",
-        auto_approve_steps: false,
-      });
-      await navigate();
-      create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
-      await boot;
-      await tick();
-      assert.equal(readState().conversationId, opened);
-      assert.equal(sends.length, 0, "the cancelled send is not posted");
-      assert.ok(!kinds().includes("user:q"), `the open conversation holds no user:q: ${kinds().join(", ")}`);
-    },
-  );
+    // New chat creates its own session; the held one stays the bootstrap's.
+    g.__chatTestApi.createSession = async () => ({
+      conversation_id: "conv-new",
+      auto_approve_steps: false,
+    });
+    await navigate();
+    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    await boot;
+    await tick();
+    assert.equal(readState().conversationId, opened);
+    assert.equal(sends.length, 0, "the cancelled send is not posted");
+    assert.ok(!kinds().includes("user:q"), `the open conversation holds no user:q: ${kinds().join(", ")}`);
+  });
 });
