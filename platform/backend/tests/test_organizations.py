@@ -867,3 +867,15 @@ async def test_patch_documents_and_returns_both_422_shapes(monkeypatch, wire_db_
         client.patch("/api/organizations/not-a-uuid", json={"name": "X"}),
     ):
         assert resp.status_code == 422 and isinstance(resp.json()["detail"], list)
+
+
+def test_deeplynx_id_is_int64_in_requests_and_responses():
+    """A client generator that maps a bare integer to int32 must read back the id it was
+    allowed to send, so every schema carrying it says int64."""
+    from app.main import app
+
+    schemas = app.openapi()["components"]["schemas"]
+    for name in ("OrganizationCreate", "OrganizationUpdate", "OrganizationOut"):
+        field = schemas[name]["properties"]["deeplynx_organization_id"]
+        integer = next(option for option in field["anyOf"] if option.get("type") == "integer")
+        assert integer["format"] == "int64", name

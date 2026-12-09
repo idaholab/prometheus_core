@@ -95,7 +95,7 @@ class OrganizationOut(BaseModel):
         description="Id of the OIDC provider (from `/api/admin/oidc-providers`) that members sign in through."
     )
     metadata: Optional[dict[str, Any]] = Field(default=None, description="Free-form attributes.")
-    deeplynx_organization_id: Optional[int] = Field(
+    deeplynx_organization_id: Optional[DeepLynxId] = Field(
         default=None,
         description="The matching organization's numeric id in DeepLynx, if linked. " + _DEEPLYNX_NOTE,
     )
