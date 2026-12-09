@@ -17,6 +17,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import { defineConfig, globalIgnores } from "eslint/config";
 import globals from "globals";
 import prettierConfig from "eslint-config-prettier";
+import storybook from "eslint-plugin-storybook";
 import tseslint from "typescript-eslint";
 
 /* Folder rules (see the README's "Where code and tests go"):
@@ -45,6 +46,7 @@ export default defineConfig([
   globalIgnores([
     "dist",
     "dist-playground",
+    "dist-storybook",
     "coverage",
     "public",
     "test-results",
@@ -87,11 +89,13 @@ export default defineConfig([
       "no-restricted-imports": ["error", { patterns: [NO_PARENT_IMPORTS, ...featureBoundary(name)] }],
     },
   })),
-  // Playwright tests and their config run in Node, not the browser
+  // Playwright tests and their config, and the frontend's scripts, run in Node, not the browser
   {
-    files: ["e2e/**/*.ts", "playwright.config.ts", "playwright.full.config.ts"],
+    files: ["e2e/**/*.ts", "playwright.config.ts", "playwright.full.config.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: globals.node },
   },
+  // Story files (*.stories.tsx) and the Storybook config (.storybook/)
+  ...storybook.configs["flat/recommended"],
   // Last: turns off ESLint rules that would fight Prettier's formatting
   prettierConfig,
 ]);

@@ -15,6 +15,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import tailwindcss from "@tailwindcss/vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import { playwright } from "@vitest/browser-playwright";
 
 const BACKEND_TARGET = process.env.VITE_BACKEND_URL || "http://localhost:8600";
 
@@ -47,7 +48,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*.stories.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
       reporter: ["text-summary", "json-summary", "cobertura"],
     },
     // Logic tests (*.test.ts) run in Node; component tests (*.test.tsx) get a DOM
@@ -62,7 +63,26 @@ export default defineConfig({
           name: "component",
           environment: "jsdom",
           include: ["src/**/*.test.tsx"],
+          exclude: ["src/**/*.browser.test.tsx"],
           setupFiles: ["src/test/setup.ts"],
+        },
+      },
+      // What jsdom can't show: the app's real CSS (Tailwind + DaisyUI) in
+      // Chromium, for how a component looks (colors, hover, overflow).
+      // `make e2e-browsers` installs the browser
+      {
+        extends: true,
+        test: {
+          name: "browser",
+          include: ["src/**/*.browser.test.tsx"],
+          setupFiles: ["src/test/browser-setup.ts"],
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            screenshotFailures: false,
+            instances: [{ browser: "chromium" }],
+          },
         },
       },
     ],

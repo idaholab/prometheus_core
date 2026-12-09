@@ -16,10 +16,13 @@ export type { BuilderMode } from "./builderMode";
 export type { InspectedNode } from "./builder/NodeInspector";
 export { LayoutWorkflowBuilder } from "./builder/LayoutWorkflowBuilder";
 export { LayoutWorkflowConsole } from "./console/LayoutWorkflowConsole";
+export type { ConsoleStatus, PlanStatus } from "./console/LayoutWorkflowConsole";
 export { WorkflowHistory } from "./history/WorkflowHistory";
 export type { WorkflowGraphNode, WorkflowGraphWire } from "./graph/WorkflowGraph";
 export type { WorkflowPlan } from "./console/WorkflowPlanner";
 export type { WorkflowTemplate } from "./console/WorkflowTemplateCard";
+export { toPlan, toTemplate } from "./console/workflowView";
+export { useGetWorkflowQuery, useListWorkflowsQuery, WORKFLOWS_MAX_AGE_SECONDS } from "./workflowsApi";
 export {
   BUILDER_NODES,
   BUILDER_WIRES,

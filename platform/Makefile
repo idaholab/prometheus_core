@@ -20,7 +20,7 @@
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
 	check-prerequisites base-image cluster-up cluster-down cluster-reset \
 	cluster-push cluster-status cluster-logs \
-	react-dev react-build react-check react-test-e2e \
+	react-dev react-build react-check react-test-e2e react-storybook \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
 	check test-system test-integration test-infra
 #
@@ -650,7 +650,7 @@ cluster-logs: ##@ Follow one service's logs in the k3d cluster (SVC=backend)
 ##@ Frontend (React)
 ##@
 
-.PHONY: react-dev react-build react-check react-test-e2e
+.PHONY: react-dev react-build react-check react-test-e2e react-storybook react-test-storybook
 
 react-dev: ##@ Run React frontend dev server on host, no Docker (frontend/)
 	$(MAKE) -C frontend dev
@@ -663,3 +663,9 @@ react-check: ##@ Run React frontend lint + typecheck + unit and component tests 
 
 react-test-e2e: ##@ Run React frontend end-to-end tests in headless Chromium (frontend/)
 	$(MAKE) -C frontend test-e2e
+
+react-storybook: ##@ Run the Storybook dev server for the shared React components on port 6006, until stopped (frontend/)
+	$(MAKE) -C frontend storybook
+
+react-test-storybook: ##@ Check every Storybook story for WCAG 2.1 AA problems in Chromium, both themes (frontend/)
+	$(MAKE) -C frontend test-storybook

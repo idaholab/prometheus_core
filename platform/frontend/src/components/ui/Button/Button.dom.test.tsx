@@ -10,14 +10,104 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Button.test.ts pins what Button renders; this checks what a click does,
- * which needs a live React tree. */
+/* Button as a user meets it: its name, its state, what a click does, and the
+ * tooltip that names an icon-only button. How each variant looks, and the
+ * tooltip showing on hover and focus, are in Button.browser.test.tsx. */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bell } from "lucide-react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
 import { Button } from "./Button.tsx";
+
+// Behavior: a text button is named by its label; an icon-only button is named
+// by its ariaLabel. The icon is hidden from screen readers either way, even
+// one that doesn't hide itself (lucide icons do; a plain <svg> with a <title>
+// doesn't), so the name is never read twice.
+test("a text button is named by its label, an icon-only one by ariaLabel, and icons are hidden", () => {
+  const icon = (
+    <svg>
+      <title>bell</title>
+    </svg>
+  );
+  render(
+    <>
+      <Button label="Save" icon={icon} />
+      <Button icon={icon} ariaLabel="Notifications" />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Save" })).not.toHaveAttribute("aria-label");
+  expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /bell/ })).toBeNull();
+});
+
+// Behavior: an icon sits before the label unless iconPosition is right.
+test.each([
+  ["left", Node.DOCUMENT_POSITION_PRECEDING],
+  ["right", Node.DOCUMENT_POSITION_FOLLOWING],
+] as const)("with iconPosition %s, the icon comes on that side of the label", (iconPosition, side) => {
+  render(<Button label="Go" icon={<Bell data-testid="icon" />} iconPosition={iconPosition} />);
+
+  // The label is a bare text node, so find it among the button's children
+  const label = [...screen.getByRole("button", { name: "Go" }).childNodes].find(
+    (node) => node.nodeType === Node.TEXT_NODE,
+  );
+  expect(label?.compareDocumentPosition(screen.getByTestId("icon"))).toBe(side);
+});
+
+// Behavior: an icon-only button's tooltip repeats its name, so sighted users
+// see what it does; text buttons need none. DaisyUI draws the tooltip from the
+// wrapper's data-tip, so that attribute is what there is to check here; whether
+// it shows on hover and focus is in Button.browser.test.tsx.
+test("an icon-only button's tooltip repeats its name", () => {
+  render(
+    <>
+      <Button icon={<Bell />} ariaLabel="Notifications" tooltipPlacement="bottom" />
+      <Button label="Save" />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Notifications" }).parentElement).toHaveAttribute(
+    "data-tip",
+    "Notifications",
+  );
+  expect(screen.getByRole("button", { name: "Save" }).parentElement).not.toHaveAttribute("data-tip");
+});
+
+// Behavior: a button is type="button" unless told otherwise, so it never
+// submits a form by accident.
+test("is type button by default, and takes another type when given", () => {
+  render(
+    <>
+      <Button label="Cancel" />
+      <Button label="Sign in" type="submit" />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveAttribute("type", "button");
+  expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute("type", "submit");
+});
+
+// Behavior: active marks the button pressed; loading marks it busy, disables
+// it and shows a spinner that screen readers skip.
+test("active marks it pressed; loading marks it busy and disabled", () => {
+  render(
+    <>
+      <Button label="Bold" active />
+      <Button label="Italic" />
+      <Button label="Send" loading />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Italic" })).not.toHaveAttribute("aria-pressed");
+  const send = screen.getByRole("button", { name: "Send" });
+  expect(send).toHaveTextContent(/^Send$/);
+  expect(send).toBeDisabled();
+  expect(send).toHaveAttribute("aria-busy", "true");
+  expect(send.querySelector('[aria-hidden="true"]')).not.toBeNull();
+});
 
 test("a click calls onClick, for text and icon-only buttons", async () => {
   const user = userEvent.setup();

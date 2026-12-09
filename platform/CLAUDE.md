@@ -47,12 +47,15 @@ To temporarily exclude an agent, remove (or rename) its `agents/<name>/docker-co
 
 ## Frontend commands (`frontend/Makefile`)
 
-Run from `frontend/` with Node + npm. The Vite dev server proxies `/api` to the backend at `VITE_BACKEND_URL` (default `http://localhost:8600`), so bring up the `backend` (and the stack behind it) first. The root `Makefile` also exposes `make react-dev` / `react-build` / `react-check` / `react-test-e2e`.
+Run from `frontend/` with Node + npm. The Vite dev server proxies `/api` to the backend at `VITE_BACKEND_URL` (default `http://localhost:8600`), so bring up the `backend` (and the stack behind it) first. The root `Makefile` also exposes `make react-dev` / `react-build` / `react-check` / `react-test-e2e` / `react-storybook` / `react-test-storybook`.
 
 ```bash
 make install     # npm install
 make dev         # npm run dev -- --port 5150   (Vite dev server, hot reload)
 make build       # npm run build                (production bundle → dist/)
+make storybook   # npm run storybook            (Storybook dev server on port 6006; long-running, never exits: start it in the background)
+make build-storybook # npm run build-storybook  (static Storybook build → dist-storybook/, as CI does; one-shot)
+make test-storybook # npm run test:storybook    (every story in Chromium, axe WCAG 2.1 AA, light + dark; see below)
 make lint        # npm run lint                 (eslint)
 make format      # npm run format               (Prettier; make format-check only checks, as CI does)
 make typecheck   # npm run typecheck            (tsc)
@@ -63,6 +66,8 @@ make check       # format-check + lint + typecheck + test (not the end-to-end te
 ```
 
 The end-to-end tests need a browser; `make test-e2e` installs the one the current Playwright needs (`make e2e-browsers` on its own). CI runs them in the `platform: frontend e2e` job.
+
+`make test-storybook` also installs that browser first. Accessibility problems are **warnings** by default: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 (and CI fails) when a story set to `a11y: { test: "error" }` has a problem, when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
 
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
