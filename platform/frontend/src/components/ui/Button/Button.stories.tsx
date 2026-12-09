@@ -20,6 +20,8 @@ const meta = {
   title: "UI/Button",
   component: Button,
   args: { label: "Run workflow", variant: "primary" },
+  // A shared component: an accessibility problem fails the build, not a warning
+  parameters: { a11y: { test: "error" } },
 } satisfies Meta<typeof Button>;
 
 export default meta;
