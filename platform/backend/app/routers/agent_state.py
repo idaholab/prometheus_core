@@ -27,8 +27,9 @@ checks the user owns the conversation and hasn't deleted it. A record is only vi
 absent.
 
 ``GET`` returns the version as an ``ETag``. ``PUT`` needs ``If-None-Match: *`` to
-create or ``If-Match: <version>`` to replace (409 on a mismatch, 428 with neither), so
-two racing resumes can't silently overwrite each other. ``DELETE`` is idempotent.
+create or ``If-Match: <version>`` to replace (409 on a mismatch, 404 when there is
+nothing to replace, 428 with neither), so two racing resumes can't silently overwrite
+each other. ``DELETE`` is idempotent.
 """
 
 from __future__ import annotations

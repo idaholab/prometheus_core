@@ -142,9 +142,14 @@ def test_delete_that_keeps_conflicting_is_409(client, tokens, monkeypatch, url):
     assert "kept changing" in resp.json()["detail"]
 
 
-def test_replace_of_absent_state_is_409(client, tokens):
-    resp = client.put(TASK_URL, json={"state": {}}, headers=h(tokens["alice"], **{"If-Match": "1"}))
-    assert resp.status_code == 409
+def test_replace_of_absent_state_looks_like_someone_elses(client, tokens):
+    """Replace of absent and not-owned state answer alike, so a version reveals nothing."""
+    alice = tokens["alice"]
+    absent = client.put(TASK_URL, json={"state": {}}, headers=h(alice, **{"If-Match": "1"}))
+    create(client, TASK_URL, alice, {"n": 1})
+    not_owned = client.put(TASK_URL, json={"state": {}}, headers=h(alice, agent="osti-agent", **{"If-Match": "1"}))
+    for resp in (absent, not_owned):
+        assert (resp.status_code, resp.json()["detail"]) == (404, "No such state")
 
 
 def test_state_must_be_an_object_and_within_limit(client, tokens, monkeypatch):
