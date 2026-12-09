@@ -174,7 +174,7 @@ It also works on a whole file's `meta`. Don't use `"off"`, which hides the probl
 - text alternatives and labels are actually meaningful, not just present
 - the page still works zoomed to 200% or at phone width
 
-Those need a person to test by hand with a keyboard and a screen reader. Whole screens are scanned separately in the end-to-end tests (PPLT-318).
+Those need a person to test by hand with a keyboard and a screen reader. Scanning whole screens in the end-to-end tests is still to come (PPLT-318).
 
 ## Testing
 
