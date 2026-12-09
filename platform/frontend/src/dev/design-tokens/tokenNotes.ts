@@ -43,35 +43,42 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   },
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",
-    detail: "Indigo, the same in both themes.",
+    detail:
+      "Indigo, the same in both themes. For text, use primary-text, a lighter indigo in dark, where this one is too dark to read.",
   },
   "--color-secondary": {
     use: "Not used by the app yet.",
-    detail: "A spare color from the component library. Too light for text in the light theme.",
+    detail:
+      "A spare color from the component library. Too light for text in the light theme; use secondary-text.",
   },
   "--color-accent": {
     use: "Not used by the app yet.",
-    detail: "Nearly the same as base-100 in dark, so it can't be told apart there.",
+    detail:
+      "Nearly the same as base-100 in dark, so it can't be told apart there. For text, use accent-text.",
   },
   "--color-neutral": {
     use: "Dark, quiet fills: the neutral button and badge.",
-    detail: "Barely used. Same value in both themes.",
+    detail: "Barely used. Same value in both themes. For text, use neutral-text.",
   },
   "--color-info": {
     use: "Informational states: invited, notices, tips. Cyan.",
-    detail: "One of the status pill colors. As small text in the light theme, it's a little too light.",
+    detail:
+      "One of the status pill colors. A little too light for small text in the light theme; use info-text.",
   },
   "--color-success": {
     use: "Something worked: active, online, finished.",
-    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
+    detail:
+      "One of the status pill colors. Too light as text or a dot in the light theme; use success-text for text.",
   },
   "--color-warning": {
     use: "Needs attention but isn't broken: inactive keys, warnings.",
-    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
+    detail:
+      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-text for text.",
   },
   "--color-error": {
     use: "Something failed or is destructive: errors, Delete, disconnected.",
-    detail: "Darker red in light and brighter in dark, so red text stays readable in both.",
+    detail:
+      "Darker red in the light theme and brighter in dark, so red text stays readable in both. error-text is the same color.",
   },
 };
 
