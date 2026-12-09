@@ -52,7 +52,7 @@ test("the link opens and closes the popover", async () => {
   expect(link("Details")).toHaveAttribute("aria-expanded", "true");
   expect(link("Details")).toHaveAttribute("aria-controls", dialog.id);
   expect(dialog).toHaveTextContent("Mesh Quality Checker raised checkpoint CKP-8841.");
-  expect(within(dialog).getByText("Checkpoint").nextSibling).toHaveTextContent("CKP-8841");
+  expect(within(dialog).getByRole("definition", { name: "Checkpoint" })).toHaveTextContent("CKP-8841");
 
   await user.click(link("Details"));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

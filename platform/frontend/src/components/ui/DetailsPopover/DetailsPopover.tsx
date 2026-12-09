@@ -86,13 +86,22 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
               <p className="m-0 text-xs text-base-content/70">{content.body}</p>
               {content.rows && content.rows.length > 0 && (
                 <dl className="m-0 flex flex-col gap-1">
-                  {content.rows.map((row) => (
-                    // Label and value share size and baseline: mono label, medium value
+                  {content.rows.map((row, i) => (
+                    // Label and value share size and baseline: mono label, medium value.
+                    // The value is named by its label, so "Checkpoint" reads with its value.
                     <div key={row.label} className="flex items-baseline gap-2 text-xs leading-4">
-                      <dt className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-base-content/50">
+                      <dt
+                        id={`${titleId}-row-${i}`}
+                        className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-base-content/50"
+                      >
                         {row.label}
                       </dt>
-                      <dd className="m-0 text-xs leading-4 font-medium text-base-content">{row.value}</dd>
+                      <dd
+                        aria-labelledby={`${titleId}-row-${i}`}
+                        className="m-0 text-xs leading-4 font-medium text-base-content"
+                      >
+                        {row.value}
+                      </dd>
                     </div>
                   ))}
                 </dl>

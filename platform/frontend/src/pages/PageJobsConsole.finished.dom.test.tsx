@@ -125,7 +125,9 @@ test("Details and View error explain in place", async () => {
   await user.click(details().getByRole("button", { name: "Details" }));
   const why = screen.getByRole("dialog", { name: "Paused · waiting on a review" });
   expect(why).toHaveTextContent("aspect ratio (3.2) is above the 3.0 threshold");
-  expect(within(why).getByText("Assigned to").nextSibling).toHaveTextContent("Reviewers · MARVEL");
+  expect(within(why).getByRole("definition", { name: "Assigned to" })).toHaveTextContent(
+    "Reviewers · MARVEL",
+  );
 
   await open(user, /Structural FEA/);
   await user.click(details().getByRole("button", { name: "View error" }));
