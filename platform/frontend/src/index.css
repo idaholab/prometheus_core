@@ -47,6 +47,17 @@
   --color-warning-content: oklch(0% 0 0);
   --color-error: oklch(40% 0.3 25);
   --color-error-content: oklch(100% 0 0);
+  /* Each tone's color for text on the page: outline and soft buttons, links.
+     Where the tone already reads as text on base-100, base-200, base-300 and
+     its own soft fill (4.5:1), it's the same value; otherwise darker. */
+  --color-primary-text: #4f46e5;
+  --color-secondary-text: #006d9e;
+  --color-accent-text: oklch(0.2705 0.0672 272.86);
+  --color-neutral-text: oklch(30% 0.01 265);
+  --color-info-text: #006984;
+  --color-success-text: #137336;
+  --color-warning-text: #8a5a00;
+  --color-error-text: oklch(40% 0.3 25);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -89,6 +100,17 @@
      dark base (5.5:1 vs 2.5:1); dark text on solid red for the same reason. */
   --color-error: oklch(67.34% 0.215 20.09);
   --color-error-content: oklch(0% 0 0);
+  /* Each tone's color for text on the page, as in the light theme. Primary,
+     accent and neutral are too dark to read on the dark base, so theirs are
+     lighter; the indigo itself stays for fills. */
+  --color-primary-text: #818cf8;
+  --color-secondary-text: oklch(0.7438 0.1464 233.28);
+  --color-accent-text: #a8b5e5;
+  --color-neutral-text: oklch(84% 0.007 265);
+  --color-info-text: oklch(78.9% 0.154 211.5);
+  --color-success-text: oklch(70% 0.2 145);
+  --color-warning-text: oklch(85% 0.3 95);
+  --color-error-text: oklch(67.34% 0.215 20.09);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -109,6 +131,53 @@
 @theme {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* The -text colors as Tailwind colors (text-primary-text and so on), read from
+   the active theme. */
+@theme inline {
+  --color-primary-text: var(--color-primary-text);
+  --color-secondary-text: var(--color-secondary-text);
+  --color-accent-text: var(--color-accent-text);
+  --color-neutral-text: var(--color-neutral-text);
+  --color-info-text: var(--color-info-text);
+  --color-success-text: var(--color-success-text);
+  --color-warning-text: var(--color-warning-text);
+  --color-error-text: var(--color-error-text);
+}
+
+/* Outline and soft buttons show their tone as text at rest. DaisyUI reads that
+   from --btn-rest-fg, so point it at the tone's -text color, which reads on
+   every surface. Hover, active and solid buttons keep DaisyUI's fill and
+   -content text. In utilities, so they come after DaisyUI's own button layers,
+   which reset the variable for neutral. */
+@layer utilities {
+  .btn-primary {
+    --btn-rest-fg: var(--color-primary-text);
+  }
+  .btn-secondary {
+    --btn-rest-fg: var(--color-secondary-text);
+  }
+  .btn-accent {
+    --btn-rest-fg: var(--color-accent-text);
+  }
+  /* Only outline: DaisyUI's soft neutral sits on a light fill and already uses
+     dark text, which is why it resets the variable */
+  .btn-neutral.btn-outline {
+    --btn-rest-fg: var(--color-neutral-text);
+  }
+  .btn-info {
+    --btn-rest-fg: var(--color-info-text);
+  }
+  .btn-success {
+    --btn-rest-fg: var(--color-success-text);
+  }
+  .btn-warning {
+    --btn-rest-fg: var(--color-warning-text);
+  }
+  .btn-error {
+    --btn-rest-fg: var(--color-error-text);
+  }
 }
 
 @layer base {
