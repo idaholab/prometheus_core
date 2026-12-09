@@ -65,6 +65,48 @@
         },
         "existingSecret": {
           "type": "string"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agentSecret": {
+              "type": "string"
+            },
+            "redisPassword": {
+              "type": "string"
+            },
+            "adminDbPassword": {
+              "type": "string"
+            },
+            "backendJwtSecret": {
+              "type": "string"
+            },
+            "adminDbEncryptionKey": {
+              "type": "string"
+            },
+            "deeplynxKey": {
+              "type": "string"
+            },
+            "deeplynxSecret": {
+              "type": "string"
+            },
+            "deeplynxJwtToken": {
+              "type": "string"
+            },
+            "userIdentityPublicKey": {
+              "type": "string"
+            },
+            "userIdentityPrivateKey": {
+              "type": "string"
+            },
+            "llmApiKey": {
+              "type": "string"
+            },
+            "embeddingApiKey": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -121,6 +163,18 @@
         "artifactRegistryTtlSeconds": {
           "type": "integer",
           "minimum": 0
+        },
+        "llm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "configFile": {
+              "type": "string"
+            }
+          }
         }
       }
     },
