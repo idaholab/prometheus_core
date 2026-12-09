@@ -29,6 +29,17 @@ export function stripTone(status: JobStatus): StatusStripTone {
   return "neutral";
 }
 
+/**
+ * The header's label for `job.time`, which is a run time for a job that ran
+ * and an age for one that hasn't run or has failed ("2h ago").
+ */
+export function timeLabel(status: JobStatus): string {
+  if (status === "running" || status === "needs-input") return "Elapsed";
+  if (status === "queued") return "Queued";
+  if (status === "failed") return "Failed";
+  return "Duration";
+}
+
 /** How many segments are done. */
 const doneCount = (segments: readonly JobSegment[]) => segments.filter((s) => s.state === "done").length;
 

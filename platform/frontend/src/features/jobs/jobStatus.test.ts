@@ -13,7 +13,7 @@
 /* What the job detail says: the status strip lines of Figma J.1, J.4 and
  * J.8, which jobs can be canceled, and what canceling changes. */
 import { describe, expect, test } from "vitest";
-import { canCancel, cancelJob, stripText, stripTone } from "./jobStatus";
+import { canCancel, cancelJob, stripText, stripTone, timeLabel } from "./jobStatus";
 import { footerText, pillFor, tabOf } from "./jobProgress";
 import type { Job, JobDetail, JobStep } from "./types";
 
@@ -211,6 +211,17 @@ test("stripTone follows the status", () => {
   expect(stripTone("finished")).toBe("success");
   expect(stripTone("running")).toBe("neutral");
   expect(stripTone("canceled")).toBe("neutral");
+});
+
+// Behavior: the header's time reads as a run time for a job that ran, and as
+// an age for one that is queued or failed, so it never says "Duration 2h ago".
+test("timeLabel names the time by status", () => {
+  expect(timeLabel("running")).toBe("Elapsed");
+  expect(timeLabel("needs-input")).toBe("Elapsed");
+  expect(timeLabel("queued")).toBe("Queued");
+  expect(timeLabel("failed")).toBe("Failed");
+  expect(timeLabel("finished")).toBe("Duration");
+  expect(timeLabel("canceled")).toBe("Duration");
 });
 
 // Behavior: only jobs that haven't ended can be canceled.

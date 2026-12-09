@@ -28,7 +28,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { StatusStrip, type StatusStripTone } from "@/components/ui/StatusStrip";
 import { ArtifactsSoFar } from "./ArtifactsSoFar";
 import { CancelJobDialog } from "./CancelJobDialog";
-import { canCancel, stripText, stripTone } from "./jobStatus";
+import { canCancel, stripText, stripTone, timeLabel } from "./jobStatus";
 import { pillFor } from "./jobProgress";
 import { StepBar } from "./StepBar";
 import { StepsTab } from "./StepsTab";
@@ -108,9 +108,7 @@ export function JobDetail({ job, paths, onCancel }: JobDetailProps) {
             )}
             <Meta label="Started by">{detail.startedBy}</Meta>
             <Meta label="Started">{detail.started}</Meta>
-            <Meta label={job.status === "running" || job.status === "needs-input" ? "Elapsed" : "Duration"}>
-              {job.time}
-            </Meta>
+            <Meta label={timeLabel(job.status)}>{job.time}</Meta>
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
