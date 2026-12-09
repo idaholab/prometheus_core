@@ -74,8 +74,8 @@ that was untested before never fails your PR.
 - **Total coverage doesn't drop.**
 
 For now Codecov only reports the frontend numbers and doesn't block merging.
-Reviewers hold PRs to the targets above. Enforcement will be turned on in a later
-ticket, once the shared components have tests (PPLT-317).
+Reviewers hold PRs to the targets above. Blocking comes later, once more of the
+existing frontend has tests.
 
 ## Rules for every test
 
