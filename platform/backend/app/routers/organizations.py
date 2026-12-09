@@ -16,6 +16,10 @@ Organizations are the platform's tenants. Each one signs its members in through 
 OIDC provider (``organizations.oidc_provider_id``) and holds projects, groups and
 org-scoped roles, which later routers add.
 
+The frontend doesn't call these routes yet, so ``frontend/src/lib/api/`` has no client
+wrappers or types for them. They're added with the admin UI that uses them (PPLT-39),
+rather than ahead of a caller.
+
 Who can do what, until PPLT-489 adds per-organization admins:
 
 * **Reads** are open to members of the organization and to platform admins. An
