@@ -101,7 +101,7 @@ const BUILT_WITH: { name: string; version: string; href: string; body: ReactNode
 const RULES: { rule: string; why: ReactNode }[] = [
   {
     rule: "Use a shared component when one fits.",
-    why: "If it nearly fits, ask for a new variant instead of building your own. A copy drifts the first time the original changes.",
+    why: "If it nearly fits, ask for a new variant instead of building your own. A copy drifts the first time the original changes. Tables, dialogs and other building blocks every screen uses are always shared: if one is missing, add it to the shared components rather than writing it in your screen.",
   },
   {
     rule: "Build new components with DaisyUI and Tailwind.",

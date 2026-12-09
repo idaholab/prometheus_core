@@ -71,6 +71,8 @@ The end-to-end tests need a browser; `make test-e2e` installs the one the curren
 
 A new or changed component in `frontend/src/components/ui/` needs a `<Component>.stories.tsx` beside it in the same change (see "Adding a story" in `frontend/README.md`); feature components don't.
 
+Tables, dialogs, menus, form fields, toasts and similar building blocks are shared from the first use: use the one in `frontend/src/components/ui/` (`DataTable` for tables), or add it there with a story, instead of writing DaisyUI markup for it in a feature. This is an exception to "move to components/ui once a second feature needs it" (`frontend/README.md`, "Where code and tests go").
+
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
 The client-agent and each specialist agent have their own `pyproject.toml` and `tests/` (e.g. `agents/client-agent/tests/test_workflow_library.py`). Run them per-agent with `uv run pytest` from inside that agent's directory.
