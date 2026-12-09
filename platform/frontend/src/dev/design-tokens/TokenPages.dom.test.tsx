@@ -79,6 +79,8 @@ test("spacing page explains each shape token, and flags a token with no note", (
   expect(light.getByRole("list", { name: "Spacing steps" }).children).toHaveLength(12);
   expect(light.getAllByText("most used")).toHaveLength(4);
   expect(light.getByRole("button", { name: "Button" })).toBeInTheDocument();
+  // The sample controls are one named group, so a screen reader announces what they are
+  expect(light.getByRole("group", { name: "Shape tokens in use" })).toBeInTheDocument();
 
   const shapes = within(light.getByRole("list", { name: "Shape tokens" }));
   expect(shapes.getByText(/^Corner radius of containers/)).toBeInTheDocument();

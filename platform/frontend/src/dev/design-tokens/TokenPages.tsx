@@ -331,7 +331,7 @@ const SHAPE_SAMPLES: { match: (name: string) => boolean; style: (name: string) =
 /** Real DaisyUI controls, so the shape tokens can be seen working together. */
 function ShapeExamples() {
   return (
-    <div className="flex flex-wrap items-center gap-3" aria-label="Shape tokens in use">
+    <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Shape tokens in use">
       <button type="button" className="btn btn-primary" tabIndex={-1}>
         Button
       </button>
