@@ -240,14 +240,18 @@ queue is not offered on user-owned repositories.)
 - **Skipped jobs.** A job skipped by its own `if:` on the `merge_group` event
   (`pr-only`) did not block the merge. It was not a required check, so this does not
   show how a skipped *required* job counts.
-- **Groups.** The scratch repository's ruleset allowed groups of up to 5 with a
-  minimum of 1. Two pull requests queued within seconds of each other did not form a
-  group: they ran as two separate `merge_group` runs one second apart, each named for
-  one pull request, with the second built on top of the first's queue commit, and
-  both merged in the same second. So with a minimum group size of 1, a run is named
-  for one pull request. A queue that waits to form a group of several is untried, and
-  how it is named is unknown. In this repository the same holds: every observed queue
-  run (about 30) is named for one pull request.
+- **Groups.** The scratch repository's ruleset allowed up to 5 entries. Two pairs of
+  pull requests were queued within seconds of each other, once with a minimum group
+  size of 1 and once with 2. Both times the queue made two separate `merge_group`
+  runs one second apart, each named for one pull request (`head_ref` and
+  `head_commit.message` name that pull request only), with the second run built on
+  top of the first's queue commit (`base_sha` of the second is the first's queue
+  commit). The pair then merged in the same second. With the minimum at 2, then, the
+  setting appears to decide when entries merge together, not how they are tested
+  (an inference; I found no documentation). Each run's job read its own pull
+  request's labels: in the group of two, #5's job saw `[]` and #6's job saw
+  `["breaking-api"]`. Groups larger than 2 were not tried. In this repository every
+  observed queue run (about 30) is also named for one pull request.
 - **The repository already uses labels** (`do not merge`, `pr: ready for merge`,
   `pr: ready for review`), so a `breaking-api` label fits an existing habit.
 - **Alternative.** Run the label-gated check only on `pull_request` and let the job
@@ -412,9 +416,10 @@ Title: Enforce breaking-change detection on the backend OpenAPI document.
 ## 10. Not tested
 
 - The job in the merge queue (`merge_group`); only the `pull_request` path has run.
-  The label lookup and its permissions, and the `head_ref` parse, were tried in a
-  scratch repository (section 6). Still untested: a multi-PR group, and how a
-  skipped job counts when it is itself a required check.
+  The label lookup and its permissions, the `head_ref` parse, and a queued pair were
+  tried in a scratch repository (section 6). Still untested: a group of more than
+  two, how a skipped job counts when it is itself a required check, and any of this
+  on the upstream repository's queue.
 - oasdiff's GitHub Action, and reading the rules file from the base revision so a PR
   cannot weaken its own policy (openapi-changes' Action documents that behavior). As
   built, the job and the severity file come from the PR's own head, so a PR could
