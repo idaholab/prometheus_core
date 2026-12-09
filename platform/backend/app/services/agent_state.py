@@ -12,7 +12,7 @@
 
 """Agent state records: small JSON objects a specialist agent keeps between requests.
 
-Design: Confluence 44335895 ("Request-Scoped Agent Objects and Backend Task State").
+Design: ``platform/docs/design/request-scoped-agent.md`` (step 2; moved from Confluence 44335895).
 Two scopes share one record format and one set of rules:
 
 - ``agent_state:task:{task_id}`` -- state of one A2A task, carried across an
@@ -23,8 +23,8 @@ Two scopes share one record format and one set of rules:
 Each key holds a JSON document with the owner ``(user, agent, conversation)``, a
 ``version`` and the ``state``. Every write is a ``WATCH``/``MULTI``
 compare-and-set on the version, so two racing writers can't silently overwrite each
-other. Every write refreshes the TTL. Agents never reach these keys: the backend reads
-and writes them with its own Valkey user, after checking the caller.
+other. Every write refreshes the TTL. Only the backend touches these keys, after checking
+the caller; a backend-only Valkey user (ADR-004 §7) is still to come.
 """
 
 from __future__ import annotations
@@ -127,10 +127,11 @@ class AgentStateStore:
         *,
         expected_version: Optional[int],
     ) -> StateRecord:
-        """Create (``expected_version=None``) or replace (the stored version) a record.
+        """Create the record (``expected_version=None``) or replace it (``expected_version`` = stored version).
 
         Raises 409 on a version mismatch, including create when the caller's record
-        already exists. Someone else's record at the key is 404, as on read.
+        already exists. Replacing a record that is absent or someone else's is 404, as
+        on read, so the two look the same.
         """
         encoded_state = json.dumps(state, separators=(",", ":"))
         if len(encoded_state.encode()) > self.max_bytes:
@@ -142,7 +143,7 @@ class AgentStateStore:
                     await pipe.watch(key)
                     raw = await pipe.get(key)
                     doc = _owned(raw, owner)
-                    if raw and doc is None:
+                    if doc is None and (raw or expected_version is not None):
                         await pipe.unwatch()
                         raise AgentStateError(404, "No such state")
                     current = None if doc is None else int(doc["version"])

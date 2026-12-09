@@ -106,6 +106,17 @@ async def test_replace_with_a_stale_version_is_409(store):
     assert (exc.value.status, exc.value.detail) == (409, "state is at version 1, not 7")
 
 
+async def test_replace_of_absent_and_not_owned_look_the_same(store):
+    bob = Owner(user_id="bob", agent="thermal-agent", conversation_id=CONV)
+    await store.put("k", ALICE, {"a": 1}, expected_version=None)
+    errors = []
+    for key, owner in [("absent", ALICE), ("k", bob)]:
+        with pytest.raises(AgentStateError) as exc:
+            await store.put(key, owner, {"a": 2}, expected_version=1)
+        errors.append((exc.value.status, exc.value.detail))
+    assert errors == [(404, "No such state")] * 2
+
+
 @pytest.fixture
 def conflict_once(monkeypatch) -> list[int]:
     """Make the first watched ``EXEC`` fail as if another writer changed the key."""
