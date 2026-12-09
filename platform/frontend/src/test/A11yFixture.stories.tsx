@@ -14,8 +14,9 @@
  * still find problems (PPLT-510). Without it, an empty warnings list can't
  * tell "every story is clean" from "axe isn't running". It's hidden from the
  * Storybook sidebar (!dev), left out of the theme runs, and run alone in the
- * storybook-fixture project. a11yWarnings.ts fails the run if axe didn't
- * report the problem (FIXTURE_RULE in storyProjects.ts). */
+ * storybook-fixture project. scripts/check-a11y-fixture.mjs fails the run if
+ * axe didn't report the problem (FIXTURE_RULE in storyProjects.ts), from the
+ * result a11yWarnings.ts records. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
