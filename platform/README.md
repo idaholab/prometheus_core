@@ -93,6 +93,13 @@ The first start fills in every blank secret in `.env`. Back up `.env` after that
 encrypted data in the admin database can't be read. See
 [Encryption and keys](docs/docs/dev-docs/encryption-and-keys.md).
 
+On Kubernetes the chart reads two Secrets, and `secrets.mode` says where they come from. The default,
+`env`, copies `.env` into them, so Compose and the cluster share one set of credentials. `generated`
+has the chart create and keep them, for a plain `helm install`, and `existing` reads Secrets you
+manage, as on EKS. The Secrets stay in the cluster after `helm uninstall`, like the database
+volumes, because Postgres keeps its first password in its volume. See
+[Secrets modes](docs/docs/dev-docs/configuration-reference.md#secrets-modes).
+
 ### Base image
 
 Every agent is built on a shared image that contains the Prometheus SDK. There are two ways to

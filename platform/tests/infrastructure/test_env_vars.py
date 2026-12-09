@@ -539,6 +539,22 @@ def test_compose_vars_are_documented(all_compose_var_refs, all_compose_env_keys,
     )
 
 
+# Variables the Makefile and the cluster scripts take from the command line or the environment
+# without a `?=` default of their own.
+MAKE_OPTIONS_WITHOUT_DEFAULT = {"PUSH_TAG", "SKIP_PREREQUISITES", "SVC"}
+
+
+def test_make_options_are_documented(project_root, configuration_reference_vars):
+    """A variable a user can set for make (`NAME ?= default`) needs a row, like a Compose variable.
+
+    Variables assigned with `:=` or `=` are the Makefile's own and are not options.
+    """
+    makefile = (project_root / "Makefile").read_text()
+    options = set(re.findall(r"^([A-Z][A-Z0-9_]*)\s*\?=", makefile, flags=re.M)) | MAKE_OPTIONS_WITHOUT_DEFAULT
+    missing = sorted(options - set(configuration_reference_vars))
+    assert not missing, f"Makefile options with no row in configuration-reference.md: {missing}"
+
+
 def test_env_example_vars_are_documented(env_example_names, configuration_reference_vars):
     """Every .env.example entry, commented out or not, needs a row in configuration-reference.md."""
     missing = sorted(env_example_names - set(configuration_reference_vars))
@@ -552,8 +568,15 @@ def test_configuration_reference_has_no_stale_rows(
     all_compose_env_keys,
     env_example_names,
 ):
-    """A documented variable must still exist in a Compose file, .env.example or the Makefile."""
-    makefile = (project_root / "Makefile").read_text()
+    """A documented variable must still exist in a Compose file, .env.example, the Makefile or the cluster scripts."""
+    makefile = "\n".join(
+        path.read_text()
+        for path in [
+            project_root / "Makefile",
+            project_root / "Tiltfile",
+            *sorted((project_root.parent / "infrastructure" / "scripts").glob("*.sh")),
+        ]
+    )
     sources = set(all_compose_var_refs) | set(all_compose_env_keys) | env_example_names | DOCUMENTED_WITHOUT_SOURCE
     stale = sorted(
         name

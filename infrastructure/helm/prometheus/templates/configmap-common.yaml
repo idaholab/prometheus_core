@@ -6,6 +6,20 @@ metadata:
   labels:
     {{- include "prometheus.labels" (dict "root" . "name" "prometheus-common") | nindent 4 }}
 data:
+  {{- /* LLM_CONFIG_PROFILE only when set: an agent with it blank refuses to start with a clear message */}}
+  {{- with .Values.config.llm.profile }}
+  LLM_CONFIG_PROFILE: {{ . | quote }}
+  {{- end }}
+  {{- /* In env mode these come from .env, through the shared Secret, which wins over this ConfigMap */}}
+  {{- with .Values.config.deeplynx.orgId }}
+  DEEPLYNX_ORG_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.deeplynx.projectId }}
+  DEEPLYNX_PROJECT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.deeplynx.dataSourceId }}
+  DEEPLYNX_DATA_SOURCE_ID: {{ . | quote }}
+  {{- end }}
   {{- range $name, $value := .Values.commonEnv }}
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
