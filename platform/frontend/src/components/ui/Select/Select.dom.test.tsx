@@ -36,7 +36,7 @@ function Harness() {
 
 // Behavior: the select is named, shows the chosen option, lists every option,
 // and picking one reports it. (Arrow keys change a native select only in a
-// real browser; Select.browser.test.tsx covers them.)
+// real browser, and no test in this change presses them.)
 test("shows the chosen option and reports a new pick", async () => {
   const user = userEvent.setup();
   render(<Harness />);
