@@ -69,7 +69,7 @@ The end-to-end tests need a browser; `make test-e2e` installs the one the curren
 
 `make test-storybook` also installs that browser first. Accessibility problems are **warnings** by default: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 (and CI fails) when a story set to `a11y: { test: "error" }` has a problem, when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
 
-A new or changed component in `frontend/src/components/ui/` needs a `<Component>.stories.tsx` beside it in the same change (see "Adding a story" in `frontend/README.md`); feature components don't.
+A new or changed component in `frontend/src/components/ui/` needs a `<Component>.stories.tsx` beside it in the same change (see "Adding a story" in `frontend/README.md`), with `parameters: { a11y: { test: "error" } }` on its `meta`, so an accessibility problem in it fails the build; feature components don't. For a theme color used as text on the page, use its `-text` class (`text-primary-text`, `text-success-text`), not the base color.
 
 Tables, dialogs, menus, form fields, toasts and similar building blocks are shared from the first use: use the one in `frontend/src/components/ui/` (`DataTable` for tables), or add it there with a story, instead of writing DaisyUI markup for it in a feature. This is an exception to "move to components/ui once a second feature needs it" (`frontend/README.md`, "Where code and tests go").
 

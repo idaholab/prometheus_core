@@ -116,8 +116,10 @@ const RULES: { rule: string; why: ReactNode }[] = [
     rule: "Meet WCAG 2.1 AA.",
     why: (
       <>
-        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. Automated
-        checks catch only some problems, so also try your screen with only a keyboard.
+        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
+        a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
+        -text class, such as text-primary-text. Automated checks catch only some problems, so also try your
+        screen with only a keyboard.
       </>
     ),
   },
