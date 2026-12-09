@@ -13,15 +13,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
-import { contentPair, isColor, parseThemeTokens, tokenNames } from "./themeTokens";
+import { contentPair, isColor, parseThemeTokens, textPair, tokenNames } from "./themeTokens";
 import { COLOR_NOTES, SHAPE_NOTES } from "./tokenNotes";
 
 const tokens = parseThemeTokens(readFileSync(new URL("../../index.css", import.meta.url), "utf8"));
 
 test("every_index_css_token_has_a_note_saying_what_it_is_for", () => {
   const colors = tokenNames(tokens, isColor);
-  // A -content color is explained on its base color's row
-  const colorRows = colors.filter((name) => !colors.some((base) => contentPair(base) === name));
+  // A -content or -text color is explained on its base color's row
+  const colorRows = colors.filter(
+    (name) => !colors.some((base) => contentPair(base) === name || textPair(base) === name),
+  );
   const shapes = tokenNames(tokens, (name) => !isColor(name));
 
   assert.deepEqual(

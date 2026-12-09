@@ -73,39 +73,6 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
     use: "Something failed or is destructive: errors, Delete, disconnected.",
     detail: "Darker red in light and brighter in dark, so red text stays readable in both.",
   },
-  "--color-primary-text": {
-    use: "Primary as text on the page: outline and soft primary buttons, links.",
-    detail:
-      "Lighter indigo in dark, where the indigo itself is too dark to read; the indigo stays for fills.",
-  },
-  "--color-secondary-text": {
-    use: "Secondary as text on the page.",
-    detail: "Darker in light, where secondary is too light to read.",
-  },
-  "--color-accent-text": {
-    use: "Accent as text on the page.",
-    detail: "Lighter in dark, where accent is nearly the page color.",
-  },
-  "--color-neutral-text": {
-    use: "Neutral as text on the page: outline neutral buttons.",
-    detail: "Lighter in dark, where neutral is too dark to read.",
-  },
-  "--color-info-text": {
-    use: "Info as text on the page: outline and soft info buttons, small labels.",
-    detail: "Darker in light, where info is too light to read as text.",
-  },
-  "--color-success-text": {
-    use: "Success as text on the page.",
-    detail: "Darker in light, where success is too light to read.",
-  },
-  "--color-warning-text": {
-    use: "Warning as text on the page.",
-    detail: "Darker in light, where warning is too light to read.",
-  },
-  "--color-error-text": {
-    use: "Error as text on the page: outline and soft error buttons.",
-    detail: "The same as error in both themes, which already reads as text.",
-  },
 };
 
 export const SHAPE_NOTES: Record<string, TokenNote> = {
