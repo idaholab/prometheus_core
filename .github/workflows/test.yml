@@ -771,12 +771,12 @@ jobs:
         run: npm run test:e2e
       # Every Storybook story in Chromium, checked by axe against WCAG 2.1 AA in
       # the light and dark themes (PPLT-510). Uses the browser installed above.
-      # Non-blocking while the app's testing is being set up: violations are
-      # warnings, and a story that won't render doesn't fail the job either
+      # Most stories' problems are warnings and pass. The job fails when a story
+      # set to a11y test "error" (the shared components) has a problem, when a
+      # story crashes, or when the checks aren't running at all
       - name: Story accessibility checks
         id: story-checks
         if: ${{ !cancelled() }}
-        continue-on-error: true
         run: make test-storybook
       # List the stories' accessibility warnings on the run's summary page, and
       # say so when there are none or the checks didn't finish, so a clean run
@@ -787,8 +787,8 @@ jobs:
           OUTCOME: ${{ steps.story-checks.outcome }}
         run: |
           if [ "$OUTCOME" != "success" ]; then
-            echo "### Story accessibility checks did not complete" >> "$GITHUB_STEP_SUMMARY"
-            echo "A story crashed or the checks couldn't start; see the \"Story accessibility checks\" step log." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Story accessibility checks failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "A shared component's story has an accessibility problem, a story crashed, or the checks couldn't start; see the \"Story accessibility checks\" step log." >> "$GITHUB_STEP_SUMMARY"
           elif [ -s test-results/a11y-warnings.md ]; then
             cat test-results/a11y-warnings.md >> "$GITHUB_STEP_SUMMARY"
           else
