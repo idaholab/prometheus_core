@@ -13,7 +13,7 @@
 /* The token pages list what index.css defines. jsdom has no real layout, so
  * the measured sizes here aren't the app's; Storybook shows the real ones. */
 import { render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { parseThemeTokens } from "./themeTokens";
 import { ColorTokens, SpacingTokens, TypeTokens } from "./TokenPages";
 
@@ -102,4 +102,24 @@ test("type page names the fonts it measured, falling back when it can't", () => 
   expect(screen.getByText("the heading font")).toBeInTheDocument();
   expect(screen.getByText("the body font")).toBeInTheDocument();
   expect(within(column("light")).getByText("JOB-4829 · v1.4 · S3_BUCKET")).toBeInTheDocument();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+test("type page shows each size it measured next to its label", () => {
+  // jsdom computes no sizes, so make every element read as 14px
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
+    const style = real(element);
+    return new Proxy(style, {
+      get: (target, key) => (key === "fontSize" ? "14px" : Reflect.get(target, key)),
+    });
+  });
+  render(<TypeTokens />);
+  const labelled = (text: string) => (_: string, el: Element | null) =>
+    el?.tagName === "CODE" && el.textContent === text;
+  expect(within(column("light")).getByText(labelled("body · 14px"))).toBeInTheDocument();
+  expect(within(column("light")).getByText(labelled("h1 · 14px"))).toBeInTheDocument();
 });

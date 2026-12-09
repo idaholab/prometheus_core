@@ -76,12 +76,17 @@ function ThemeColumns({ children }: { children: (theme: string) => ReactNode }) 
   );
 }
 
-/** A computed style of the element, read after render (it's empty in jsdom). */
-function useComputed<T extends HTMLElement>(property: keyof CSSStyleDeclaration) {
+/** The CSS properties the pages measure: each reads as a string. */
+type MeasuredProperty = "fontSize" | "fontFamily" | "width";
+
+/** A computed style of the element, read after render (it's empty in jsdom).
+ * The ref is always attached by then: a layout effect runs after React sets
+ * refs, and every caller renders the element it measures. */
+function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
   useLayoutEffect(() => {
-    if (ref.current) setValue(String(getComputedStyle(ref.current)[property] ?? ""));
+    setValue(getComputedStyle(ref.current!)[property]);
   }, [property]);
   return [ref, value] as const;
 }
@@ -193,7 +198,7 @@ function TypeRow({ label, className, children }: { label: string; className?: st
 }
 
 /** The first name in a CSS font-family list, without quotes. */
-const firstFamily = (family: string) => family.split(",")[0]?.replace(/["']/g, "").trim() ?? "";
+const firstFamily = (family: string) => family.split(",")[0].replace(/["']/g, "").trim();
 
 function HeadingRow({ level }: { level: 1 | 2 | 3 | 4 | 5 | 6 }) {
   const Tag = `h${level}` as const;
