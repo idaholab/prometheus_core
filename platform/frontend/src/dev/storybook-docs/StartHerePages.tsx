@@ -151,7 +151,7 @@ export function WelcomePage() {
                     className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                   />
                 </span>
-                <h2 className="m-0 text-base">{name}</h2>
+                <h3 className="m-0 text-base">{name}</h3>
                 <p className="m-0 text-sm text-base-content/70">{body}</p>
               </a>
             </li>
@@ -171,7 +171,7 @@ export function WelcomePage() {
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-baseline gap-2">
-                    <h2 className="m-0 text-base">{name}</h2>
+                    <h3 className="m-0 text-base">{name}</h3>
                     <Tag label={version} mono />
                   </span>
                   <ArrowUpRight

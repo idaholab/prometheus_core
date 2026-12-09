@@ -18,7 +18,7 @@ test("Welcome names what's in Storybook and the rules for following Prometheus",
   render(<WelcomePage />);
   expect(screen.getByRole("heading", { level: 1, name: "Prometheus UI" })).toBeInTheDocument();
   for (const name of ["Design tokens", "UI", "Updates"]) {
-    expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name })).toBeInTheDocument();
   }
   expect(screen.getByText("Use a shared component when one fits.")).toBeInTheDocument();
   // One logo per theme; the theme's CSS hides the other
