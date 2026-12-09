@@ -80,6 +80,7 @@ vi.mock("@/pages/PageAgentRegistry", () => ({
 }));
 vi.mock("@/pages/PageApprovalQueue", () => ({ PageApprovalQueue: () => <p>Approval Queue page</p> }));
 vi.mock("@/pages/PageDataManagement", () => ({ PageDataManagement: () => <p>Data Management page</p> }));
+vi.mock("@/pages/PageJobsConsole", () => ({ PageJobsConsole: () => <p>Jobs Console page</p> }));
 vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
@@ -215,7 +216,7 @@ const SECTIONS = [
     title: "Data Management",
     body: "Data Management page",
   },
-  { url: "/jobs-console", link: "Jobs Console", title: "Jobs Console", body: "Coming soon" },
+  { url: "/jobs-console", link: "Jobs Console", title: "Jobs Console", body: "Jobs Console page" },
   { url: "/admin", link: "Admin", title: "Admin", body: "Admin page" },
 ];
 

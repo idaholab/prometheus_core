@@ -12,7 +12,6 @@
 
 // What the rest of the app may import from features/shell. Anything else
 // in this folder is internal to it.
-export { ComingSoon } from "./ComingSoon";
 export { Header } from "./Header";
 export { LeftPanel } from "./LeftPanel";
 export { SettingsPanel } from "./SettingsPanel";
