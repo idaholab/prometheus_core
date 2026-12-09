@@ -174,6 +174,9 @@ class AgentStateClient:
         resp = await self._send("PUT", url, headers, json={"state": state})
         if resp.status_code == 409:
             raise AgentStateConflict(f"state changed concurrently: {_detail(resp)}", status=409)
+        if resp.status_code == 404 and resp.headers.get(NOT_FOUND_HEADER) == "state":
+            # A replace whose record expired or was deleted since the load.
+            raise AgentStateConflict(f"state is gone: {_detail(resp)}", status=404)
         if resp.status_code == 404:
             raise _not_found(resp, url)
         if resp.status_code != 200:

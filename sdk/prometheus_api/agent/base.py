@@ -1283,8 +1283,8 @@ class PrometheusAgent:
 
         Replaces the version this request loaded. Raises
         :class:`~prometheus_api.agent.agent_state.AgentStateConflict` if another
-        request saved in between, so a concurrent write is never silently lost.
-        The stale version is kept after a conflict, so call
+        request saved in between (or the state expired or was deleted since the
+        load), so a concurrent write is never silently lost. The stale version is kept after a conflict, so call
         :meth:`load_context_state` again before retrying. Without a load in this
         request, the save reads the current version and replaces that; it can
         still raise ``AgentStateConflict`` if another save lands in between.

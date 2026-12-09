@@ -58,6 +58,10 @@ class FakeBackend:
         current = None if record is None else record["version"]
         if_match = request.headers.get("if-match")
         expected = None if request.headers.get("if-none-match") == "*" else int(if_match.strip('"'))
+        if record is None and expected is not None:
+            return httpx.Response(
+                404, json={"detail": "No such state"}, headers={NOT_FOUND_HEADER: "state"}
+            )
         if expected != current:
             return httpx.Response(409, json={"detail": f"state is at version {current}"})
         new = {"state": json.loads(request.content)["state"], "version": (current or 0) + 1}
@@ -125,6 +129,15 @@ async def test_stale_version_raises_conflict(backend, client):
         )
     with pytest.raises(AgentStateConflict):
         await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
+
+
+async def test_replace_of_vanished_state_raises_conflict(backend, client):
+    """State that expired or was deleted since the load is a conflict, not a wrong URL."""
+    v1 = await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
+    await client.delete("conversation", conversation_id=CONV, user_token=TOKEN)
+    with pytest.raises(AgentStateConflict, match="state is gone") as exc:
+        await client.save("conversation", {}, version=v1, conversation_id=CONV, user_token=TOKEN)
+    assert exc.value.status == 404
 
 
 @pytest.mark.parametrize("status", [401, 413, 500])

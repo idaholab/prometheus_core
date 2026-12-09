@@ -150,6 +150,7 @@ def test_replace_of_absent_state_looks_like_someone_elses(client, tokens):
     not_owned = client.put(TASK_URL, json={"state": {}}, headers=h(alice, agent="osti-agent", **{"If-Match": "1"}))
     for resp in (absent, not_owned):
         assert (resp.status_code, resp.json()["detail"]) == (404, "No such state")
+        assert resp.headers["X-Agent-State-Not-Found"] == "state"
 
 
 def test_state_must_be_an_object_and_within_limit(client, tokens, monkeypatch):
