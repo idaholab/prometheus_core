@@ -19,17 +19,61 @@ global:
     # The ghcr.io packages are public; set for a private registry
     pullSecrets: []
 
-# Secrets come from platform/.env (make cluster-deploy syncs them); the chart
-# never creates or holds them.
+# Where the Secrets pods read come from. Two Secrets, the same in every mode:
+#   shared   every agent and the backend, with envFrom: AGENT_SECRET,
+#            REDIS_PASSWORD, the LLM provider keys, ...
+#   private  keys only the backend may see, one by one with secretKeyRef:
+#            BACKEND_JWT_SECRET, USER_IDENTITY_PRIVATE_KEY,
+#            ADMIN_DB_ENCRYPTION_KEY, ADMIN_DB_PASSWORD. Compose keeps these
+#            off the agents too (see docs/docs/dev-docs/encryption-and-keys.md).
 secrets:
-  # Read by every agent and the backend with envFrom: AGENT_SECRET,
-  # REDIS_PASSWORD, the LLM provider keys, ...
+  # env        copy platform/.env into them (make cluster-deploy and Tilt run
+  #            infrastructure/scripts/sync-env-secrets.sh). The chart creates
+  #            nothing, and the values never pass through Helm. Local k3d.
+  # generated  the chart creates them, generating every secret you don't set
+  #            and keeping them across upgrades. For a plain `helm install`. Not
+  #            for GitOps tools that apply `helm template` output.
+  # existing   you manage them (External Secrets, sealed-secrets, ...) and name
+  #            them under `existing`. EKS.
+  mode: env
+  # Names of the Secrets in env and generated mode
   shared: prometheus-env
-  # Keys only some pods may see, read one by one with secretKeyRef:
-  # BACKEND_JWT_SECRET, USER_IDENTITY_PRIVATE_KEY, ADMIN_DB_ENCRYPTION_KEY,
-  # ADMIN_DB_PASSWORD. Compose keeps these off the agents
-  # too (see docs/docs/dev-docs/encryption-and-keys.md).
   private: prometheus-env-private
+  existing:
+    shared: ""
+    private: ""
+  # generated mode: keep the Secrets on helm uninstall. Postgres keeps its
+  # original password in the volume StatefulSet volumes leave behind, so a new
+  # password would lock the backend out of its own data. Delete them by hand to
+  # reset credentials. Installing under a different release name then fails with
+  # a Helm ownership error until you do.
+  keepOnUninstall: true
+  # generated mode: values for keys you don't want generated. A key left blank
+  # is generated (the first five) or left out (the rest).
+  values:
+    agentSecret: ""
+    redisPassword: ""
+    adminDbPassword: ""
+    backendJwtSecret: ""
+    adminDbEncryptionKey: ""
+    deeplynxKey: ""
+    deeplynxSecret: ""
+    deeplynxJwtToken: ""
+    userIdentityPublicKey: ""
+    userIdentityPrivateKey: ""
+    llmApiKey: ""
+    embeddingApiKey: ""
+
+# Settings for generated and existing mode, where there is no .env. In env mode
+# .env wins: its values reach the pods through the shared Secret.
+config:
+  llm:
+    # LLM_CONFIG_PROFILE (anthropic, openai, ...)
+    profile: ""
+  deeplynx:
+    orgId: ""
+    projectId: ""
+    dataSourceId: ""
 
 # Non-secret settings every agent and the backend get, through the
 # prometheus-common ConfigMap (the x-common-env block in docker-compose.yml,
@@ -54,6 +98,7 @@ commonEnv:
 podSecurity:
   enabled: false
   runAsUser: 10001
+  readOnlyRootFilesystem: true
 
 # Extra CA certificate for networks behind a TLS-inspecting proxy. Off by
 # default. Set configMap to a ConfigMap with a ca.crt key; make cluster-deploy
@@ -72,13 +117,25 @@ waitImage: busybox:1.37.0
 adminDb:
   enabled: true
   storage: 1Gi
+  # storageClass for the volume; empty uses the cluster's default
+  storageClass: ""
   resources: {}
+
+# A Postgres you run yourself (RDS, ...), used when adminDb.enabled is false.
+# The password is ADMIN_DB_PASSWORD from the private Secret.
+externalDatabase:
+  host: ""
+  port: 5432
+  database: prometheus
+  user: admin
 
 postgres:
   image:
     registry: docker.io/library
     repository: postgres
     tag: 18.7-alpine
+    # Compose pins the same digest
+    digest: sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 
 redis:
   enabled: true
@@ -86,8 +143,15 @@ redis:
     registry: docker.io/valkey
     repository: valkey-bundle
     tag: 9.2.0
+    digest: sha256:cc210fe648eea982a9b3d76c429859ca150e2b653aa9b3cd81e58c9b49940404
   storage: 1Gi
+  storageClass: ""
   resources: {}
+
+# A Valkey or Redis you run yourself (ElastiCache, ...), used when redis.enabled
+# is false. The password is REDIS_PASSWORD from the shared Secret, not part of the URL.
+externalRedis:
+  url: ""
 
 backend:
   enabled: true
@@ -121,6 +185,13 @@ backend:
       memory: 4Gi
   # Open SSE streams never finish on their own, so shutdown waits this long
   terminationGracePeriodSeconds: 30
+  # Per-key overrides of podSecurity for this component, and of the probes'
+  # fields (startup, liveness, readiness), e.g. probes: {readiness: {periodSeconds: 5}}
+  security: {}
+  probes: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
   podDisruptionBudget:
     enabled: false
     minAvailable: 1
@@ -145,6 +216,15 @@ clientAgent:
       endpointUrl: ""
   resources: {}
   terminationGracePeriodSeconds: 30
+  # The SDK base image has no USER, so this runs as root until it does. Remove
+  # this override then and the pod runs non-root like the others.
+  security:
+    runAsNonRoot: false
+    readOnlyRootFilesystem: false
+  probes: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 frontend:
   enabled: true
@@ -156,13 +236,21 @@ frontend:
     repository: prometheus_frontend-devel
   replicas: 1
   resources: {}
+  # nginx-unprivileged runs as UID 101
+  security:
+    runAsUser: 101
+  probes: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 # Specialist agents, keyed by name (also the Service name and the name the
 # agent registers with the backend). Each agent directory ships its entry in
 # helm-values.yaml; see the agent schema in values.schema.json.
 #   enabled:       render it
 #   image:         {registry, repository, tag}; registry and tag default to global.image
-#   replicas, resources, nodeSelector, tolerations
+#   replicas, resources, nodeSelector, tolerations, affinity
+#   security, probes: per-key overrides of podSecurity and of the probe fields
 #   env:           extra variables, as a map
 #   envFrom:       extra envFrom sources, as in a pod spec
 #   persistence:   list of {name, mountPath, size}; a PVC when size is set,

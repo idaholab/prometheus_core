@@ -103,7 +103,9 @@ def compose_var_refs(compose_path: Path) -> list[tuple[str, bool]]:
 @pytest.fixture(scope="session")
 def all_compose_paths(project_root: Path) -> list[Path]:
     """Every Compose file in the platform: the root ones and each agent's."""
-    paths = sorted(project_root.glob("docker-compose*.yml")) + sorted(project_root.glob("agents/**/docker-compose*.yml"))
+    paths = sorted(project_root.glob("docker-compose*.yml")) + sorted(
+        project_root.glob("agents/**/docker-compose*.yml")
+    )
     assert paths, "no Compose files found"
     return paths
 

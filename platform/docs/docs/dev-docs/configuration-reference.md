@@ -175,6 +175,58 @@ container.
 | `BUILD_CACHE` | image builds | no | host | `ghcr.io/idaholab/prometheus_core/buildcache-prometheus` | Never. Required by `docker-compose.build-cache.yml` (`:?`). |
 | `BUILD_CACHE_PLATFORM` | image builds | no | host | `amd64` or `arm64`, from `uname -m` | Never. Required by `docker-compose.build-cache.yml` (`:?`). |
 | `PYTHONDONTWRITEBYTECODE` | agents | no | fixed | `1` | Never. Container setting on some agents. |
+| `PROFILE` | Makefile | no | host | `dev` | Never. `prod` runs the nginx frontend instead of Vite; empty leaves the frontend out. |
+| `UP_ARGS` | Makefile | no | host | blank | Never. Extra flags for `docker compose up`. |
+| `CHECK` | Makefile | no | host | `true` | Never. `false` returns from `make up` without waiting for `make check`. |
+| `WAIT_TIMEOUT` | Makefile | no | host | `600` | Never. Seconds `docker compose up --wait` waits for healthchecks. |
+| `CHECK_TIMEOUT` | Makefile | no | host | `300` | Never. Seconds `make check` waits for the platform and its agents. |
+| `COMPOSE_PROJECT_NAME` | Makefile | no | host | `prometheus_platform` | Never. Set a distinct one to run stacks from two checkouts side by side. |
+| `CERTS_CONTEXT` | image builds | no | host | `../common/certs` | Only when the agent layout differs from `platform/agents/<name>/`. |
+| `PROMETHEUS_SYSTEM_TEST_URL` | Makefile | no | host | `http://localhost:${CLIENT_AGENT_PORT}` | Never. Where `make test-system` reaches the client-agent. |
+| `ENV_READY` | Makefile | no | host | `false` | Never. Set by `make up-e2e` when it has already prepared `.env`. |
+| `INIT_ENV_ON_DRY_RUN` | Makefile | no | host | `false` | Never. Lets `make -n` run `init_env.py`; the tests need it. |
+| `E2E_TESTING` | Makefile | no | host | `false` | Never. Set by `make up-e2e`. |
+| `CLEAR_COMPOSE_FILES` | Makefile | no | host | the Compose files in use | Never. The files `make clear-agent-registry` and `make clobber` act on. |
+
+## Kubernetes (k3d)
+
+Read by the cluster targets in the Makefile, `Tiltfile` and `infrastructure/scripts/`.
+They are `make` or environment variables, not container settings, and none reaches a
+running pod. The chart's own settings are in
+`infrastructure/helm/prometheus/values.yaml`; what to supply for each
+`secrets.mode` is under [Secrets modes](#secrets-modes).
+
+| Variable | Consumers | Secret? | Class | Default | Required when |
+|---|---|---|---|---|---|
+| `PROMETHEUS_IMAGE_REGISTRY` | `make cluster-deploy` | no | host | `ghcr.io/idaholab/prometheus_core` | Never. Use `k3d-prometheus-registry.localhost:5001` to run images from `make cluster-push`. |
+| `PROMETHEUS_IMAGE_TAG` | `make cluster-deploy` | no | host | pinned in the Makefile | Never. `local` (or `PUSH_TAG`) with locally pushed images. |
+| `PUSH_TAG` | `make cluster-push` | no | host | `local` | Never. The tag the pushed images get. |
+| `CLUSTER_NAMESPACE` | cluster targets | no | host | `prometheus` | Never. One release per namespace. |
+| `HELM_ARGS` | `make cluster-deploy` | no | host | blank | Never. Extra `helm upgrade` flags, such as `--set secrets.mode=generated`. |
+| `EXTRA_CA_CERT` | cluster targets, Tilt | no | host | blank | Behind a TLS-inspecting proxy: the proxy's CA certificate file. |
+| `SKIP_PREREQUISITES` | cluster and Compose targets | no | host | blank | Never. `1` skips the tool check. |
+| `SVC` | `make cluster-logs` | no | host | `backend` | Never. The service whose logs to follow. |
+
+### Secrets modes
+
+`secrets.mode` in the chart chooses where the two Secrets pods read come from. The
+names and the key split are the same in every mode: `prometheus-env` for everything
+the backend and agents read, and `prometheus-env-private` for the backend-only keys
+(`BACKEND_JWT_SECRET`, `ADMIN_DB_ENCRYPTION_KEY`, `ADMIN_DB_PASSWORD`,
+`USER_IDENTITY_PRIVATE_KEY`). What breaks when one is lost is in
+`encryption-and-keys.md`.
+
+| Mode | Source | Use it for | Notes |
+|---|---|---|---|
+| `env` (default) | `platform/.env`, copied by `sync-env-secrets.sh` | Local k3d | One set of credentials for Compose and the cluster. Values never pass through Helm. The chart creates nothing. |
+| `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). |
+| `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`. |
+
+Switching an existing cluster from one mode to another: Helm refuses to adopt Secrets it did not
+create, so delete `prometheus-env` and `prometheus-env-private` first (`kubectl delete secret`).
+That is deliberate: it can't overwrite credentials that something else made. A release installed
+under one name can't take over `generated` Secrets another release made, so install one release per
+namespace.
 
 ## Local DeepLynx (optional)
 

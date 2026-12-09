@@ -58,6 +58,9 @@ spec:
         resources:
           requests:
             storage: {{ .config.storage }}
+        {{- with .config.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -109,7 +112,7 @@ spec:
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secrets.shared }}
+                  name: {{ include "prometheus.sharedSecret" . }}
                   key: REDIS_PASSWORD
             - name: REDISCLI_AUTH
               value: $(REDIS_PASSWORD)
@@ -132,6 +135,9 @@ spec:
         resources:
           requests:
             storage: {{ .Values.redis.storage }}
+        {{- with .Values.redis.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

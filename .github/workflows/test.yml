@@ -415,6 +415,13 @@ jobs:
           check -f "$CHART/values-dev.yaml" "${agents[@]}"
           check -f "$CHART/values-dev.yaml" "${agents[@]}" -f "$CHART/values-debug.yaml" \
             --set agents.osti-research-agent.enabled=true
+          # The other secrets modes, non-root pods and in-cluster datastores swapped for external ones
+          check -f "$CHART/values-dev.yaml" --set secrets.mode=generated
+          check -f "$CHART/values-dev.yaml" --set secrets.mode=existing \
+            --set secrets.existing.shared=ext-shared --set secrets.existing.private=ext-private
+          check -f "$CHART/values-dev.yaml" --set podSecurity.enabled=true
+          check -f "$CHART/values-dev.yaml" --set adminDb.enabled=false --set redis.enabled=false \
+            --set externalDatabase.host=db.example.com --set externalRedis.url=rediss://cache.example.com:6379
 
   helm-smoke:
     name: "helm: k3d smoke test"

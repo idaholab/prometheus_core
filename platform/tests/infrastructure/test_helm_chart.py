@@ -156,10 +156,11 @@ def test_debug_and_optional_agents_ship_disabled(name):
 def test_pinned_third_party_images(rendered, compose_data):
     workloads = _workloads(rendered)
     for name in ("admin-db", "redis"):
-        # Compose pins by digest too (image:tag@sha256:...); the chart pins the tag
-        compose_image = compose_data["services"][name]["image"].split("@")[0]
+        # Both pin the tag and the digest (image:tag@sha256:...), so a bump that updates
+        # one and not the other fails here
+        compose_image = compose_data["services"][name]["image"]
         image = _container(workloads[name])["image"]
-        assert image.endswith("/" + compose_image.split("/")[-1]), f"{name}: chart {image}, compose {compose_image}"
+        assert image.endswith("/" + compose_image.split("/", 1)[-1]), f"{name}: chart {image}, compose {compose_image}"
 
 
 def test_first_party_images_share_one_tag(project_root, chart_path):
@@ -190,7 +191,11 @@ def test_agent_gets_compose_env(rendered, project_root, env_example_path, agent)
             name = line.lstrip("# ").split("=", 1)[0]
             if name.isupper() and "=" in line:
                 in_env_file.add(name)
-        in_env_file |= {"AGENT_SECRET", "REDIS_PASSWORD", "LITELLM_MASTER_KEY"}  # the latter is AGENT_SECRET under another name
+        in_env_file |= {
+            "AGENT_SECRET",
+            "REDIS_PASSWORD",
+            "LITELLM_MASTER_KEY",
+        }  # the latter is AGENT_SECRET under another name
         in_env_file |= {
             k for k in _compose_env(project_root / "docker-compose.yml", "backend") if k.startswith("DEEPLYNX_")
         }
@@ -287,3 +292,190 @@ def test_datastores_persist(rendered):
     for name in ("admin-db", "redis"):
         claims = _objects(rendered, "StatefulSet")[name]["spec"]["volumeClaimTemplates"]
         assert claims, f"{name} has no volume claim"
+
+
+# ---------------------------------------------------------------------------
+# Secrets modes, external datastores and the per-component options
+# ---------------------------------------------------------------------------
+
+SECRETS = {"prometheus-env", "prometheus-env-private"}
+
+
+def _secret_refs(rendered: list[dict]) -> set[str]:
+    """Names of every Secret a workload reads, by envFrom or secretKeyRef."""
+    names: set[str] = set()
+    for workload in _workloads(rendered).values():
+        for container in workload["spec"]["template"]["spec"]["containers"]:
+            for env in container.get("env", []):
+                ref = env.get("valueFrom", {}).get("secretKeyRef")
+                if ref:
+                    names.add(ref["name"])
+            for source in container.get("envFrom", []):
+                if "secretRef" in source:
+                    names.add(source["secretRef"]["name"])
+    return names
+
+
+def test_env_mode_creates_no_secret_and_pods_read_the_synced_ones(rendered):
+    """The default: sync-env-secrets.sh makes the Secrets, so the chart renders none."""
+    assert not _objects(rendered, "Secret")
+    assert _secret_refs(rendered) == SECRETS
+
+
+def test_generated_mode_makes_the_secrets_pods_read(project_root, chart_path):
+    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated")
+    secrets = _objects(docs, "Secret")
+    assert set(secrets) == SECRETS == _secret_refs(docs)
+    shared, private = secrets["prometheus-env"]["data"], secrets["prometheus-env-private"]["data"]
+    # The same split sync-env-secrets.sh makes: backend-only keys never reach the agents
+    assert {"AGENT_SECRET", "REDIS_PASSWORD"} <= set(shared)
+    assert {"BACKEND_JWT_SECRET", "ADMIN_DB_ENCRYPTION_KEY", "ADMIN_DB_PASSWORD"} <= set(private)
+    assert not set(shared) & set(private)
+
+
+def test_generated_mode_leaves_optional_keys_out_until_set(project_root, chart_path):
+    """An optional key that is set appears in the pod, and one that is not stays unset, as in Compose."""
+    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated", "--set", "secrets.values.llmApiKey=k")
+    shared = _objects(docs, "Secret")["prometheus-env"]["data"]
+    assert "LLM_API_KEY" in shared
+    assert not {"DEEPLYNX_KEY", "EMBEDDING_API_KEY", "USER_IDENTITY_PRIVATE_KEY"} & set(shared)
+
+
+def test_generated_admin_db_encryption_key_is_a_fernet_key(project_root, chart_path):
+    import base64
+
+    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated")
+    key = base64.b64decode(_objects(docs, "Secret")["prometheus-env-private"]["data"]["ADMIN_DB_ENCRYPTION_KEY"])
+    assert len(base64.urlsafe_b64decode(key)) == 32
+
+
+def test_generated_secrets_are_kept_on_uninstall_unless_asked_not_to(project_root, chart_path):
+    """Postgres keeps its first password in its volume, which outlives the release."""
+    kept = _objects(_render(project_root, chart_path, "--set", "secrets.mode=generated"), "Secret")
+    assert all(s["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep" for s in kept.values())
+    gone = _render(
+        project_root, chart_path, "--set", "secrets.mode=generated", "--set", "secrets.keepOnUninstall=false"
+    )
+    assert all("annotations" not in s["metadata"] for s in _objects(gone, "Secret").values())
+
+
+def test_existing_mode_reads_the_named_secrets_and_creates_none(project_root, chart_path):
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "secrets.mode=existing",
+        "--set",
+        "secrets.existing.shared=ext-shared",
+        "--set",
+        "secrets.existing.private=ext-private",
+    )
+    assert not _objects(docs, "Secret")
+    assert _secret_refs(docs) == {"ext-shared", "ext-private"}
+
+
+def test_existing_mode_without_names_is_rejected(project_root, chart_path):
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, "--set", "secrets.mode=existing")
+    # The schema rejects it before any template runs
+    assert "/secrets/existing/shared" in error.value.stderr and "/secrets/existing/private" in error.value.stderr
+
+
+def test_external_datastores_replace_the_in_chart_ones(project_root, chart_path):
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "adminDb.enabled=false",
+        "--set",
+        "redis.enabled=false",
+        "--set",
+        "externalDatabase.host=db.example.com",
+        "--set",
+        "externalRedis.url=rediss://cache.example.com:6379",
+    )
+    assert not {"admin-db", "redis"} & set(_workloads(docs))
+    env = {e["name"]: e.get("value") for e in _container(_objects(docs, "Deployment")["backend"])["env"]}
+    assert env["ADMIN_DATABASE_URL"].endswith("@db.example.com:5432/prometheus")
+    assert env["REDIS_URL"] == "rediss://cache.example.com:6379"
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["adminDb.enabled=false"], "externalDatabase.host"),
+        (["redis.enabled=false"], "externalRedis.url"),
+    ],
+)
+def test_a_disabled_datastore_needs_its_connection_details(project_root, chart_path, args, message):
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, *[a for item in args for a in ("--set", item)])
+    assert message in error.value.stderr
+
+
+def test_pod_security_runs_non_root_where_the_image_supports_it(project_root, chart_path):
+    """Backend and frontend images set a non-root USER; the client-agent and agents don't yet."""
+    docs = _render(project_root, chart_path, "--set", "podSecurity.enabled=true")
+    deployments = _objects(docs, "Deployment")
+
+    def pod(name: str) -> dict:
+        return deployments[name]["spec"]["template"]["spec"]["securityContext"]
+
+    assert pod("backend")["runAsNonRoot"] is True and pod("backend")["runAsUser"] == 10001
+    assert pod("frontend")["runAsNonRoot"] is True and pod("frontend")["runAsUser"] == 101
+    for name in ["client-agent", *AGENTS]:
+        assert "runAsNonRoot" not in pod(name), f"{name} should run as its image's user until the image sets one"
+        assert _container(deployments[name])["securityContext"]["readOnlyRootFilesystem"] is False
+    assert _container(deployments["backend"])["securityContext"]["readOnlyRootFilesystem"] is True
+
+
+def test_a_component_can_override_security_and_probes(project_root, chart_path):
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "podSecurity.enabled=true",
+        "--set",
+        "clientAgent.security.runAsNonRoot=true",
+        "--set",
+        "clientAgent.security.runAsUser=12345",
+        "--set",
+        "backend.probes.readiness.periodSeconds=3",
+    )
+    deployments = _objects(docs, "Deployment")
+    pod = deployments["client-agent"]["spec"]["template"]["spec"]["securityContext"]
+    assert pod["runAsNonRoot"] is True and pod["runAsUser"] == 12345 and pod["fsGroup"] == 12345
+    assert _container(deployments["backend"])["readinessProbe"]["periodSeconds"] == 3
+
+
+def test_scheduling_and_storage_class_options_reach_the_pods(project_root, chart_path):
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "backend.nodeSelector.pool=platform",
+        "--set",
+        "adminDb.storageClass=gp3",
+        "--set",
+        "redis.storageClass=gp3",
+    )
+    assert _objects(docs, "Deployment")["backend"]["spec"]["template"]["spec"]["nodeSelector"] == {"pool": "platform"}
+    for name in ("admin-db", "redis"):
+        claim = _objects(docs, "StatefulSet")[name]["spec"]["volumeClaimTemplates"][0]["spec"]
+        assert claim["storageClassName"] == "gp3"
+
+
+def test_an_image_digest_is_appended_and_validated(project_root, chart_path):
+    digest = "sha256:" + "a" * 64
+    docs = _render(project_root, chart_path, "--set", f"backend.image.digest={digest}")
+    assert _container(_objects(docs, "Deployment")["backend"])["image"].endswith(f":devel@{digest}")
+    with pytest.raises(subprocess.CalledProcessError):
+        _render(project_root, chart_path, "--set", "backend.image.digest=latest")
+
+
+def test_pods_roll_when_the_common_config_changes(project_root, chart_path):
+    def annotation(*args: str) -> str:
+        docs = _render(project_root, chart_path, *args)
+        return _objects(docs, "Deployment")["backend"]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
+
+    assert annotation() != annotation("--set", "commonEnv.CREDENTIAL_BROKER=vault")

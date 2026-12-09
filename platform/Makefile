@@ -20,7 +20,7 @@
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
 	check-prerequisites base-image cluster-up cluster-down cluster-reset \
 	cluster-push cluster-status cluster-logs \
-	react-dev react-build react-check react-test-e2e react-storybook \
+	react-dev react-build react-check react-test-e2e react-storybook react-test-storybook \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
 	check test-system test-integration test-infra
 #

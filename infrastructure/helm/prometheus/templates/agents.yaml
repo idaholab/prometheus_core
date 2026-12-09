@@ -22,13 +22,11 @@ spec:
     metadata:
       labels:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
-      {{- with include "prometheus.envChecksum" $ }}
       annotations:
-        {{- . | nindent 8 }}
-      {{- end }}
+        {{- include "prometheus.rollAnnotations" $ | trim | nindent 8 }}
     spec:
       {{- include "prometheus.pullSecrets" $ | trim | nindent 6 }}
-      {{- include "prometheus.podSecurity" $ | trim | nindent 6 }}
+      {{- include "prometheus.podSecurity" (dict "root" $ "component" $a "base" (dict "runAsNonRoot" false "readOnlyRootFilesystem" false)) | trim | nindent 6 }}
       initContainers:
         {{- include "prometheus.waitForBackend" $ | trim | nindent 8 }}
         {{- include "prometheus.caInit" (dict "root" $ "image" (include "prometheus.image" (dict "root" $ "image" $a.image))) | trim | nindent 8 }}
@@ -55,8 +53,8 @@ spec:
             {{- with $a.env }}
             {{- include "prometheus.plainEnv" . | trim | nindent 12 }}
             {{- end }}
-          {{- include "prometheus.probes" (dict "path" "/healthz" "port" "http") | trim | nindent 10 }}
-          {{- include "prometheus.containerSecurity" $ | trim | nindent 10 }}
+          {{- include "prometheus.probes" (dict "path" "/healthz" "port" "http" "overrides" $a.probes) | trim | nindent 10 }}
+          {{- include "prometheus.containerSecurity" (dict "root" $ "component" $a "base" (dict "runAsNonRoot" false "readOnlyRootFilesystem" false)) | trim | nindent 10 }}
           {{- with $a.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -69,14 +67,7 @@ spec:
             - name: {{ .name }}
               mountPath: {{ .mountPath }}
             {{- end }}
-      {{- with $a.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with $a.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "prometheus.scheduling" $a | trim | nindent 6 }}
       volumes:
         - name: tmp
           emptyDir: {}

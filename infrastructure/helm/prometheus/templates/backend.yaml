@@ -23,17 +23,15 @@ spec:
     metadata:
       labels:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
-      {{- with include "prometheus.envChecksum" . }}
       annotations:
-        {{- . | nindent 8 }}
-      {{- end }}
+        {{- include "prometheus.rollAnnotations" . | trim | nindent 8 }}
     spec:
       {{- include "prometheus.pullSecrets" . | trim | nindent 6 }}
-      {{- include "prometheus.podSecurity" . | trim | nindent 6 }}
+      {{- include "prometheus.podSecurity" (dict "root" . "component" $b) | trim | nindent 6 }}
       terminationGracePeriodSeconds: {{ $b.terminationGracePeriodSeconds }}
       initContainers:
-        {{- include "prometheus.waitFor" (dict "root" . "name" "admin-db" "host" "admin-db" "port" 5432) | trim | nindent 8 }}
-        {{- include "prometheus.waitFor" (dict "root" . "name" "redis" "host" "redis" "port" 6379) | trim | nindent 8 }}
+        {{- include "prometheus.waitFor" (dict "root" . "name" "admin-db" "host" (include "prometheus.dbHost" .) "port" (include "prometheus.dbPort" . | int)) | trim | nindent 8 }}
+        {{- include "prometheus.waitFor" (dict "root" . "name" "redis" "host" "redis" "port" 6379 "skip" (not .Values.redis.enabled)) | trim | nindent 8 }}
         {{- include "prometheus.caInit" (dict "root" . "image" (include "prometheus.image" (dict "root" . "image" $b.image))) | trim | nindent 8 }}
       containers:
         - name: backend
@@ -55,7 +53,7 @@ spec:
             {{- include "prometheus.privateEnv" (dict "root" . "key" "ADMIN_DB_ENCRYPTION_KEY") | trim | nindent 12 }}
             {{- include "prometheus.privateEnv" (dict "root" . "key" "ADMIN_DB_PASSWORD") | trim | nindent 12 }}
             - name: ADMIN_DATABASE_URL
-              value: postgresql+asyncpg://admin:$(ADMIN_DB_PASSWORD)@admin-db:5432/prometheus
+              value: {{ include "prometheus.adminDatabaseUrl" . | quote }}
             - name: USER_IDENTITY_TTL
               value: {{ $b.identityTtl | quote }}
             # The origin the browser uses, for OIDC redirects and the cookie's Secure flag
@@ -84,17 +82,18 @@ spec:
               mountPath: /tmp
             {{- include "prometheus.caVolumeMounts" . | trim | nindent 12 }}
           # /healthz is dependency-free (liveness); /readyz checks Valkey and admin-db
-          {{- include "prometheus.probes" (dict "path" "/healthz" "readinessPath" "/readyz" "port" "http" "startupSeconds" 180) | trim | nindent 10 }}
+          {{- include "prometheus.probes" (dict "path" "/healthz" "readinessPath" "/readyz" "port" "http" "startupSeconds" 180 "overrides" $b.probes) | trim | nindent 10 }}
           lifecycle:
             # Let the Service and ingress stop routing here before shutdown starts
             preStop:
               exec:
                 command: ["sleep", "5"]
-          {{- include "prometheus.containerSecurity" . | trim | nindent 10 }}
+          {{- include "prometheus.containerSecurity" (dict "root" . "component" $b) | trim | nindent 10 }}
           {{- with $b.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      {{- include "prometheus.scheduling" $b | trim | nindent 6 }}
       volumes:
         - name: mesh-cache
           emptyDir:
