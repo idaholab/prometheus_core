@@ -150,7 +150,7 @@ export const SPACING_NOTE: TokenNote = {
   detail: "The app mostly uses 1, 2, 3 and 4 (4–16px). Stay on these steps rather than writing pixel values.",
 };
 
-/** How often each spacing step appears in the app (2026-12-08), to show which are common. */
+/** The spacing steps the app uses most (2026-12-08 count), marked "most used" on the page. */
 export const SPACING_COMMON = new Set([1, 2, 3, 4]);
 
 export const MISSING_NOTE: TokenNote = {
