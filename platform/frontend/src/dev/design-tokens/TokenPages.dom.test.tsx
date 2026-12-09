@@ -67,7 +67,7 @@ test("color page shows each color once, with its light and dark values side by s
   const primary = colorRow("primary");
   expect(within(primary).getByText("+ primary-content")).toBeInTheDocument();
   expect(within(primary).getByText(/^The main action and the selected state/)).toBeInTheDocument();
-  expect(screen.queryByText("primary-content", { selector: "span.font-mono" })).not.toBeInTheDocument();
+  expect(screen.queryByText("primary-content")).not.toBeInTheDocument();
   // Each theme's swatch is scoped to that theme, so its var() resolves there
   expect(
     within(primary)
