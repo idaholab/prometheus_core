@@ -29,7 +29,7 @@ import {
 import type { Job } from "./types";
 
 interface LayoutJobsConsoleProps {
-  /** Every job, before search and tabs; decides between the list and the empty page. */
+  /** Whether any job exists before search, tabs and date range; picks the list or the empty page. */
   hasJobs: boolean;
   /** The jobs to show, filtered and in list order. */
   jobs: readonly Job[];
