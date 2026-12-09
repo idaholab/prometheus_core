@@ -73,6 +73,8 @@ A new or changed component in `frontend/src/components/ui/` needs a `<Component>
 
 Tables, dialogs, menus, form fields, toasts and similar building blocks are shared from the first use: use the one in `frontend/src/components/ui/` (`DataTable` for tables), or add it there with a story, instead of writing DaisyUI markup for it in a feature. This is an exception to "move to components/ui once a second feature needs it" (`frontend/README.md`, "Where code and tests go").
 
+The app's fonts are Geist and Geist Mono, set once as `--font-sans` and `--font-mono` in the `@theme` block of `frontend/src/index.css`; the body, headings and the DaisyUI theme blocks all use `var(--font-sans)`. Don't write a quoted family name in a DaisyUI theme block: DaisyUI drops it to plain `sans-serif`, so an element with its own `data-theme` loses the app font (`src/test/appFonts.browser.test.tsx` checks this).
+
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 
 The client-agent and each specialist agent have their own `pyproject.toml` and `tests/` (e.g. `agents/client-agent/tests/test_workflow_library.py`). Run them per-agent with `uv run pytest` from inside that agent's directory.
