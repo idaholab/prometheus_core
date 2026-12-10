@@ -14,6 +14,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/roboto";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { renderRoot } from "./app/renderRoot";
 import { startThemeSync } from "./lib/useTheme";
 import "./index.css";
 
@@ -28,7 +29,7 @@ const root = ReactDOM.createRoot(document.getElementById("root")!);
 const harness = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("harness") : null;
 if (harness === "builder-states") {
   const { BuilderStatesHarness } = await import("./dev/BuilderStatesHarness");
-  root.render(<BuilderStatesHarness />);
+  renderRoot(root, <BuilderStatesHarness />);
 } else {
-  root.render(<App />);
+  renderRoot(root, <App />);
 }

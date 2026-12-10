@@ -111,7 +111,7 @@ touched locally first:
 | `sdk/` | `make check` (ruff lint, ruff format, mypy) and `make test` |
 | `agent-template/` | `make check` and `make test` |
 | `platform/backend/` | `uv run ruff check . && uv run ruff format --check .` and `uv run pytest` |
-| `platform/frontend/` | `make check` (ESLint, TypeScript and the Vitest tests) and `make test-e2e` (the Playwright end-to-end tests) |
+| `platform/frontend/` | `make check` (ESLint, TypeScript and the Vitest tests), `make test-e2e` (the Playwright end-to-end tests) and `make test-storybook` (the Storybook accessibility checks) |
 | `platform/` | `make test-static` and `make check-markings` |
 
 `make fix` (in `sdk/` and `agent-template/`) applies ruff's automatic fixes and
@@ -130,6 +130,10 @@ A few rules apply repository-wide:
   `.github/dependabot.yml`; a test fails until you do.
 - **Coverage floors.** `sdk/` enforces a minimum coverage (`fail_under` in
   `pyproject.toml`). Add tests with your change, and don't lower the floor.
+- **Stories for shared components.** A new or changed component in
+  `platform/frontend/src/components/ui/` gets a Storybook story in the same pull
+  request. See "Adding a story" in
+  [platform/frontend/README.md](platform/frontend/README.md#adding-a-story).
 - **No secrets.** CI scans every commit with gitleaks. Never commit `.env` files,
   API keys, tokens, or credentials, even in tests or examples.
 

@@ -175,7 +175,7 @@ interface ChatProps {
   // narrower max-w-4xl message column. Chat still owns all the scroll
   // *behavior* (autoscroll, spacer sizing, follow-latest detection) — only
   // the DOM node + its overflow styling live one level up.
-  scrollContainerRef: React.RefObject<HTMLDivElement>;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
@@ -723,8 +723,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             className={`absolute bottom-4 left-1/2 z-10 -translate-x-1/2 transition-all duration-200 motion-reduce:transition-none ${
               showScrollToLatest ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0"
             }`}
-            // React 18 types lack `inert`; React 18 renders the attribute only as a string.
-            {...(!showScrollToLatest && { inert: "" })}
+            inert={!showScrollToLatest}
           >
             <Button
               shape="circle"

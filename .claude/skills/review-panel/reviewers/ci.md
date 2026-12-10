@@ -7,8 +7,9 @@ run again: report it as "passed in CI" with the link. Read the log of a failed j
 rerunning it. Run locally only the touched suites that CI didn't run or hasn't finished, and
 anything uncommitted:
 
-- frontend: `cd platform/frontend && npm ci && npm run lint && npm run typecheck && node --test
-  --experimental-strip-types $(find src -name '*.test.ts') && npm run build`
+- frontend: `cd platform/frontend && npm ci && make format-check lint typecheck test-coverage
+  build` (the `platform: frontend npm` job's steps; Vitest runs every `*.test.ts` and
+  `*.dom.test.tsx`). The end-to-end tests are `make test-e2e`, the `platform: frontend e2e` job.
 - backend: `cd platform/backend && uv run ruff check && uv run ruff format --check && uv run
   mypy app/ && uv run pytest`
 - agents: `uv run pytest` in each touched agent directory under `platform/agents/`

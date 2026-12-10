@@ -679,6 +679,23 @@ jobs:
         run: make lint
       - name: Typecheck
         run: make typecheck
+      # The browser tests (*.browser.test.tsx) run in Chromium, as the e2e job's
+      # do; same cache key, so the two jobs share the download
+      - name: Playwright version
+        id: playwright
+        # On its own line so a failed lookup stops the step; inside the echo
+        # it would leave the cache key without a version
+        run: |
+          version=$(node -p 'require("./package-lock.json").packages["node_modules/playwright"].version')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install browser
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Tests
         run: make test-coverage
       # The shared coverage action reads Python's coverage report, so the
@@ -703,6 +720,9 @@ jobs:
           fail_ci_if_error: true
       - name: Build
         run: make build
+      # Fails when a story or the Storybook config no longer builds
+      - name: Build Storybook
+        run: make build-storybook
 
   platform-frontend-e2e:
     # Playwright against the built frontend on its own; each test stubs /api
@@ -749,6 +769,31 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - name: Tests
         run: npm run test:e2e
+      # Every Storybook story in Chromium, checked by axe against WCAG 2.1 AA in
+      # the light and dark themes (PPLT-510). Uses the browser installed above.
+      # Most stories' problems are warnings and pass. The job fails when a story
+      # set to a11y test "error" has a problem, when a story crashes, or when
+      # the checks aren't running at all
+      - name: Story accessibility checks
+        id: story-checks
+        if: ${{ !cancelled() }}
+        run: make test-storybook
+      # List the stories' accessibility warnings on the run's summary page, and
+      # say so when there are none or the checks didn't finish, so a clean run
+      # and a broken one don't look the same
+      - name: Accessibility warnings
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.story-checks.outcome }}
+        run: |
+          if [ "$OUTCOME" != "success" ]; then
+            echo "### Story accessibility checks failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "A story set to fail has an accessibility problem, a story crashed, or the checks couldn't start; see the \"Story accessibility checks\" step log." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -s test-results/a11y-warnings.md ]; then
+            cat test-results/a11y-warnings.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### No accessibility warnings" >> "$GITHUB_STEP_SUMMARY"
+          fi
       # The repo is public, so anyone signed in to GitHub can download this.
       # e2e tests must only use made-up credentials and data
       - name: Upload report

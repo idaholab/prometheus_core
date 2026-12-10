@@ -38,9 +38,9 @@ FROM deps AS dev
 # image's node_modules), so source edits never need an image rebuild
 EXPOSE 5150
 # HOME=/tmp: a developer UID with no passwd entry gets HOME=/, which npm can't write
-# its logs and cache to. With a read-only root, /tmp must allow exec (tmpfs
-# /tmp:exec, or a Kubernetes emptyDir): @swc/core unpacks its native addon into
-# $HOME/.cache and loads it from there, and refuses a noexec mount.
+# its logs and cache to. With a read-only root, /tmp must be writable (a tmpfs or
+# a Kubernetes emptyDir); it can be noexec, since Rolldown loads its native
+# binding from node_modules.
 ENV HOST=0.0.0.0 \
     HOME=/tmp
 # The node image's `node` user, by number (hadolint DL3066)

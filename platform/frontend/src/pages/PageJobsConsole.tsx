@@ -10,9 +10,73 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { ComingSoon } from "@/features/shell";
+import { useMemo, useState } from "react";
+import { PATHS } from "@/app/paths";
+import {
+  cancelJob,
+  inDateRange,
+  LayoutJobsConsole,
+  sortJobs,
+  tabCounts,
+  tabOf,
+  type DateRange,
+  type Job,
+  type JobTab,
+} from "@/features/jobs";
+import { usePageHeader } from "@/features/shell";
+import { filterList } from "@/lib/listFilter";
+import { placeholderJobs } from "./jobsConsolePlaceholders";
 
-/** Jobs Console page: a placeholder until PPLT-103 builds the screen. */
-export function PageJobsConsole() {
-  return <ComingSoon label="Jobs Console" />;
+// The search reads the ID, title and meta line (which holds the workflow, agent or chat).
+const SEARCH = { searchFields: [(j: Job) => j.id, (j: Job) => j.title, (j: Job) => j.meta] } as const;
+
+interface PageJobsConsoleProps {
+  /** For tests; the page shows the placeholder jobs. */
+  jobs?: readonly Job[];
+  /** For tests: the time the date range counts back from. */
+  now?: number;
+}
+
+/**
+ * Jobs Console section page: owns the jobs (and canceling one), search,
+ * status tab, date range and selection, and the page header. Layout lives in
+ * LayoutJobsConsole; the placeholder jobs in jobsConsolePlaceholders.ts.
+ */
+export function PageJobsConsole({ jobs: given, now: givenNow }: PageJobsConsoleProps) {
+  usePageHeader({ title: "Jobs Console" });
+
+  // Fixed for the page's life, so the list doesn't shift while it's open.
+  const [now] = useState(() => givenNow ?? Date.now());
+  // In state, so canceling a job changes it everywhere it shows.
+  const [jobs, setJobs] = useState<readonly Job[]>(() => given ?? placeholderJobs(now));
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<JobTab>("all");
+  const [range, setRange] = useState<DateRange>("week");
+  const sorted = useMemo(() => sortJobs(jobs), [jobs]);
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => sorted[0]?.id);
+
+  // Counts follow the date range and search, so a tab never promises jobs the list won't show.
+  const searched = useMemo(
+    () => filterList(inDateRange(sorted, range, now), SEARCH, { query, facet: "all" }),
+    [sorted, range, now, query],
+  );
+  const visible = tab === "all" ? searched : searched.filter((job) => tabOf(job.status) === tab);
+
+  return (
+    <LayoutJobsConsole
+      hasJobs={jobs.length > 0}
+      jobs={visible}
+      counts={tabCounts(searched)}
+      tab={tab}
+      onTabChange={setTab}
+      query={query}
+      onQueryChange={setQuery}
+      range={range}
+      onRangeChange={setRange}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      onCancel={(id) => setJobs((all) => all.map((job) => (job.id === id ? cancelJob(job) : job)))}
+      paths={{ conversation: PATHS.home, workflows: PATHS.workflows, approvalQueue: PATHS.approvalQueue }}
+    />
+  );
 }

@@ -224,3 +224,32 @@ def test_a_sample_without_content_fails_loudly(monkeypatch):
     monkeypatch.setattr(ArtifactReference, "from_any", staticmethod(lambda *a, **kw: None))
     with pytest.raises(ValueError, match="has no content to register"):
         _execute({"query": "show me the JSON results", "conversation_id": "conv-1"})
+
+
+# The client-agent golden the stub serves by default; the whole repo is checked out in CI
+GOLDEN_DIR = AGENT_DIR.parents[1] / "agents" / "client-agent" / "tests" / "golden"
+GOLDEN_TEMPLATE = GOLDEN_DIR / "comprehensive_material_analysis.template.json"
+STUB_SECRET = "stub-test-secret"
+
+
+def _templates_client(monkeypatch) -> TestClient:
+    """The stub's real app (build_app, so configure_app and the SDK's bearer middleware)."""
+    monkeypatch.setenv("AGENT_SECRET", STUB_SECRET)
+    monkeypatch.setenv("AGENT_SECRET_REQUIRED", "true")
+    monkeypatch.setenv("PROMETHEUS_TASK_STORE", "memory")
+    agent = _MODULE.StubClientAgent(agent_name="Stub Client Agent", agent_card_path=str(AGENT_DIR / "agent_card.json"))
+    return TestClient(agent.build_app(register_on_startup=False))
+
+
+def test_the_templates_route_serves_the_golden_template_with_the_bearer_token(monkeypatch):
+    response = _templates_client(monkeypatch).get(
+        "/workflows/templates", headers={"Authorization": f"Bearer {STUB_SECRET}"}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"enabled", "workflows", "errors"}
+    assert body["enabled"] is True
+    assert body["errors"] == []
+    (template,) = body["workflows"]
+    assert template == json.loads(GOLDEN_TEMPLATE.read_text(encoding="utf-8"))
