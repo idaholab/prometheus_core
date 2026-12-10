@@ -24,12 +24,14 @@ vi.mock("./StatusPanel", () => ({
     onCollapse: () => void;
     onExpand: () => void;
     onViewerOpenChange: (open: boolean) => void;
+    onClose?: () => void;
   }) => (
     <div>
       <button onClick={props.onCollapse}>collapse</button>
       <button onClick={props.onExpand}>expand</button>
       <button onClick={() => props.onViewerOpenChange(true)}>open viewer</button>
       <button onClick={() => props.onViewerOpenChange(false)}>close viewer</button>
+      {props.onClose && <button onClick={props.onClose}>close panel</button>}
     </div>
   ),
 }));
@@ -94,4 +96,23 @@ test("below lg a backdrop tap closes the panel, and the backdrop is there from m
 
   await user.click(backdrop);
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("below lg the panel's X closes the drawer, and the docked rail has no X", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const props = { statusCollapsed: false, onStatusCollapsedChange: () => {} };
+  const { rerender } = render(
+    <LayoutHome {...props} statusDocked={false} statusDrawerOpen onStatusDrawerClose={onClose} />,
+  );
+  await user.click(screen.getByRole("button", { name: "close panel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+
+  // Without a close handler (nothing passes one but LayoutApp) the X is harmless
+  rerender(<LayoutHome {...props} statusDocked={false} statusDrawerOpen />);
+  await user.click(screen.getByRole("button", { name: "close panel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+
+  rerender(<LayoutHome {...props} />);
+  expect(screen.queryByRole("button", { name: "close panel" })).not.toBeInTheDocument();
 });

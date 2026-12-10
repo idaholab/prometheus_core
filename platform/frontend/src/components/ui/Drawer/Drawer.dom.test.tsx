@@ -111,3 +111,26 @@ test("docked, it is a plain landmark: no dialog, no focus move, Escape does noth
   await user.keyboard("{Escape}");
   expect(toggle).toHaveAttribute("aria-expanded", "true");
 });
+
+test("with nothing to focus in its focus region, opening focuses the drawer's first control", () => {
+  render(
+    <Drawer id="d" label="Things" side="left" open onClose={() => {}} widthClass="md:w-64">
+      <button>Close</button>
+      <p data-drawer-focus>No Active Jobs</p>
+    </Drawer>,
+  );
+  expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+});
+
+test("Tab in a drawer with nothing focusable doesn't move focus or close it", async () => {
+  const user = userEvent.setup();
+  render(
+    <Drawer id="d" label="Things" side="left" open onClose={() => {}} widthClass="md:w-64">
+      <p>No Active Jobs</p>
+    </Drawer>,
+  );
+  const before = document.activeElement;
+  await user.keyboard("{Tab}");
+  expect(document.activeElement).toBe(before);
+  expect(dialog()).toHaveClass("visible");
+});

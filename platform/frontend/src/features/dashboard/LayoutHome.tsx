@@ -50,8 +50,10 @@ export function LayoutHome({
   onStatusCollapsedChange,
   statusDocked = true,
   statusDrawerOpen = false,
-  onStatusDrawerClose = () => {},
+  onStatusDrawerClose,
 }: LayoutHomeProps) {
+  // Only a drawer closes, and only below lg, where LayoutApp passes this
+  const closeDrawer = () => onStatusDrawerClose?.();
   const scrollRef = useRef<HTMLDivElement>(null);
   // An artifact open in the panel gets about half the width on large screens;
   // the card list keeps the narrow rail. Drag-resizing is PPLT-483.
@@ -69,7 +71,7 @@ export function LayoutHome({
         label="Status panel"
         side="right"
         open={statusDrawerOpen}
-        onClose={onStatusDrawerClose}
+        onClose={closeDrawer}
         widthClass="md:w-[360px]"
         docked={statusDocked}
         dockedClassName={`flex shrink-0 flex-col overflow-hidden transition-[width] duration-200 ${
@@ -80,7 +82,7 @@ export function LayoutHome({
           collapsed={collapsed}
           onCollapse={() => onStatusCollapsedChange(true)}
           onExpand={() => onStatusCollapsedChange(false)}
-          onClose={statusDocked ? undefined : onStatusDrawerClose}
+          onClose={statusDocked ? undefined : closeDrawer}
           onViewerOpenChange={setViewerOpen}
         />
       </Drawer>
