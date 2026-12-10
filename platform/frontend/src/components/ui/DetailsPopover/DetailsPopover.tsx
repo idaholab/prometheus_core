@@ -83,7 +83,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
           </p>
           {content.kind === "info" ? (
             <>
-              <p className="m-0 text-xs text-base-content/70">{content.body}</p>
+              <p className="m-0 text-xs text-content-muted">{content.body}</p>
               {content.rows && content.rows.length > 0 && (
                 <dl className="m-0 flex flex-col gap-1">
                   {content.rows.map((row, i) => (
@@ -92,7 +92,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
                     <div key={row.label} className="flex items-baseline gap-2 text-xs leading-4">
                       <dt
                         id={`${titleId}-row-${i}`}
-                        className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-base-content/60"
+                        className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-content-subtle"
                       >
                         {row.label}
                       </dt>
@@ -109,7 +109,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
             </>
           ) : (
             <>
-              <p className="m-0 font-mono text-[11px] text-base-content/70">{content.source}</p>
+              <p className="m-0 font-mono text-[11px] text-content-muted">{content.source}</p>
               <pre className="m-0 rounded-md border border-base-content/10 bg-base-300 px-3 py-2.5 font-mono text-xs whitespace-pre-wrap text-base-content">
                 {content.message}
               </pre>
