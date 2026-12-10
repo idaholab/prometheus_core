@@ -90,7 +90,7 @@ test("color page shows each color's -text on its row, in each theme", () => {
 
   const primary = colorRow("primary");
   expect(within(primary).getByText("+ primary-text")).toBeInTheDocument();
-  expect(screen.queryByText("primary-text", { selector: "span.font-mono" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "primary-text" })).not.toBeInTheDocument();
   for (const theme of ["light", "dark"]) {
     const samples = within(themeValue(primary, theme)).getAllByText("Aa");
     // The -content pair on the fill, then the -text sample on the page
