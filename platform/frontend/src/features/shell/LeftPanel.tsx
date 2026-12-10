@@ -70,7 +70,7 @@ function NavItemLink({
         }`
       }
     >
-      <span className="flex size-[18px] shrink-0 items-center justify-center">{item.icon}</span>
+      <span className="flex size-4.5 shrink-0 items-center justify-center">{item.icon}</span>
       {!collapsed && <span className="truncate">{item.label}</span>}
     </NavLink>
   );
@@ -129,7 +129,7 @@ export function LeftPanel({ isOpen, onToggle, docked, navPaths, onNavSelect, onN
           The drawer has no collapse toggle under it, so it gets more space
           before the nav instead */}
       {!collapsed && (
-        <p className={`m-0 px-3 text-[10px] font-medium text-primary-text ${docked ? "pb-1" : "pb-3"}`}>
+        <p className={`m-0 px-3 text-[10px] font-medium text-primary-text ${docked ? "pb-0" : "pb-4"}`}>
           Accelerate Nuclear Deployment
         </p>
       )}
