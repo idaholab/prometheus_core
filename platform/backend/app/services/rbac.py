@@ -66,7 +66,7 @@ class RbacError(Exception):
 
 
 class NotFound(RbacError):
-    """The organization, user or membership doesn't exist (or isn't visible)."""
+    """The organization, project, user or membership doesn't exist (or isn't visible)."""
 
     status_code = 404
 
