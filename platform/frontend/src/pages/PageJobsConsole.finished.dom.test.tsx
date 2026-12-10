@@ -105,7 +105,7 @@ test("a link to another job opens it, clearing filters that hide it", async () =
   renderPage();
   await open(user, /Mesh Refinement Pipeline/);
 
-  await user.click(details().getByRole("button", { name: "JOB-3874 ↗" }));
+  await user.click(details().getByRole("button", { name: "JOB-3874" }));
 
   // The link went with the old panel, so focus moves to the new job's heading.
   expect(details().getByRole("heading", { name: "Reactor Assembly QA" })).toHaveFocus();
@@ -114,7 +114,7 @@ test("a link to another job opens it, clearing filters that hide it", async () =
 
   // Used by: the older job links forward to the one that used its outputs.
   await user.click(details().getByRole("tab", { name: "Artifacts 2" }));
-  await user.click(details().getByRole("button", { name: "JOB-4028 ↗" }));
+  await user.click(details().getByRole("button", { name: "JOB-4028" }));
   expect(details().getByRole("heading", { name: "Mesh Refinement Pipeline" })).toHaveFocus();
 });
 

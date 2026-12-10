@@ -29,7 +29,7 @@ export function JobLink({ id, knownJobs, onOpenJob }: JobLinkProps) {
       onClick={() => onOpenJob(id)}
       className="cursor-pointer font-mono text-[11px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
     >
-      {id} ↗
+      {id} <span aria-hidden="true">↗</span>
     </button>
   );
 }
