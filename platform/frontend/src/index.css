@@ -10,6 +10,10 @@
    conversation. Excluding it from the scan removes the node, so editing it is a
    no-op for HMR instead of a reload. */
 @source not "./lib/api/types.ts";
+/* Every tone's badge and link class, so a badge or link in any tone gets
+   DaisyUI's styles and the -text rule below, even before a screen uses it. */
+@source inline("badge-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("link-{primary,secondary,accent,neutral,info,success,warning,error}");
 
 @plugin "daisyui" {
   themes:
@@ -183,6 +187,66 @@
   }
   .btn-error {
     --btn-rest-fg: var(--color-error-text);
+  }
+}
+
+/* Outline, dash and soft badges, and colored links, show their tone as text
+   too. DaisyUI draws that label in the tone itself, so point it at the tone's
+   -text color, as for outline buttons. A solid badge keeps its fill and
+   -content text. In utilities, after DaisyUI's own badge and link layers. */
+@layer utilities {
+  .badge-primary {
+    --badge-text: var(--color-primary-text);
+  }
+  .badge-secondary {
+    --badge-text: var(--color-secondary-text);
+  }
+  .badge-accent {
+    --badge-text: var(--color-accent-text);
+  }
+  .badge-neutral {
+    --badge-text: var(--color-neutral-text);
+  }
+  .badge-info {
+    --badge-text: var(--color-info-text);
+  }
+  .badge-success {
+    --badge-text: var(--color-success-text);
+  }
+  .badge-warning {
+    --badge-text: var(--color-warning-text);
+  }
+  .badge-error {
+    --badge-text: var(--color-error-text);
+  }
+  .badge-outline,
+  .badge-dash,
+  .badge-soft {
+    color: var(--badge-text, var(--color-base-content));
+  }
+  .link-primary {
+    color: var(--color-primary-text);
+  }
+  .link-secondary {
+    color: var(--color-secondary-text);
+  }
+  .link-accent {
+    color: var(--color-accent-text);
+  }
+  .link-neutral {
+    color: var(--color-neutral-text);
+  }
+  .link-info {
+    color: var(--color-info-text);
+  }
+  .link-success {
+    color: var(--color-success-text);
+  }
+  .link-warning {
+    color: var(--color-warning-text);
+  }
+  .link-error {
+    color: var(--color-error-text);
   }
 }
 
