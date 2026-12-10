@@ -92,7 +92,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
                     <div key={row.label} className="flex items-baseline gap-2 text-xs leading-4">
                       <dt
                         id={`${titleId}-row-${i}`}
-                        className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-base-content/50"
+                        className="w-21 shrink-0 font-mono text-xs leading-4 uppercase text-base-content/60"
                       >
                         {row.label}
                       </dt>

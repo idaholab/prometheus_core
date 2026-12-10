@@ -75,6 +75,17 @@ for (const theme of THEMES) {
   });
 }
 
+for (const theme of THEMES) {
+  // Behavior: the row labels are the lightest text in the popover, at 60% of
+  // the text color, the lowest that reads (4.5:1) on the menu surface in both
+  // themes; at 50% they were 4.3:1 in dark and 3.8:1 in light.
+  test(`row labels are light enough to read on the menu (${theme} theme)`, async () => {
+    setTheme(theme);
+    await openAtStripEnd("info");
+    expect(getComputedStyle(screen.getByText("Waiting")).color).toBe(token("base-content", 60));
+  });
+}
+
 /** Where an element's text baseline sits: an empty inline-block's bottom edge
  * rests on the baseline, whatever the font's ascent and descent. */
 function baseline(element: HTMLElement): number {
