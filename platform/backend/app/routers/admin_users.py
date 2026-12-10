@@ -31,13 +31,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api_responses import ADMIN_RESPONSES
+from app.api_responses import ADMIN_RESPONSES, error
 from app.db import get_db_session
-from app.db.models import User as UserRow
+from app.db.models import OrganizationUser, ProjectUserRole, User as UserRow
 from app.openapi import TAG_ADMIN_USERS
 from app.passwords import hash_password
 from app.security import require_admin
@@ -180,10 +180,41 @@ async def update_user(
     return _out(row)
 
 
-@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+USER_IN_USE = "Remove the user's organization memberships and project roles first"
+
+
+async def _user_in_use(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """True while an organization membership or a project role references the user.
+
+    No ``ON DELETE`` rules are set on these foreign keys, so deleting the user under them
+    would fail on Postgres with a 500; refusing first gives a clear 409 instead.
+    """
+    member = exists().where(OrganizationUser.user_id == user_id)
+    project_role = exists().where(ProjectUserRole.user_id == user_id)
+    return bool(await db.scalar(select(member | project_role)))
+
+
+@router.delete(
+    "/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=error(
+        status.HTTP_409_CONFLICT,
+        "The user is the last active admin, or still has an organization membership or project role.",
+        "Cannot remove the last active admin",
+        USER_IN_USE,
+    ),
+)
 async def delete_user(user_id: uuid.UUID, db: AsyncSession = Depends(get_db_session)) -> None:
     row = await _get_or_404(db, user_id)
     if row.role == "admin" and row.is_active and await _active_admin_count(db, exclude_id=row.id) < 1:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot remove the last active admin")
+    if await _user_in_use(db, row.id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USER_IN_USE)
     await db.delete(row)
-    await db.commit()
+    # A membership or project role committed after the check above still violates the
+    # foreign key, which has no ON DELETE rule; that race is the same 409, not a 500
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USER_IN_USE) from None

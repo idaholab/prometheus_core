@@ -47,6 +47,31 @@ def error(status_code: int, description: str, *details: str) -> Responses:
     return {status_code: {"model": ErrorResponse, "description": description, "content": content}}
 
 
+def unprocessable(description: str, *details: str) -> Responses:
+    """A 422 that can carry either body, for a route that raises its own 422s.
+
+    FastAPI answers a malformed request (a missing field, a wrong type, a value out of
+    range) with its own 422, whose ``detail`` is a list of field errors. A route's own
+    rule (such as an unknown reference) answers 422 with ``detail`` as a string. Listing
+    the route's 422 with :func:`error` alone would replace FastAPI's schema in the
+    document, so a generated client would read the common case wrong; this declares
+    both shapes.
+    """
+    entry = error(status.HTTP_422_UNPROCESSABLE_CONTENT, description, *details)[status.HTTP_422_UNPROCESSABLE_CONTENT]
+    entry.pop("model")
+    entry["content"].setdefault("application/json", {})["schema"] = {
+        "oneOf": [
+            {"$ref": "#/components/schemas/ErrorResponse"},
+            {"$ref": "#/components/schemas/HTTPValidationError"},
+        ]
+    }
+    entry["description"] = (
+        description + " A malformed request body or parameter gets FastAPI's validation error instead, "
+        "whose `detail` is a list of field errors."
+    )
+    return {status.HTTP_422_UNPROCESSABLE_CONTENT: entry}
+
+
 # Raised by app.security.current_claims, and so by every route that depends on it
 # (directly, or through current_user / require_admin).
 AUTH_RESPONSES: Responses = error(
