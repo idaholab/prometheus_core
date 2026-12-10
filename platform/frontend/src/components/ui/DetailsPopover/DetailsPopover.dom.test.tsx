@@ -109,5 +109,5 @@ test("each kind shows its own parts", async () => {
   expect(screen.getByText("Solver diverged at load step 14/20.").tagName).toBe("PRE");
 
   rerender(<DetailsPopover label="View error" content={{ ...INFO, rows: undefined }} />);
-  expect(screen.getByRole("dialog").querySelector("dl")).toBeNull();
+  expect(within(screen.getByRole("dialog")).queryAllByRole("definition")).toHaveLength(0);
 });
