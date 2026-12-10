@@ -19,6 +19,8 @@ import { DetailsPopover } from "./DetailsPopover";
 const meta = {
   title: "UI/DetailsPopover",
   component: DetailsPopover,
+  // Its link and labels pass contrast now that they use the -text and gray levels (PPLT-602)
+  parameters: { a11y: { test: "error" } },
   decorators: [
     (Story) => (
       <div className="flex min-h-64 w-[26rem] justify-end">
