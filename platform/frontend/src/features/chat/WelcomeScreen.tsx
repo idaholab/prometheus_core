@@ -30,7 +30,7 @@ import {
 } from "@/config";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { useChatType } from "./useChatType";
-import { useChatState } from "./store/chat";
+import { useGetConfigQuery } from "./chatApi";
 import { SuggestionCard } from "./SuggestionCard";
 
 // `config.workflow_suggestions` is a plain string[], so icons are decorative
@@ -44,7 +44,7 @@ const CARD_ICONS = [
 
 export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }) {
   const [chatType] = useChatType();
-  const { config } = useChatState();
+  const { data: config } = useGetConfigQuery();
   const showSuggestions = chatType === "Beginner";
   const intro = config?.chat_intro || fallbackIntro;
   const suggestionTitle = config?.chat_suggestion_title || fallbackSuggestionTitle;

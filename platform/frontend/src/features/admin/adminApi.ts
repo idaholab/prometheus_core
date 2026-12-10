@@ -16,7 +16,7 @@
  * that tag, so the list refetches on its own. Mirrors `backend/app/routers/admin*.py`
  * (require_admin server-side; 403 for non-admins).
  */
-import { baseApi, type ApiQueryError } from "@/lib/api/baseApi";
+import { apiErrorMessage, baseApi } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import type {
   AdminUser,
@@ -38,10 +38,7 @@ import type {
 export const LIST_MAX_AGE_SECONDS = 30;
 
 /** The backend's message for a failed Admin request, or `fallback`. */
-export function errorMessage(error: unknown, fallback: string): string {
-  const message = (error as Partial<ApiQueryError> | undefined)?.message;
-  return typeof message === "string" && message ? message : fallback;
-}
+export const errorMessage = apiErrorMessage;
 
 export const adminApi = baseApi.injectEndpoints({
   endpoints: (build) => ({

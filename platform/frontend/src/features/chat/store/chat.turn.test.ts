@@ -13,28 +13,36 @@
 /* A chat turn settles exactly once, from its POST reply or its `turn_done` event,
  * whichever arrives first, and only while it is still the turn this tab waits on
  * (issue #334; `backend/CONTRACT.md`, "Delivery"). The harness is chat.test.ts's, plus
- * a stream stub that hands the test the store's event handlers. */
+ * the real event stream (`stream.ts` over `events.ts`) on a fake `EventSource`, so the
+ * tests can count the sources and send events through the one that is open. The fake
+ * backend tracks the conversation the session is bound to, and each source keeps the one
+ * bound when it connected, as the backend's task relay does (`services/events.py`). */
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
-import type { EventStreamHandlers } from "@/lib/api/events";
-import type { ChatMessageRequest, ChatMessageResponse } from "@/lib/api/types";
+import { baseApi } from "@/lib/api/baseApi";
+import { appStore } from "@/lib/api/store";
+import { eventStream } from "@/lib/api/stream";
+import type {
+  ApprovalRequestedEvent,
+  ChatMessageRequest,
+  ChatMessageResponse,
+  ConfigResponse,
+  ConversationDetailResponse,
+  ConversationMessage,
+  SessionResponse,
+  StatusEvent,
+  TurnDoneEvent,
+} from "@/lib/api/types";
 import { approvalStore } from "@/features/user-approval";
+import { chatApi } from "@/features/chat/chatApi";
 import { TURN_LEASE_MS, chatStore, useChatState as tapChatState } from "./chat.ts";
 
 vi.mock("react", () => ({
   useSyncExternalStore: (_sub: unknown, get: () => unknown) => {
     (globalThis as Record<string, unknown>).__chatTestTap = get;
     return get();
-  },
-}));
-vi.mock("@/lib/api/events", () => ({
-  openEventStream: (h: unknown) => {
-    (globalThis as Record<string, unknown>).__chatTestStream = h;
-    return () => {
-      (globalThis as Record<string, unknown>).__chatTestStream = null;
-    };
   },
 }));
 vi.mock("@/lib/api/client", () => {
@@ -59,12 +67,68 @@ vi.mock("@/lib/api/client", () => {
   return { ApiError: StubApiError, api };
 });
 
+/** A rebind request (`POST /api/sessions` or `/resume`) the fake backend holds until the
+ * test answers it, or fails it with an HTTP status (503 by default). */
+type HeldRebind = { call: string; answer: () => void; fail: (status?: number) => void };
+
+/** The fake backend's session: the conversation it is bound to and the newest `bind_seq`
+ * it applied (an older rebind is ignored). With `hold` set, each rebind that arrives waits
+ * in `held` until the test answers it, and binds only then. `calls` logs every request as
+ * "METHOD /path"; `sessionIds` names the next sessions created; a resume of an id in
+ * `missing` reads 404; `transcripts` holds a resumed conversation's messages. */
+const server = {
+  bound: "",
+  lastSeq: 0,
+  failSessions: false,
+  hold: false,
+  held: [] as HeldRebind[],
+  calls: [] as string[],
+  sessionIds: [] as string[],
+  missing: new Set<string>(),
+  transcripts: new Map<string, ConversationMessage[]>(),
+};
+
+class FakeEventSource {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+  static all: FakeEventSource[] = [];
+  /** The most sources ever open at once. */
+  static peakOpen = 0;
+  readyState = FakeEventSource.CONNECTING;
+  closed = false;
+  /** The conversation bound when this source connected: the only one whose task events it gets. */
+  conversation = server.bound;
+  listeners = new Map<string, Set<(ev: Event) => void>>();
+  constructor(
+    public url: string,
+    public init?: EventSourceInit,
+  ) {
+    FakeEventSource.all.push(this);
+    FakeEventSource.peakOpen = Math.max(FakeEventSource.peakOpen, openSources().length);
+  }
+  addEventListener(type: string, fn: (ev: Event) => void) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type)!.add(fn);
+  }
+  removeEventListener(type: string, fn: (ev: Event) => void) {
+    this.listeners.get(type)?.delete(fn);
+  }
+  close() {
+    this.closed = true;
+    this.readyState = FakeEventSource.CLOSED;
+  }
+  emit(type: string, data?: unknown) {
+    const ev = (data === undefined ? { type } : { type, data: JSON.stringify(data) }) as unknown as Event;
+    for (const fn of this.listeners.get(type) ?? []) fn(ev);
+  }
+}
+
 type Api = Record<string, (...a: unknown[]) => Promise<unknown>>;
 type Item = { kind: string; text?: string };
 const g = globalThis as unknown as {
   __chatTestApi: Api;
   __chatTestTap: () => Record<string, unknown>;
-  __chatTestStream: EventStreamHandlers | null;
   sessionStorage: unknown;
 };
 
@@ -73,9 +137,34 @@ const readState = () => g.__chatTestTap();
 const items = () => readState().items as Item[];
 const kinds = () =>
   items().map((it) => (it.kind === "assistant" || it.kind === "user" ? `${it.kind}:${it.text}` : it.kind));
+
+const openSources = () => FakeEventSource.all.filter((s) => !s.closed);
+/** The one open `EventSource`. */
+const openSource = () => {
+  const open = openSources();
+  assert.equal(open.length, 1, "expected exactly one open EventSource");
+  return open[0];
+};
+/** Each source opened after the first `from`, as [the conversation it connected for, closed]. */
+const sourcesSince = (from: number) => FakeEventSource.all.slice(from).map((s) => [s.conversation, s.closed]);
+
+/** Deliver a task event as the backend's relay does: only to the open sources that
+ * connected while the session was bound to `conversationId`. */
+function relayTaskEvent(conversationId: string, type: string, data: unknown): void {
+  for (const source of FakeEventSource.all) {
+    if (!source.closed && source.conversation === conversationId) source.emit(type, data);
+  }
+}
+
+/** Send events through the open source, as the backend would. */
 const stream = () => {
-  assert.ok(g.__chatTestStream, "stream not connected");
-  return g.__chatTestStream;
+  const source = openSource();
+  return {
+    onStatus: (e: StatusEvent) => source.emit("status", e),
+    onTurnDone: (e: TurnDoneEvent) => source.emit("turn_done", e),
+    onApprovalRequested: (e: ApprovalRequestedEvent) => source.emit("approval_requested", e),
+    onOpen: () => source.emit("open"),
+  };
 };
 
 function deferred<T>() {
@@ -94,6 +183,117 @@ const answer = (turnId: string, text: string): ChatMessageResponse => ({
   response_text: text,
 });
 
+const config: ConfigResponse = {
+  profiles: [],
+  chat_intro: "",
+  chat_suggestion_title: "",
+  workflow_suggestions: [],
+  auto_approve_steps: false,
+  max_upload_bytes: 1024,
+};
+const session = (id: string): SessionResponse => ({
+  conversation_id: id,
+  profile: "p",
+  chat_intro: "",
+  chat_suggestion_title: "",
+  workflow_suggestions: [],
+  auto_approve_steps: false,
+});
+const detail = (id: string): ConversationDetailResponse => ({
+  conversation_id: id,
+  title: "A chat",
+  profile: "p",
+  auto_approve_steps: false,
+  messages: server.transcripts.get(id) ?? [],
+  artifacts: [],
+});
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+/** Bind the fake session to `conversationId`, unless a newer rebind already won. Returns
+ * null once bound, or the HTTP status the test failed the held request with. */
+async function bind(request: Request, conversationId: string): Promise<number | null> {
+  const { bind_seq } = (await request.clone().json()) as { bind_seq: number };
+  if (server.hold) {
+    const call = `${request.method} ${new URL(request.url).pathname}`;
+    const failed = await new Promise<number | null>((resolve) => {
+      server.held.push({ call, answer: () => resolve(null), fail: (status = 503) => resolve(status) });
+    });
+    if (failed !== null) return failed;
+  }
+  if (bind_seq > server.lastSeq) {
+    server.lastSeq = bind_seq;
+    server.bound = conversationId;
+  }
+  return null;
+}
+
+/** The sidebar's list query on the app's store: how often it was fetched, and its unsubscribe. */
+const list = { fetches: 0, unsubscribe: null as (() => void) | null };
+
+/** Subscribe the conversation list as the sidebar does, and wait for its first fetch. */
+async function watchList(): Promise<void> {
+  const sub = appStore.dispatch(chatApi.endpoints.getRecentConversations.initiate());
+  list.unsubscribe = sub.unsubscribe;
+  await sub;
+  assert.equal(list.fetches, 1);
+}
+
+/** Wait until the list has been fetched at least `atLeast` times and no fetch is running or
+ * queued, then return the count. A refetch queued behind a running one starts as that one
+ * ends, so an idle list has made every fetch it will make. */
+async function settledListFetches(atLeast: number): Promise<number> {
+  await vi.waitFor(() => {
+    assert.ok(list.fetches >= atLeast, `the list was fetched ${list.fetches} times`);
+    assert.notEqual(chatApi.endpoints.getRecentConversations.select()(appStore.getState()).status, "pending");
+  });
+  return list.fetches;
+}
+
+const unavailable = () => json({ detail: "Session store unavailable" }, 503);
+/** The reply to a held rebind the test failed with `status`: a 404 or 503 with the backend's
+ * detail, a 500 with its detail, or (any other status) a proxy's HTML error page. */
+const failedWith = (status: number) => {
+  if (status === 404) return json({ detail: "Conversation not found." }, 404);
+  if (status === 503) return unavailable();
+  if (status === 500) return json({ detail: "Conversation store failed" }, 500);
+  return new Response("<html>Bad Gateway</html>", { status, headers: { "content-type": "text/html" } });
+};
+
+/** The session-setup routes: the first session is conv-A, each New chat after it a fresh
+ * conversation, and every resume reopens the conversation it names. */
+function serveSessions(): void {
+  let sessions = 0;
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const request = input as Request;
+    const path = new URL(request.url).pathname;
+    server.calls.push(`${request.method} ${path}`);
+    if (request.method === "GET" && path === "/api/config") return json(config);
+    if (request.method === "POST" && path === "/api/sessions") {
+      if (server.failSessions) return unavailable();
+      sessions += 1;
+      const id = server.sessionIds.shift() ?? (sessions === 1 ? "conv-A" : `conv-new-${sessions}`);
+      const failed = await bind(request, id);
+      return failed === null ? json(session(id)) : failedWith(failed);
+    }
+    if (request.method === "GET" && path === "/api/conversations/recent") {
+      list.fetches += 1;
+      return json({ available: true, conversations: [] });
+    }
+    const resumed = /^\/api\/conversations\/([^/]+)\/resume$/.exec(path);
+    if (request.method === "POST" && resumed) {
+      const id = decodeURIComponent(resumed[1]);
+      if (server.missing.has(id)) return json({ detail: "Conversation not found." }, 404);
+      const failed = await bind(request, id);
+      return failed === null ? json(detail(id)) : failedWith(failed);
+    }
+    throw new TypeError(`no route for ${request.method} ${path}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+}
+
 /** The POSTs this test's turns send, each held until the test settles it. */
 let sends: { body: ChatMessageRequest; reply: ReturnType<typeof deferred<ChatMessageResponse>> }[];
 let getTurn: (id: string) => Promise<unknown>;
@@ -105,37 +305,48 @@ beforeEach(async () => {
     setItem: (k: string, v: string) => void backing.set(k, v),
     removeItem: (k: string) => void backing.delete(k),
   };
+  FakeEventSource.all = [];
+  FakeEventSource.peakOpen = 0;
+  vi.stubGlobal("EventSource", FakeEventSource);
+  Object.assign(server, {
+    bound: "",
+    lastSeq: 0,
+    failSessions: false,
+    hold: false,
+    held: [],
+    calls: [],
+    sessionIds: [],
+    missing: new Set(),
+    transcripts: new Map(),
+  });
+  Object.assign(list, { fetches: 0, unsubscribe: null });
+  serveSessions();
   sends = [];
   getTurn = () => Promise.reject(new Error("getTurn not expected"));
-  let sessions = 0;
   g.__chatTestApi = {
-    getConfig: async () => ({}),
-    // The first session is conv-A; each New chat after it is a fresh conversation.
-    createSession: async () => {
-      sessions += 1;
-      return {
-        conversation_id: sessions === 1 ? "conv-A" : `conv-new-${sessions}`,
-        auto_approve_steps: false,
-      };
-    },
-    getRecentConversations: async () => ({ conversations: [] }),
-    resumeConversation: async (id) => ({
-      conversation_id: id,
-      auto_approve_steps: false,
-      messages: [],
-      artifacts: [],
-    }),
     sendMessage: (body) => {
       const reply = deferred<ChatMessageResponse>();
       sends.push({ body: body as ChatMessageRequest, reply });
       return reply.promise;
     },
     getTurn: (id) => getTurn(id as string),
+    listPendingInteractions: async () => [],
   };
-  await chatStore.bootstrap();
+  // As LayoutApp does: start the session setup, subscribe chat, then start the stream,
+  // which bootstrap keeps closed until its first bind has answered.
+  const boot = chatStore.bootstrap();
   chatStore.connect();
+  eventStream.start();
+  await boot;
 });
-afterEach(() => chatStore.clear());
+// The stores and the stream are module singletons, and the cache would keep the config.
+afterEach(() => {
+  list.unsubscribe?.();
+  chatStore.clear();
+  eventStream.stop();
+  appStore.dispatch(baseApi.util.resetApiState());
+  vi.unstubAllGlobals();
+});
 
 /** Make every turn lookup fail and record it, for a test that expects none: the default
  * `getTurn` rejection is swallowed by the store, so it alone would not catch a stray one. */
@@ -171,7 +382,7 @@ test("each turn sends a fresh turn id and settles from its POST reply", async ()
 
 test("turn_done first, then the POST reply: one answer", async () => {
   const id = await send("q");
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   assert.equal(readState().awaiting, false);
   sends[0].reply.resolve(answer(id, "a"));
   await tick();
@@ -182,7 +393,7 @@ test("POST reply first, then turn_done: one answer", async () => {
   const id = await send("q");
   sends[0].reply.resolve(answer(id, "a"));
   await tick();
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
 });
 
@@ -192,7 +403,7 @@ test("a dropped POST is settled by turn_done", async () => {
   sends[0].reply.reject(new TypeError("Failed to fetch"));
   await tick();
   assert.equal(readState().awaiting, true, "still running server-side");
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
   assert.equal(readState().awaiting, false);
 });
@@ -237,7 +448,7 @@ test("a 409 (turn id already sent) keeps waiting for the running copy's turn_don
   await tick();
   assert.deepEqual(kinds(), ["user:q"]);
   assert.equal(readState().awaiting, true);
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
 });
 
@@ -266,7 +477,7 @@ test("a stream reconnect asks once where the awaited turn stands", async () => {
     looked.push(t);
     return { turn_id: id, state: "done", response: answer(id, "a") };
   };
-  stream().onOpen?.();
+  stream().onOpen();
   await tick();
   assert.deepEqual(looked, [id, id], "the failed POST's lookup, then one on reconnect");
   assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
@@ -278,7 +489,7 @@ test("a reconnect lookup that reads 404 while the POST is in flight leaves the t
   getTurn = async () => {
     throw new ApiError(404, "No such turn."); // not started yet, or a backend without the route
   };
-  stream().onOpen?.();
+  stream().onOpen();
   await tick();
   assert.deepEqual(kinds(), ["user:q"]);
   assert.equal(readState().awaiting, true);
@@ -290,7 +501,7 @@ test("a reconnect lookup that reads 404 while the POST is in flight leaves the t
 
 test("a stream (re)connect with no turn in flight reads nothing", async () => {
   const looked = recordLookups();
-  stream().onOpen?.();
+  stream().onOpen();
   await tick();
   assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
@@ -302,7 +513,7 @@ test("a stream (re)connect reloads pending approvals as well as awaited turns", 
     listed += 1;
     return [];
   };
-  stream().onOpen?.();
+  stream().onOpen();
   await tick();
   assert.equal(listed, 1);
 });
@@ -317,7 +528,7 @@ test("a send with no conversation and no bootstrap in flight shows an error and 
 
 test("another turn's turn_done (another tab) is ignored", async () => {
   await send("q");
-  stream().onTurnDone?.({
+  stream().onTurnDone({
     type: "turn_done",
     turn_id: "other-tab-turn",
     response: answer("other-tab-turn", "x"),
@@ -332,7 +543,7 @@ test("stop, then resend: the stopped turn's late reply and turn_done are ignored
   const second = await send("second");
 
   sends[0].reply.resolve(answer(first, "R1"));
-  stream().onTurnDone?.({ type: "turn_done", turn_id: first, response: answer(first, "R1") });
+  stream().onTurnDone({ type: "turn_done", turn_id: first, response: answer(first, "R1") });
   await tick();
   assert.deepEqual(kinds(), ["user:first", "user:second"]);
   assert.equal(readState().awaiting, true, "the second turn is still running");
@@ -345,7 +556,7 @@ test("stop, then resend: the stopped turn's late reply and turn_done are ignored
 
 test("a settled turn's late POST failure doesn't end the next turn", async () => {
   const first = await send("first");
-  stream().onTurnDone?.({ type: "turn_done", turn_id: first, response: answer(first, "R1") });
+  stream().onTurnDone({ type: "turn_done", turn_id: first, response: answer(first, "R1") });
   await send("second");
 
   sends[0].reply.reject(new ApiError(500, "late"));
@@ -357,7 +568,7 @@ test("a settled turn's late POST failure doesn't end the next turn", async () =>
 test("a turn_done after switching conversation adds nothing to the one on screen", async () => {
   const id = await send("q");
   await chatStore.loadConversation("conv-B");
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   sends[0].reply.resolve(answer(id, "a"));
   await tick();
   assert.deepEqual(kinds(), []);
@@ -366,7 +577,7 @@ test("a turn_done after switching conversation adds nothing to the one on screen
 
 test("an auto-approved plan delivered by turn_done starts the next turn", async () => {
   const id = await send("q");
-  stream().onTurnDone?.({
+  stream().onTurnDone({
     type: "turn_done",
     turn_id: id,
     response: { turn_id: id, status: "plan_ready", plan: { steps: [] }, auto_approve: true },
@@ -375,6 +586,207 @@ test("an auto-approved plan delivered by turn_done starts the next turn", async 
   assert.equal(sends.length, 2);
   assert.equal(sends[1].body.plan_approved, true);
   assert.equal(readState().awaiting, true, "the approval turn is in flight");
+});
+
+/* --- the stream follows the bound conversation (backend/app/routers/events.py) ------- */
+
+/** Wait until `n` rebind requests are held at the fake backend, and return them. */
+async function heldRebinds(n: number): Promise<HeldRebind[]> {
+  await vi.waitFor(() => assert.equal(server.held.length, n, "rebind requests at the backend"));
+  return server.held;
+}
+
+/** As endSession() then a sign-in do: stop the stream, end chat's session, then run
+ * LayoutApp's bootstrap, subscribe and start. Returns the bootstrap. */
+function signInAgain(how: "lost" | "logout"): Promise<void> {
+  eventStream.stop();
+  if (how === "lost") chatStore.suspendForReauth();
+  else chatStore.clear();
+  server.bound = ""; // the new session is bound to nothing yet
+  const boot = chatStore.bootstrap();
+  chatStore.connect();
+  eventStream.start();
+  return boot;
+}
+
+test("a sign-in opens one stream, after bootstrap has bound its conversation", () => {
+  assert.deepEqual(sourcesSince(0), [["conv-A", false]]);
+});
+
+test.each([
+  ["New chat", () => chatStore.reset(), "POST /api/sessions", "conv-new-2"],
+  [
+    "reopening another conversation",
+    () => chatStore.loadConversation("conv-B"),
+    "POST /api/conversations/conv-B/resume",
+    "conv-B",
+  ],
+] as const)(
+  "%s closes the stream before its request and opens one for the new conversation after the answer",
+  async (_name, rebind, call, conversationId) => {
+    const old = openSource();
+    server.hold = true;
+    const done = rebind();
+    const [request] = await heldRebinds(1);
+    assert.equal(request.call, call);
+    assert.equal(old.closed, true, "the old source closed before the request went out");
+    assert.equal(openSources().length, 0, "no source is open while the request is out");
+
+    request.answer();
+    await done;
+    assert.equal(readState().conversationId, conversationId);
+    assert.deepEqual(sourcesSince(1), [[conversationId, false]]);
+    assert.equal(FakeEventSource.peakOpen, 1, "never two sources open at once");
+  },
+);
+
+test.each([
+  ["a fresh sign-in after logout", "logout", "POST /api/sessions", "conv-new-2"],
+  ["a sign-in after a lost session", "lost", "POST /api/conversations/conv-A/resume", "conv-A"],
+] as const)(
+  "%s opens no stream before its first bind answers, then exactly one",
+  async (_name, how, call, conversationId) => {
+    const before = FakeEventSource.all.length;
+    server.hold = true;
+    const boot = signInAgain(how);
+    const [request] = await heldRebinds(1);
+    assert.equal(request.call, call);
+    assert.equal(openSources().length, 0, "LayoutApp's start() opens nothing while the bind is out");
+
+    request.answer();
+    await boot;
+    assert.equal(readState().conversationId, conversationId);
+    assert.deepEqual(sourcesSince(before), [[conversationId, false]]);
+  },
+);
+
+test("New chat and reopening another conversation each reopen the stream once, and chat stays subscribed", async () => {
+  const before = FakeEventSource.all.length;
+  await chatStore.reset();
+  assert.deepEqual(sourcesSince(before), [["conv-new-2", false]]);
+  assert.equal(FakeEventSource.all[before - 1].closed, true, "the old source is closed");
+
+  await chatStore.loadConversation("conv-B");
+  assert.deepEqual(sourcesSince(before), [
+    ["conv-new-2", true],
+    ["conv-B", false],
+  ]);
+
+  const id = await send("q");
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  assert.deepEqual(kinds(), ["user:q", "assistant:a"], "the reopened source still reaches chat");
+});
+
+test("reopening the conversation already bound keeps the EventSource", async () => {
+  const open = openSource();
+  await chatStore.loadConversation("conv-A");
+  assert.equal(readState().conversationId, "conv-A");
+  assert.equal(openSource(), open);
+  assert.equal(FakeEventSource.all.length, 1, "no source was opened");
+});
+
+test("a superseded rebind that answers after the winner leaves one source, for the winner", async () => {
+  server.hold = true;
+  const superseded = chatStore.loadConversation("conv-B");
+  const winner = chatStore.loadConversation("conv-C");
+  const [toB, toC] = await heldRebinds(2);
+
+  toC.answer();
+  await winner;
+  assert.equal(openSources().length, 0, "the superseded request still holds the stream closed");
+  toB.answer();
+  await superseded;
+
+  assert.equal(readState().conversationId, "conv-C");
+  assert.deepEqual(sourcesSince(1), [["conv-C", false]]);
+});
+
+test("rapid switching answered out of order never has two sources open", async () => {
+  server.hold = true;
+  const newChat = chatStore.reset();
+  const toB = chatStore.loadConversation("conv-B");
+  const toC = chatStore.loadConversation("conv-C");
+  const [sessionReq, resumeB, resumeC] = await heldRebinds(3);
+  assert.equal(openSources().length, 0);
+
+  resumeC.answer();
+  await toC;
+  assert.equal(openSources().length, 0, "after the winner: two requests still out");
+  sessionReq.answer();
+  await newChat;
+  assert.equal(openSources().length, 0, "after New chat: one request still out");
+  resumeB.answer();
+  await toB;
+  assert.equal(readState().conversationId, "conv-C");
+  assert.deepEqual(sourcesSince(1), [["conv-C", false]], "one source, for the winner");
+  assert.equal(FakeEventSource.peakOpen, 1, "never two sources open at once");
+});
+
+test("a New chat that fails (503) closes the stream while it is out and leaves one source open", async () => {
+  server.hold = true;
+  const newChat = chatStore.reset();
+  const [request] = await heldRebinds(1);
+  assert.equal(openSources().length, 0);
+
+  request.fail();
+  await newChat;
+  assert.deepEqual(kinds(), ["error"], "the failed New chat says so");
+  assert.equal(readState().conversationId, "conv-A");
+  assert.deepEqual(sourcesSince(1), [["conv-A", false]]);
+});
+
+test("a task backgrounded after New chat reports its end through the reopened stream", async () => {
+  await chatStore.reset();
+  g.__chatTestApi.sendMessage = async (body) => ({
+    turn_id: (body as ChatMessageRequest).turn_id,
+    status: "backgrounded",
+    task_id: "task-1",
+    message: "Running in the background",
+  });
+  await chatStore.sendTurn("long job");
+  assert.deepEqual(kinds(), ["user:long job", "tool"]);
+
+  relayTaskEvent("conv-new-2", "task_done", {
+    type: "task_done",
+    task_id: "task-1",
+    state: "completed",
+    response: answer("t-bg", "the result"),
+  });
+  assert.deepEqual(kinds(), ["user:long job", "tool", "assistant:the result"]);
+  const tool = items().find((it) => it.kind === "tool") as { done?: boolean };
+  assert.equal(tool.done, true, "the task's step is closed");
+});
+
+/** Close the open source for good, as a 401 or a proxy 5xx does, with the session probe alive. */
+async function killStream(): Promise<FakeEventSource> {
+  g.__chatTestApi.me = async () => ({ identifier: "user-1", role: "user", provider: "local" });
+  const dead = openSource();
+  dead.readyState = FakeEventSource.CLOSED;
+  dead.emit("error");
+  await vi.waitFor(() => assert.deepEqual(kinds(), ["error"], "the probe found the session alive"));
+  return dead;
+}
+
+test("after the stream closes for good, a New chat whose session fails still opens a new EventSource", async () => {
+  const dead = await killStream();
+  server.failSessions = true;
+  const before = FakeEventSource.all.length;
+  await chatStore.reset();
+  assert.deepEqual(kinds(), ["error"], "New chat clears the transcript, then says it failed");
+  assert.equal(dead.closed, true);
+  assert.deepEqual(sourcesSince(before), [["conv-A", false]], "the dead source is replaced");
+
+  const id = await send("q");
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  assert.deepEqual(kinds(), ["error", "user:q", "assistant:a"], "the new source reaches chat");
+});
+
+test("after the stream closes for good, reopening the conversation already bound opens a new EventSource", async () => {
+  const dead = await killStream();
+  const before = FakeEventSource.all.length;
+  await chatStore.loadConversation("conv-A");
+  assert.equal(dead.closed, true);
+  assert.deepEqual(sourcesSince(before), [["conv-A", false]]);
 });
 
 /* --- the re-checks after the lease (backend/CONTRACT.md, GET /api/chat/turns) -------- */
@@ -427,7 +839,7 @@ test("re-checks are capped: a live turn answering 'running' again isn't polled",
     assert.equal(looked.length, 3, "one lookup after the failed POST, then two re-checks, nothing more");
     assert.equal(readState().awaiting, true);
 
-    stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+    stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
     assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
   } finally {
     vi.useRealTimers();
@@ -488,7 +900,7 @@ test("no re-check is armed while the POST is in flight", async () => {
       reads += 1;
       return { turn_id: id, state: "running" };
     };
-    stream().onOpen?.(); // a reconnect mid-turn reads once
+    stream().onOpen(); // a reconnect mid-turn reads once
     await flush();
     await vi.advanceTimersByTimeAsync(3 * TURN_LEASE_MS);
     assert.equal(reads, 1, "the pending POST settles the turn, not a timer");
@@ -512,10 +924,10 @@ test("repeated reconnects keep a single pending re-check", async () => {
     sends[0].reply.reject(new TypeError("Failed to fetch"));
     await flush(); // the POST failure's lookup arms the re-check
     await vi.advanceTimersByTimeAsync(30_000);
-    stream().onOpen?.();
+    stream().onOpen();
     await flush();
     await vi.advanceTimersByTimeAsync(10_000);
-    stream().onOpen?.();
+    stream().onOpen();
     await flush();
     assert.equal(looked.length, 3, "each reconnect reads once");
     // Still the first one: due 65 s after the first lookup, not after a reconnect.
@@ -545,7 +957,7 @@ test("a turn settled before the re-check is due cancels it", async () => {
     };
     sends[0].reply.reject(new TypeError("Failed to fetch"));
     await flush();
-    stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+    stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
     await vi.advanceTimersByTimeAsync(2 * TURN_LEASE_MS);
     await flush();
     assert.deepEqual(looked, [id]);
@@ -597,7 +1009,7 @@ test("a second send while a turn is running is refused, so the first reply still
 test("stop finishes the turn's progress step, and the stopped turn's later status is ignored", async () => {
   const id = await send("q");
   const tools = () => items().filter((it) => it.kind === "tool") as { done?: boolean; name?: string }[];
-  stream().onStatus?.({ type: "status", turn_id: id, message: "Calling an agent" });
+  stream().onStatus({ type: "status", turn_id: id, message: "Calling an agent" });
   assert.deepEqual(
     tools().map((t) => t.done),
     [false],
@@ -608,7 +1020,7 @@ test("stop finishes the turn's progress step, and the stopped turn's later statu
     tools().map((t) => t.done),
     [true],
   );
-  stream().onStatus?.({ type: "status", turn_id: id, message: "Still going" });
+  stream().onStatus({ type: "status", turn_id: id, message: "Still going" });
   assert.deepEqual(
     tools().map((t) => [t.name, t.done]),
     [["Calling an agent", true]],
@@ -617,7 +1029,7 @@ test("stop finishes the turn's progress step, and the stopped turn's later statu
 
 test("another tab's status events add no progress step", async () => {
   await send("q");
-  stream().onStatus?.({ type: "status", turn_id: "other-tab-turn", message: "x" });
+  stream().onStatus({ type: "status", turn_id: "other-tab-turn", message: "x" });
   assert.deepEqual(kinds(), ["user:q"]);
 });
 
@@ -629,18 +1041,17 @@ test("switching away and back to a running turn waits for it again, and shows it
   assert.equal(readState().awaiting, false, "conv-B has no turn running");
   await chatStore.loadConversation("conv-A");
   assert.equal(readState().awaiting, true, "conv-A's turn is still running");
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
   assert.deepEqual(kinds(), ["assistant:a"]);
   assert.equal(readState().awaiting, false);
 });
 
-test("a turn that ends while its conversation is away only refreshes the history list", async () => {
+test("a turn that ends while its conversation is away adds nothing to the one on screen", async () => {
   const id = await send("q");
   await chatStore.loadConversation("conv-B");
-  const version = readState().historyVersion as number;
-  stream().onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
-  assert.deepEqual(kinds(), []);
-  assert.equal(readState().historyVersion, version + 1);
+  const before = kinds();
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  assert.deepEqual(kinds(), before, "no item is added to conv-B");
   await chatStore.loadConversation("conv-A");
   assert.equal(readState().awaiting, false, "its reply comes from the transcript now");
 });
@@ -651,7 +1062,7 @@ test("a new chat can send while the previous conversation's turn runs", async ()
   assert.equal(readState().awaiting, false);
   const second = await send("q2");
   assert.equal(sends.length, 2);
-  stream().onTurnDone?.({ type: "turn_done", turn_id: first, response: answer(first, "a") });
+  stream().onTurnDone({ type: "turn_done", turn_id: first, response: answer(first, "a") });
   assert.deepEqual(kinds(), ["user:q2"], "conv-A's reply doesn't land in the new chat");
   assert.equal(readState().awaiting, true, "the new chat's own turn still runs");
   sends[1].reply.resolve(answer(second, "a2"));
@@ -695,7 +1106,7 @@ test("a reconnect looks up every awaited turn", async () => {
     looked.push(t);
     return { turn_id: t, state: "running" };
   };
-  stream().onOpen?.();
+  stream().onOpen();
   await tick();
   assert.deepEqual(looked.sort(), [a, b].sort());
 });
@@ -703,10 +1114,10 @@ test("a reconnect looks up every awaited turn", async () => {
 test("another conversation's status adds no step; back on it, the next status does", async () => {
   const a = await send("qa");
   await chatStore.loadConversation("conv-B");
-  stream().onStatus?.({ type: "status", turn_id: a, message: "Calling an agent" });
+  stream().onStatus({ type: "status", turn_id: a, message: "Calling an agent" });
   assert.deepEqual(kinds(), []);
   await chatStore.loadConversation("conv-A");
-  stream().onStatus?.({
+  stream().onStatus({
     type: "status",
     turn_id: a,
     message: "Still going",
@@ -721,14 +1132,14 @@ test("after suspendForReauth the old turn is no longer awaited", async () => {
   chatStore.suspendForReauth();
   assert.equal(readState().awaiting, false);
   const looked = recordLookups();
-  handlers.onOpen?.(); // a late reconnect of the old stream
+  handlers.onOpen(); // a late reconnect of the old stream
   await tick();
   assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
 });
 
 test("suspendForReauth drops approval requests, so the next sign-in starts from the server's list", async () => {
-  stream().onApprovalRequested?.({
+  stream().onApprovalRequested({
     type: "approval_requested",
     interaction: {
       id: "ia_1",
@@ -752,8 +1163,8 @@ test("after clear (logout) the old turn is no longer awaited", async () => {
   const id = await send("q");
   const handlers = stream();
   chatStore.clear();
-  handlers.onTurnDone?.({ type: "turn_done", turn_id: id, response: answer(id, "a") });
-  handlers.onOpen?.();
+  handlers.onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  handlers.onOpen();
   await tick();
   assert.deepEqual(kinds(), []);
   assert.equal(readState().awaiting, false);
@@ -762,7 +1173,7 @@ test("after clear (logout) the old turn is no longer awaited", async () => {
 test("a stopped turn that paused at a form adds no form; the next message is sent as usual", async () => {
   const id = await send("q");
   chatStore.stop();
-  stream().onTurnDone?.({
+  stream().onTurnDone({
     type: "turn_done",
     turn_id: id,
     response: {
@@ -781,169 +1192,241 @@ test("a stopped turn that paused at a form adds no form; the next message is sen
   assert.equal(sends[1].body.query, "steel");
 });
 
+/* --- a turn that ends refreshes the conversation list (Q6) --------------------------- */
+
+/** Send `text`, answer its POST, wait for the reply to land, then for the list to go idle.
+ * Returns the list's fetch count. `settle()` starts its refetch before the reply shows, so
+ * the idle wait covers it. */
+async function settleByPost(text: string): Promise<number> {
+  const id = await send(text);
+  sends.at(-1)!.reply.resolve(answer(id, `re ${text}`));
+  await vi.waitFor(() => assert.ok(kinds().includes(`assistant:re ${text}`), "the reply landed"));
+  return settledListFetches(0);
+}
+
+test("with the stream closed for good, a turn settled by its POST reply refetches the list once", async () => {
+  const dead = await killStream();
+  await watchList();
+  assert.equal(await settleByPost("q"), 2, "one refetch, with no stream event");
+  assert.deepEqual(kinds(), ["error", "user:q", "assistant:re q"]);
+  assert.deepEqual(FakeEventSource.all, [dead], "no source was reopened");
+});
+
+test.each([
+  ["reads done", (id: string) => ({ turn_id: id, state: "done", response: answer(id, "a") }), "assistant:a"],
+  [
+    "reads 404",
+    () => {
+      throw new ApiError(404, "No such turn.");
+    },
+    "error",
+  ],
+] as const)("a turn settled by a lookup that %s refetches the list once", async (_name, lookup, last) => {
+  await watchList();
+  const id = await send("q");
+  getTurn = async () => lookup(id);
+  sends[0].reply.reject(new TypeError("Failed to fetch"));
+  assert.equal(await settledListFetches(2), 2);
+  assert.deepEqual(kinds(), ["user:q", last]);
+});
+
+test("a turn that settles while another conversation is on screen refetches the list once", async () => {
+  await watchList();
+  const id = await send("q");
+  await chatStore.loadConversation("conv-B");
+  const before = await settledListFetches(2); // the resume refreshes the list too
+  sends[0].reply.resolve(answer(id, "a"));
+  assert.equal(await settledListFetches(before + 1), before + 1);
+  assert.deepEqual(kinds(), [], "the reply stays with conv-A");
+});
+
+test("a stopped turn's late POST reply does not refetch the list", async () => {
+  await watchList();
+  const id = await send("q");
+  chatStore.stop();
+  sends[0].reply.resolve(answer(id, "late"));
+  // The next turn's own refetch is the only one: the late reply added none before it.
+  assert.equal(await settleByPost("q2"), 2);
+  assert.deepEqual(kinds(), ["user:q", "user:q2", "assistant:re q2"]);
+});
+
+test.each([
+  ["a duplicate turn_done after the POST settled the turn", (id: string) => id],
+  ["another tab's turn_done", () => "other-tab-turn"],
+] as const)("%s refetches the list only through the stream rule", async (_name, turnOf) => {
+  await watchList();
+  const before = await settleByPost("q");
+  assert.equal(before, 2);
+  const turnId = turnOf(sends[0].body.turn_id!);
+  stream().onTurnDone({ type: "turn_done", turn_id: turnId, response: answer(turnId, "x") });
+  // The bridge's turn_done rule refetches once; settle() adds nothing for a turn it no
+  // longer awaits. Then one more turn by POST, whose single refetch must be the last.
+  assert.equal(await settleByPost("q2"), before + 2);
+  assert.deepEqual(kinds(), ["user:q", "assistant:re q", "user:q2", "assistant:re q2"]);
+});
+
 describe("send during bootstrap", () => {
-  /** Drop beforeEach's session and start a bootstrap whose createSession the test holds. */
-  function holdBootstrap() {
+  const SESSIONS = "POST /api/sessions";
+  const upload = { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 };
+
+  /** Drop beforeEach's session and start a bootstrap whose createSession the backend holds,
+   * answered as `conversationId`. Later rebinds are not held. */
+  async function holdBootstrap(conversationId = "conv-A") {
     chatStore.clear();
-    const create = deferred<unknown>();
-    g.__chatTestApi.createSession = () => create.promise;
+    server.sessionIds.push(conversationId);
+    server.hold = true;
     const boot = chatStore.bootstrap();
+    const [create] = await heldRebinds(1);
+    assert.equal(create.call, SESSIONS);
+    server.hold = false;
     return { create, boot };
   }
 
   /** Drop beforeEach's session, save conv-A as this tab's open conversation, and start a
-   * bootstrap whose resume of it the test holds. afterEach's clear() removes the saved id. */
-  function holdResume() {
+   * bootstrap whose resume of it the backend holds. afterEach's clear() removes the saved id. */
+  async function holdResume() {
     chatStore.clear();
     sessionStorage.setItem("prometheus.openConversationId", "conv-A");
-    const resume = deferred<unknown>();
-    g.__chatTestApi.resumeConversation = () => resume.promise;
-    g.__chatTestApi.createSession = () => Promise.reject(new Error("createSession not expected"));
+    server.hold = true;
     const boot = chatStore.bootstrap();
+    const [resume] = await heldRebinds(1);
+    assert.equal(resume.call, "POST /api/conversations/conv-A/resume");
+    server.hold = false;
     return { resume, boot };
   }
 
+  /** How many sessions were created since the log was `from` long. */
+  const sessionsCreated = (from: number) => server.calls.slice(from).filter((c) => c === SESSIONS).length;
+
+  /** Wait for the one POST of the send, check its query, and return its turn id. */
+  async function postedOnce(query: string): Promise<string> {
+    await vi.waitFor(() => assert.equal(sends.length, 1));
+    assert.equal(sends[0].body.query, query);
+    const id = sends[0].body.turn_id;
+    assert.ok(id, "the POST carries a turn id");
+    return id;
+  }
+
+  /** Answer the send's POST and wait for its reply to show. */
+  async function replyWith(id: string, text: string): Promise<void> {
+    sends[0].reply.resolve(answer(id, text));
+    await vi.waitFor(() => assert.ok(kinds().includes(`assistant:${text}`)));
+    assert.equal(readState().awaiting, false);
+  }
+
+  const uploadStatuses = () =>
+    ((items()[0] as { uploads?: { status: string }[] }).uploads ?? []).map((line) => line.status);
+
   test("a send made while bootstrap creates the session posts once into it", async () => {
-    const { create, boot } = holdBootstrap();
-    await tick();
+    const before = FakeEventSource.all.length;
+    const { create, boot } = await holdBootstrap();
     void chatStore.sendTurn("q");
-    await tick();
     assert.equal(sends.length, 0, "nothing is sent before the session exists");
     assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
     assert.deepEqual(kinds(), ["user:q"]);
+    assert.equal(openSources().length, 0, "no stream is open while the bootstrap binds");
 
     await chatStore.sendTurn("q2");
     assert.deepEqual(kinds(), ["user:q"], "a second send while waiting adds no bubble");
 
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
-    assert.equal(sends.length, 1);
-    assert.equal(sends[0].body.query, "q");
+    const id = await postedOnce("q");
     assert.equal(readState().conversationId, "conv-A");
+    assert.deepEqual(sourcesSince(before), [["conv-A", false]], "one stream, bound to conv-A");
 
-    const id = sends[0].body.turn_id;
-    assert.ok(id, "the POST carries a turn id");
-    sends[0].reply.resolve(answer(id, "a"));
-    await tick();
+    await replyWith(id, "a");
     assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
-    assert.equal(readState().awaiting, false);
   });
 
   test("a send made while bootstrap resumes a saved conversation posts once into it, after the transcript", async () => {
-    const { resume, boot } = holdResume();
-    await tick();
+    const from = server.calls.length;
+    const { resume, boot } = await holdResume();
     void chatStore.sendTurn("q");
-    await tick();
     assert.equal(sends.length, 0, "nothing is sent before the resume lands");
     assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
 
     const turn = { timestamp: "2026-12-01T10:00:00Z", artifact_ids: [], uploads: [] };
-    resume.resolve({
-      conversation_id: "conv-A",
-      auto_approve_steps: false,
-      messages: [
-        { role: "user", content: "past q", ...turn },
-        { role: "assistant", content: "past a", ...turn },
-      ],
-      artifacts: [],
-    });
+    server.transcripts.set("conv-A", [
+      { role: "user", content: "past q", ...turn },
+      { role: "assistant", content: "past a", ...turn },
+    ]);
+    resume.answer();
     await boot;
-    await tick();
+    const id = await postedOnce("q");
     assert.equal(readState().conversationId, "conv-A");
-    assert.equal(sends.length, 1);
-    assert.equal(sends[0].body.query, "q");
+    assert.equal(sessionsCreated(from), 0, "a resume creates no session");
     assert.deepEqual(
       kinds(),
       ["user:past q", "assistant:past a", "user:q"],
       "the bubble stays after the transcript",
     );
 
-    const id = sends[0].body.turn_id;
-    assert.ok(id, "the POST carries a turn id");
-    sends[0].reply.resolve(answer(id, "a"));
-    await tick();
+    await replyWith(id, "a");
     assert.deepEqual(kinds(), ["user:past q", "assistant:past a", "user:q", "assistant:a"]);
-    assert.equal(readState().awaiting, false);
   });
 
   test("a saved id that reads 404 waits for the new session", async () => {
     chatStore.clear();
     sessionStorage.setItem("prometheus.openConversationId", "conv-A");
-    g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
-    const create = deferred<unknown>();
-    let creates = 0;
-    g.__chatTestApi.createSession = () => {
-      creates += 1;
-      return create.promise;
-    };
+    server.missing.add("conv-A");
+    server.sessionIds.push("conv-new");
+    const from = server.calls.length;
+    server.hold = true;
     const boot = chatStore.bootstrap();
-    await tick();
-    assert.equal(creates, 1, "the 404 falls through to a new session");
+    const [create] = await heldRebinds(1);
+    server.hold = false;
+    assert.deepEqual(
+      server.calls.slice(from).filter((c) => c.startsWith("POST")),
+      ["POST /api/conversations/conv-A/resume", SESSIONS],
+      "the 404 falls through to a new session",
+    );
+    assert.equal(sessionsCreated(from), 1);
     void chatStore.sendTurn("q");
-    await tick();
     assert.equal(sends.length, 0, "nothing is sent before the new session exists");
     assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
 
-    create.resolve({ conversation_id: "conv-new", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
+    const id = await postedOnce("q");
     assert.equal(readState().conversationId, "conv-new");
-    assert.equal(sends.length, 1);
-    assert.equal(sends[0].body.query, "q");
     assert.deepEqual(kinds(), ["user:q"], "no error item, and the bubble is last");
 
-    const id = sends[0].body.turn_id;
-    assert.ok(id, "the POST carries a turn id");
-    sends[0].reply.resolve(answer(id, "a"));
-    await tick();
+    await replyWith(id, "a");
     assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
-    assert.equal(readState().awaiting, false);
   });
 
   test("a send that waited for a failed bootstrap posts nothing and shows both errors", async () => {
-    const { create, boot } = holdBootstrap();
-    await tick();
-    const sent = chatStore.sendTurn("q", [
-      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
-    ]);
-    await tick();
+    const { create, boot } = await holdBootstrap();
+    const sent = chatStore.sendTurn("q", [upload]);
     assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
-    create.reject(new Error("offline"));
+    create.fail(); // the backend answers 503 "Session store unavailable"
     await boot;
     await sent;
     assert.equal(sends.length, 0, "nothing is sent without a conversation");
     assert.deepEqual(kinds(), ["user:q", "error", "error"]);
-    assert.equal(items()[1].text, "offline", "bootstrap's own error comes first");
+    assert.equal(items()[1].text, "Session store unavailable", "bootstrap's own error comes first");
     assert.equal(items().at(-1)?.text, "Error communicating with agent: no conversation is open yet.");
     assert.equal(readState().awaiting, false);
-    const lines = (items()[0] as { uploads?: { status: string }[] }).uploads ?? [];
-    assert.deepEqual(
-      lines.map((line) => line.status),
-      ["unknown"],
-      "the upload line settles to unknown",
-    );
+    assert.deepEqual(uploadStatuses(), ["unknown"], "the upload line settles to unknown");
   });
 
   test.each([
     { end: "suspendForReauth", cancel: () => chatStore.suspendForReauth() },
     { end: "clear", cancel: () => chatStore.clear() },
   ])("$end during the wait posts nothing, from that bootstrap or the next", async ({ cancel }) => {
-    const { create, boot } = holdBootstrap();
-    await tick();
+    const { create, boot } = await holdBootstrap();
     const sent = chatStore.sendTurn("q");
-    await tick();
     assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
     cancel();
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
     await sent;
 
-    g.__chatTestApi.createSession = async () => ({ conversation_id: "conv-B", auto_approve_steps: false });
+    server.sessionIds.push("conv-B");
     await chatStore.bootstrap();
-    await tick();
     assert.equal(readState().conversationId, "conv-B", "the next bootstrap opened its session");
     assert.equal(sends.length, 0, "the cancelled send is not posted");
     assert.equal(readState().awaiting, false);
@@ -969,104 +1452,75 @@ describe("send during bootstrap", () => {
   test("a send after re-auth waits for the new session", async () => {
     assert.equal(readState().conversationId, "conv-A", "beforeEach's bootstrap opened and saved conv-A");
     chatStore.suspendForReauth();
-    g.__chatTestApi.resumeConversation = () => Promise.reject(new ApiError(404, "Conversation not found."));
-    const create = deferred<unknown>();
-    let creates = 0;
-    g.__chatTestApi.createSession = () => {
-      creates += 1;
-      return create.promise;
-    };
+    server.missing.add("conv-A");
+    server.sessionIds.push("conv-new");
     const postedInto = recordPostConversations();
+    const from = server.calls.length;
+    server.hold = true;
     const boot = chatStore.bootstrap();
-    await tick();
-    assert.equal(creates, 1, "the saved id read 404, so bootstrap creates a new session");
+    const [create] = await heldRebinds(1);
+    server.hold = false;
+    assert.equal(create.call, SESSIONS);
+    assert.equal(sessionsCreated(from), 1, "the saved id read 404, so bootstrap creates a new session");
     assert.equal(readState().resumingConversationId, null);
 
     void chatStore.sendTurn("q");
-    await tick();
     assert.equal(sends.length, 0, "nothing is sent into the conversation from before the re-auth");
     assert.equal(readState().awaiting, true, "the waiting send shows as awaiting");
 
-    create.resolve({ conversation_id: "conv-new", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
+    const id = await postedOnce("q");
     assert.equal(readState().conversationId, "conv-new");
-    assert.equal(sends.length, 1);
-    assert.equal(sends[0].body.query, "q");
     assert.deepEqual(postedInto, ["conv-new"], "the POST goes into the new session's conversation");
 
-    const id = sends[0].body.turn_id;
-    assert.ok(id, "the POST carries a turn id");
-    sends[0].reply.resolve(answer(id, "a"));
-    await tick();
+    await replyWith(id, "a");
     assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
-    assert.equal(readState().awaiting, false);
   });
 
   test("a send in a sidebar conversation opened during bootstrap posts into it", async () => {
-    const { create, boot } = holdBootstrap();
-    await tick();
+    const { create, boot } = await holdBootstrap();
     await chatStore.loadConversation("conv-B");
     const postedInto = recordPostConversations();
     void chatStore.sendTurn("q");
-    await tick();
 
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
+    const id = await postedOnce("q");
     assert.equal(readState().conversationId, "conv-B", "the sidebar conversation stays open");
-    assert.equal(sends.length, 1);
-    assert.equal(sends[0].body.query, "q");
     assert.deepEqual(postedInto, ["conv-B"], "the POST goes into the sidebar conversation");
 
-    const id = sends[0].body.turn_id;
-    assert.ok(id, "the POST carries a turn id");
-    sends[0].reply.resolve(answer(id, "a"));
-    await tick();
+    await replyWith(id, "a");
     assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
-    assert.equal(readState().awaiting, false);
   });
 
   test("Stop during the wait keeps the bubble, settles its upload and posts nothing", async () => {
-    const { create, boot } = holdBootstrap();
-    await tick();
-    void chatStore.sendTurn("q", [
-      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
-    ]);
-    await tick();
+    const { create, boot } = await holdBootstrap();
+    void chatStore.sendTurn("q", [upload]);
     assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
     chatStore.stop();
     assert.equal(readState().awaiting, false, "Stop ends the wait at once");
     assert.deepEqual(kinds(), ["user:q"], "the bubble stays");
-    const lines = (items()[0] as { uploads?: { status: string }[] }).uploads ?? [];
-    assert.deepEqual(
-      lines.map((line) => line.status),
-      ["unknown"],
-      "the upload line settles to unknown",
-    );
+    assert.deepEqual(uploadStatuses(), ["unknown"], "the upload line settles to unknown");
 
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
     assert.equal(readState().conversationId, "conv-A", "the bootstrap still opened its session");
     assert.equal(sends.length, 0, "the stopped send is not posted");
   });
 
   test("Stop during the wait of a text-only send ends the wait and posts nothing", async () => {
-    const { create, boot } = holdBootstrap();
-    await tick();
+    const { create, boot } = await holdBootstrap();
     void chatStore.sendTurn("q");
-    await tick();
     assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
     chatStore.stop();
     assert.equal(readState().awaiting, false, "Stop ends the wait at once");
     assert.deepEqual(kinds(), ["user:q"], "the bubble stays");
 
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
     assert.equal(readState().conversationId, "conv-A", "the bootstrap still opened its session");
     assert.equal(sends.length, 0, "the stopped send is not posted");
   });
@@ -1075,25 +1529,122 @@ describe("send during bootstrap", () => {
     { end: "loadConversation", opened: "conv-B", navigate: () => chatStore.loadConversation("conv-B") },
     { end: "reset", opened: "conv-new", navigate: () => chatStore.reset() },
   ])("$end during the wait posts nothing into the conversation it opens", async ({ opened, navigate }) => {
-    const { create, boot } = holdBootstrap();
-    await tick();
-    void chatStore.sendTurn("q", [
-      { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 },
-    ]);
-    await tick();
+    const { create, boot } = await holdBootstrap();
+    void chatStore.sendTurn("q", [upload]);
     assert.equal(readState().awaiting, true, "the send waits for the bootstrap");
 
     // New chat creates its own session; the held one stays the bootstrap's.
-    g.__chatTestApi.createSession = async () => ({
-      conversation_id: "conv-new",
-      auto_approve_steps: false,
-    });
+    server.sessionIds.push("conv-new");
     await navigate();
-    create.resolve({ conversation_id: "conv-A", auto_approve_steps: false });
+    create.answer();
     await boot;
-    await tick();
     assert.equal(readState().conversationId, opened);
     assert.equal(sends.length, 0, "the cancelled send is not posted");
     assert.ok(!kinds().includes("user:q"), `the open conversation holds no user:q: ${kinds().join(", ")}`);
   });
+});
+
+/* --- a superseded bootstrap, and connect() twice ------------------------------------ */
+
+test("a bootstrap's resume that reads 404 after a re-auth superseded it changes nothing", async () => {
+  assert.equal(sessionStorage.getItem("prometheus.openConversationId"), "conv-A", "beforeEach saved conv-A");
+  chatStore.suspendForReauth();
+  server.hold = true;
+  const stale = chatStore.bootstrap();
+  const [staleResume] = await heldRebinds(1);
+  assert.equal(staleResume.call, "POST /api/conversations/conv-A/resume");
+  server.hold = false;
+
+  // The re-auth again, then the sign-in's own bootstrap, which resumes conv-A.
+  chatStore.suspendForReauth();
+  await chatStore.bootstrap();
+  assert.equal(readState().conversationId, "conv-A");
+  assert.equal(readState().ready, true);
+  const from = server.calls.length;
+
+  staleResume.fail(404);
+  await stale;
+  assert.deepEqual(server.calls.slice(from), [], "the stale bootstrap creates no session");
+  assert.equal(
+    sessionStorage.getItem("prometheus.openConversationId"),
+    "conv-A",
+    "the stale 404 does not drop the saved conversation",
+  );
+  assert.equal(readState().conversationId, "conv-A");
+  assert.equal(readState().ready, true);
+  assert.equal(readState().resumingConversationId, null);
+  assert.deepEqual(kinds(), [], "no error item");
+});
+
+test("a reload whose resume fails with a 5xx keeps the saved conversation and creates no session", async () => {
+  chatStore.clear();
+  sessionStorage.setItem("prometheus.openConversationId", "conv-A");
+  server.hold = true;
+  const boot = chatStore.bootstrap();
+  const [resume] = await heldRebinds(1);
+  assert.equal(resume.call, "POST /api/conversations/conv-A/resume");
+  server.hold = false;
+  const from = server.calls.length;
+
+  resume.fail(503);
+  await boot;
+  assert.deepEqual(server.calls.slice(from), [], "a transient failure forks no new conversation");
+  assert.equal(
+    sessionStorage.getItem("prometheus.openConversationId"),
+    "conv-A",
+    "the saved id stays for the next attempt",
+  );
+  assert.deepEqual(kinds(), ["error"]);
+  assert.equal(items()[0].text, "Session store unavailable");
+  assert.equal(readState().ready, true);
+  assert.equal(readState().resumingConversationId, null, "the resume marker is dropped");
+});
+
+test.each([
+  ["a 500 with a detail shows the backend's message", 500, "Conversation store failed"],
+  ["a proxy's error page with no detail shows its status", 502, "Request failed (502)"],
+] as const)(
+  "reopening another conversation that fails: %s, and the stream opens again",
+  async (_n, status, text) => {
+    server.hold = true;
+    const opening = chatStore.loadConversation("conv-B");
+    const [resume] = await heldRebinds(1);
+    assert.equal(resume.call, "POST /api/conversations/conv-B/resume");
+    server.hold = false;
+    assert.equal(openSources().length, 0, "the stream is closed while the resume is out");
+
+    resume.fail(status);
+    await opening;
+    assert.deepEqual(kinds(), ["error"]);
+    assert.equal(items()[0].text, text);
+    assert.equal(readState().conversationId, "conv-A", "the open conversation is unchanged");
+    assert.equal(readState().resumingConversationId, null);
+    assert.equal(openSources().length, 1, "exactly one live source afterwards");
+    assert.equal(sends.length, 0, "nothing is posted");
+  },
+);
+
+test("connect() twice subscribes chat once: a task's progress step gets each event once", async () => {
+  chatStore.connect(); // beforeEach connected already
+  g.__chatTestApi.sendMessage = async (body) => ({
+    turn_id: (body as ChatMessageRequest).turn_id,
+    status: "backgrounded",
+    task_id: "task-1",
+    message: "Running in the background",
+  });
+  await chatStore.sendTurn("long job");
+  openSource().emit("task_progress", { type: "task_progress", task_id: "task-1", message: "step 1" });
+  const tool = items().find((it) => it.kind === "tool") as { name?: string; history?: string[] };
+  assert.equal(tool.name, "step 1");
+  assert.deepEqual(tool.history, ["step 1"], "the event reached chat once");
+});
+
+test("disconnect() after connect() twice stops every stream event reaching chat", async () => {
+  chatStore.connect();
+  const id = await send("q");
+  chatStore.disconnect();
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  stream().onStatus({ type: "status", turn_id: id, message: "Calling an agent" });
+  assert.deepEqual(kinds(), ["user:q"], "no reply and no progress step");
+  assert.equal(readState().awaiting, true, "the turn still waits for its POST");
 });

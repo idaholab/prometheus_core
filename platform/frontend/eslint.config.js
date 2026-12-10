@@ -68,17 +68,7 @@ const SERVER_DATA_ALLOWLIST = {
     "getTurn",
     // permanent: the session check after the event stream closes (onStreamError)
     "me",
-    // until PPLT-529: config and session setup
-    "getConfig",
-    "createSession",
-    "resumeConversation",
   ],
-  // until PPLT-529: uploads and slash commands
-  "src/features/chat/Chat.tsx": ["uploadFile", "listCommands"],
-  // until PPLT-529: the history list
-  "src/features/chat/ChatHistory.tsx": ["getRecentConversations"],
-  // until PPLT-529: rename and delete
-  "src/features/chat/ChatHistoryItem.tsx": ["renameConversation", "deleteConversation"],
   // until PPLT-530: approval requests
   "src/features/user-approval/store.ts": ["listPendingInteractions", "answerInteraction"],
 };

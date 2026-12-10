@@ -18,7 +18,8 @@
  *
  * - `bootstrap()` loads `/api/config` + creates a session; a send made before the session
  *   exists waits for it (see `post()`).
- * - `connect()` opens the `/api/events` SSE stream; `disconnect()` closes it.
+ * - `connect()` subscribes to the app's `/api/events` stream (`lib/api/stream.ts`);
+ *   `disconnect()` unsubscribes. Neither opens or closes the stream itself.
  * - `sendTurn` / `submitFollowup` / `decidePlan` POST `/api/chat/messages` and reduce
  *   the `ChatMessageResponse` into `ChatItem`s.
  * - SSE `status` events feed the in-flight turn's progress (ToolStep); `task_progress`
@@ -29,13 +30,14 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { apiErrorMessage, type ApiQueryError } from "@/lib/api/baseApi";
 import { api, ApiError } from "@/lib/api/client";
-import { openEventStream } from "@/lib/api/events";
+import { appStore } from "@/lib/api/store";
+import { eventStream } from "@/lib/api/stream";
 import type {
   ArtifactMeta,
   ChatMessageRequest,
   ChatMessageResponse,
-  ConfigResponse,
   ConversationMessage,
   FormField,
   StatusEvent,
@@ -46,6 +48,7 @@ import type {
   UploadStatus,
 } from "@/lib/api/types";
 import { approvalStore } from "@/features/user-approval";
+import { chatApi } from "@/features/chat/chatApi";
 import { artifactsPerTurn } from "./transcriptArtifacts";
 import { pendingUploadLines, restoredUploadLines, settleUploadLines, type UploadLine } from "./uploadLines";
 import { readOpenConversationId, saveOpenConversationId } from "./openConversation";
@@ -118,12 +121,7 @@ export interface ChatState {
    * all — for the whole multi-second round trip. It doubles as `applyResume()`'s
    * staleness guard, so two overlapping resumes cannot fight over `items`. */
   resumingConversationId: string | null;
-  config: ConfigResponse | null;
   autoApprove: boolean;
-  /** Bumped whenever the conversation list may have changed (new/renamed title,
-   * a completed turn, a switch to another conversation) — components rendering
-   * the history list re-fetch when this changes. */
-  historyVersion: number;
   /** Set when the stream died *and* a `/api/auth/me` probe confirmed the session
    * is gone. Watched by `useAuthLost()` so the UI can prompt for re-login
    * instead of sitting there silently receiving nothing. */
@@ -140,9 +138,7 @@ const initialState: ChatState = {
   awaiting: false,
   conversationId: null,
   resumingConversationId: null,
-  config: null,
   autoApprove: false,
-  historyVersion: 0,
   authLost: false,
   artifactRequest: null,
 };
@@ -150,7 +146,7 @@ const initialState: ChatState = {
 let state: ChatState = initialState;
 const listeners = new Set<() => void>();
 const awaitedTaskIds = new Set<string>();
-let closeStream: (() => void) | null = null;
+let unsubscribeStream: (() => void) | null = null;
 
 /** Ordering for session rebinds (new chat, resume). Every rebind takes the next
  * value and sends it as `bind_seq`; the server ignores a rebind whose seq is not
@@ -191,8 +187,22 @@ function nextId(prefix: string): string {
   return `${prefix}-${idCounter}`;
 }
 
-function bumpHistory(): void {
-  set({ historyVersion: state.historyVersion + 1 });
+/** The conversation the session is bound to, as far as this tab knows: set by a rebind
+ * that won its `bind_seq`, and `null` while it is unknown (before the first bind, after
+ * a re-auth or logout, and while a rebind to another conversation is out). */
+let streamConversationId: string | null = null;
+
+/** Hold the event stream closed while a rebind to `target` (`null`: a new conversation) is
+ * out, and return the release, which the caller calls once the request has answered,
+ * whether the rebind won, lost or failed. The backend relays background-task events only
+ * for the conversation bound when a stream connected, and keeps that relay while any
+ * stream of the session is connected (`backend/app/routers/events.py`), so the stream
+ * closes before the request and reopens after it. A rebind to the conversation already
+ * bound keeps the stream open. */
+function holdStreamForRebind(target: string | null): () => void {
+  if (target !== null && target === streamConversationId) return () => {};
+  streamConversationId = null;
+  return eventStream.suspend();
 }
 
 // --- response → items reducer ----------------------------------------------
@@ -234,12 +244,10 @@ function finalizeTurnProgress(turnId: string): void {
   );
 }
 
-/** Append the item(s) a terminal ChatMessageResponse maps to. */
+/** Append the item(s) a terminal ChatMessageResponse maps to. The list refresh is
+ * `settle()`'s, so a task's reply through `onTaskDone` relies on the bridge's `task_done` rule. */
 function applyResponse(res: ChatMessageResponse): void {
   finalizeTurnProgress(res.turn_id);
-  // A completed turn may have just gotten this conversation its first LLM
-  // title, or changed its inferred status — let the history list re-fetch.
-  bumpHistory();
 
   switch (res.status) {
     case "answer":
@@ -413,15 +421,24 @@ async function applyResume(conversationId: string, seq: number): Promise<void> {
   // clear the newer one's spinner. The server applies the same ordering to the
   // session binding itself via `bind_seq`.
   set({ resumingConversationId: conversationId });
+  const releaseStream = holdStreamForRebind(conversationId);
   try {
-    const detail = await api.resumeConversation(conversationId, seq);
+    // Untracked: nothing reads this request's state from the store, and a tracked
+    // mutation dispatched outside a hook would stay there for good.
+    const detail = await appStore
+      .dispatch(
+        chatApi.endpoints.resumeConversation.initiate({ id: conversationId, bindSeq: seq }, { track: false }),
+      )
+      .unwrap();
     if (!isLatestBind(seq)) return;
+    streamConversationId = detail.conversation_id;
     set({
       conversationId: detail.conversation_id,
       autoApprove: detail.auto_approve_steps,
       items: itemsFromTranscript(detail.messages, detail.artifacts),
     });
   } finally {
+    releaseStream();
     if (isLatestBind(seq)) set({ resumingConversationId: null });
   }
 }
@@ -463,10 +480,14 @@ async function runBootstrap(profile?: string): Promise<void> {
   // welcome screen, for that round trip too.
   const saved = readOpenConversationId();
   if (saved) set({ resumingConversationId: saved });
+  // Closed until the first bind has answered, so the stream `LayoutApp` starts connects
+  // once, bound to the conversation (see `holdStreamForRebind`).
+  const releaseStream = eventStream.suspend();
   try {
-    const config = await api.getConfig();
+    // Into the cache, where the screens read it; they hold their own subscriptions.
+    const config = appStore.dispatch(chatApi.endpoints.getConfig.initiate());
+    await config.unwrap().finally(() => config.unsubscribe());
     if (!isCurrent()) return;
-    set({ config });
 
     if (saved) {
       try {
@@ -476,7 +497,7 @@ async function runBootstrap(profile?: string): Promise<void> {
         return;
       } catch (err) {
         if (!isCurrent()) return;
-        if (!(err instanceof ApiError) || err.status !== 404) throw err;
+        if ((err as Partial<ApiQueryError> | undefined)?.status !== 404) throw err;
         // 404 is definitive: soft-deleted, not ours, or evicted from Valkey.
         // Drop the id and start clean. Any other failure (network, 5xx) is
         // transient, so it propagates to the outer catch instead — that keeps
@@ -487,7 +508,15 @@ async function runBootstrap(profile?: string): Promise<void> {
     }
 
     const seq = nextBindSeq();
-    const session = await api.createSession(profile, seq);
+    const releaseCreate = holdStreamForRebind(null);
+    let session;
+    try {
+      session = await appStore
+        .dispatch(chatApi.endpoints.createSession.initiate({ profile, bindSeq: seq }, { track: false }))
+        .unwrap();
+    } finally {
+      releaseCreate();
+    }
     if (!isCurrent()) return;
     // A newer rebind (a sidebar click) owns the session: the server kept it and
     // still answered 200 with an unbound id, so only mark the store ready.
@@ -495,6 +524,7 @@ async function runBootstrap(profile?: string): Promise<void> {
       set({ ready: true });
       return;
     }
+    streamConversationId = session.conversation_id;
     set({
       ready: true,
       conversationId: session.conversation_id,
@@ -506,8 +536,9 @@ async function runBootstrap(profile?: string): Promise<void> {
     // early resume marker too, or a failed `getConfig()` leaves the spinner up.
     set({ ready: true });
     if (saved && state.resumingConversationId === saved) set({ resumingConversationId: null });
-    appendError(err instanceof Error ? err.message : "Failed to start session.");
+    appendError(apiErrorMessage(err, "Failed to start session."));
   } finally {
+    releaseStream();
     // A superseding call already reset the flag, and a newer bootstrap may own it now.
     if (isCurrent()) bootstrapping = false;
   }
@@ -534,31 +565,30 @@ async function onStreamError({ closed }: { closed: boolean }): Promise<void> {
   }
 }
 
+/** Subscribe chat, and the approval store, to the event stream, once. Opening the
+ * stream is `eventStream.start()`'s job; a rebind to another conversation closes it
+ * while its request is out and reopens it after (`holdStreamForRebind()`). */
 function connect(): void {
-  if (closeStream) return;
-  closeStream = openEventStream({
+  if (unsubscribeStream) return;
+  unsubscribeStream = eventStream.subscribe({
     onStatus,
     onTaskProgress,
     onTaskDone,
     onTurnDone,
-    onApprovalRequested: approvalStore.onRequested,
-    onApprovalResolved: approvalStore.onResolved,
     // On every (re)connect: a turn_done published while the stream was down went
-    // nowhere, so ask once where each awaited turn stands. The stream re-sends
-    // pending approvals on connect; the REST reload on every connect follows
-    // docs/design/user-approval.md (section 5.3), costs one small GET and drops
-    // requests that left `pending` while the stream was down.
+    // nowhere, so ask once where each awaited turn stands.
     onOpen: () => {
       for (const turn of [...turns.values()]) void recoverTurn(turn.id);
-      void approvalStore.reloadPending();
     },
     onError: (info) => void onStreamError(info),
   });
+  approvalStore.connect();
 }
 
 function disconnect(): void {
-  closeStream?.();
-  closeStream = null;
+  unsubscribeStream?.();
+  unsubscribeStream = null;
+  approvalStore.disconnect();
 }
 
 interface AwaitedTurn {
@@ -606,22 +636,25 @@ function endAllWaits(): void {
   for (const turn of [...turns.values()]) endWait(turn);
 }
 
-/** End turn `turnId` with `res`, once. Returns whether it was a turn being waited on. */
+/** End turn `turnId` with `res`, once, and refresh the conversation list. Returns whether
+ * it was a turn being waited on; a turn that was not (stopped, already settled, another
+ * tab's) changes nothing. */
 function settle(turnId: string, res: ChatMessageResponse): boolean {
   const turn = findTurn(turnId);
   if (!turn) return false;
   // Ended before applyResponse: an auto-approved plan starts the next turn from inside
   // it, and that turn must find its conversation's slot free.
   endWait(turn);
+  // A finished turn may have given its conversation a title or a new status, whichever
+  // conversation is on screen. The bridge's `turn_done` rule refreshes the list too, but
+  // a reply by POST or lookup while the stream is closed reaches only this path.
+  appStore.dispatch(chatApi.util.invalidateTags([{ type: "Conversation", id: "LIST" }]));
+  // When its conversation isn't on screen, the reply is persisted and shows when it is reopened.
   if (state.conversationId === turn.conversationId) {
     // Every way a turn ends comes through here (its POST reply, `turn_done`, a lookup, an
     // error), so its upload lines settle here too: from the records, or to `unknown`.
     if (turn.uploadItemId) settleUploads(turn.uploadItemId, res.uploads);
     applyResponse(res);
-  } else {
-    // Its conversation isn't on screen: the reply is persisted and shows when it is
-    // reopened. Let the history list refresh that conversation's status.
-    bumpHistory();
   }
   return true;
 }
@@ -841,7 +874,6 @@ function openArtifact(id: string): void {
 
 /** New chat: fresh conversation_id + cleared transcript (no full reload). */
 async function reset(profile?: string): Promise<void> {
-  disconnect();
   awaitedTaskIds.clear();
   // Clearing `resumingConversationId` drops the spinner of any resume still in
   // flight; taking a new bind seq supersedes it, so it can apply neither its
@@ -850,22 +882,27 @@ async function reset(profile?: string): Promise<void> {
   cancelPendingSend();
   set({ items: [], resumingConversationId: null });
   const seq = nextBindSeq();
+  const releaseStream = holdStreamForRebind(null);
   try {
-    const session = await api.createSession(profile, seq);
+    const session = await appStore
+      .dispatch(chatApi.endpoints.createSession.initiate({ profile, bindSeq: seq }, { track: false }))
+      .unwrap();
     if (!isLatestBind(seq)) return;
+    streamConversationId = session.conversation_id;
     set({ conversationId: session.conversation_id, autoApprove: session.auto_approve_steps });
   } catch (err) {
     if (!isLatestBind(seq)) return;
-    appendError(err instanceof Error ? err.message : "Failed to start a new conversation.");
+    appendError(apiErrorMessage(err, "Failed to start a new conversation."));
+  } finally {
+    releaseStream();
   }
-  connect();
-  bumpHistory();
+  // Revives a stream that died; a no-op after the release has just reopened it.
+  eventStream.start();
 }
 
 /** Reopen a past conversation: rebinds the session server-side (so the next
  * turn continues it) and replays its transcript. Mirrors `reset()`'s shape. */
 async function loadConversation(conversationId: string): Promise<void> {
-  disconnect();
   awaitedTaskIds.clear();
   cancelPendingSend();
   set({ items: [] });
@@ -876,13 +913,12 @@ async function loadConversation(conversationId: string): Promise<void> {
     // A resume that lost the race must stay silent: appending its error would drop
     // a message from an abandoned conversation into the one now being loaded.
     if (!isLatestBind(seq)) return;
-    appendError(err instanceof Error ? err.message : "Failed to open conversation.");
+    appendError(apiErrorMessage(err, "Failed to open conversation."));
   }
-  // Whichever rebind is newer owns the tail — reconnecting and bumping the history
-  // list here would fire once per click during rapid switching.
+  // Whichever rebind is newer owns the tail. Revives a stream that died, when the
+  // resume kept the conversation and so did not close and reopen it.
   if (!isLatestBind(seq)) return;
-  connect();
-  bumpHistory();
+  eventStream.start();
 }
 
 export const chatStore = {
@@ -896,7 +932,7 @@ export const chatStore = {
   stop,
   openArtifact,
   reset,
-  /** Auth expired mid-session: tear the stream down and let the UI fall back to
+  /** Auth expired mid-session: leave the stream and let the UI fall back to
    * Login, but **keep** the remembered conversation id so signing back in
    * resumes the same conversation instead of opening an empty one. */
   suspendForReauth(): void {
@@ -909,13 +945,14 @@ export const chatStore = {
     approvalStore.clear();
     nextBindSeq(); // supersede an in-flight rebind; its session is gone
     bootstrapGen += 1; // and an in-flight bootstrap, so it cannot mark the store ready
+    streamConversationId = null; // the next sign-in's binding is unknown until its bootstrap binds
     bootstrapping = false;
     pendingSend = null; // a send waiting for that bootstrap is dropped, not posted
     bootstrapRun = null;
     endAllWaits();
     set({ ready: false, authLost: false, resumingConversationId: null, items: [] });
   },
-  /** Drop every trace of the signed-in user's chat: close the stream, forget
+  /** Drop every trace of the signed-in user's chat: leave the stream, forget
    * awaited tasks and the remembered conversation id, and reset state. Called
    * on logout (App.tsx), so the next user in this tab cannot inherit the
    * previous one's open conversation. */
@@ -926,6 +963,7 @@ export const chatStore = {
     nextBindSeq(); // supersede an in-flight rebind
     saveOpenConversationId(null);
     bootstrapGen += 1;
+    streamConversationId = null;
     bootstrapping = false;
     pendingSend = null;
     bootstrapRun = null;

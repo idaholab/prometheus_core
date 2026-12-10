@@ -24,7 +24,8 @@ import {
   Loader2,
   AlertCircle,
 } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { apiErrorMessage } from "@/lib/api/baseApi";
+import { useGetConfigQuery, useListCommandsQuery, useUploadFileMutation } from "./chatApi";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
 import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
@@ -179,7 +180,8 @@ interface ChatProps {
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
-  const { items, awaiting, config, resumingConversationId, conversationId } = useChatState();
+  const { items, awaiting, resumingConversationId, conversationId } = useChatState();
+  const { data: config } = useGetConfigQuery();
   const approvals = useApprovals();
   const approvalEntries = [...approvals.values()]
     .filter((e) => e.interaction.conversation_id === conversationId)
@@ -212,21 +214,31 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const lastScrollTopRef = useRef(0);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
-  // Slash command menu: the list is fetched on the first `/` of this mount and
-  // again on a later `/` only after a failure.
+  // Slash command menu: the list is fetched on the first `/` and again on a later
+  // `/` only after a failure.
   const slashMenuId = useId();
-  const [commands, setCommands] = useState<SlashCommand[]>([]);
-  const [commandsState, setCommandsState] = useState<SlashMenuState>("loading");
-  const commandsRequestedRef = useRef(false);
+  const [commandsRequested, setCommandsRequested] = useState(false);
+  const commandList = useListCommandsQuery(undefined, { skip: !commandsRequested });
+  const { refetch: refetchCommands } = commandList;
+  const commandsLoading = commandList.isUninitialized || commandList.isFetching;
+  // The list the menu filters, only once a request has returned an available one.
+  const readyCommands =
+    !commandsLoading && !commandList.isError && commandList.data?.available
+      ? commandList.data.commands
+      : undefined;
+  const commandsState: SlashMenuState = commandsLoading ? "loading" : readyCommands ? "ready" : "unavailable";
+  // One request at most per `/`, so a failure while the menu stays open does not retry.
+  const slashRequestedRef = useRef(false);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const query = slashQuery(input);
   const slashing = query !== null;
   const slashMenuOpen = slashing && !slashDismissed;
-  const slashOptions = slashMenuOpen && commandsState === "ready" ? filterCommands(commands, query) : [];
+  const slashOptions = slashMenuOpen && readyCommands ? filterCommands(readyCommands, query) : [];
   const activeCommand: SlashCommand | undefined = slashOptions[slashActiveIndex];
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadFile] = useUploadFileMutation();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragActive, setDragActive] = useState(false);
   // Counts dragenter minus dragleave, so the target stays steady while the
@@ -251,20 +263,17 @@ export function Chat({ scrollContainerRef }: ChatProps) {
       }
       next.push({ localId, file, uploading: true });
 
-      api
-        .uploadFile(file)
+      uploadFile(file)
+        .unwrap()
         .then((descriptor) => {
           setAttachments((prev) =>
             prev.map((a) => (a.localId === localId ? { ...a, uploading: false, descriptor } : a)),
           );
         })
         .catch((err: unknown) => {
+          const message = apiErrorMessage(err, "Upload failed");
           setAttachments((prev) =>
-            prev.map((a) =>
-              a.localId === localId
-                ? { ...a, uploading: false, error: err instanceof Error ? err.message : "Upload failed" }
-                : a,
-            ),
+            prev.map((a) => (a.localId === localId ? { ...a, uploading: false, error: message } : a)),
           );
         });
     }
@@ -290,25 +299,15 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const completeCommand = (command: SlashCommand) => changeInput(completion(command));
 
   useEffect(() => {
-    if (!slashing || commandsRequestedRef.current) return;
-    commandsRequestedRef.current = true;
-    setCommandsState("loading");
-    const fail = () => {
-      commandsRequestedRef.current = false;
-      setCommandsState("unavailable");
-    };
-    api
-      .listCommands()
-      .then((res) => {
-        if (!res.available) {
-          fail();
-          return;
-        }
-        setCommands(res.commands);
-        setCommandsState("ready");
-      })
-      .catch(fail);
-  }, [slashing]);
+    if (!slashing) {
+      slashRequestedRef.current = false;
+      return;
+    }
+    if (slashRequestedRef.current) return;
+    slashRequestedRef.current = true;
+    if (!commandsRequested) setCommandsRequested(true);
+    else if (commandsState === "unavailable") void refetchCommands();
+  }, [slashing, commandsRequested, commandsState, refetchCommands]);
 
   // Prefill the composer from a ?prompt= query param (deep-link support) — populates
   // the input only, never auto-sends. Runs once, then scrubs the param.
