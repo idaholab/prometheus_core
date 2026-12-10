@@ -40,6 +40,16 @@ traces its tests to its specifications; follow
 [sdk/docs/SDD_TESTING_STANDARD.md](sdk/docs/SDD_TESTING_STANDARD.md) and
 [sdk/docs/SDD_SPEC_AUTHORING.md](sdk/docs/SDD_SPEC_AUTHORING.md) there.
 
+## Accessibility
+
+The platform must meet WCAG 2.1 AA. Automated checks catch only part of that:
+
+- **Every story** is checked by axe in the light and dark themes (`make test-storybook`, and in CI). Shared components' stories fail the build on a problem; other stories warn.
+- **Every test finds elements by role and accessible name** (see the rules below), so a control a screen reader can't find fails its test.
+- **Each main screen** is to be scanned in the end-to-end tests (PPLT-318).
+
+These checks use the same rules (WCAG 2.1 AA and the A rules under it) and both themes. Automated checks can't tell whether a page works with only a keyboard, whether a screen reader announces it sensibly, or whether labels mean anything, so a change to how a screen is used is also tried by hand with a keyboard. The frontend README's "Accessibility checks" says how to read and fix what the checks find.
+
 ## When a change needs no new test
 
 Some changes have nothing a test could usefully check:
