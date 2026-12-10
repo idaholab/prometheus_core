@@ -119,8 +119,9 @@ const RULES: { rule: string; why: ReactNode }[] = [
         Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
         a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
         -text class, such as text-primary-text, and for a status dot or bar its -mark class; a decorative icon
-        beside its label uses text-accent. Automated checks catch only some problems, so also try your screen
-        with only a keyboard.
+        beside its label uses text-accent. Gray text is text-content-muted or text-content-subtle, never an
+        opacity of your own. Automated checks catch only some problems, so also try your screen with only a
+        keyboard.
       </>
     ),
   },
@@ -151,11 +152,11 @@ export function WelcomePage() {
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-text"
+                    className="text-content-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary-text"
                   />
                 </span>
                 <h3 className="m-0 text-base">{name}</h3>
-                <p className="m-0 text-sm text-base-content/70">{body}</p>
+                <p className="m-0 text-sm text-content-muted">{body}</p>
               </a>
             </li>
           ))}
@@ -180,10 +181,10 @@ export function WelcomePage() {
                   <ArrowUpRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-colors group-hover:text-primary-text"
+                    className="text-content-subtle transition-colors group-hover:text-primary-text"
                   />
                 </span>
-                <p className="m-0 text-sm text-base-content/70">{body}</p>
+                <p className="m-0 text-sm text-content-muted">{body}</p>
                 <span className="sr-only">(opens in a new tab)</span>
               </a>
             </li>
@@ -198,12 +199,12 @@ export function WelcomePage() {
               key={rule}
               className="flex gap-4 border-base-content/10 px-4 py-3 [&:not(:first-child)]:border-t"
             >
-              <span aria-hidden="true" className="w-4 shrink-0 font-mono text-sm text-base-content/50">
+              <span aria-hidden="true" className="w-4 shrink-0 font-mono text-sm text-content-subtle">
                 {i + 1}
               </span>
               <span className="grid gap-0.5">
                 <span className="text-sm font-semibold">{rule}</span>
-                <span className="text-sm text-base-content/70">{why}</span>
+                <span className="text-sm text-content-muted">{why}</span>
               </span>
             </li>
           ))}
@@ -211,7 +212,7 @@ export function WelcomePage() {
       </DocSection>
 
       <DocSection title="Adding to it">
-        <p className="m-0 text-sm text-base-content/70">
+        <p className="m-0 text-sm text-content-muted">
           A new or changed shared component gets a story in the same pull request, and a change to a shared
           component or token adds an entry to Updates. "Adding a story" in{" "}
           <Code>platform/frontend/README.md</Code> says how to write one, and "Accessibility checks" says how
@@ -229,7 +230,7 @@ function UpdateEntry({ update }: { update: Update }) {
         {update.date === null ? (
           <StatusPill label={formatUpdateDate(null)} tone="info" />
         ) : (
-          <time dateTime={update.date} className="text-sm text-base-content/60">
+          <time dateTime={update.date} className="text-sm text-content-subtle">
             {formatUpdateDate(update.date)}
           </time>
         )}
@@ -239,7 +240,7 @@ function UpdateEntry({ update }: { update: Update }) {
           <h2 className="m-0 text-base">{update.title}</h2>
           <Tag label={update.ticket} mono />
         </div>
-        <p className="m-0 text-sm text-base-content/70">{update.summary}</p>
+        <p className="m-0 text-sm text-content-muted">{update.summary}</p>
         <p className="m-0 text-sm">
           <span className="font-semibold">What to do: </span>
           {update.action}
@@ -260,7 +261,7 @@ export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
           <UpdateEntry key={`${update.ticket}-${update.title}`} update={update} />
         ))}
       </ol>
-      <p className="m-0 text-sm text-base-content/60">
+      <p className="m-0 text-sm text-content-subtle">
         Changing a shared component or token? Add an entry in the same pull request, in{" "}
         <Code>src/dev/storybook-docs/updates.ts</Code>.
       </p>
