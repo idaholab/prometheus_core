@@ -17,11 +17,14 @@ without a browser, a container or a network should.
 | A shared frontend component in `components/ui` | **Component** (Vitest and Testing Library, `*.dom.test.tsx`, runs in jsdom) | Next to the component | `components/ui/FilterChips/FilterChips.dom.test.tsx` |
 | How a shared component looks: colors per variant and theme, hover and focus styles, sizes, overflow and wrapping | **Browser** (Vitest in headless Chromium with the app's CSS, `*.browser.test.tsx`) | Next to the component, beside its `.dom.test.tsx` | `components/ui/Button/Button.browser.test.tsx` |
 | A screen's own behavior: a filter, a form, a dialog | **Component**, of the screen as a whole | Next to the screen's main component | `features/workflows/builder/NodeInspector.dom.test.tsx` |
-| A flow that crosses the frontend and backend: sign-in, a chat reply, opening an artifact | **End-to-end** (Playwright, `*.spec.ts`) | `platform/frontend/e2e/` | `e2e/login.spec.ts` |
+| A flow across screens in the built app, with the backend's answers faked: sign-in, routing, a chat reply | **End-to-end** (Playwright, `*.spec.ts`) | `platform/frontend/e2e/` | `e2e/login.spec.ts` |
+| A flow that needs the real backend, nginx or database: real sign-in, an artifact opening in its viewer | **Full-stack end-to-end** (Playwright, `*.spec.ts`, against the e2e stack) | `platform/frontend/e2e/full/` | `e2e/full/screens.spec.ts` |
 
 End-to-end tests are slow and the hardest to debug, so write one only for a flow
 that a unit or component test can't prove, because the bug would be in how the
-pieces connect. A screen's behavior belongs in a component test, not an
+pieces connect. Prefer the faked kind; use `e2e/full/` only for what faking
+would hide, such as the real backend's answers or nginx's `/api` proxy, and say
+in the test why it needs the whole stack. A screen's behavior belongs in a component test, not an
 end-to-end test. jsdom loads no CSS, so a component test can't tell how
 something looks; check that in a browser test, by what the browser paints
 (computed colors, element sizes), never by class names. The frontend README describes how to [write each kind of
