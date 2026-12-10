@@ -599,7 +599,7 @@ cluster-up: ##@ Create (or start) the local k3d cluster with its image registry 
 
 cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
 cluster-dev: init-env $(BASE_IMAGE_DEP)
-	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
+	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster-dev
 	@k3d cluster get prometheus >/dev/null 2>&1 || { echo "[ERROR] No k3d cluster. Run make cluster-up first." >&2; exit 1; }
 	DEBUG_AGENTS=$(DEBUG_AGENTS) OPTIONAL_AGENTS=$(OPTIONAL_AGENTS) EXTRA_CA_CERT=$(EXTRA_CA_CERT) \
 		HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
