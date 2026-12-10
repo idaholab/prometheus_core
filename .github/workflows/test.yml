@@ -393,6 +393,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install helm and kubeconform
         uses: ./.github/actions/setup-kube-tools
       - name: Lint and validate each values file
@@ -447,6 +449,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install helm, kubectl and k3d
         uses: ./.github/actions/setup-kube-tools
         with:
