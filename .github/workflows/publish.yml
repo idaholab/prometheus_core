@@ -148,10 +148,12 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-image.yml
     with:
+      prefix: ${{ needs.meta.outputs.prefix }}
       name: client-agent
-      image: ${{ needs.meta.outputs.prefix }}/prometheus_client-agent-devel
+      suffix: ${{ needs.meta.outputs.suffix }}
       tag: ${{ needs.meta.outputs.tag }}
       sha: ${{ needs.meta.outputs.sha }}
+      latest: ${{ needs.meta.outputs.latest == 'true' }}
       context: platform/agents/client-agent
       file: platform/agents/client-agent/Dockerfile
       build-args: |
@@ -167,10 +169,12 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-image.yml
     with:
+      prefix: ${{ needs.meta.outputs.prefix }}
       name: synthesis-agent
-      image: ${{ needs.meta.outputs.prefix }}/prometheus_synthesis-agent-devel
+      suffix: ${{ needs.meta.outputs.suffix }}
       tag: ${{ needs.meta.outputs.tag }}
       sha: ${{ needs.meta.outputs.sha }}
+      latest: ${{ needs.meta.outputs.latest == 'true' }}
       context: platform/agents/synthesis-agent
       file: platform/agents/synthesis-agent/Dockerfile
       build-args: |
