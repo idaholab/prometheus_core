@@ -78,7 +78,8 @@ vi.mock("@/lib/api/events", () => ({
     return () => {};
   },
 }));
-vi.mock("@/lib/api/client", () => {
+vi.mock("@/lib/api/client", async (importOriginal) => {
+  const { artifactContentUrl } = await importOriginal<typeof import("@/lib/api/client")>();
   class StubApiError extends Error {
     constructor(
       public status: number,
@@ -95,9 +96,8 @@ vi.mock("@/lib/api/client", () => {
       listCommands: mocks.listCommands,
       sendMessage: mocks.sendMessage,
       resumeConversation: mocks.resumeConversation,
-      artifactContentUrl: (a: { artifact_id: string; content_url?: string }) =>
-        a.content_url || `/api/artifacts/${a.artifact_id}/content`,
     },
+    artifactContentUrl,
   };
 });
 

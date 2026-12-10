@@ -65,7 +65,7 @@ e2e/          Playwright end-to-end tests, by user flow
 - **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.dom.test.tsx`, `Button.browser.test.tsx`, `Button.stories.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
 - **Code moves to `lib/` or `components/ui/` once a second feature needs it**, not before.
 
-`npm run lint` enforces the import rules: it fails a deep import into another feature and any `../` import.
+`npm run lint` enforces the import rules: it fails a deep import into another feature, any `../` import, and an `api` import from `lib/api/client.ts` outside the allowlist (see "Server data").
 
 ## Routes
 
@@ -88,7 +88,17 @@ Notes:
 
 ## Server data
 
-Data from the backend goes through [RTK Query](https://redux-toolkit.js.org/rtk-query/overview), which fetches, caches and refetches it. Screens use its hooks and don't call `lib/api/client.ts` themselves. Admin and Workflows use it; other screens move when their real API lands. Chat and its event stream, the signed-in session and the page header keep their own stores. Approval requests (`features/user-approval`) also still have their own store; they have a REST endpoint, so they move to RTK Query in PPLT-530. New server data uses RTK Query from the start, even when the event stream also updates it.
+The frontend keeps one cache for server data: [RTK Query](https://redux-toolkit.js.org/rtk-query/overview)'s. If the backend has a REST endpoint for something, screens read it through RTK Query, even when the event stream (`/api/events`) also sends updates about it. New code that handles a stream event updates that cache (`updateQueryData`, or tag invalidation so it refetches); it doesn't feed a separate store. Admin, Workflows and the mesh viewer use RTK Query today.
+
+That bridge from the stream to the cache doesn't exist yet. Today the stream's only subscriber is `features/chat/store/chat.ts`, which feeds its own store and the approval store. Chat's history, config and session data move to RTK Query in PPLT-529, and approval requests (`features/user-approval`) in PPLT-530.
+
+Three kinds of state are exceptions. The client owns them, so they keep their own stores:
+
+- **The running turn:** its progress and result, from the POST reply or `turn_done` (`backend/CONTRACT.md`, "Delivery"), in `features/chat/store/chat.ts`. Its `GET /api/chat/turns/{turn_id}` is a recovery read, not the source of the turn.
+- **The signed-in session:** `app/session.ts` and `features/auth`. It decides routing before any screen loads, so it reads `GET /api/auth/me` itself.
+- **UI state,** such as the page header.
+
+`npm run lint` enforces the rule in `src/features`, `src/pages`, `src/layouts` and `src/app`, test files included. There, `@/lib/api/client` may be imported only for `ApiError` and the three helpers that load no server data: `artifactContentUrl`, `loginUrl` and `logout`. A test there that needs the client mocks the module with `vi.mock("@/lib/api/client", ...)` instead of importing `api`. Each file that still imports `api` is listed in `eslint.config.js` with the `api` methods it may call and its reason, so a new call in that file fails lint too. The change that moves a call to RTK Query deletes that method, and the file's entry once it has none left.
 
 - **One API, in `src/lib/api/baseApi.ts`.** It uses the same `/api` base and session cookie as `client.ts`. Errors reach screens as `{ status, message }`, where `message` is the backend's `detail`, or a generic message when the body isn't JSON (a proxy's error page). A 401 from any request sends the user to Login and back to the page afterward (wired in `App.tsx`).
 - **Endpoints live in their feature.** A feature adds its endpoints with `baseApi.injectEndpoints` in its own file, as `features/admin/adminApi.ts` does, and exports the hooks it generates.

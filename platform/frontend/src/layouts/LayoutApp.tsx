@@ -12,7 +12,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
-import { api } from "@/lib/api/client";
+import { logout } from "@/lib/api/client";
 import {
   chatProfileName,
   chatStore,
@@ -73,7 +73,7 @@ export function LayoutApp() {
 
   const handleLogout = async () => {
     try {
-      await api.logout();
+      await logout();
     } catch {
       /* clear client state regardless */
     }
