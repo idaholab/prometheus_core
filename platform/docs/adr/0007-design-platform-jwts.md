@@ -48,7 +48,7 @@ These are the rules from current practice (RFC 8693, RFC 9068, RFC 8705, the MCP
 - A token is minted for one audience and is never passed through to another. Each hop gets a new token.
 - A delegated token names both parties: `sub` is the user and `act` is the agent acting for them.
 - Effective access is the agent's declared need ∩ the user's rights ∩ policy, decided at call time by the resource, never by the agent or the LLM.
-- A short expiry is the revocation mechanism for a bearer JWT. Tokens that the platform mints live minutes, not hours (the agent token at most 15, the interim workload token 15).
+- A short expiry is the revocation mechanism for a bearer JWT. Tokens that the platform mints live minutes, not hours (the agent token at most 15, the interim workload token 15; [section 10](#10-lifetimes)).
 - Tokens carry facts. Decisions that depend on data which changes (membership, eligibility) are made from the current record at request time.
 - Users are keyed by a stable identifier, never a username or email.
 
@@ -62,7 +62,7 @@ These are the rules from current practice (RFC 8693, RFC 9068, RFC 8705, the MCP
 | J-4 | **Claims only narrow.** An agent token's `scope` is the run's scope ∩ the services that the agent's card declares ∩ the parent token's scope. Its `bindings` and `tag_ceiling` are likewise subsets of the parent's. Nothing widens at any hop. A refresh copies every claim unchanged except `tag_ceiling`, which the PDP may narrow ([section 6](#6-the-exchange-route) step 7) but never widen. |
 | J-5 | **Tokens carry run facts, not permissions.** Agent tokens carry `bindings` (the service instance and project that the user chose for the run) and `tag_ceiling` (the most-sensitive tags this node may touch). They never carry roles, project lists, IdP groups or tag eligibility. A policy decision point (PDP) decides from current platform records at every enforcement point ([section 9](#9-authorization-boundary)). |
 | J-6 | **Delegation depth is policy, not token shape.** An agent whose card has the `prometheus:orchestrator` tag may exchange its own token for a child agent's token. The backend refuses past `MAX_ORCHESTRATION_DEPTH`, which is **1** until [Hierarchical Orchestration](../design/hierarchical-orchestration.md) is approved. ADR-001's `orchestrator_only: true` claim is dropped. |
-| J-7 | **Agent tokens live 10 minutes** (`AGENT_TOKEN_TTL_SECONDS=600`), with a hard maximum of 15 minutes. A run lives on the server: `not_after` defaults to 8 h and is extended only by a fresh human approval. |
+| J-7 | **Agent tokens live 10 minutes** (`AGENT_TOKEN_TTL_SECONDS=600`). The hard maximum is `AGENT_TOKEN_MAX_SECONDS=900`, a constant in code: the backend refuses to start with a larger `AGENT_TOKEN_TTL_SECONDS`, and every verifier refuses a token whose `exp - iat` exceeds it ([section 7](#7-validation-rules)). A run lives on the server: `not_after` defaults to 8 h and is extended only by a fresh human approval. See [section 10](#10-lifetimes). |
 | J-8 | **Approval authority comes only from a live session.** No token carries the right to approve. ADR-001's `human_approval_authorized` claim is dropped. An agent token may carry `approval_refs`, pointers to stored approval records that the backend verifies. |
 | J-9 | **`sub` is the platform user ID** (`users.id`, a UUID). It is never the username, the email or the upstream IdP subject. |
 | J-10 | **Revocation acts on the run record.** Revoking a run, a session or a user marks the run; the exchange route and the broker refuse from then on. One agent's tokens can be cut off alone by revoking its refresh lineage (`orig_jti`). Both are backend-side lookups; agents never fetch a revocation list, and tokens already issued expire within J-7's lifetime. |
@@ -79,8 +79,15 @@ These are the rules from current practice (RFC 8693, RFC 9068, RFC 8705, the MCP
 | Session cookie | Backend | Browser | Backend only | HS256 JWT (`sub`, `role`, `sid`, `exp`) | `BACKEND_TOKEN_TTL_SECONDS` | `revoked:sid:{sid}` in Valkey | Backend (`app/security.py`) |
 | **Run record** (formerly the WST) | Backend | Backend; the client-agent knows its `workflow_id` | — (not a bearer token) | admin-db row | `not_after`, default 8 h, extended only by human approval | `status = revoked` | Backend, at every exchange and every broker issue |
 | **Agent token** | Backend (`/internal/tokens/exchange`, and at turn start for the client-agent) | One agent | `[agent SPIFFE ID, backend SPIFFE ID]` | RS256 JWT, `typ: at+jwt` | 600 s default, 900 s maximum | Expiry, plus refusal of every exchange and broker call once the run is revoked | That agent (SDK), the backend's agent-facing routes, the broker |
-| **Workload token** (interim, until PPLT-353) | Backend (`/internal/workload-token`, against the agent's `private_key_jwt` assertion) | One workload | The backend SPIFFE ID | RS256 JWT, `typ: workload+jwt` | 15 min | Revoking the workload's key refuses it within 5 s ([section 6.1](#61-workload-identity-until-mtls)) | Backend, on every `/internal/`, registry and gateway call ([section 6.1](#61-workload-identity-until-mtls)) |
-| Service credential (DeepLynx JWT, LiteLLM virtual key, SLURM token) | Broker, per [Credential Plane](../design/credential-plane.md) | The requesting agent, in memory, for one operation | The target service | Service-defined | 5–60 min | Service-defined; the grant is revoked in admin-db | The target service |
+| **Workload token** (interim, until PPLT-353). The agent's own identity, not the user's; unrelated to the WST | Backend (`/internal/workload-token`, against the agent's `private_key_jwt` assertion) | One workload | The backend SPIFFE ID | RS256 JWT, `typ: workload+jwt` | 15 min (`WORKLOAD_TOKEN_TTL_SECONDS`) | Revoking the workload's key refuses it within 5 s ([section 6.1](#61-workload-identity-until-mtls)) | Backend, on every `/internal/`, registry and gateway call ([section 6.1](#61-workload-identity-until-mtls)) |
+| User's stored service secret (DeepLynx key and secret, provider API key, OAuth refresh token) | The user, in Connected accounts ([Credential Plane](../design/credential-plane.md)) | Vault only, at `secret/data/<resource>/{sub}` (LLM keys at `secret/data/llm/<provider>/{sub}`); never in any token or A2A message | — (not a token) | Vault KV v2 entry | Until unlink, rotation or offboarding | Unlink or offboarding deletes it | The broker reads it to derive the service credential |
+| Service credential (DeepLynx JWT, SLURM token; or the stored secret itself where the auth mode can't derive one, such as a provider API key) | Broker, per [Credential Plane](../design/credential-plane.md) | The requesting agent, in memory, for one operation | The target service | Service-defined | Derived: 5–60 min. Served: the stored secret's own lifetime | Service-defined; the grant is revoked in admin-db | The target service |
+
+Every lifetime in this table, with its setting and where it is enforced, is listed in [section 10](#10-lifetimes).
+
+**Run record, agent token and workload token are three different things.** The run record is what ADR-001's WST became: the user's run, held only by the backend. The agent token says "this agent, acting for this user, in this run", and is minted per agent from the run record. The workload token says only "this caller is agent X". It names no user and no run, and it stands in for the mTLS certificate until PPLT-353. A call from an agent to the backend carries both: the workload token proves who is calling, and the agent token says on whose behalf.
+
+**No token carries a user's service secret.** An agent shows its agent token to the broker. The broker checks it, reads the user's stored secret, and returns a credential for one operation (the last row). Following ADR-003 § 2.4, that is a short-lived credential derived from the secret whenever the auth mode can mint one (a DeepLynx JWT from a key and secret, an access token from an OAuth refresh token). When it can't, as for a static provider API key, the broker serves the stored secret itself, into the agent's memory for that one operation, and records `served: true` in the audit row ([Credential Plane](../design/credential-plane.md#derive-when-possible-serve-otherwise-adr-003--24)). Either way the value never enters a token, an A2A message, a log or Valkey.
 
 The session cookie is the backend's own state token. It is HS256 because the backend is its only issuer and only verifier, and no other component ever sees it. This ADR doesn't change it, and nothing else may accept it.
 
@@ -165,14 +172,14 @@ Minted by the client-agent's exchange for one dispatch to `artifact-debug-agent`
 | `sub` | Yes | The platform user ID | Every verifier; the backend checks conversation ownership against it |
 | `aud` | Yes | The holder agent's SPIFFE ID and the backend's | Each verifier requires its own ID in the list |
 | `client_id` | Yes | The component that requested this token (RFC 9068): the parent orchestrator | Audit |
-| `iat`, `exp` | Yes | Issue and expiry; `exp - iat` ≤ 900 | Every verifier |
+| `iat`, `exp` | Yes | Issue and expiry; `exp - iat` ≤ `AGENT_TOKEN_MAX_SECONDS` (900, J-7) | Every verifier ([section 7](#7-validation-rules)); the backend also refuses to start with `AGENT_TOKEN_TTL_SECONDS` above it |
 | `jti` | Yes | Unique per token | Audit, and every broker issue row |
 | `orig_jti` | Yes | The `jti` of the token first minted for this dispatch; equal to `jti` until the first refresh | The backend and the broker refuse a revoked lineage ([section 5.2](#52-sub-orchestrators-long-calls-and-revocation)) |
 | `act` | Yes | `act.sub` is the holder agent. Nested `act` lists earlier hops, for audit only | The backend and the broker require it to equal the caller's workload identity ([section 6.1](#61-workload-identity-until-mtls)) |
 | `scope` | Yes | Space-delimited (RFC 9068), each item fully expanded to `<service>/<action>` ([section 4.3](#43-scope-format)) | The broker, which also checks the agent card and `allowed_scopes` ([Credential Plane](../design/credential-plane.md) "Agent flow") |
 | `workflow_id` | Yes | The run | The backend and the broker look up the run record and refuse when it isn't `active` |
 | `conversation_id` | Yes | The conversation of the run | The backend's agent-facing routes (interactions, agent state) |
-| `depth` | Yes | 0 for the client-agent's own token, +1 per exchange | The exchange route, against `MAX_ORCHESTRATION_DEPTH` |
+| `depth` | Yes | 0 for the client-agent's own token, +1 per exchange | The exchange route, on a dispatch: when `depth` + 1 would exceed `MAX_ORCHESTRATION_DEPTH`, it refuses with 403 `depth_exceeded` ([section 6](#6-the-exchange-route) step 4) and mints nothing. A token at the maximum depth stays valid for its holder's own work and refreshes, but can't dispatch further |
 | `bindings` | When the scope names a bindable service | Only the bindings of services in this token's `scope` | The broker refuses another value (`scope_not_bound`) |
 | `tag_ceiling` | Yes | The parent's `tag_ceiling` ∩ the card's `accepts_tags`; the dispatch is refused unless it covers the call's context tags ([section 6](#6-the-exchange-route) step 6). Restrict-only. An empty list allows only `public` content | The PDP, at every read and model call ([section 9.2](#92-what-bindings-and-tag_ceiling-mean)) |
 | `approval_refs` | Only for a dispatch to a gated skill | The approvals that release this call | The backend and the broker, against the stored approval record (J-8) |
@@ -186,7 +193,7 @@ The example shows the reduction at work: the run is cleared for `ec:tool-a` and 
 
 The run record, the agent card and the agent token all use one vocabulary, and the backend expands every value to full items before it compares them.
 
-- A **scope item** is `<service>/<action>`, for example `deeplynx/read_artifact`. `<service>` is a `service_types` resource name (it may contain `:`, as in `llm:anthropic`), and `<action>` is one of that service type's `allowed_scopes` actions. A service with no actions (an `llm:*` key) has the single item `<service>/use`.
+- A **scope item** is `<service>/<action>`, for example `deeplynx/read_artifact`. `<service>` is the resource name of a row in the `service_types` table (it may contain `:`, as in `llm:anthropic`), and `<action>` is one of that row's `allowed_scopes` actions. `service_types` is the admin-db resource registry defined in [Credential Plane](../design/credential-plane.md#current-resources) and built by PPLT-31: one row per service type, with `allowed_scopes` set by a platform administrator. A service type whose `allowed_scopes` lists no actions (an `llm:*` key) has the implied single action `use`, so its only item is `<service>/use`. The admin never lists `use`, and an agent card asks for it by declaring the service without actions. There is no `*` action: "every action" is written as a bare service name, which only the run record may use and which is expanded when the run is created.
 - A **bare service name** (`deeplynx`) is shorthand for every action in that service type's `allowed_scopes`. The run record uses it, because a run is bounded by what the user linked, not by any one agent's needs.
 - The **agent card** contributes the actions its `services` entries declare (`services[].scopes[].actions`, [Credential Plane](../design/credential-plane.md) "Agent flow"), each prefixed with the entry's `service_type`.
 - The **agent token** always holds expanded items, never bare names, so a verifier never needs the registry to read it.
@@ -206,7 +213,7 @@ sequenceDiagram
   UI->>BE: POST /api/chat/messages (session cookie)
   Note over BE: PDP: may this user start a run here?<br/>create run record, audit wst_issued
   BE->>CA: A2A message (workflow_id, agent token: aud = client-agent, depth 0)
-  Note over CA: the LLM picks a tool call
+  Note over CA: the LLM picks a tool call (it sees no token)
   CA->>BE: POST /internal/tokens/exchange (workload token, own agent token, audience = specialist, skill)
   Note over BE: caller = act.sub? run active? may delegate? depth?<br/>scope = run ∩ card ∩ parent, then PDP check
   BE-->>CA: agent token (aud = specialist, act = specialist, 10 min)
@@ -217,6 +224,8 @@ sequenceDiagram
   Note over BE: caller = act.sub? run active? item in scope?<br/>card, allowed_scopes, binding, grant
   BE-->>SA: short-lived service credential
 ```
+
+The model only proposes the next call. It never sees a token and can't act on its own: the client-agent's code carries out the call through the exchange route and the gateway, and every check happens there ([section 1.3](#13-principles-applied)). The model call itself is the client-agent's own request to its provider. It uses the platform's key for the `LLM_CONFIG_PROFILE` provider, or the user's `llm:<provider>` key when the broker issues one ([Credential Plane](../design/credential-plane.md#inference-keys)), and needs no agent token. That Credential Plane section still describes the broker returning a LiteLLM virtual key; the LiteLLM proxy has since been removed, so the broker serves the user's stored provider key, in memory for one call ([section 3](#3-token-inventory)), until that section is updated.
 
 The agent token travels in A2A `message.metadata` under a new key (`agentToken`). For one release the SDK reads `userToken` too, so agents built on the previous base image keep working while the exchange rolls out ([section 16](#16-migration-and-code-gaps-input-for-pplt-31)).
 
@@ -236,7 +245,7 @@ The agent token travels in A2A `message.metadata` under a new key (`agentToken`)
   | Rejected approval (ADR-001 §4.6) | The run the approval belonged to |
   | Admin action | The runs the admin selects |
 
-  This needs the run record to store the `sid` that started it. From that moment the exchange route and the broker refuse every token for the run, because both look up the run record on every call. Tokens already issued can still reach an agent's own skill code until they expire (at most 15 minutes), but they can no longer get a credential, a refreshed token or a child token.
+  This needs the run record to store the `sid` that started it. From that moment the exchange route and the broker refuse every token for the run, because both look up the run record on every call. Tokens already issued can still reach an agent's own skill code until they expire (at most `AGENT_TOKEN_MAX_SECONDS`, [section 10](#10-lifetimes)), but they can no longer get a credential, a refreshed token or a child token.
 
 ## 6. The exchange route
 
@@ -281,6 +290,8 @@ At turn start, the backend mints the client-agent's own token directly (`depth` 
 
 `depth` counts exchanges away from the client-agent, so `MAX_ORCHESTRATION_DEPTH=1` means the client-agent may dispatch and nobody else may. This differs from the `MAX_ORCHESTRATION_DEPTH` of [Hierarchical Orchestration](../design/hierarchical-orchestration.md) §5.2, which counts the call chain (`len(call_chain) + 1`). When that design is approved, the two settings should become one, with this ADR's meaning.
 
+**The number of dispatches is not limited by this design.** `depth` bounds how deeply orchestrators nest, not how many calls a run makes: the client-agent may dispatch any number of times, to any agents, in any order, and each dispatch is one exchange at depth 1. How many steps a turn may take is the orchestrator's own limit (today the client-agent's `MAX_LLM_TURNS`). Each exchange writes a `token_exchanged` audit row (step 9), so a run's calls can always be counted and traced afterwards.
+
 ### 6.1 Workload identity until mTLS
 
 This is the interim for [ADR-005][adr-005] §2.5. It follows the OAuth client-credentials pattern (RFC 6749 §4.4) with `private_key_jwt` client authentication (RFC 7523 §2.2, OIDC Core §9), the asymmetric method that RFC 9700 §2.5 recommends, and it issues a token shaped like a SPIFFE JWT-SVID, so it can be retired when mTLS is enforced without changing the routes.
@@ -298,7 +309,7 @@ This is the interim for [ADR-005][adr-005] §2.5. It follows the OAuth client-cr
  "aud": "https://backend/internal/workload-token", "jti": "ca_91d2e4", "iat": 1791490000, "exp": 1791490120}
 ```
 
-The backend accepts the assertion when it is signed by the key installed for `sub` (and not revoked), `iss` equals `sub`, `aud` is this route, `exp - iat` ≤ 300 s, and its `jti` hasn't been seen before within that window (a Valkey `SET NX` with the assertion's remaining lifetime). It returns a **workload token**: RS256, `typ: workload+jwt`, `iss` = `prometheus-platform`, `sub` = the SPIFFE ID, `aud` = the backend's SPIFFE ID, `exp` 15 minutes, `jti`. The SDK renews it when less than a third of its lifetime is left.
+The backend accepts the assertion when it is signed by the key installed for `sub` (and not revoked), `iss` equals `sub`, `aud` is this route, `exp - iat` ≤ `CLIENT_ASSERTION_MAX_SECONDS` (300 s, a code constant; this caps only the assertion, not the agent token or the workload token), and its `jti` hasn't been seen before within that window (a Valkey `SET NX` with the assertion's remaining lifetime). It returns a **workload token**: RS256, `typ: workload+jwt`, `iss` = `prometheus-platform`, `sub` = the SPIFFE ID, `aud` = the backend's SPIFFE ID, `exp` = `iat` + `WORKLOAD_TOKEN_TTL_SECONDS` (900 s, [section 10](#10-lifetimes)), `jti`. The SDK renews it when less than a third of its lifetime is left.
 
 **Using it.** Every `/internal/` route, the agent registry (`/v1/agents`) and the A2A gateway take the workload token as `Authorization: Bearer`. The backend verifies it like the agent token (pinned RS256, `typ: workload+jwt`, `iss`, `aud`, `exp`), also refuses it when the key of its `sub` has `revoked_at` set (an in-memory lookup in the key file, on every request), and uses its `sub` as the caller identity. Registration accepts only the caller's own name, which closes ADR-005 §1's registration takeover.
 
@@ -314,7 +325,7 @@ The agent token travels separately, and each route has exactly one place for it:
 
 A route that finds the agent token anywhere else ignores it and refuses the call as if it were missing.
 
-**Keeping the key file current.** The backend does not read the key file once at start, the way `Settings` is read today. It holds the keys in a `WorkloadKeyStore`: an immutable map of the parsed file that both the workload-token route and every workload-token check read. On the request path, at most every 5 s, the store compares the file's modification time and content hash with the copy it holds and, on a change, parses the new file and swaps the whole map in one assignment, so a request sees either the old keys or the new ones, never a mix. The pattern is that of .NET's `IOptionsMonitor<T>`. A content check is used instead of a file-system watcher because Kubernetes updates mounted Secrets by swapping a symlink, which watchers often miss. If the file is missing or doesn't parse, the store holds no keys and every workload token is refused (it never keeps trusting the last keys it had), and the backend logs the error.
+**Keeping the key file current.** The backend does not read the key file once at start, the way `Settings` is read today. It holds the keys in a `WorkloadKeyStore`: an immutable map of the parsed file that both the workload-token route and every workload-token check read. On the request path, at most every 5 s, the store compares the file's modification time and content hash with the copy it holds and, on a change, parses the new file and swaps the whole map in one assignment, so a request sees either the old keys or the new ones, never a mix. A content check is used instead of a file-system watcher because Kubernetes updates mounted Secrets by swapping a symlink, which watchers often miss. If the file is missing or doesn't parse, the store holds no keys and every workload token is refused (it never keeps trusting the last keys it had), and the backend logs the error.
 
 **Revocation and rotation.** Setting `revoked_at` on a key takes effect within the store's 5 s check: from then on, new assertions and every workload token of that workload are refused. A workload that can't present a workload token can't reach the exchange route, the broker, the gateway or any other backend route, so its agent tokens become useless at the backend at the same moment; they don't need to be revoked separately, and they expire within their lifetime. Rotation installs the new public key, restarts the workload with the new private key, then revokes the old key.
 
@@ -333,7 +344,7 @@ Every verifier applies this profile: the SDK agent verifier (`prometheus_api.age
 | `typ` | Must be `at+jwt`. |
 | `iss` | Exact match to `USER_IDENTITY_ISS`. |
 | `aud` | Must contain the verifier's own SPIFFE ID. An agent derives its ID from its registry name: `spiffe://prometheus/agent/<agent_name>`. |
-| `exp`, `iat` | Both required. Leeway at most 60 s. `exp - iat` ≤ 900 s, so a token minted with a wrong lifetime is refused. |
+| `exp`, `iat` | Both required. Leeway at most 60 s. `exp - iat` ≤ `AGENT_TOKEN_MAX_SECONDS` (900 s, [section 10](#10-lifetimes)), so a token minted with a wrong lifetime is refused even if the backend's configuration check were bypassed. |
 | Required claims | `sub`, `jti`, `orig_jti`, `act.sub`, `workflow_id`, `conversation_id`, `depth`, `tag_ceiling`. `scope` and `tag_ceiling` must be present and may be empty. `bindings` is required when `scope` names a bindable service, and `call` when `approval_refs` is present. |
 | Actor | An agent requires `act.sub` = its own ID. The backend and the broker require `act.sub` = the caller's workload identity ([section 6.1](#61-workload-identity-until-mtls)). Nested `act` entries are never used for a decision. |
 | Run | The backend and the broker also require the run record to be `active` and the token's `orig_jti` not to be revoked. Agents don't check either; they have no access to them. |
@@ -347,7 +358,7 @@ The interim workload token ([section 6.1](#61-workload-identity-until-mtls)) has
 | Algorithm, key | As for the agent token: `RS256` pinned, `kid` from the backend's own JWKS |
 | `typ` | Must be `workload+jwt` |
 | `iss`, `aud` | `iss` = `USER_IDENTITY_ISS`; `aud` contains the backend's SPIFFE ID |
-| `exp`, `iat` | Both required, leeway at most 60 s, `exp - iat` ≤ 900 s |
+| `exp`, `iat` | Both required, leeway at most 60 s, `exp - iat` ≤ `WORKLOAD_TOKEN_TTL_SECONDS` (900 s, a code constant, [section 10](#10-lifetimes)). Separate from the agent token's `AGENT_TOKEN_MAX_SECONDS` |
 | Required claims | `sub` (a SPIFFE ID), `jti` |
 | Key | The key of `sub` is present in the `WorkloadKeyStore` and has no `revoked_at` |
 
@@ -356,20 +367,20 @@ Several of these checks are not options of any JWT library and need code after d
 Library settings that this profile depends on:
 
 - PyJWT: pass `algorithms=["RS256"]`, `issuer`, `audience` and `options={"require": [...]}`, and check `typ` from `get_unverified_header` before decoding. Use `PyJWKClient(jwks_url, lifespan=300)` and leave `cache_keys` at its default `False`. With `cache_keys=True`, a key removed from the JWKS after a compromise stays trusted until the process restarts.
-- Any future .NET or other verifier sets the allowed algorithms and `typ` explicitly (ASP.NET Core accepts any of either by default) and turns off inbound claim mapping, so that `sub` and `act` keep their names.
+- A verifier in any other language or library sets the allowed algorithms and the expected `typ` explicitly, because many libraries accept any of either by default, and keeps `sub` and `act` under their own names (turning off any claim renaming the library does). It ports the tests of `verify_platform_token` with its logic.
 
 ## 8. Signing keys and rotation
 
 | Topic | Rule |
 | --- | --- |
-| Algorithm | RS256. ES256 can follow once every verifier supports it. HS256 is never used across a component boundary. |
+| Signing algorithm | The platform signs with RS256. This is the same algorithm that every verifier pins in code ([section 7](#7-validation-rules)), so the header's `alg` never chooses it. Moving to ES256 is a code change: first add ES256 to every verifier's pinned list, then switch the signer. HS256 is never used across a component boundary. |
 | `kid` | The full RFC 7638 JWK thumbprint (base64url SHA-256 of the canonical public JWK). This replaces today's first 16 hex characters of SHA-256 over `n`. |
 | Storage | Unchanged: the admin-db `signing_keys` table, private key encrypted, one active key ([`signing_keys.py`](../../backend/app/signing_keys.py)), or the `USER_IDENTITY_PRIVATE_KEY` static key. |
 | JWKS | `GET /.well-known/jwks.json` on the backend ([`routers/jwks.py`](../../backend/app/routers/jwks.py)). Verifiers cache it for at most 300 s and refetch once on an unknown `kid` (rate-limited). |
-| Rotation | 1. Publish the new key, inactive. 2. Wait out the verifier JWKS cache (300 s). 3. Activate it. 4. Keep the retired public key in the JWKS for the longest agent-token lifetime plus leeway (900 s + 60 s). 5. Remove it from the JWKS. Today retired keys stay in the JWKS until an admin deletes them; step 5 makes the removal automatic. |
+| Rotation | 1. Publish the new key, inactive. 2. Wait out the verifier JWKS cache (300 s). 3. Activate it. 4. Keep the retired public key in the JWKS for the longer of `AGENT_TOKEN_MAX_SECONDS` and `WORKLOAD_TOKEN_TTL_SECONDS`, plus leeway (today 900 s + 60 s), because both token types are signed with these keys. 5. Remove it from the JWKS. Today retired keys stay in the JWKS until an admin deletes them; step 5 makes the removal automatic. |
 | Emergency | Remove the compromised key from the JWKS at once and activate a new one. Tokens signed with the old key fail within one JWKS cache period. Revoke the active runs if the compromise window matters. |
 
-The retention window uses the agent-token lifetime, not the session or run lifetime, because nothing verifies a run record or a session cookie with these keys.
+The retention window uses the agent-token and workload-token lifetimes, not the session or run lifetime, because nothing verifies a run record or a session cookie with these keys.
 
 ## 9. Authorization boundary
 
@@ -397,11 +408,13 @@ Short token lifetimes and live decisions work together: a user whom the IdP remo
 
 | Item | Value | Configuration | Notes |
 | --- | --- | --- | --- |
-| Agent token | 600 s default, 900 s maximum | `AGENT_TOKEN_TTL_SECONDS` (the backend refuses values above 900) | Refreshed by the holder before expiry ([section 5.2](#52-sub-orchestrators-long-calls-and-revocation)), cut to fit the run's `not_after` |
+| Agent token | 600 s default, 900 s maximum | `AGENT_TOKEN_TTL_SECONDS`, capped by the code constant `AGENT_TOKEN_MAX_SECONDS=900`: the backend refuses to start with a larger value, and every verifier refuses a token with `exp - iat` above it ([section 7](#7-validation-rules)) | Refreshed by the holder before expiry ([section 5.2](#52-sub-orchestrators-long-calls-and-revocation)), cut to fit the run's `not_after` |
 | Run record | `not_after` = start + 8 h | `RUN_MAX_SECONDS=28800` | Extended only by a fresh human approval, which sets a new `not_after`. That is how a 72 h run continues (ADR-001 §4.8 item 1): the user re-approves at an interval, and no token lives longer |
+| Workload token (interim) | 900 s | Code constant `WORKLOAD_TOKEN_TTL_SECONDS` | Renewed by the SDK when less than a third is left ([section 6.1](#61-workload-identity-until-mtls)); removed with PPLT-353 |
+| Client assertion (`private_key_jwt`) | At most 300 s | Code constant `CLIENT_ASSERTION_MAX_SECONDS` | Sets how long the backend remembers each assertion's `jti` for replay detection ([section 6.1](#61-workload-identity-until-mtls)) |
 | Session cookie | Unchanged | `BACKEND_TOKEN_TTL_SECONDS` | Revocable server-side |
 | Service credentials | 5–60 min | Per service type ([Credential Plane](../design/credential-plane.md)) | Unchanged |
-| Retired signing key in JWKS | 960 s after retirement | Derived from the agent-token maximum + 60 s leeway | |
+| Retired signing key in JWKS | 960 s after retirement | Derived from the longer of the agent-token maximum and the workload-token lifetime, + 60 s leeway | |
 | JWKS cache in verifiers | 300 s | `lifespan` | Today 3600 s |
 
 **Considered: a 15-minute default.** A 900 s default would halve the refreshes during slow tool calls and is still inside the 5–15 minute range for platform-minted tokens. It was not chosen because the default sets the replay window for a leaked token, and until ADR-005's certificate binding (`cnf`) lands, lifetime is the only thing limiting that window. 900 s stays as the configurable maximum, so a deployment that sees refresh load can raise the default without amending this ADR.
@@ -497,7 +510,7 @@ These are the places in today's code that this ADR changes. They are listed for 
 | User key | `sub` = `users.username`; Vault paths `secret/data/<resource>/{sub}`; `user_id` columns hold the username | `sub` = `users.id`. Migrate the Vault paths and the columns. `users` already has a UUID `id` and a unique `(provider, external_subject)` pair; PPLT-34 §5.4's account linking can later move that pair to a separate identities table without changing `sub` |
 | Broker request | `/internal/credentials/issue` takes `agent` in the body | Take the agent from `act.sub`, checked against the caller's workload identity |
 | Agent authentication | One shared `AGENT_SECRET` for the registry, the gateway and `/internal/` ([`routers/agent_registry.py`](../../backend/app/routers/agent_registry.py) `require_agent_secret`) | Per-workload keypairs and `POST /internal/workload-token` ([section 6.1](#61-workload-identity-until-mtls)); `AGENT_SECRET` stays only behind ADR-005 §2.5's dev flag |
-| Configuration | `USER_IDENTITY_TTL=7200`, `USER_IDENTITY_AUD=prometheus-agents` | `AGENT_TOKEN_TTL_SECONDS=600` (max 900), `RUN_MAX_SECONDS=28800`, `MAX_ORCHESTRATION_DEPTH=1`; `USER_IDENTITY_AUD` retired |
+| Configuration | `USER_IDENTITY_TTL=7200`, `USER_IDENTITY_AUD=prometheus-agents` | `AGENT_TOKEN_TTL_SECONDS=600` (capped by the code constant `AGENT_TOKEN_MAX_SECONDS=900`), `RUN_MAX_SECONDS=28800`, `MAX_ORCHESTRATION_DEPTH=1`; `USER_IDENTITY_AUD` retired |
 
 A possible build order: (0) per-workload keys and the workload-token route, since every later step's caller check depends on them; (1) the SDK verifier fixes (`cache_keys`, `lifespan`, `typ`, claim checks) and the header instead of the query parameter, which help whatever else happens; (2) the run record, `typ`/`jti`/`act` and per-agent `aud` in the minted token, with the client-agent asking the backend for each specialist's token; (3) refresh and sub-orchestrator exchange; (4) the `sub` migration; (5) certificate binding with PPLT-356.
 
