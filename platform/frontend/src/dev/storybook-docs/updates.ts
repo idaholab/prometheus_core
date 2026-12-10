@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Geist and Geist Mono",
+    ticket: "PPLT-561",
+    summary:
+      "All text is now Geist, as in Figma, and font-mono (IDs, code, raw values) is Geist Mono. Roboto is gone. An element with its own data-theme now keeps the app font instead of falling back to the system's.",
+    action:
+      "A sub-app or viewer that loads its own fonts should load Geist and Geist Mono. Use font-sans and font-mono, not a font family name.",
+  },
+  {
+    date: null,
     title: "Storybook",
     ticket: "PPLT-506",
     summary:

@@ -136,9 +136,9 @@ export const OFF_SCALE_NOTE: TokenNote = {
 };
 
 export const HEADING_NOTE: TokenNote = {
-  use: "Headings are Geist; everything else is the body font.",
+  use: "Headings and body text are both Geist; headings are semibold.",
   detail:
-    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14, and Figma uses Geist for body text too; the app is being changed to match.",
+    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14. The app's are still 24, 20, 18 and 16 until the type scale is matched to Figma.",
 };
 
 export const SPACING_NOTE: TokenNote = {

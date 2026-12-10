@@ -14,7 +14,7 @@
  * themes on <html data-theme> (as useTheme sets them), and a memory router so
  * components that link (Button's navTo) work. */
 import "@fontsource-variable/geist";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/geist-mono";
 import "@/index.css";
 import "./preview.css";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
