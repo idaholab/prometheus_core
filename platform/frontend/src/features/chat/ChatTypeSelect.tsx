@@ -36,7 +36,7 @@ export function ChatTypeSelect({ value, onChange }: { value: ChatType; onChange:
             <label
               htmlFor={inputId}
               title={CHAT_TYPE_DESCRIPTIONS[t]}
-              className={`flex h-full min-w-0 cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-bold transition-colors peer-focus-visible:outline peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary 
+              className={`flex h-full min-w-0 cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-bold transition-colors peer-focus-visible:outline peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-mark 
                 ${
                   selected
                     ? "bg-primary text-primary-content shadow-sm"

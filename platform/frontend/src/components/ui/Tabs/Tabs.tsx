@@ -41,7 +41,7 @@ interface TabsProps<T extends string> {
 const TAB_CLASSES = {
   underline: {
     tab: "border-b-2 pb-2.5 pt-1",
-    selected: "border-primary font-medium text-base-content",
+    selected: "border-primary-mark font-medium text-base-content",
     unselected: "border-transparent text-base-content/60 hover:text-base-content",
   },
   pill: {

@@ -41,7 +41,7 @@ for (const theme of THEMES) {
     expect(Number(getComputedStyle(screen.getByText("No approvals waiting")).fontWeight)).toBe(600);
   });
 
-  // Behavior: the page size has a round primary-tinted icon in primary, an
+  // Behavior: the page size has a round primary-tinted icon in the accent indigo, an
   // 18px bold title and a 13px hint in secondary text (Figma J.5).
   test(`the page size has a round tinted icon and a larger title (${theme} theme)`, () => {
     setTheme(theme);
@@ -56,7 +56,7 @@ for (const theme of THEMES) {
     const title = getComputedStyle(screen.getByText("No jobs yet"));
 
     expect(iconBox().backgroundColor).toBe(token("primary", 12));
-    expect(iconBox().color).toBe(token("primary"));
+    expect(iconBox().color).toBe(token("accent"));
     expect(px(iconBox().borderTopLeftRadius)).toBeGreaterThanOrEqual(px(iconBox().height) / 2);
     expect(px(title.fontSize)).toBe(18);
     expect(Number(title.fontWeight)).toBe(700);

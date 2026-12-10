@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Text colors for each tone",
+    ticket: "PPLT-602",
+    summary:
+      "Each color has a -text version for text on the page, such as text-primary-text, that passes contrast on every surface in both themes. Outline and soft buttons and every screen use it: in dark, primary as text is a lighter indigo, and in light, status text is darker. Status dots, step bars and progress bars use each color's -mark, which passes 3:1 in both themes, and the Color page shows the -text and -mark hex for each theme. Accent is now an alias of primary, the brand indigo, for decorative icons. Button's stories now fail the build on an accessibility problem.",
+    action:
+      "For a color as text on the page (a link, a label, an outline) or an icon that means something on its own, use its -text class instead of text-primary or text-success. A decorative icon beside its label uses text-accent. Fills and their -content text don't change.",
+  },
+  {
+    date: null,
     title: "DetailsPopover",
     ticket: "PPLT-554",
     summary:

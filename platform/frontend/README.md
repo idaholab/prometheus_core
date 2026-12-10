@@ -190,7 +190,7 @@ A passing run is not the same as accessible: problems are warnings, and automate
 
 - **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. It's in the addons panel, which component stories show (Alt+A, or the panel button at the top right, brings it back if you close it); the reading pages have no panel, so check them with `make test-storybook`. Each one names the axe rule, the elements it found, and a link to how to fix it.
 - **In the terminal and CI,** a story's problems are **warnings by default: they don't fail the build or block a merge.** After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". A story set to fail (below) does fail the build.
-- **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
+- **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light. For a color as text on the page, or an icon that means something on its own, use its `-text` class, such as `text-warning-text`, which passes in both. A small mark that means something, such as a status dot or a progress bar, needs 3:1 and uses its `-mark` class, such as `bg-success-mark`. A decorative icon beside its label uses `text-accent`, the brand indigo, which doesn't have to pass.
 - **What does fail the run:** a problem in a story set to fail, a story that crashes while rendering, and the checks not running at all. `src/test/A11yFixture.stories.tsx` breaks a rule on purpose (it's hidden from the sidebar); if axe stops reporting it, the run fails, so an empty warnings list really means no warnings.
 
 **When a story shows a problem,** fix it in the same PR if you can; otherwise file a backlog ticket for it, and say so with a comment on the story:
@@ -201,7 +201,7 @@ export const Warning: Story = {
 };
 ```
 
-**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Nothing opts in yet: shared components in `components/ui` will, once their colors pass (PPLT-602), while stories elsewhere, such as viewers, stay as warnings:
+**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Every shared component in `components/ui` opts its stories in when it gets them, as `Button.stories.tsx` and `DetailsPopover.stories.tsx` do, so they must pass; stories elsewhere, such as viewers, stay as warnings:
 
 ```tsx
 export const Primary: Story = {

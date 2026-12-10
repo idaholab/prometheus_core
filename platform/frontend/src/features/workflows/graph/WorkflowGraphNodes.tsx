@@ -154,16 +154,16 @@ function PortDot({ tone, error = false }: { tone: SkillTone; error?: boolean }) 
   return (
     <span
       aria-hidden="true"
-      className={`size-1 shrink-0 rounded-full ${error ? "bg-error" : SKILL_TONE_DOT_CLASSES[tone]}`}
+      className={`size-1 shrink-0 rounded-full ${error ? "bg-error-mark" : SKILL_TONE_DOT_CLASSES[tone]}`}
     />
   );
 }
 
 /** Border and fill for each look a skill node can have. */
 function skillNodeClasses(ghost: boolean, invalid: boolean, selected: boolean): string {
-  if (ghost) return "border-dashed border-primary bg-base-100/60";
-  if (invalid) return "border-error bg-base-100 ring-1 ring-error";
-  if (selected) return "border-primary bg-base-100 ring-1 ring-primary";
+  if (ghost) return "border-dashed border-primary-mark bg-base-100/60";
+  if (invalid) return "border-error-mark bg-base-100 ring-1 ring-error-mark";
+  if (selected) return "border-primary-mark bg-base-100 ring-1 ring-primary-mark";
   return "border-base-content/15 bg-base-100";
 }
 
@@ -217,7 +217,7 @@ export function WorkflowSkillNode({ data, selected }: NodeProps<SkillNode>) {
       {ghost && (
         <span
           aria-hidden="true"
-          className="absolute bottom-0 left-0 size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-[1.5px] border-primary bg-base-content/80"
+          className="absolute bottom-0 left-0 size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-[1.5px] border-primary-mark bg-base-content/80"
         />
       )}
       <Handle type="source" position={Position.Bottom} isConnectable={false} className={HANDLE_CLASS} />
@@ -240,7 +240,7 @@ export function WorkflowConnectEndpoint({ data }: NodeProps<ConnectEndpointNode>
       />
       <span
         aria-hidden="true"
-        className="size-2.5 rounded-full border-[1.5px] border-primary bg-base-content/80"
+        className="size-2.5 rounded-full border-[1.5px] border-primary-mark bg-base-content/80"
       />
       <span className="absolute left-full top-1/2 ml-2.5 -translate-y-1/2 whitespace-nowrap font-mono text-[9px] leading-3 tracking-[0.04em] text-base-content/50">
         {data.label}

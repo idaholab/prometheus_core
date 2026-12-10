@@ -122,7 +122,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
   return (
     <div
       className={`group flex items-center rounded-md border py-1.5 pl-3 pr-2 ${
-        active ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"
+        active ? "border-primary-mark bg-primary/15" : "border-transparent hover:bg-base-300"
       }`}
     >
       <button
@@ -141,7 +141,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
         {conversation.pending && (
           <Loader2
             size={12}
-            className="shrink-0 animate-spin text-primary"
+            className="shrink-0 animate-spin text-primary-text"
             aria-label="Response in progress"
           />
         )}

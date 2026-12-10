@@ -64,7 +64,7 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
       <MeshCrashBoundary
         fallback={
           <div className="my-2 flex w-full flex-col items-center gap-2 rounded-lg border border-base-300 p-4 text-sm">
-            <span role="alert" className="text-error/80">
+            <span role="alert" className="text-error-text">
               The mesh viewer crashed.
             </span>
             {download}
@@ -86,7 +86,7 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
       <span className="font-medium text-base-content">{title}</span>
       {state.kind === "failed" && (
         <>
-          <span role="alert" className="text-error/80">
+          <span role="alert" className="text-error-text">
             {state.message}
           </span>
           <span className="flex gap-2">

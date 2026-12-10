@@ -116,8 +116,11 @@ const RULES: { rule: string; why: ReactNode }[] = [
     rule: "Meet WCAG 2.1 AA.",
     why: (
       <>
-        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. Automated
-        checks catch only some problems, so also try your screen with only a keyboard.
+        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
+        a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
+        -text class, such as text-primary-text, and for a status dot or bar its -mark class; a decorative icon
+        beside its label uses text-accent. Automated checks catch only some problems, so also try your screen
+        with only a keyboard.
       </>
     ),
   },
@@ -141,14 +144,14 @@ export function WelcomePage() {
               <a
                 href={storyHref(storyId)}
                 target="_top"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between">
-                  <Icon aria-hidden="true" size={18} className="text-primary" />
+                  <Icon aria-hidden="true" size={18} className="text-accent" />
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-text"
                   />
                 </span>
                 <h3 className="m-0 text-base">{name}</h3>
@@ -167,7 +170,7 @@ export function WelcomePage() {
                 href={href}
                 target="_blank"
                 rel="noreferrer"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-baseline gap-2">
@@ -177,7 +180,7 @@ export function WelcomePage() {
                   <ArrowUpRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-colors group-hover:text-primary"
+                    className="text-base-content/40 transition-colors group-hover:text-primary-text"
                   />
                 </span>
                 <p className="m-0 text-sm text-base-content/70">{body}</p>

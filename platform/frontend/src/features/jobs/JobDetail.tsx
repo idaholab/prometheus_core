@@ -58,9 +58,9 @@ export interface JobDetailPaths {
 
 /** The strip's icon per tone; a running job's spins. */
 const STRIP_ICON: Record<StatusStripTone, ReactNode> = {
-  neutral: <LoaderCircle size={16} className="text-primary motion-safe:animate-spin" />,
-  success: <CircleCheck size={16} className="text-success" />,
-  warning: <ShieldAlert size={16} className="text-warning" />,
+  neutral: <LoaderCircle size={16} className="text-primary-text motion-safe:animate-spin" />,
+  success: <CircleCheck size={16} className="text-success-text" />,
+  warning: <ShieldAlert size={16} className="text-warning-text" />,
   error: <CircleX size={16} className="text-error" />,
 };
 
@@ -155,7 +155,7 @@ export function JobDetail({
               <Meta label="Workflow">
                 <Link
                   to={paths.workflows}
-                  className="text-xs leading-4 font-medium text-primary hover:underline"
+                  className="text-xs leading-4 font-medium text-primary-text hover:underline"
                 >
                   {detail.source.name}
                 </Link>
@@ -164,7 +164,7 @@ export function JobDetail({
               <Meta label="From chat">
                 <Link
                   to={paths.conversation}
-                  className="text-xs leading-4 font-medium text-primary hover:underline"
+                  className="text-xs leading-4 font-medium text-primary-text hover:underline"
                 >
                   {detail.source.name}
                 </Link>
@@ -262,7 +262,7 @@ export function JobDetail({
             // One tab on its own would be a control that does nothing, so a job
             // with only Steps shows it as Figma's selected tab, over the rule.
             <div className="border-b border-base-content/10">
-              <h3 className="m-0 inline-block border-b-2 border-primary px-0.5 pt-0.5 pb-2.5 text-[13px] font-semibold text-base-content">
+              <h3 className="m-0 inline-block border-b-2 border-primary-mark px-0.5 pt-0.5 pb-2.5 text-[13px] font-semibold text-base-content">
                 Steps
               </h3>
             </div>

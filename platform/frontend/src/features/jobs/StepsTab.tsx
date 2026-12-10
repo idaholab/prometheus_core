@@ -17,7 +17,7 @@ import type { JobDetail, JobStep } from "./types";
 function GroupLabel({ text, tone = "muted" }: { text: string; tone?: "muted" | "primary" }) {
   return (
     <p
-      className={`m-0 font-mono text-[11px] uppercase ${tone === "primary" ? "text-primary" : "text-base-content/50"}`}
+      className={`m-0 font-mono text-[11px] uppercase ${tone === "primary" ? "text-primary-text" : "text-base-content/50"}`}
     >
       {text}
     </p>
@@ -28,7 +28,7 @@ function GroupLabel({ text, tone = "muted" }: { text: string; tone?: "muted" | "
 const STATUS_CLASS: Record<JobStep["state"], string> = {
   done: "text-base-content/70",
   running: "text-base-content/70",
-  paused: "text-warning",
+  paused: "text-warning-text",
   failed: "text-error",
   stopped: "text-base-content/70",
   pending: "text-base-content/50",

@@ -75,25 +75,37 @@ test("the default button is base-200 and a ghost button has no fill", () => {
   expect(style("Ghost").borderColor).toBe(TRANSPARENT);
 });
 
-// Behavior: outline drops the fill and draws the border and label in the
-// variant color; soft keeps the label in the variant color on a faint tint
-// of it, lighter than the filled button.
-test("outline draws the border and label in the variant color; soft uses a faint fill", () => {
-  render(
-    <>
-      <Button label="Filled" variant="primary" />
-      <Button label="Outline" variant="primary" outline />
-      <Button label="Soft" variant="primary" soft />
-    </>,
-  );
+for (const theme of THEMES) {
+  // Behavior: outline draws its border in the variant color and its label in
+  // the variant's text color, which reads on the page in both themes; soft uses
+  // a faint fill with the same text color. A filled button keeps its fill.
+  test(`outline and soft label in the variant's text color (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <>
+        <Button label="Filled" variant="primary" />
+        <Button label="Outline" variant="primary" outline />
+        <Button label="Soft" variant="primary" soft />
+      </>,
+    );
 
-  expect(style("Outline").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Outline").borderColor).toBe(token("primary"));
-  expect(style("Outline").color).toBe(token("primary"));
+    expect(style("Filled").backgroundColor).toBe(token("primary"));
 
-  expect(style("Soft").color).toBe(token("primary"));
-  expect(style("Soft").backgroundColor).not.toBe(token("primary"));
-  expect(style("Soft").backgroundColor).not.toBe(TRANSPARENT);
+    expect(style("Outline").backgroundColor).toBe(TRANSPARENT);
+    expect(style("Outline").borderColor).toBe(token("primary"));
+    expect(style("Outline").color).toBe(token("primary-text"));
+
+    expect(style("Soft").color).toBe(token("primary-text"));
+    expect(style("Soft").backgroundColor).not.toBe(token("primary"));
+    expect(style("Soft").backgroundColor).not.toBe(TRANSPARENT);
+  });
+}
+
+// Behavior: in the dark theme, primary as text is lighter than the indigo fill,
+// since the indigo itself is too dark to read on the dark page.
+test("dark theme primary text is lighter than the primary fill", () => {
+  setTheme("dark");
+  expect(token("primary-text")).not.toBe(token("primary"));
 });
 
 for (const theme of THEMES) {
@@ -245,7 +257,7 @@ test("icon-only buttons are squares, or circles with shape=circle", () => {
 });
 
 // Behavior: a ghost icon button (the rail style) is muted until hovered,
-// shows primary only when active, and stays at full strength with
+// shows primary text only when active, and stays at full strength with
 // muted={false}, as the header bell does.
 test("a ghost icon button is muted until hovered, primary when active, full with muted=false", async () => {
   render(
@@ -258,7 +270,7 @@ test("a ghost icon button is muted until hovered, primary when active, full with
 
   expect(style("Muted").color).toBe(token("base-content", 60));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Active").color).toBe(token("primary"));
+  expect(style("Active").color).toBe(token("primary-text"));
   expect(style("Active").backgroundColor).toBe(token("primary", 15));
   expect(style("Unmuted").color).toBe(token("base-content"));
 

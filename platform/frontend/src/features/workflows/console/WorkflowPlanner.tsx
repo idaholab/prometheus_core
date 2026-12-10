@@ -99,7 +99,7 @@ export function WorkflowPlanner({
         {/* Segments wrap at the slashes, never mid-word. */}
         <span className="flex min-w-0 flex-wrap gap-x-1.5">
           {plan.path.map((segment, i) => (
-            <span key={segment} className="break-all text-[10px] leading-3 tracking-widest text-primary">
+            <span key={segment} className="break-all text-[10px] leading-3 tracking-widest text-primary-text">
               {i > 0 && "/ "}
               {segment}
             </span>
@@ -121,17 +121,17 @@ export function WorkflowPlanner({
             {plan.pipelineTime !== null && (
               <div className="flex justify-between gap-2">
                 <dt className="text-base-content/60">Pipeline Time</dt>
-                <dd className="m-0 text-primary">{plan.pipelineTime}</dd>
+                <dd className="m-0 text-primary-text">{plan.pipelineTime}</dd>
               </div>
             )}
             <div className="flex justify-between gap-2">
               <dt className="text-base-content/60">Checkpoints</dt>
-              <dd className="m-0 text-primary">{plan.checkpoints}</dd>
+              <dd className="m-0 text-primary-text">{plan.checkpoints}</dd>
             </div>
             {plan.requiresApproval && (
               <div className="flex justify-between gap-2">
                 <dt className="text-base-content/60">Approval</dt>
-                <dd className="m-0 text-primary">Required before run</dd>
+                <dd className="m-0 text-primary-text">Required before run</dd>
               </div>
             )}
           </dl>
