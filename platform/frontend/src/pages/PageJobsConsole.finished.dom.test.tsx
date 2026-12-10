@@ -61,6 +61,7 @@ test("a finished job opens on its Provenance", async () => {
 
   expect(details().getByRole("tab", { name: "Provenance" })).toHaveAttribute("aria-selected", "true");
   expect(details().getByRole("tab", { name: "Artifacts 3" })).toBeInTheDocument();
+  expect(details().getByRole("tabpanel", { name: "Provenance" })).toBeInTheDocument();
   const inputs = details().getByRole("region", { name: "Inputs" });
   expect(inputs).toHaveTextContent("max_cells50,000");
   expect(inputs).toHaveTextContent("sha256 3f9a…c21e · from JOB-3874");

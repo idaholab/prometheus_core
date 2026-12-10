@@ -267,7 +267,13 @@ export function JobDetail({
               </h3>
             </div>
           )}
-          <div id="job-tab" role={tabs.length > 1 ? "tabpanel" : undefined} className="flex flex-col gap-5">
+          <div
+            id="job-tab"
+            role={tabs.length > 1 ? "tabpanel" : undefined}
+            // Tabs puts no ids on its tabs, so the panel is named by the selected tab's label
+            aria-label={tabs.length > 1 ? tabs.find((t) => t.id === tab)?.label : undefined}
+            className="flex flex-col gap-5"
+          >
             {tab === "steps" && (
               <>
                 <StepsTab detail={detail} byStage={Boolean(job.byStage)} />
