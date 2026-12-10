@@ -18,6 +18,9 @@ import { useCallback, useSyncExternalStore } from "react";
 /** Tailwind's lg breakpoint: the app shell docks its side panels from here up. */
 export const LG_QUERY = "(min-width: 1024px)";
 
+/** Tailwind's md breakpoint: below it the header moves the profile name into its menu. */
+export const MD_QUERY = "(min-width: 768px)";
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {

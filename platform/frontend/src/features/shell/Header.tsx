@@ -16,6 +16,7 @@ import { usePageHeaderOverride } from "./store/pageHeader";
 import { useThemeChoice, type ThemeChoice } from "@/lib/useTheme";
 import { useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
+import { MD_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 
 /** A header toggle for a drawer: whether it is open, the drawer's id, and the toggle. */
 export interface DrawerToggle {
@@ -95,6 +96,10 @@ function ThemePicker() {
 export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: Props) {
   const user = useCurrentUser();
   const override = usePageHeaderOverride();
+  // The profile name and role show in the bar from md, and in the menu below
+  // it. Only one is rendered, so the name is on the page once, not twice with
+  // one copy hidden.
+  const nameInBar = useMediaQuery(MD_QUERY);
 
   const crumbs = [title, ...(override?.trail ?? [])];
   const pageTitle = override?.title ?? crumbs[crumbs.length - 1];
@@ -186,24 +191,32 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
             <div className="flex size-8 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary-text">
               {initials(user?.identifier)}
             </div>
-            <div className="hidden flex-col text-left md:flex">
-              <span className="text-[13px] font-semibold leading-tight text-base-content">
-                {user?.identifier ?? "User"}
-              </span>
-              {user?.role && (
-                <span className="text-[10px] uppercase leading-tight text-base-content/50">{user.role}</span>
-              )}
-            </div>
+            {nameInBar && (
+              <div className="flex flex-col text-left">
+                <span className="text-[13px] font-semibold leading-tight text-base-content">
+                  {user?.identifier ?? "User"}
+                </span>
+                {user?.role && (
+                  <span className="text-[10px] uppercase leading-tight text-base-content/50">
+                    {user.role}
+                  </span>
+                )}
+              </div>
+            )}
             <ChevronDown size={14} className="hidden text-base-content/50 md:block" />
           </div>
           <div tabIndex={0} className="menu-panel dropdown-content z-10 mt-2 w-56 p-2">
             {/* Below md the name and role move here from the bar */}
-            <div className="flex flex-col px-2 pb-2 md:hidden">
-              <span className="truncate text-[13px] font-semibold text-base-content">
-                {user?.identifier ?? "User"}
-              </span>
-              {user?.role && <span className="text-[10px] uppercase text-base-content/50">{user.role}</span>}
-            </div>
+            {!nameInBar && (
+              <div className="flex flex-col px-2 pb-2">
+                <span className="truncate text-[13px] font-semibold text-base-content">
+                  {user?.identifier ?? "User"}
+                </span>
+                {user?.role && (
+                  <span className="text-[10px] uppercase text-base-content/50">{user.role}</span>
+                )}
+              </div>
+            )}
             <ThemePicker />
             <ul className="menu w-full border-t border-base-300 p-0 pt-2">
               {onToggleSettings && (
