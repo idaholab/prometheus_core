@@ -32,7 +32,7 @@ from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 
-from app.db.models import OidcProvider, Organization, OrganizationUser, User
+from app.db.models import OidcProvider, Organization, OrganizationUser, Project, User
 
 
 def client_as(monkeypatch: Any, *, username: str, role: str) -> TestClient:
@@ -82,6 +82,13 @@ async def make_org(db: Any, provider: OidcProvider, name: str = "Reactor Design"
 
 async def make_member(db: Any, org: Organization, user: User) -> OrganizationUser:
     row = OrganizationUser(user_id=user.id, organization_id=org.id)
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def make_project(db: Any, org: Organization, name: str = "Core Design", **kwargs: Any) -> Project:
+    row = Project(organization_id=org.id, name=name, **kwargs)
     db.add(row)
     await db.commit()
     return row

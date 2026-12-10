@@ -137,6 +137,7 @@ TAG_ADMIN_USERS = "admin-users"
 TAG_ADMIN_OIDC_PROVIDERS = "admin-oidc-providers"
 TAG_ADMIN_SIGNING_KEYS = "admin-signing-keys"
 TAG_ORGANIZATIONS = "organizations"
+TAG_PROJECTS = "projects"
 TAG_AGENT_REGISTRY = "agent-registry"
 TAG_AGENTS = "agents"
 TAG_WORKFLOWS = "workflows"
@@ -220,6 +221,13 @@ TAGS: list[dict[str, Any]] = [
         "description": (
             "The platform's tenants and their members. Members and platform admins can read an "
             "organization; changing one requires the `admin` role."
+        ),
+    },
+    {
+        "name": TAG_PROJECTS,
+        "description": (
+            "Workspaces inside an organization. Members of the organization and platform admins can "
+            "read a project; changing one requires the `admin` role."
         ),
     },
     {
