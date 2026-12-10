@@ -191,13 +191,22 @@ test.each(["Corrosion study", "New Chat"])(
   },
 );
 
-test("below lg the drawer keeps Chat History and Admin", async () => {
+test("below lg the drawer keeps the tagline, Chat History and Admin", async () => {
   const user = userEvent.setup();
   viewport.width = 375;
   open();
   await user.click(menuButton());
+  expect(within(navDrawer()).getByText("Accelerate Nuclear Deployment")).toBeInTheDocument();
   expect(within(navDrawer()).getByRole("button", { name: "Corrosion study" })).toBeInTheDocument();
   expect(within(navDrawer()).getByRole("link", { name: "Admin" })).toBeInTheDocument();
+});
+
+test("from lg the tagline shows while expanded and the icon rail drops it", async () => {
+  const user = userEvent.setup();
+  open();
+  expect(screen.getByText("Accelerate Nuclear Deployment")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+  expect(screen.queryByText("Accelerate Nuclear Deployment")).not.toBeInTheDocument();
 });
 
 test("below lg on Home the panel button opens the status panel, and the nav and panel are never open together", async () => {

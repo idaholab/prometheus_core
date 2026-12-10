@@ -125,7 +125,8 @@ export function LeftPanel({ isOpen, onToggle, docked, navPaths, onNavSelect, onN
           />
         )}
       </div>
-      {docked && !collapsed && (
+      {/* The tagline shows in the drawer too; only the icon rail has no room */}
+      {!collapsed && (
         <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary-text">
           Accelerate Nuclear Deployment
         </p>

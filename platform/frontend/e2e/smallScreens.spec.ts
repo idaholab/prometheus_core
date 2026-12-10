@@ -153,6 +153,7 @@ for (const [device, width] of [
       await expect(nav(page)).toBeVisible();
       await expect(menuButton(page)).toHaveAttribute("aria-expanded", "true");
       await expect(nav(page).getByRole("link", { name: "Home" })).toBeFocused();
+      await expect(nav(page).getByText("Accelerate Nuclear Deployment")).toBeVisible();
       await expect(nav(page).getByText("Chat History")).toBeVisible();
       await expect(nav(page).getByRole("link", { name: "Admin" })).toBeVisible();
       expect(await main(page).boundingBox()).toEqual(before);
@@ -200,6 +201,39 @@ test("on a tablet a backdrop tap closes the drawer", async ({ page }) => {
   // Right of the 256px drawer
   await page.mouse.click(600, 500);
   await expect(nav(page)).toBeHidden();
+});
+
+const breadcrumb = (page: Page) => page.getByRole("navigation", { name: "Breadcrumb" });
+
+/** Whether an element's text is cut short (it is wider than the space it has). */
+const isCut = (el: HTMLElement | SVGElement) => el.scrollWidth > el.clientWidth;
+
+test("at 375px Home shows its whole breadcrumb, with nothing cut", async ({ page }) => {
+  await openHome(page, 375);
+  await expect(breadcrumb(page)).toHaveText("INL / Prometheus/Home");
+  for (const crumb of await breadcrumb(page).getByRole("listitem").all()) {
+    await expect(crumb).toBeVisible();
+    expect(await crumb.evaluate(isCut)).toBe(false);
+  }
+});
+
+test("at 375px a long breadcrumb keeps every crumb and truncates the leading ones first", async ({
+  page,
+}) => {
+  await openHome(page, 375);
+  await menuButton(page).click();
+  await nav(page).getByRole("link", { name: "Approval Queue" }).click();
+  const crumbs = breadcrumb(page).getByRole("listitem");
+  await expect(breadcrumb(page)).toContainText("Approval Queue");
+  const current = breadcrumb(page).locator('[aria-current="page"]');
+  await expect(current).toHaveText("Approval Queue");
+  await expect(current).toBeVisible();
+  // The trail is longer than the space: the leading crumb is cut, not hidden,
+  // and the current one still fits
+  await expect(crumbs.first()).toBeVisible();
+  expect(await crumbs.first().evaluate(isCut)).toBe(true);
+  expect(await current.evaluate(isCut)).toBe(false);
+  await noSidewaysScroll(page);
 });
 
 test("at 375px a long title truncates on one line with the full text in its title", async ({ page }) => {
