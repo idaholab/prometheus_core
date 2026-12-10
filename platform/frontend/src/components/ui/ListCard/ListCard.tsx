@@ -76,7 +76,7 @@ export function ListCard({
       onClick={onSelect}
       aria-current={selected || undefined}
       data-state={state}
-      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${STATE_CLASSES[state]}`}
+      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark ${STATE_CLASSES[state]}`}
     >
       {/* Figma's top row: icon, then the ID over the title (2px apart), then the
           status, all aligned to the top. Sizes go on each span: the base layer

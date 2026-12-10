@@ -144,7 +144,7 @@ export function WelcomePage() {
               <a
                 href={storyHref(storyId)}
                 target="_top"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between">
                   <Icon aria-hidden="true" size={18} className="text-accent" />
@@ -170,7 +170,7 @@ export function WelcomePage() {
                 href={href}
                 target="_blank"
                 rel="noreferrer"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-baseline gap-2">
