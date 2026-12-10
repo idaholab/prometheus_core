@@ -18,7 +18,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
  */
 export type DetailsPopoverContent =
   | { kind: "info"; title: string; body: string; rows?: { label: string; value: string }[] }
-  | { kind: "error"; title: string; source: string; message: string; hint?: string };
+  | { kind: "error"; title: string; source: string; message: string };
 
 interface DetailsPopoverProps {
   /** The link's text, e.g. "Details" or "View error". */
@@ -113,7 +113,6 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
               <pre className="m-0 rounded-md border border-base-content/10 bg-base-300 px-3 py-2.5 font-mono text-xs whitespace-pre-wrap text-base-content">
                 {content.message}
               </pre>
-              {content.hint && <p className="m-0 text-xs text-base-content/50">{content.hint}</p>}
             </>
           )}
         </div>

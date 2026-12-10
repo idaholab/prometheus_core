@@ -32,7 +32,6 @@ const ERROR: DetailsPopoverContent = {
   title: "Failed at step 2 of 3 · Load case solve",
   source: "ERROR · reported by FEA Solver v2.2",
   message: "Solver diverged at load step 14/20.",
-  hint: "The full log is in the Live log tab.",
 };
 
 const link = (name: string) => screen.getByRole("button", { name });
@@ -99,8 +98,8 @@ test("a click outside closes it, inside doesn't", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-// Behavior: the error kind shows who reported it, the message and the hint;
-// without a hint, or an info popover without rows, those parts don't show.
+// Behavior: the error kind shows who reported it and the message; an info
+// popover without rows shows no rows.
 test("each kind shows its own parts", async () => {
   const user = userEvent.setup();
   const { rerender } = render(<DetailsPopover label="View error" content={ERROR} />);
@@ -108,10 +107,6 @@ test("each kind shows its own parts", async () => {
   await user.click(link("View error"));
   expect(screen.getByRole("dialog")).toHaveTextContent("ERROR · reported by FEA Solver v2.2");
   expect(screen.getByText("Solver diverged at load step 14/20.").tagName).toBe("PRE");
-  expect(screen.getByText("The full log is in the Live log tab.")).toBeInTheDocument();
-
-  rerender(<DetailsPopover label="View error" content={{ ...ERROR, hint: undefined }} />);
-  expect(screen.queryByText("The full log is in the Live log tab.")).not.toBeInTheDocument();
 
   rerender(<DetailsPopover label="View error" content={{ ...INFO, rows: undefined }} />);
   expect(screen.getByRole("dialog").querySelector("dl")).toBeNull();
