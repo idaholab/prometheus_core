@@ -37,6 +37,11 @@
   --color-base-200: oklch(96% 0.007 247.896);
   --color-base-300: oklch(92% 0.013 255.508);
   --color-base-content: oklch(5% 0.042 265.755);
+  /* Gray text levels: base-content made partly see-through. Muted for body
+     and secondary text; subtle for labels, timestamps and hints, the lightest
+     that still reads (4.5:1) on base-100, base-200, base-300 and a menu. */
+  --color-content-muted: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  --color-content-subtle: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   --color-primary: #4f46e5;
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
@@ -103,6 +108,11 @@
   --color-base-200: oklch(18.314% 0.037 265.754);
   --color-base-300: oklch(14.86% 0.034 265.754);
   --color-base-content: oklch(92.8% 0.007 265.754);
+  /* Gray text levels: base-content made partly see-through. Muted for body
+     and secondary text; subtle for labels, timestamps and hints, the lightest
+     that still reads (4.5:1) on base-100, base-200, base-300 and a menu. */
+  --color-content-muted: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  --color-content-subtle: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   --color-primary: #4f46e5;
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
@@ -170,8 +180,9 @@
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* The -text and -mark colors as Tailwind colors (text-primary-text,
-   bg-success-mark and so on), read from the active theme. */
+/* The -text and -mark colors and gray text levels as Tailwind colors
+   (text-primary-text, bg-success-mark, text-content-subtle and so on), read
+   from the active theme. */
 @theme inline {
   --color-primary-text: var(--color-primary-text);
   --color-secondary-text: var(--color-secondary-text);
@@ -189,6 +200,8 @@
   --color-success-mark: var(--color-success-mark);
   --color-warning-mark: var(--color-warning-mark);
   --color-error-mark: var(--color-error-mark);
+  --color-content-muted: var(--color-content-muted);
+  --color-content-subtle: var(--color-content-subtle);
 }
 
 /* Outline and soft buttons show their tone as text at rest. DaisyUI reads that

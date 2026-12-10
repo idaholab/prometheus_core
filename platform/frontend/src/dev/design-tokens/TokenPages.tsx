@@ -108,7 +108,14 @@ function Note({ note }: { note: TokenNote | undefined }) {
   );
 }
 
-const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
+const SURFACES = [
+  "--color-base-100",
+  "--color-base-200",
+  "--color-base-300",
+  "--color-base-content",
+  "--color-content-muted",
+  "--color-content-subtle",
+];
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
  * -content text on it when it has one, and its -text color as text and its
@@ -260,8 +267,9 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
           progress bar.
         </Rule>
         <Rule title="Surfaces stack">
-          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
-          base-content made partly see-through.
+          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Text is
+          base-content, content-muted for body text, or content-subtle for labels and hints; never an opacity
+          of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
           As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
