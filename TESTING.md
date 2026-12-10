@@ -55,8 +55,9 @@ These checks use the same rules (WCAG 2.1 AA and the A rules under it) and both 
 Some changes have nothing a test could usefully check:
 
 - Layout and styling only on a screen: spacing, colors, copy, rearranged
-  markup. A styling change to a shared component in `components/ui` does get
-  a browser test, since every screen uses it.
+  markup, where no new line has behavior to test. A styling change to a shared
+  component in `components/ui` does get a browser test, since every screen uses
+  it.
 - Wiring that TypeScript or mypy already checks, such as passing a prop through.
 - Docs, comments, and configuration that CI already exercises.
 
@@ -82,17 +83,18 @@ that was untested before never fails your PR.
 
 ### Frontend
 
-- **100% of new and changed lines** in `components/ui/`, feature stores
-  (`features/*/store/`) and `lib/`. These are shared by every screen, so a bug in
-  them spreads, and they are easy to test.
-- **No line target** for screens and layout. Test their behavior with component
-  tests and their flows with end-to-end tests, but a line of markup doesn't need
-  a test that only renders it.
+- **100% of new and changed lines**, everywhere in `src/`: shared components,
+  stores, `lib/`, and screens and layouts too. Cover a screen through its
+  behavior (component tests, end-to-end tests), not with a test that only
+  renders it; if a line can only be reached that way, it probably isn't needed.
 - **Total coverage doesn't drop.**
 
-For now Codecov only reports the frontend numbers and doesn't block merging.
-Reviewers hold PRs to the targets above. Blocking comes later, once more of the
-existing frontend has tests.
+These are targets, not yet merge blocks. About a third of the existing frontend
+has no tests yet (around 70% of lines are covered), so a failing check today would
+block work for code a PR didn't write. Codecov reports both numbers on every PR,
+and reviewers hold PRs to them: a PR below 100% patch says why under
+**Impact**. Blocking comes once the existing gaps are closed, and the target
+doesn't change then.
 
 ## Rules for every test
 
