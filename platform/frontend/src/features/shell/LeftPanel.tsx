@@ -125,9 +125,11 @@ export function LeftPanel({ isOpen, onToggle, docked, navPaths, onNavSelect, onN
           />
         )}
       </div>
-      {/* The tagline shows in the drawer too; only the icon rail has no room */}
+      {/* The tagline shows in the drawer too; only the icon rail has no room.
+          The drawer has no collapse toggle under it, so it gets more space
+          before the nav instead */}
       {!collapsed && (
-        <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary-text">
+        <p className={`m-0 px-3 text-[10px] font-medium text-primary-text ${docked ? "pb-1" : "pb-3"}`}>
           Accelerate Nuclear Deployment
         </p>
       )}
