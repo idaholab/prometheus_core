@@ -118,8 +118,9 @@ const RULES: { rule: string; why: ReactNode }[] = [
       <>
         Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
         a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
-        -text class, such as text-primary-text; a decorative icon beside its label uses text-accent. Automated
-        checks catch only some problems, so also try your screen with only a keyboard.
+        -text class, such as text-primary-text, and for a status dot or bar its -mark class; a decorative icon
+        beside its label uses text-accent. Automated checks catch only some problems, so also try your screen
+        with only a keyboard.
       </>
     ),
   },
