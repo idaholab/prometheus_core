@@ -431,14 +431,26 @@ def current_user(claims: TokenClaims = Depends(current_claims)) -> User:
     return User(identifier=claims.sub, role=claims.role, provider=claims.provider)
 
 
+def is_platform_admin(user: User) -> bool:
+    """Whether the signed-in *user* holds the platform-wide ``admin`` role.
+
+    Code that branches on the caller's admin status (such as "admins see every
+    organization" in :mod:`app.services.rbac`) asks this, so it changes in one spot when
+    PPLT-489 adds finer-grained admin roles. It reads the session's role claim, so it
+    covers the caller only: code that checks a stored ``users`` row's role, such as the
+    last-admin guard in ``routers/admin_users.py``, compares the column directly.
+    """
+    return user.role == "admin"
+
+
 def require_admin(user: User = Depends(current_user)) -> User:
-    """Dependency: like :func:`current_user`, but 403s unless ``role == "admin"``.
+    """Dependency: like :func:`current_user`, but 403s unless the user is a platform admin.
 
     Guards the admin API (``routers/admin_users.py`` and friends). The role comes
     from the session JWT, minted at login from the ``users`` table -- a role change
     via the admin API takes effect on that user's *next* login, not retroactively on
     an already-issued token (same staleness window as the JWT's other claims).
     """
-    if user.role != "admin":
+    if not is_platform_admin(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
     return user

@@ -12,7 +12,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { api, ApiError } from "@/lib/api/client";
+import { api, ApiError, loginUrl } from "@/lib/api/client";
 import type { AuthProvider } from "@/lib/api/types";
 import { setCurrentUser } from "./store/session";
 import { AuthError, AuthField, LayoutAuth } from "@/layouts/LayoutAuth";
@@ -112,7 +112,7 @@ export function Login({ onSuccess }: Props) {
                 outline
                 wide
                 label={`Sign in with ${provider.display_name}`}
-                onClick={() => window.location.assign(api.loginUrl(provider.provider_id))}
+                onClick={() => window.location.assign(loginUrl(provider.provider_id))}
               />
             ))}
           </div>

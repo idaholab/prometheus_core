@@ -1,6 +1,7 @@
 # Build and test output
 dist
 dist-playground
+dist-storybook
 coverage
 test-results
 test-results-full

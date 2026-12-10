@@ -12,7 +12,7 @@
 
 import { useId } from "react";
 import { canOpenInPanel } from "@/features/artifacts";
-import { api } from "@/lib/api/client";
+import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { chatStore } from "./store/chat";
 import { formatBytes, type UploadLine } from "./store/uploadLines";
@@ -93,7 +93,7 @@ function UploadLineRow({ line }: { line: UploadLine }) {
   }
   return (
     <a
-      href={api.artifactContentUrl(artifact)}
+      href={artifactContentUrl(artifact)}
       download
       aria-label={`Download ${line.name}`}
       aria-describedby={metaId}

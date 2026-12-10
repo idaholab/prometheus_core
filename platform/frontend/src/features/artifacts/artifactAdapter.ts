@@ -38,7 +38,7 @@
  *     surfaces the viewer's own "no diagram" state.
  */
 
-import { api } from "@/lib/api/client";
+import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { languageForArtifact } from "@/lib/highlight/language";
 import { delimiterFor } from "@/lib/table/csv";
@@ -69,7 +69,7 @@ export function artifactToElement(artifact: ArtifactMeta): AnyElement {
 }
 
 function buildElement(artifact: ArtifactMeta): AnyElement {
-  const url = api.artifactContentUrl(artifact);
+  const url = artifactContentUrl(artifact);
   const name = artifact.name || artifact.artifact_id;
   const base = { id: artifact.artifact_id, name };
 
