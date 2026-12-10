@@ -64,3 +64,10 @@ export const contentPair = (name: string) => `${name}-content`;
 
 /** A color's text color for the page (`--color-primary` → `--color-primary-text`). */
 export const textPair = (name: string) => `${name}-text`;
+
+/** A color's mark color, for a dot or bar on the page (`--color-success` → `--color-success-mark`). */
+export const markPair = (name: string) => `${name}-mark`;
+
+/** Whether a color is one of another color's pairs, shown on that color's row. */
+export const isPairOf = (colors: string[], name: string) =>
+  colors.some((base) => [contentPair(base), textPair(base), markPair(base)].includes(name));

@@ -20,7 +20,16 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Code, DocPage, DocSection, Panel } from "@/dev/storybook-docs/DocPage";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { contentPair, isColor, textPair, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
+import {
+  contentPair,
+  isColor,
+  isPairOf,
+  markPair,
+  textPair,
+  tokenNames,
+  tokenValue,
+  type ThemeTokens,
+} from "./themeTokens";
 import {
   COLOR_NOTES,
   HEADING_NOTE,
@@ -42,16 +51,16 @@ const THEMES = ["light", "dark"] as const;
 const APP_FONT: CSSProperties = { fontFamily: "inherit" };
 
 /** The CSS properties the pages measure: each reads as a string. */
-type MeasuredProperty = "backgroundColor" | "fontSize" | "fontFamily" | "width";
+type MeasuredProperty = "backgroundColor" | "color" | "fontSize" | "fontFamily" | "width";
 
 /** A computed style of the element, read after render (it's empty in jsdom).
- * The ref is always attached by then: a layout effect runs after React sets
- * refs, and every caller renders the element it measures. */
+ * A layout effect runs after React sets refs; it reads nothing when the caller
+ * didn't render the element (a color with no -text or -mark). */
 function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
   useLayoutEffect(() => {
-    const measure = () => setValue(getComputedStyle(ref.current!)[property]);
+    const measure = () => ref.current && setValue(getComputedStyle(ref.current)[property]);
     measure();
     // A size or font read before the web fonts finish loading can be the
     // fallback font's, so measure again once they have. live stops a late
@@ -77,10 +86,10 @@ function toHex(color: string): string {
   return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The hex of the color an element's background renders as, for comparing with Figma. */
-function useRenderedHex<T extends HTMLElement>() {
-  const [ref, background] = useComputed<T>("backgroundColor");
-  return [ref, background ? toHex(background) : ""] as const;
+/** The hex an element's background (or text) color renders as, for comparing with Figma. */
+function useRenderedHex<T extends HTMLElement>(property: "backgroundColor" | "color" = "backgroundColor") {
+  const [ref, color] = useComputed<T>(property);
+  return [ref, color ? toHex(color) : ""] as const;
 }
 
 /** A token's name or value, as plain mono text. */
@@ -102,23 +111,27 @@ function Note({ note }: { note: TokenNote | undefined }) {
 const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
- * -content text on it when it has one, and its -text color as text on the page
- * when it has one; its value as index.css writes it; and its hex as rendered,
- * to compare with Figma. */
+ * -content text on it when it has one, and its -text color as text and its
+ * -mark color as a dot on the page when it has them; its value as index.css
+ * writes it; and each one's hex as rendered, to compare with Figma. */
 function Swatch({
   theme,
   name,
   value,
   content,
   text,
+  mark,
 }: {
   theme: string;
   name: string;
   value: string | undefined;
   content: string | null;
   text: string | null;
+  mark: string | null;
 }) {
   const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
+  const [textRef, textHex] = useRenderedHex<HTMLSpanElement>("color");
+  const [markRef, markHex] = useRenderedHex<HTMLSpanElement>();
   return (
     <div className="grid min-w-0 gap-1.5" aria-label={`${theme}: ${value ?? "not set"}`} role="group">
       <span
@@ -136,11 +149,17 @@ function Swatch({
         </span>
         {text ? (
           <span
-            className="flex h-full shrink-0 items-center px-3 text-sm font-semibold"
+            ref={textRef}
+            className="flex h-full shrink-0 items-center pl-3 text-sm font-semibold"
             style={{ color: `var(${text})` }}
             aria-hidden
           >
             Aa
+          </span>
+        ) : null}
+        {mark ? (
+          <span className="flex h-full shrink-0 items-center px-3" aria-hidden>
+            <span ref={markRef} className="size-2 rounded-full" style={{ background: `var(${mark})` }} />
           </span>
         ) : null}
       </span>
@@ -148,6 +167,9 @@ function Swatch({
         <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
         {/* Skipped when index.css already writes the hex */}
         {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
+        {textHex ? <Mono>text {textHex}</Mono> : null}
+        {/* The mark is an alias of -text today, so its hex shows only once they differ */}
+        {markHex && markHex !== textHex ? <Mono>mark {markHex}</Mono> : null}
         <span className={`break-all ${value ? "" : "text-warning-text"}`}>
           <Mono>{value ?? "not set in this theme"}</Mono>
         </span>
@@ -162,11 +184,13 @@ function ColorRow({
   tokens,
   content,
   text,
+  mark,
 }: {
   name: string;
   tokens: ThemeTokens;
   content: string | null;
   text: string | null;
+  mark: string | null;
 }) {
   const nameId = useId();
   // The group sits inside the li, so the list keeps its items; it's named by the token
@@ -184,6 +208,7 @@ function ColorRow({
             </span>
             {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
             {text ? <Mono>+ {text.replace("--color-", "")}</Mono> : null}
+            {mark ? <Mono>+ {mark.replace("--color-", "")}</Mono> : null}
           </span>
           <Note note={COLOR_NOTES[name]} />
         </div>
@@ -196,6 +221,7 @@ function ColorRow({
               value={tokenValue(tokens, theme, name)}
               content={content}
               text={text}
+              mark={mark}
             />
           ))}
         </div>
@@ -206,10 +232,8 @@ function ColorRow({
 
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
-  // A -content or -text color is shown on its base color's row, not as its own
-  const paired = (name: string) =>
-    colors.some((base) => contentPair(base) === name || textPair(base) === name);
-  const rows = colors.filter((name) => !paired(name));
+  // A -content, -text or -mark color is shown on its base color's row, not as its own
+  const rows = colors.filter((name) => !isPairOf(colors, name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
     { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
@@ -232,15 +256,17 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
         <Rule title="Pairs">
           A fill and the text color made for it, shown as "Aa" on the swatch. Use the two together, as a
           filled button or badge does. The "Aa" beside it is the color's -text, for the color as text on the
-          page: links, outline and soft buttons.
+          page: links, outline and soft buttons. The dot after it is the color's -mark, for a status dot or
+          progress bar.
         </Rule>
         <Rule title="Surfaces stack">
           The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
           base-content made partly see-through.
         </Rule>
         <Rule title="Status colors carry meaning">
-          As text they need 4.5:1 contrast, as a dot 3:1. For text, use the color's -text, such as{" "}
-          <Code>text-success-text</Code>, which passes on every surface in both themes.
+          As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
+          <Code>text-success-text</Code>; for a dot or bar, its -mark, such as <Code>bg-success-mark</Code>.
+          Both pass on every surface in both themes.
         </Rule>
       </ul>
       {groups.map((group) => (
@@ -253,6 +279,7 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
                 tokens={tokens}
                 content={colors.includes(contentPair(name)) ? contentPair(name) : null}
                 text={colors.includes(textPair(name)) ? textPair(name) : null}
+                mark={colors.includes(markPair(name)) ? markPair(name) : null}
               />
             ))}
           </Panel>

@@ -44,7 +44,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",
     detail:
-      "Indigo, the same in both themes. For text, use primary-text, a lighter indigo in dark, where this one is too dark to read.",
+      "Indigo, the same in both themes. For text, use primary-text, a lighter indigo in dark, where this one is too dark to read; for a dot or progress bar, primary-mark.",
   },
   "--color-secondary": {
     use: "Not used by the app yet.",
@@ -63,17 +63,17 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-info": {
     use: "Informational states: invited, notices, tips. Cyan.",
     detail:
-      "One of the status pill colors. A little too light for small text in the light theme; use info-text.",
+      "One of the status pill colors. A little too light for small text or a dot in the light theme; use info-text for text and info-mark for a dot.",
   },
   "--color-success": {
     use: "Something worked: active, online, finished.",
     detail:
-      "One of the status pill colors. Too light as text or a dot in the light theme; use success-text for text.",
+      "One of the status pill colors. Too light as text or a dot in the light theme; use success-text for text and success-mark for a dot or bar.",
   },
   "--color-warning": {
     use: "Needs attention but isn't broken: inactive keys, warnings.",
     detail:
-      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-text for text.",
+      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-text for text and warning-mark for a dot or bar.",
   },
   "--color-error": {
     use: "Something failed or is destructive: errors, Delete, disconnected.",

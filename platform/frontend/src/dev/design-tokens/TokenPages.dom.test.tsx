@@ -24,6 +24,7 @@ const TOKENS = parseThemeTokens(`
     --color-primary: #4f46e5;
     --color-primary-content: #fff;
     --color-primary-text: #4f46e5;
+    --color-primary-mark: var(--color-primary-text);
     --color-only-light: red;
     --radius-box: 1rem;
     --border: 1px;
@@ -154,7 +155,7 @@ test("type page names the fonts it measured, falling back when it can't", () => 
 });
 
 /** The real getComputedStyle, with some properties made to read as given. */
-function stubComputedStyle(values: () => Partial<Record<"backgroundColor" | "fontSize", string>>) {
+function stubComputedStyle(values: () => Partial<Record<"backgroundColor" | "color" | "fontSize", string>>) {
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     const style = real(element);
@@ -167,6 +168,21 @@ function stubComputedStyle(values: () => Partial<Record<"backgroundColor" | "fon
       },
     });
   });
+}
+
+/** jsdom has no canvas; this one reads a painted `rgb(r, g, b)` back as itself. */
+function stubPaintingCanvas() {
+  let painted = [0, 0, 0];
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    () =>
+      ({
+        set fillStyle(color: string) {
+          painted = color.match(/\d+/g)!.map(Number);
+        },
+        fillRect: () => {},
+        getImageData: () => ({ data: [...painted, 255] }),
+      }) as unknown as CanvasRenderingContext2D,
+  );
 }
 
 /** jsdom has no canvas; this one reads every painted color back as `rgb`. */
@@ -211,4 +227,20 @@ test("measures again once the web fonts have loaded", async () => {
   expect(screen.getByText(labelled("body · 14px"))).toBeInTheDocument();
 
   delete (document as { fonts?: unknown }).fonts;
+});
+
+test("color page shows a color's -text hex, and its -mark hex only where it differs", () => {
+  let mark = "rgb(129, 140, 248)";
+  stubComputedStyle(() => ({ backgroundColor: mark, color: "rgb(79, 70, 229)" }));
+  stubPaintingCanvas();
+  const { unmount } = render(<ColorTokens tokens={TOKENS} />);
+  const light = themeValue(colorRow("primary"), "light");
+  expect(within(light).getByText("text #4f46e5")).toBeInTheDocument();
+  expect(within(light).getByText("mark #818cf8")).toBeInTheDocument();
+  unmount();
+
+  // The mark is an alias of -text, so the same hex isn't shown twice
+  mark = "rgb(79, 70, 229)";
+  render(<ColorTokens tokens={TOKENS} />);
+  expect(within(themeValue(colorRow("primary"), "light")).queryByText(/^mark /)).not.toBeInTheDocument();
 });
