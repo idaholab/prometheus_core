@@ -201,7 +201,7 @@ export const Warning: Story = {
 };
 ```
 
-**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Shared components in `components/ui` opt in, as `Button.stories.tsx` does, so their stories must pass; stories elsewhere, such as viewers, stay as warnings:
+**To make a story fail on new problems** once it's clean, opt it in. A problem in it then fails CI and blocks the merge. Every shared component in `components/ui` opts its stories in when it gets them, as `Button.stories.tsx` and `DetailsPopover.stories.tsx` do, so they must pass; stories elsewhere, such as viewers, stay as warnings:
 
 ```tsx
 export const Primary: Story = {
