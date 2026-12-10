@@ -89,6 +89,8 @@ test("Artifacts shows each output's lineage", async () => {
   expect(partial).toHaveTextContent("Step 2 · partial (failed)");
   expect(partial).toHaveTextContent("Made fromStep 2 · FEA Solver v2.2");
   expect(partial).toHaveTextContent("weld_mesh.vtkfrom JOB-4019");
+  // Each arrow between nodes reads as "from".
+  expect(within(partial).getAllByRole("img", { name: "from" })).toHaveLength(2);
   // JOB-4019 isn't on the page, so it's plain text, not a link.
   expect(within(partial).queryByRole("button", { name: /JOB-4019/ })).not.toBeInTheDocument();
   expect(details().getByText("No later jobs used these outputs.")).toBeInTheDocument();

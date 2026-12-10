@@ -108,7 +108,9 @@ export function ArtifactsTab({ artifacts, usedBy, knownJobs, onOpenJob }: Artifa
                 <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   {artifact.madeFrom.map((node, i) => (
                     <Fragment key={i}>
-                      {i > 0 && <ArrowLeft aria-label="from" size={12} className="text-base-content/50" />}
+                      {i > 0 && (
+                        <ArrowLeft role="img" aria-label="from" size={12} className="text-base-content/50" />
+                      )}
                       <Node node={node} knownJobs={knownJobs} onOpenJob={onOpenJob} />
                     </Fragment>
                   ))}
