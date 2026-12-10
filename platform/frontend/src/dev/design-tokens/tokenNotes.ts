@@ -52,9 +52,9 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
       "A spare color from the component library. Too light for text in the light theme; use secondary-text.",
   },
   "--color-accent": {
-    use: "Not used by the app yet.",
+    use: "Decorative accents: an icon beside its label, the logo mark.",
     detail:
-      "Nearly the same as base-100 in dark, so it can't be told apart there. For text, use accent-text.",
+      "The brand indigo, the same as primary. Not for text or an icon that means something on its own; use primary-text.",
   },
   "--color-neutral": {
     use: "Dark, quiet fills: the neutral button and badge.",

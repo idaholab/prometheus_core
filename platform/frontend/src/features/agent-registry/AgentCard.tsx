@@ -37,7 +37,7 @@ export function AgentCard({ agent }: { agent: Agent }) {
     <article className="card h-full border border-base-300 bg-base-200">
       <div className="card-body gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="rounded-md border border-base-300 bg-base-300/40 p-2 text-primary-text">
+          <span className="rounded-md border border-base-300 bg-base-300/40 p-2 text-accent">
             <Icon size={18} aria-hidden="true" />
           </span>
           <StatusPill {...STATUS_PILL[agent.status]} />

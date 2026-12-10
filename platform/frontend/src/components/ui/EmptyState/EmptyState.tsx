@@ -36,7 +36,7 @@ const SIZE_CLASSES = {
   },
   page: {
     gap: "gap-3",
-    icon: "rounded-full bg-primary/12 p-3.5 text-primary-text",
+    icon: "rounded-full bg-primary/12 p-3.5 text-accent",
     text: "flex max-w-110 flex-col gap-3",
     title: "text-lg font-bold",
     hint: "text-[13px] text-base-content/70",

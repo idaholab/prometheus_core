@@ -40,7 +40,7 @@ export function CheckpointCard({ checkpoint, selected = false }: CheckpointCardP
           squeezed between the priority and confidence. */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex w-20 shrink-0 flex-col items-center gap-2">
-          <Diamond aria-hidden="true" size={20} strokeWidth={1.5} className="text-primary-text" />
+          <Diamond aria-hidden="true" size={20} strokeWidth={1.5} className="text-accent" />
           <StatusPill label={priority} tone={priority === "urgent" ? "error" : "neutral"} />
         </div>
         <div className="order-last flex min-w-0 basis-full flex-col gap-0.5 @sm:order-0 @sm:flex-1 @sm:basis-0">

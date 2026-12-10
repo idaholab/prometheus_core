@@ -53,7 +53,7 @@ const COLUMNS: DataTableColumn<ArtifactRow>[] = [
     value: (row) => row.name,
     cell: (row) => (
       <span className="flex min-w-0 max-w-32 items-center gap-2">
-        <span className="shrink-0 text-primary-text">
+        <span className="shrink-0 text-accent">
           <FileText size={14} aria-hidden="true" />
         </span>
         <span className="truncate" title={row.name}>

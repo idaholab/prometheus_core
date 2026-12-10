@@ -118,8 +118,8 @@ const RULES: { rule: string; why: ReactNode }[] = [
       <>
         Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
         a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
-        -text class, such as text-primary-text. Automated checks catch only some problems, so also try your
-        screen with only a keyboard.
+        -text class, such as text-primary-text; a decorative icon beside its label uses text-accent. Automated
+        checks catch only some problems, so also try your screen with only a keyboard.
       </>
     ),
   },
@@ -146,7 +146,7 @@ export function WelcomePage() {
                 className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span className="flex items-center justify-between">
-                  <Icon aria-hidden="true" size={18} className="text-primary-text" />
+                  <Icon aria-hidden="true" size={18} className="text-accent" />
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
