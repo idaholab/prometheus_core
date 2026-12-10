@@ -130,7 +130,7 @@ class CreateInteractionResponse(BaseModel):
 
     id: str = Field(description="The new interaction's id.")
     expires_at: str = Field(description="ISO 8601 UTC time the request expires unanswered.")
-    agent_token: str = Field(
+    token: str = Field(
         description="Send as `X-Interaction-Token` to poll or cancel. Returned once; only its hash is stored."
     )
 
@@ -208,7 +208,7 @@ async def create_interaction(
     except InteractionError as exc:
         raise _http(exc) from exc
     return CreateInteractionResponse(
-        id=created.record.id, expires_at=created.record.expires_at, agent_token=created.agent_token
+        id=created.record.id, expires_at=created.record.expires_at, token=created.agent_token
     )
 
 

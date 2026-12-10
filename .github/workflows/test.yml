@@ -1027,6 +1027,79 @@ jobs:
             --config platform/backend/openapi/redocly.yaml \
             --format=github-actions
 
+  platform-backend-openapi-breaking:
+    # Compares the backend's committed OpenAPI document with the one on the
+    # target branch and fails on a breaking change, using oasdiff with the
+    # severity overrides in platform/backend/openapi/oasdiff-severity.txt.
+    # Runs on every pull request and merge group, and exits early when the
+    # document didn't change: a required job behind a paths filter would stay
+    # pending forever on a PR that doesn't touch the document.
+    name: "platform: backend openapi breaking changes"
+    needs: gitleaks
+    runs-on: ubuntu-26.04
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    env:
+      OASDIFF_VERSION: v1.42.0
+      OASDIFF_SHA256: 38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      SPEC: platform/backend/openapi/openapi.json
+      SEVERITY: platform/backend/openapi/oasdiff-severity.txt
+      # Everything an agent or other SDK client calls
+      SDK_PATHS: ^/(v1|a2a|\.well-known)/
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+      - name: Check whether the document changed
+        id: changed
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- "$SPEC"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "$SPEC is unchanged from the base; nothing to compare"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install oasdiff
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          bin="$RUNNER_TEMP/oasdiff-bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o oasdiff.tgz \
+            "https://github.com/oasdiff/oasdiff/releases/download/$OASDIFF_VERSION/oasdiff_${OASDIFF_VERSION#v}_linux_amd64.tar.gz"
+          echo "$OASDIFF_SHA256  oasdiff.tgz" | sha256sum -c
+          tar -xzf oasdiff.tgz -C "$bin" oasdiff
+          echo "$bin" >> "$GITHUB_PATH" # zizmor: ignore[github-env]
+      - name: Compare with the base
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          git show "$BASE_SHA:$SPEC" > "$RUNNER_TEMP/base.json"
+          # oasdiff writes the findings as JSON and report_api_changes.py turns
+          # them into annotations on the route in the new document, and into a
+          # table in the job summary. oasdiff lists every level, so the script
+          # decides what fails: errors do, warnings only show in the summary
+          status=0
+          echo "::group::SDK-facing routes (strict)"
+          oasdiff breaking "$RUNNER_TEMP/base.json" "$SPEC" \
+            --match-path "$SDK_PATHS" --severity-levels "$SEVERITY" \
+            --format json > "$RUNNER_TEMP/strict.json"
+          python3 platform/scripts/report_api_changes.py "$RUNNER_TEMP/strict.json" "$SPEC" \
+            --summary "$GITHUB_STEP_SUMMARY" --title "SDK-facing routes (strict)" || status=1
+          echo "::endgroup::"
+          echo "::group::Frontend routes and the rest (default levels)"
+          oasdiff breaking "$RUNNER_TEMP/base.json" "$SPEC" \
+            --unmatch-path "$SDK_PATHS" --format json > "$RUNNER_TEMP/rest.json"
+          python3 platform/scripts/report_api_changes.py "$RUNNER_TEMP/rest.json" "$SPEC" \
+            --summary "$GITHUB_STEP_SUMMARY" --title "Frontend routes and the rest" || status=1
+          echo "::endgroup::"
+          if [ "$status" -ne 0 ]; then
+            echo "::error file=$SPEC::The API change above breaks existing clients. If it is intentional, see platform/docs/design/api-change-validation.md"
+          fi
+          exit "$status"
+
   platform-infrastructure:
     name: "platform: infrastructure"
     needs: gitleaks
