@@ -30,7 +30,7 @@ function toggleFor(id: string): HTMLElement | null {
  * inside it, and Escape closes it. On close, focus goes back to its toggle if
  * it was still in the drawer (or nowhere), so a click elsewhere keeps its focus.
  */
-function useDrawerFocus(ref: RefObject<HTMLElement>, id: string, open: boolean, onClose: () => void) {
+function useDrawerFocus(ref: RefObject<HTMLElement | null>, id: string, open: boolean, onClose: () => void) {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;

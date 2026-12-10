@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Drawer, and Button's aria-expanded",
+    ticket: "PPLT-484",
+    summary:
+      "New Drawer for side panels below lg: a full-screen sheet on a phone and a fixed-width panel over a backdrop from md, as a modal dialog that traps focus, closes on Escape and returns focus to its toggle. Button takes ariaExpanded and ariaControls for the button that opens it.",
+    action:
+      "A side panel that should float over the page on small screens can use Drawer instead of its own overlay. Give its toggle ariaExpanded and ariaControls.",
+  },
+  {
+    date: null,
     title: "Text colors for each tone",
     ticket: "PPLT-602",
     summary:

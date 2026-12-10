@@ -124,10 +124,12 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <nav aria-label="Breadcrumb" className="min-w-0">
           {/* The whole trail shows at every width. When it is longer than the
-              space, the crumbs truncate with an ellipsis: the leading ones far
-              faster, so the current crumb is cut last */}
+              space, the leading crumbs truncate with an ellipsis first. The
+              current crumb doesn't shrink (flexbox weights shrinking by width,
+              so it would otherwise lose a few pixels early); only its max-width
+              cuts it, once the others are down to their ellipsis */}
           <ol className="m-0 flex min-w-0 list-none items-center gap-1 overflow-hidden p-0 whitespace-nowrap text-[10px] text-base-content/40">
-            <li className="min-w-0 shrink-[100] truncate">INL / {APP_NAME}</li>
+            <li className="min-w-0 truncate">INL / {APP_NAME}</li>
             {crumbs.map((crumb, i) => {
               const current = i === crumbs.length - 1;
               return (
@@ -136,7 +138,7 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
                     /
                   </li>
                   <li
-                    className={`min-w-0 truncate ${current ? "text-primary-text" : "shrink-[100]"}`}
+                    className={`min-w-0 truncate ${current ? "max-w-full shrink-0 text-primary-text" : ""}`}
                     aria-current={current ? "page" : undefined}
                   >
                     {crumb}
