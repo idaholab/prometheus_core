@@ -17,7 +17,7 @@ import { ElementList, artifactToElement, canOpenInPanel, isPanelOnly } from "@/f
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Tag } from "@/components/ui/Tag";
-import { api } from "@/lib/api/client";
+import { artifactContentUrl } from "@/lib/api/client";
 import {
   conversationUploads,
   formatBytes,
@@ -131,7 +131,7 @@ function ArtifactCardLink({
   const viewable = canOpenInPanel(artifact);
   return (
     <a
-      href={api.artifactContentUrl(artifact)}
+      href={artifactContentUrl(artifact)}
       target="_blank"
       rel="noreferrer"
       onClick={(event) => {
@@ -214,7 +214,7 @@ function RailButton({
         size === 32 ? "size-8" : "size-10"
       } ${
         active
-          ? "bg-primary/15 text-primary"
+          ? "bg-primary/15 text-primary-text"
           : "text-base-content/60 hover:bg-base-300 hover:text-base-content"
       }`}
     >

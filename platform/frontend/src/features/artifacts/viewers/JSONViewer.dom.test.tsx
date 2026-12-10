@@ -55,7 +55,7 @@ describe("json_viewer_shows_inline_and_fetched_json", () => {
     renderJsonViewer({ data: { a: 1, b: [true, null] }, url: CONTENT_URL });
 
     expect(screen.getByText("7 lines")).toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
 
@@ -76,7 +76,7 @@ describe("json_viewer_shows_inline_and_fetched_json", () => {
     respond('{"a":1,"b":[true,null]}');
     expect(await screen.findByText("7 lines")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, { credentials: "include" });
@@ -152,7 +152,7 @@ describe("json_viewer_keeps_collapse_and_height", () => {
     fireEvent.click(header());
     expect(header()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("7")).toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(body()).toHaveStyle({ maxHeight: "120px" });
   });
 
@@ -173,12 +173,15 @@ describe("json_viewer_keeps_collapse_and_height", () => {
     stubFetch();
     // Three 400,000-char strings: about 1.2M pretty chars, above MAX_HIGHLIGHT_CHARS (1,000,000) in JSONViewer.tsx.
     const long = "x".repeat(400_000);
-    const { container } = renderJsonViewer({ data: [long, long, long] });
+    renderJsonViewer({ data: [long, long, long] });
 
     expect(screen.getByText("5 lines")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
-    expect(screen.getAllByText(`"${long}",`, { normalizer: (t) => t.trim() })).toHaveLength(2);
-    expect(container.querySelector(".text-primary, .text-success, .text-info")).toBeNull();
+    // Each long line is one plain run of text: highlighted, it would be split into token spans
+    const longLines = screen.getAllByText(`"${long}",`, { normalizer: (t) => t.trim() });
+    expect(longLines).toHaveLength(2);
+    for (const line of longLines) expect(line.children).toHaveLength(0);
+    expect(screen.getByText(`"${long}"`, { normalizer: (t) => t.trim() }).children).toHaveLength(0);
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
   });

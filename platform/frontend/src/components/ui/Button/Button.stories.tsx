@@ -15,11 +15,14 @@
  * PPLT-509. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Button } from "./Button";
+import type { ButtonStyle, ButtonVariant } from "./buttonStyle";
 
 const meta = {
   title: "UI/Button",
   component: Button,
   args: { label: "Run workflow", variant: "primary" },
+  // A shared component: an accessibility problem fails the build, not a warning
+  parameters: { a11y: { test: "error" } },
 } satisfies Meta<typeof Button>;
 
 export default meta;
@@ -31,3 +34,32 @@ export const Primary: Story = {};
 export const Link: Story = {
   args: { label: "Open Jobs Console", variant: "neutral", navTo: "/jobs-console" },
 };
+
+const VARIANTS: ButtonVariant[] = [
+  "neutral",
+  "primary",
+  "secondary",
+  "accent",
+  "info",
+  "success",
+  "warning",
+  "error",
+  "ghost",
+];
+
+/** Every color in one style, so the accessibility check covers each one's text
+ * in both themes. Outline and soft show the color as text on the page, where
+ * contrast is hardest. PPLT-509 adds the rest of Button's states. */
+function AllVariants(style: Pick<ButtonStyle, "outline" | "soft">) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {VARIANTS.map((variant) => (
+        <Button key={variant} label={variant} variant={variant} {...style} />
+      ))}
+    </div>
+  );
+}
+
+export const EveryColor: Story = { render: () => <AllVariants /> };
+export const EveryColorOutline: Story = { render: () => <AllVariants outline /> };
+export const EveryColorSoft: Story = { render: () => <AllVariants soft /> };

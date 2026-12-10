@@ -15,6 +15,8 @@ import { useRef, type KeyboardEvent } from "react";
 export interface Tab<T extends string = string> {
   id: T;
   label: string;
+  /** A count beside the label, e.g. how many jobs the tab holds (Figma J.1). */
+  count?: number;
 }
 
 interface TabsProps<T extends string> {
@@ -39,7 +41,7 @@ interface TabsProps<T extends string> {
 const TAB_CLASSES = {
   underline: {
     tab: "border-b-2 pb-2.5 pt-1",
-    selected: "border-primary font-medium text-base-content",
+    selected: "border-primary-mark font-medium text-base-content",
     unselected: "border-transparent text-base-content/60 hover:text-base-content",
   },
   pill: {
@@ -124,6 +126,17 @@ export function Tabs<T extends string>({
               }`}
             >
               {tab.label}
+              {tab.count !== undefined && (
+                // A badge after the label, tinted primary on the selected tab (Figma J.1).
+                // The accessible name reads "Active 4" from the text, so no extra label.
+                <span
+                  className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
+                    isSelected ? "bg-primary/20 text-base-content" : "bg-base-300 text-base-content/70"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              )}
             </button>
           );
         })}

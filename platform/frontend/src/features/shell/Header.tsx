@@ -50,7 +50,7 @@ function ThemePicker() {
         {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
           <label
             key={value}
-            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-base-content/70 transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary has-focus-visible:outline-2 has-focus-visible:outline-primary"
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-base-content/70 transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary-text has-focus-visible:outline-2 has-focus-visible:outline-primary-mark"
           >
             <input
               type="radio"
@@ -95,7 +95,7 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
                 <Fragment key={i}>
                   <li aria-hidden="true">/</li>
                   <li
-                    className={current ? "text-primary" : undefined}
+                    className={current ? "text-primary-text" : undefined}
                     aria-current={current ? "page" : undefined}
                   >
                     {crumb}
@@ -126,7 +126,7 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
             role="button"
             className="flex items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-base-300 cursor-pointer"
           >
-            <div className="flex size-8 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary">
+            <div className="flex size-8 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary-text">
               {initials(user?.identifier)}
             </div>
             <div className="hidden flex-col text-left sm:flex">

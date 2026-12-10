@@ -16,7 +16,8 @@
  * A minimal `useSyncExternalStore`-backed store (Decision A: drop Recoil) that owns
  * conversation state and the network layer:
  *
- * - `bootstrap()` loads `/api/config` + creates a session.
+ * - `bootstrap()` loads `/api/config` + creates a session; a send made before the session
+ *   exists waits for it (see `post()`).
  * - `connect()` opens the `/api/events` SSE stream; `disconnect()` closes it.
  * - `sendTurn` / `submitFollowup` / `decidePlan` POST `/api/chat/messages` and reduce
  *   the `ChatMessageResponse` into `ChatItem`s.
@@ -105,7 +106,8 @@ export type ChatItem = UserItem | AssistantItem | ToolItem | NeedsInfoItem | Pla
 export interface ChatState {
   ready: boolean;
   items: ChatItem[];
-  /** The conversation on screen has a turn in flight (see `turns`). Derived in `set()`. */
+  /** The conversation on screen has a turn in flight (see `turns`), or a send waits for
+   * bootstrap (see `pendingSend`). Derived in `set()`. */
   awaiting: boolean;
   conversationId: string | null;
   /** The conversation id of a resume that is still in flight, else `null`.
@@ -169,8 +171,9 @@ function emit(): void {
 }
 function set(patch: Partial<ChatState>): void {
   state = { ...state, ...patch };
-  // Derived, never set directly: whether the conversation on screen has a turn in flight.
-  state.awaiting = state.conversationId !== null && turns.has(state.conversationId);
+  // Derived, never set directly: whether a send waits for bootstrap or the conversation on
+  // screen has a turn in flight.
+  state.awaiting = pendingSend !== null || (state.conversationId !== null && turns.has(state.conversationId));
   // Mirror every conversation-id change into per-tab storage, so a page reload
   // (see `bootstrap()`) resumes where it left off. Hooked here rather than at
   // each of the three call sites (bootstrap / reset / loadConversation) so a
@@ -428,6 +431,9 @@ let bootstrapping = false;
  * and writes no more state once it has changed: the session it was binding is
  * gone, and a stale `ready: true` would make the next `bootstrap()` return at once. */
 let bootstrapGen = 0;
+/** The bootstrap in flight, which a send made before the session exists waits for (see
+ * `post()`). Never rejects. Dropped by `suspendForReauth()` and `clear()`. */
+let bootstrapRun: Promise<void> | null = null;
 
 async function bootstrap(profile?: string): Promise<void> {
   // The run-once guard lives here rather than in a React ref on purpose. A Fast
@@ -437,6 +443,17 @@ async function bootstrap(profile?: string): Promise<void> {
   // nothing in the console. Guard and guarded state are re-initialised together
   // here, so that cannot happen.
   if (bootstrapping || state.ready) return;
+  const run = runBootstrap(profile);
+  bootstrapRun = run;
+  try {
+    await run;
+  } finally {
+    // A newer bootstrap may own it now.
+    if (bootstrapRun === run) bootstrapRun = null;
+  }
+}
+
+async function runBootstrap(profile?: string): Promise<void> {
   bootstrapping = true;
   const gen = bootstrapGen;
   const isCurrent = () => gen === bootstrapGen;
@@ -679,18 +696,51 @@ function scheduleRecheck(turnId: string): void {
   }, TURN_LEASE_MS + RECHECK_MARGIN_MS);
 }
 
+/** The one send that waits for an in-flight bootstrap (see `post()`), else `null`. At most
+ * one exists: it sets `awaiting`, and every send path returns early while that is true. */
+let pendingSend: { userItem?: UserItem; uploadItemId?: string } | null = null;
+
+/** Drop the send that waits for bootstrap, if any, and settle its upload lines to
+ * `unknown`. Returns whether a send was waiting. */
+function cancelPendingSend(): boolean {
+  const pending = pendingSend;
+  if (!pending) return false;
+  pendingSend = null;
+  if (pending.uploadItemId) settleUploads(pending.uploadItemId, null);
+  else set({});
+  return true;
+}
+
 /** Start a turn in the conversation on screen. Callers return early while it already has
  * one (`awaiting`): a second would take its slot, and the first one's reply would be
- * dropped. Other conversations' turns are unaffected. */
-async function post(body: ChatMessageRequest, uploadItemId?: string): Promise<void> {
+ * dropped. Other conversations' turns are unaffected. A send made while a bootstrap is in
+ * flight and the store is not ready yet waits for that bootstrap, then goes into the
+ * conversation on screen when it ends: the one bootstrap opened, or the one a sidebar click
+ * opened meanwhile. Not `conversationId === null`: after a re-auth the old id stays in state
+ * until the next bootstrap replaces it. `userItem` is the bubble the send shows, re-appended
+ * if a resume replaced it. */
+async function post(body: ChatMessageRequest, uploadItemId?: string, userItem?: UserItem): Promise<void> {
+  if (bootstrapRun && !state.ready) {
+    const mine = { userItem, uploadItemId };
+    pendingSend = mine;
+    set({});
+    await bootstrapRun;
+    // Cancelled: Stop, New chat, a sidebar conversation, re-auth or logout.
+    if (pendingSend !== mine) return;
+    pendingSend = null;
+    // A bootstrap that resumed a saved conversation replaced the transcript.
+    if (state.conversationId !== null && userItem && !state.items.some((it) => it.id === userItem.id)) {
+      setItems((items) => [...items, userItem]);
+    }
+  }
   const turnId = newTurnId();
   // The turn belongs to the conversation it was sent from, whatever is on screen when it
   // ends (see `settle`). The backend guards its session writes the same way
   // (`services/chat.py`).
   const conversationId = state.conversationId;
   if (conversationId === null) {
-    // Before bootstrap has opened a conversation (or after it failed): the user's bubble is
-    // already shown and the draft cleared, so say why nothing was sent.
+    // No bootstrap was in flight, or the one this send waited for failed: the user's bubble
+    // is already shown and the draft cleared, so say why nothing was sent.
     appendError("Error communicating with agent: no conversation is open yet.");
     if (uploadItemId) settleUploads(uploadItemId, null);
     return;
@@ -741,6 +791,7 @@ async function sendTurn(query: string, uploads: UploadDescriptor[] = []): Promis
   await post(
     { query: text, upload_ids: uploads.length ? uploads : null },
     uploads.length ? item.id : undefined,
+    item,
   );
 }
 
@@ -774,6 +825,7 @@ async function decidePlan(itemId: string, approved: boolean): Promise<void> {
 /** Client-side stop of the on-screen conversation's turn — no server cancel endpoint
  * exists yet (Decision D). */
 function stop(): void {
+  if (cancelPendingSend()) return;
   const turn = onScreenTurn();
   if (!turn) return;
   finalizeTurnProgress(turn.id);
@@ -795,6 +847,7 @@ async function reset(profile?: string): Promise<void> {
   // flight; taking a new bind seq supersedes it, so it can apply neither its
   // transcript here nor its binding on the server. A running turn keeps running: its
   // conversation shows it again when reopened (see `turns`).
+  cancelPendingSend();
   set({ items: [], resumingConversationId: null });
   const seq = nextBindSeq();
   try {
@@ -814,6 +867,7 @@ async function reset(profile?: string): Promise<void> {
 async function loadConversation(conversationId: string): Promise<void> {
   disconnect();
   awaitedTaskIds.clear();
+  cancelPendingSend();
   set({ items: [] });
   const seq = nextBindSeq();
   try {
@@ -856,6 +910,8 @@ export const chatStore = {
     nextBindSeq(); // supersede an in-flight rebind; its session is gone
     bootstrapGen += 1; // and an in-flight bootstrap, so it cannot mark the store ready
     bootstrapping = false;
+    pendingSend = null; // a send waiting for that bootstrap is dropped, not posted
+    bootstrapRun = null;
     endAllWaits();
     set({ ready: false, authLost: false, resumingConversationId: null, items: [] });
   },
@@ -871,6 +927,8 @@ export const chatStore = {
     saveOpenConversationId(null);
     bootstrapGen += 1;
     bootstrapping = false;
+    pendingSend = null;
+    bootstrapRun = null;
     endAllWaits();
     state = initialState;
     emit();

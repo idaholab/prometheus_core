@@ -47,13 +47,15 @@ To temporarily exclude an agent, remove (or rename) its `agents/<name>/docker-co
 
 ## Frontend commands (`frontend/Makefile`)
 
-Run from `frontend/` with Node + npm. The Vite dev server proxies `/api` to the backend at `VITE_BACKEND_URL` (default `http://localhost:8600`), so bring up the `backend` (and the stack behind it) first. The root `Makefile` also exposes `make react-dev` / `react-build` / `react-check` / `react-test-e2e` / `react-storybook`.
+Run from `frontend/` with Node + npm. The Vite dev server proxies `/api` to the backend at `VITE_BACKEND_URL` (default `http://localhost:8600`), so bring up the `backend` (and the stack behind it) first. The root `Makefile` also exposes `make react-dev` / `react-build` / `react-check` / `react-test-e2e` / `react-storybook` / `react-test-storybook`.
 
 ```bash
 make install     # npm install
 make dev         # npm run dev -- --port 5150   (Vite dev server, hot reload)
 make build       # npm run build                (production bundle → dist/)
-make storybook   # npm run storybook            (Storybook on port 6006; make build-storybook builds it, as CI does)
+make storybook   # npm run storybook            (Storybook dev server on port 6006; long-running, never exits: start it in the background)
+make build-storybook # npm run build-storybook  (static Storybook build → dist-storybook/, as CI does; one-shot)
+make test-storybook # npm run test:storybook    (every story in Chromium, axe WCAG 2.1 AA, light + dark; see below)
 make lint        # npm run lint                 (eslint)
 make format      # npm run format               (Prettier; make format-check only checks, as CI does)
 make typecheck   # npm run typecheck            (tsc)
@@ -64,6 +66,14 @@ make check       # format-check + lint + typecheck + test (not the end-to-end te
 ```
 
 The end-to-end tests need a browser; `make test-e2e` installs the one the current Playwright needs (`make e2e-browsers` on its own). CI runs them in the `platform: frontend e2e` job.
+
+`make test-storybook` also installs that browser first. Accessibility problems are **warnings** by default: the run exits 0 when stories have problems, so a pass doesn't mean the stories are accessible. Read the list it prints after the run, or `test-results/a11y-warnings.md`. It exits 1 (and CI fails) when a story set to `a11y: { test: "error" }` has a problem, when a story crashes, or when the deliberately broken fixture story (`src/test/A11yFixture.stories.tsx`) isn't flagged, which means the checks aren't running.
+
+A new or changed component in `frontend/src/components/ui/` needs a `<Component>.stories.tsx` beside it in the same change (see "Adding a story" in `frontend/README.md`), with `parameters: { a11y: { test: "error" } }` on its `meta`, so an accessibility problem in it fails the build; feature components don't. For a theme color used as text on the page, or an icon that means something on its own (a spinner, a status icon), use its `-text` class (`text-primary-text`, `text-success-text`), not the base color. A small mark that means something, such as a status dot, a step bar or a progress bar, uses its `-mark` class (`bg-success-mark`), which passes 3:1 where the base color doesn't. A decorative icon beside its label, such as a logo mark or a card's icon, uses `text-accent`, the brand indigo.
+
+Tables, dialogs, menus, form fields, toasts and similar building blocks are shared from the first use: use the one in `frontend/src/components/ui/` (`DataTable` for tables), or add it there with a story, instead of writing DaisyUI markup for it in a feature. This is an exception to "move to components/ui once a second feature needs it" (`frontend/README.md`, "Where code and tests go").
+
+The app's fonts are Geist and Geist Mono, set once as `--font-sans` and `--font-mono` in the `@theme` block of `frontend/src/index.css`; the body, headings and the DaisyUI theme blocks all use `var(--font-sans)`. Don't write a quoted family name in a DaisyUI theme block: DaisyUI drops it to plain `sans-serif`, so an element with its own `data-theme` loses the app font (`src/test/appFonts.browser.test.tsx` checks this).
 
 Config comes from `frontend/config.ts` plus `VITE_*` env vars (e.g. `VITE_BACKEND_URL`); there is no `config.yml`.
 

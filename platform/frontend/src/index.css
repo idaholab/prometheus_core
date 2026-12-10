@@ -10,6 +10,13 @@
    conversation. Excluding it from the scan removes the node, so editing it is a
    no-op for HMR instead of a reload. */
 @source not "./lib/api/types.ts";
+/* Every tone's badge, link, progress, range and toggle class, so one in any
+   tone gets DaisyUI's styles and the -text or -mark rule below, even before a
+   screen uses it. */
+@source inline("badge-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("link-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("{progress,range,toggle}-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("bg-{primary,secondary,accent,neutral,info,success,warning,error}-mark");
 
 @plugin "daisyui" {
   themes:
@@ -23,7 +30,7 @@
   name: "light";
   default: false;
   color-scheme: "light";
-  font-family: "Roboto Variable", sans-serif;
+  font-family: var(--font-sans);
 
   /* Define colors for the light theme */
   --color-base-100: oklch(98% 0.003 247.858);
@@ -34,8 +41,11 @@
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
-  --color-accent: oklch(0.2705 0.0672 272.86);
-  --color-accent-content: oklch(100% 0 0);
+  /* Decorative accents (an icon beside its label, a logo mark), not text or
+     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     an alias, so a theme can give accents their own color in one place. */
+  --color-accent: var(--color-primary);
+  --color-accent-content: var(--color-primary-content);
   --color-neutral: oklch(30% 0.01 265);
   --color-neutral-content: oklch(84% 0.007 265);
   /* Cyan, matching the dark theme's hue; darker so it holds up on the light base. */
@@ -47,6 +57,29 @@
   --color-warning-content: oklch(0% 0 0);
   --color-error: oklch(40% 0.3 25);
   --color-error-content: oklch(100% 0 0);
+  /* Each tone's color for text on the page: outline and soft buttons, links.
+     Where the tone already reads as text on base-100, base-200, base-300 and
+     its own soft fill (4.5:1), it's the same value; otherwise darker. */
+  --color-primary-text: #4f46e5;
+  --color-secondary-text: #006d9e;
+  --color-accent-text: var(--color-primary-text);
+  --color-neutral-text: oklch(30% 0.01 265);
+  --color-info-text: #006984;
+  --color-success-text: #137336;
+  --color-warning-text: #8a5a00;
+  --color-error-text: oklch(40% 0.3 25);
+  /* Each tone's color for a small mark on the page: a status dot, a progress
+     or step segment. It needs 3:1, and where the tone falls short (light
+     success, warning, info; dark primary) its -text passes, so a mark uses
+     that. An alias, so a theme can give marks their own color in one place. */
+  --color-primary-mark: var(--color-primary-text);
+  --color-secondary-mark: var(--color-secondary-text);
+  --color-accent-mark: var(--color-accent-text);
+  --color-neutral-mark: var(--color-neutral-text);
+  --color-info-mark: var(--color-info-text);
+  --color-success-mark: var(--color-success-text);
+  --color-warning-mark: var(--color-warning-text);
+  --color-error-mark: var(--color-error-text);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -55,7 +88,6 @@
   --border: 1px;
   --depth: 1;
   --noise: 0;
-  --input-color: var(--color-base-content);
 }
 
 /* Dark Theme */
@@ -64,7 +96,7 @@
   default: true;
   prefersdark: true;
   color-scheme: "dark";
-  font-family: "Roboto Variable", sans-serif;
+  font-family: var(--font-sans);
 
   /* Define colors for the dark theme */
   --color-base-100: oklch(20.768% 0.039 265.754);
@@ -75,8 +107,11 @@
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
-  --color-accent: oklch(0.2705 0.0672 272.86);
-  --color-accent-content: oklch(100% 0 0);
+  /* Decorative accents (an icon beside its label, a logo mark), not text or
+     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     an alias, so a theme can give accents their own color in one place. */
+  --color-accent: var(--color-primary);
+  --color-accent-content: var(--color-primary-content);
   --color-neutral: oklch(30% 0.01 265);
   --color-neutral-content: oklch(84% 0.007 265);
   /* Cyan (#22d3ee), the frames' colour for informational states. */
@@ -90,6 +125,29 @@
      dark base (5.5:1 vs 2.5:1); dark text on solid red for the same reason. */
   --color-error: oklch(67.34% 0.215 20.09);
   --color-error-content: oklch(0% 0 0);
+  /* Each tone's color for text on the page, as in the light theme. Primary,
+     accent and neutral are too dark to read on the dark base, so theirs are
+     lighter; the indigo itself stays for fills and accents. */
+  --color-primary-text: #818cf8;
+  --color-secondary-text: oklch(0.7438 0.1464 233.28);
+  --color-accent-text: var(--color-primary-text);
+  --color-neutral-text: oklch(84% 0.007 265);
+  --color-info-text: oklch(78.9% 0.154 211.5);
+  --color-success-text: oklch(70% 0.2 145);
+  --color-warning-text: oklch(85% 0.3 95);
+  --color-error-text: oklch(67.34% 0.215 20.09);
+  /* Each tone's color for a small mark on the page: a status dot, a progress
+     or step segment. It needs 3:1, and where the tone falls short (light
+     success, warning, info; dark primary) its -text passes, so a mark uses
+     that. An alias, so a theme can give marks their own color in one place. */
+  --color-primary-mark: var(--color-primary-text);
+  --color-secondary-mark: var(--color-secondary-text);
+  --color-accent-mark: var(--color-accent-text);
+  --color-neutral-mark: var(--color-neutral-text);
+  --color-info-mark: var(--color-info-text);
+  --color-success-mark: var(--color-success-text);
+  --color-warning-mark: var(--color-warning-text);
+  --color-error-mark: var(--color-error-text);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -102,9 +160,205 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
+/* The app's fonts: Geist for all text, Geist Mono for machine text (IDs, code,
+   raw values). Tailwind's font-sans and font-mono read these, and so do the
+   body and the theme blocks above, so an element with its own data-theme keeps
+   the app font. (A quoted family name written in a DaisyUI theme block is
+   dropped to plain sans-serif.) */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* The -text and -mark colors as Tailwind colors (text-primary-text,
+   bg-success-mark and so on), read from the active theme. */
+@theme inline {
+  --color-primary-text: var(--color-primary-text);
+  --color-secondary-text: var(--color-secondary-text);
+  --color-accent-text: var(--color-accent-text);
+  --color-neutral-text: var(--color-neutral-text);
+  --color-info-text: var(--color-info-text);
+  --color-success-text: var(--color-success-text);
+  --color-warning-text: var(--color-warning-text);
+  --color-error-text: var(--color-error-text);
+  --color-primary-mark: var(--color-primary-mark);
+  --color-secondary-mark: var(--color-secondary-mark);
+  --color-accent-mark: var(--color-accent-mark);
+  --color-neutral-mark: var(--color-neutral-mark);
+  --color-info-mark: var(--color-info-mark);
+  --color-success-mark: var(--color-success-mark);
+  --color-warning-mark: var(--color-warning-mark);
+  --color-error-mark: var(--color-error-mark);
+}
+
+/* Outline and soft buttons show their tone as text at rest. DaisyUI reads that
+   from --btn-rest-fg, so point it at the tone's -text color, which reads on
+   every surface. Hover, active and solid buttons keep DaisyUI's fill and
+   -content text. In utilities, so they come after DaisyUI's own button layers,
+   which reset the variable for neutral. */
+@layer utilities {
+  .btn-primary {
+    --btn-rest-fg: var(--color-primary-text);
+  }
+  .btn-secondary {
+    --btn-rest-fg: var(--color-secondary-text);
+  }
+  .btn-accent {
+    --btn-rest-fg: var(--color-accent-text);
+  }
+  /* Only outline: DaisyUI's soft neutral sits on a light fill and already uses
+     dark text, which is why it resets the variable */
+  .btn-neutral.btn-outline {
+    --btn-rest-fg: var(--color-neutral-text);
+  }
+  .btn-info {
+    --btn-rest-fg: var(--color-info-text);
+  }
+  .btn-success {
+    --btn-rest-fg: var(--color-success-text);
+  }
+  .btn-warning {
+    --btn-rest-fg: var(--color-warning-text);
+  }
+  .btn-error {
+    --btn-rest-fg: var(--color-error-text);
+  }
+}
+
+/* Progress bars, sliders and checked toggles draw their tone as a part on
+   the page, which needs 3:1. DaisyUI uses the tone itself, which falls short
+   in places (dark primary, light success and warning), so point them at the
+   tone's mark color. In utilities, after DaisyUI's own layers. */
+@layer utilities {
+  .progress-primary,
+  .range-primary {
+    color: var(--color-primary-mark);
+  }
+  .toggle-primary:checked,
+  .toggle-primary[aria-checked="true"] {
+    --input-color: var(--color-primary-mark);
+  }
+  .progress-secondary,
+  .range-secondary {
+    color: var(--color-secondary-mark);
+  }
+  .toggle-secondary:checked,
+  .toggle-secondary[aria-checked="true"] {
+    --input-color: var(--color-secondary-mark);
+  }
+  .progress-accent,
+  .range-accent {
+    color: var(--color-accent-mark);
+  }
+  .toggle-accent:checked,
+  .toggle-accent[aria-checked="true"] {
+    --input-color: var(--color-accent-mark);
+  }
+  .progress-neutral,
+  .range-neutral {
+    color: var(--color-neutral-mark);
+  }
+  .toggle-neutral:checked,
+  .toggle-neutral[aria-checked="true"] {
+    --input-color: var(--color-neutral-mark);
+  }
+  .progress-info,
+  .range-info {
+    color: var(--color-info-mark);
+  }
+  .toggle-info:checked,
+  .toggle-info[aria-checked="true"] {
+    --input-color: var(--color-info-mark);
+  }
+  .progress-success,
+  .range-success {
+    color: var(--color-success-mark);
+  }
+  .toggle-success:checked,
+  .toggle-success[aria-checked="true"] {
+    --input-color: var(--color-success-mark);
+  }
+  .progress-warning,
+  .range-warning {
+    color: var(--color-warning-mark);
+  }
+  .toggle-warning:checked,
+  .toggle-warning[aria-checked="true"] {
+    --input-color: var(--color-warning-mark);
+  }
+  .progress-error,
+  .range-error {
+    color: var(--color-error-mark);
+  }
+  .toggle-error:checked,
+  .toggle-error[aria-checked="true"] {
+    --input-color: var(--color-error-mark);
+  }
+}
+
+/* Outline, dash and soft badges, and colored links, show their tone as text
+   too. DaisyUI draws that label in the tone itself, so point it at the tone's
+   -text color, as for outline buttons. A solid badge keeps its fill and
+   -content text. In utilities, after DaisyUI's own badge and link layers. */
+@layer utilities {
+  .badge-primary {
+    --badge-text: var(--color-primary-text);
+  }
+  .badge-secondary {
+    --badge-text: var(--color-secondary-text);
+  }
+  .badge-accent {
+    --badge-text: var(--color-accent-text);
+  }
+  .badge-neutral {
+    --badge-text: var(--color-neutral-text);
+  }
+  .badge-info {
+    --badge-text: var(--color-info-text);
+  }
+  .badge-success {
+    --badge-text: var(--color-success-text);
+  }
+  .badge-warning {
+    --badge-text: var(--color-warning-text);
+  }
+  .badge-error {
+    --badge-text: var(--color-error-text);
+  }
+  .badge-outline,
+  .badge-dash,
+  .badge-soft {
+    color: var(--badge-text, var(--color-base-content));
+  }
+  .link-primary {
+    color: var(--color-primary-text);
+  }
+  .link-secondary {
+    color: var(--color-secondary-text);
+  }
+  .link-accent {
+    color: var(--color-accent-text);
+  }
+  .link-neutral {
+    color: var(--color-neutral-text);
+  }
+  .link-info {
+    color: var(--color-info-text);
+  }
+  .link-success {
+    color: var(--color-success-text);
+  }
+  .link-warning {
+    color: var(--color-warning-text);
+  }
+  .link-error {
+    color: var(--color-error-text);
+  }
+}
+
 @layer base {
   body {
-    font-family: "Roboto Variable", sans-serif;
+    font-family: var(--font-sans);
     font-size: 0.875rem; /* 14px */
     line-height: 1.5;
     color: theme("colors.base-content");
@@ -127,7 +381,7 @@
   h4,
   h5,
   h6 {
-    font-family: "Geist Variable", sans-serif;
+    font-family: var(--font-sans);
     font-weight: 600;
     line-height: 1.2;
     color: theme("colors.base-content");

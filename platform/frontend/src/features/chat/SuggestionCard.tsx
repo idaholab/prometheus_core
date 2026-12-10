@@ -36,7 +36,7 @@ export function SuggestionCard({ icon, title, description, onClick }: Props) {
       <div className="card-body gap-2.5 p-4">
         <div className="flex items-center gap-2.5">
           {icon && (
-            <span className="flex items-center justify-center rounded-md bg-primary/10 p-1.5 text-primary">
+            <span className="flex items-center justify-center rounded-md bg-primary/10 p-1.5 text-accent">
               {icon}
             </span>
           )}

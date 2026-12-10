@@ -12,7 +12,7 @@
 
 import { useId } from "react";
 import { canOpenInPanel } from "@/features/artifacts";
-import { api } from "@/lib/api/client";
+import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { chatStore } from "./store/chat";
 import { formatBytes, type UploadLine } from "./store/uploadLines";
@@ -30,9 +30,9 @@ function metaText(line: UploadLine): string {
 
 const META_CLASS: Record<UploadLine["status"], string> = {
   saving: "text-base-content/50",
-  saved: "text-success",
+  saved: "text-success-text",
   not_saved: "text-error",
-  unknown: "text-warning",
+  unknown: "text-warning-text",
 };
 
 /** The thumbnail or icon, the name and the meta line. Spans only, since a button holds
@@ -93,7 +93,7 @@ function UploadLineRow({ line }: { line: UploadLine }) {
   }
   return (
     <a
-      href={api.artifactContentUrl(artifact)}
+      href={artifactContentUrl(artifact)}
       download
       aria-label={`Download ${line.name}`}
       aria-describedby={metaId}

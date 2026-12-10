@@ -36,11 +36,11 @@ const STATES: {
   fill: [string, number?];
 }[] = [
   { name: "Neutral", tone: "neutral", border: ["base-content", 10], fill: ["base-200"] },
-  { name: "Selected", tone: "neutral", selected: true, border: ["primary"], fill: ["primary", 10] },
-  { name: "Warning", tone: "warning", border: ["warning"], fill: ["warning", 8] },
-  { name: "Error", tone: "error", border: ["error"], fill: ["error", 8] },
+  { name: "Selected", tone: "neutral", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
+  { name: "Warning", tone: "warning", border: ["warning-mark"], fill: ["warning", 8] },
+  { name: "Error", tone: "error", border: ["error-mark"], fill: ["error", 8] },
   // Selected wins over a tone.
-  { name: "Selected error", tone: "error", selected: true, border: ["primary"], fill: ["primary", 10] },
+  { name: "Selected error", tone: "error", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
 ];
 
 for (const theme of THEMES) {
@@ -113,7 +113,7 @@ test("hover brightens a neutral card's border and deepens a toned card's tint", 
   expect(style("Needs input").backgroundColor).toBe(token("warning", 12));
 });
 
-// Behavior: a card reached with the keyboard shows a 2px primary focus ring
+// Behavior: a card reached with the keyboard shows a 2px primary-mark focus ring
 // outside its border, so it's visible on the selected card's primary border too.
 test("keyboard focus shows a primary ring outside the card", async () => {
   render(<ListCard title="Thermal solve" selected onSelect={() => {}} />);
@@ -124,7 +124,7 @@ test("keyboard focus shows a primary ring outside the card", async () => {
   expect(s.outlineStyle).toBe("solid");
   expect(px(s.outlineWidth)).toBe(2);
   expect(px(s.outlineOffset)).toBe(2);
-  expect(s.outlineColor).toBe(token("primary"));
+  expect(s.outlineColor).toBe(token("primary-mark"));
 });
 
 // Behavior: a long title or ID never widens the card: the title wraps and

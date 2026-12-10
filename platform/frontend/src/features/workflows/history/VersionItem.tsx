@@ -43,7 +43,7 @@ export function VersionItem({ version: item, selected = false }: VersionItemProp
     >
       <span
         aria-hidden="true"
-        className={`mt-1.5 size-1.5 shrink-0 rounded-full ${selected ? "bg-primary" : "bg-base-content/40"}`}
+        className={`mt-1.5 size-1.5 shrink-0 rounded-full ${selected ? "bg-primary-mark" : "bg-base-content/60"}`}
       />
       {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">

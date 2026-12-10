@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { FileText } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 
 /** The 64x40 thumbnail of an uploaded image, or the file icon for any other file. An
@@ -23,7 +23,7 @@ export function UploadThumb({ artifact }: { artifact: ArtifactMeta | null }) {
   if (artifact?.render_hint === "image" && !failed) {
     return (
       <img
-        src={api.artifactContentUrl(artifact)}
+        src={artifactContentUrl(artifact)}
         alt=""
         loading="lazy"
         onError={() => setFailed(true)}

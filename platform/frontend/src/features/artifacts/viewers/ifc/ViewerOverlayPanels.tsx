@@ -444,7 +444,7 @@ const ListSection: React.FC<ListSectionProps> = ({
               onClick={() => onToggleItem(item.key)}
             >
               {on ? (
-                <Eye size={14} className="text-primary shrink-0" />
+                <Eye size={14} className="text-primary-text shrink-0" />
               ) : (
                 <EyeOff size={14} className="text-base-content/40 shrink-0" />
               )}
@@ -481,9 +481,9 @@ function getGroupState(group: TreeGroup, memberVisibility: Record<string, boolea
 }
 
 const GroupEyeIcon: React.FC<{ state: GroupState }> = ({ state }) => {
-  if (state === "all") return <Eye size={14} className="text-primary shrink-0" />;
+  if (state === "all") return <Eye size={14} className="text-primary-text shrink-0" />;
   if (state === "none") return <EyeOff size={14} className="text-base-content/40 shrink-0" />;
-  return <Minus size={14} className="text-warning shrink-0" />;
+  return <Minus size={14} className="text-warning-text shrink-0" />;
 };
 
 // Shared 2-level tree: pipe runs → segments, wall/roof panels → layers, columns
@@ -551,7 +551,7 @@ const GroupedTreeSection: React.FC<GroupedTreeSectionProps> = ({
                           onClick={() => onToggleMember(member.key)}
                         >
                           {on ? (
-                            <Eye size={13} className="text-primary shrink-0" />
+                            <Eye size={13} className="text-primary-text shrink-0" />
                           ) : (
                             <EyeOff size={13} className="text-base-content/40 shrink-0" />
                           )}

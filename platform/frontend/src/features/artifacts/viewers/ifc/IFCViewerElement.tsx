@@ -228,7 +228,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   if (!fileUrl) {
     return (
-      <div className="text-sm text-error/70 bg-error/10 rounded px-3 py-2 my-2">
+      <div className="text-sm text-error-text bg-error/10 rounded px-3 py-2 my-2">
         No IFC file URL was provided to the viewer.
       </div>
     );
@@ -284,7 +284,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
       {!showViewer && (
         <div className="absolute inset-2 flex flex-col items-center justify-center gap-4 bg-base-100 rounded-md z-10">
-          <span className="loading loading-spinner w-24 h-24 text-primary" />
+          <span className="loading loading-spinner w-24 h-24 text-primary-text" />
           <p className="text-lg text-base-content/70">Loading 3D viewer…</p>
         </div>
       )}

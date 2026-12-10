@@ -14,7 +14,7 @@
 // and serves that build: `npm run playground:preview`. The app build (vite.config.ts)
 // reads index.html only, so it never contains the playground.
 import { defineConfig, mergeConfig } from "vite";
-import appConfig from "./vite.config";
+import appConfig from "./vite.config.ts";
 
 export default mergeConfig(
   appConfig,

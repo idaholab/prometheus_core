@@ -40,3 +40,36 @@ export const THEMES = ["dark", "light"] as const;
 export function setTheme(theme: (typeof THEMES)[number]) {
   document.documentElement.setAttribute("data-theme", theme);
 }
+
+/** A CSS color as sRGB 0–255 plus alpha 0–1, by painting it on a canvas. */
+function rgba(color: string): [number, number, number, number] {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+  return [r, g, b, a / 255];
+}
+
+/** WCAG relative luminance of an opaque sRGB color. */
+function luminance([r, g, b]: number[]): number {
+  const linear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/**
+ * The WCAG contrast ratio of a text color on a surface, both as CSS colors
+ * (`token("content-subtle")`, `token("base-300")`). A see-through text color
+ * is blended over the surface first, as the page paints it.
+ */
+export function contrastRatio(text: string, surface: string): number {
+  const [tr, tg, tb, ta] = rgba(text);
+  const back = rgba(surface);
+  const blended = [tr, tg, tb].map((c, i) => c * ta + back[i] * (1 - ta));
+  const [high, low] = [luminance(blended), luminance(back)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}

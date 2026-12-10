@@ -34,7 +34,7 @@ export function FilterChips({ chips, selected, label, onSelect }: Props) {
             type="button"
             aria-pressed={isSelected}
             onClick={onSelect ? () => onSelect(chip.id) : undefined}
-            className={`btn btn-sm rounded-full ${isSelected ? "btn-ghost border border-primary bg-primary/20 text-base-content font-bold" : "btn-ghost border border-base-300"}`}
+            className={`btn btn-sm rounded-full ${isSelected ? "btn-ghost border border-primary-mark bg-primary/20 text-base-content font-bold" : "btn-ghost border border-base-300"}`}
           >
             {chip.label}
           </button>

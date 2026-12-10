@@ -24,13 +24,14 @@ const api = vi.hoisted(() => ({
   bootstrap: vi.fn(),
   setupStatus: vi.fn(),
   me: vi.fn(),
-  logout: vi.fn(),
   getRecentConversations: vi.fn(),
   listAuthProviders: vi.fn(),
 }));
+const logout = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
   api,
+  logout,
 }));
 const chat = vi.hoisted(() => ({
   authLost: false,
@@ -80,6 +81,7 @@ vi.mock("@/pages/PageAgentRegistry", () => ({
 }));
 vi.mock("@/pages/PageApprovalQueue", () => ({ PageApprovalQueue: () => <p>Approval Queue page</p> }));
 vi.mock("@/pages/PageDataManagement", () => ({ PageDataManagement: () => <p>Data Management page</p> }));
+vi.mock("@/pages/PageJobsConsole", () => ({ PageJobsConsole: () => <p>Jobs Console page</p> }));
 vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
@@ -189,12 +191,13 @@ test("sidebar links change the URL, back returns, and Home stays mounted while h
 test("logging out returns to Login", async () => {
   const user = userEvent.setup();
   setCurrentUser(USER);
-  api.logout.mockResolvedValue(undefined);
+  logout.mockResolvedValue(undefined);
   const router = open("/workflows");
   await screen.findByText(/^Workflows page/);
 
   await user.click(screen.getByRole("button", { name: "Log out" }));
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(logout).toHaveBeenCalledOnce();
   expect(router.state.location.pathname).toBe("/login");
 });
 
@@ -215,7 +218,7 @@ const SECTIONS = [
     title: "Data Management",
     body: "Data Management page",
   },
-  { url: "/jobs-console", link: "Jobs Console", title: "Jobs Console", body: "Coming soon" },
+  { url: "/jobs-console", link: "Jobs Console", title: "Jobs Console", body: "Jobs Console page" },
   { url: "/admin", link: "Admin", title: "Admin", body: "Admin page" },
 ];
 
@@ -331,12 +334,13 @@ test("a lost session goes to Login, remembering the page", async () => {
 test("logging out still returns to Login when the server call fails", async () => {
   const user = userEvent.setup();
   setCurrentUser(USER);
-  api.logout.mockRejectedValue(new Error("offline"));
+  logout.mockRejectedValue(new Error("offline"));
   const router = open("/");
   await screen.findByText("Home page");
 
   await user.click(screen.getByRole("button", { name: "Log out" }));
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(logout).toHaveBeenCalledOnce();
   expect(chat.store.clear).toHaveBeenCalledOnce();
   expect(router.state.location.pathname).toBe("/login");
 });

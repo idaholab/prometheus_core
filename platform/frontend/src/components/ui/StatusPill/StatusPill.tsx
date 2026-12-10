@@ -20,14 +20,15 @@
  */
 export type StatusPillTone = "success" | "info" | "progress" | "warning" | "error" | "neutral";
 
-/** Tinted background plus a dot in the tone colour. Text stays base-content so it passes AA in both themes. */
+/** Tinted background plus a dot in the tone's mark color, which passes 3:1 on every surface in both
+ * themes. Text stays base-content so it passes AA in both themes. */
 const TONE_CLASSES: Record<StatusPillTone, { pill: string; dot: string }> = {
-  success: { pill: "bg-success/10", dot: "bg-success" },
-  info: { pill: "bg-info/10", dot: "bg-info" },
-  progress: { pill: "bg-primary/15", dot: "bg-primary" },
-  warning: { pill: "bg-warning/10", dot: "bg-warning" },
-  error: { pill: "bg-error/10", dot: "bg-error" },
-  neutral: { pill: "bg-base-content/10", dot: "bg-base-content/40" },
+  success: { pill: "bg-success/10", dot: "bg-success-mark" },
+  info: { pill: "bg-info/10", dot: "bg-info-mark" },
+  progress: { pill: "bg-primary/15", dot: "bg-primary-mark" },
+  warning: { pill: "bg-warning/10", dot: "bg-warning-mark" },
+  error: { pill: "bg-error/10", dot: "bg-error-mark" },
+  neutral: { pill: "bg-base-content/10", dot: "bg-base-content/60" },
 };
 
 interface StatusPillProps {
@@ -39,7 +40,7 @@ interface StatusPillProps {
 
 /**
  * Small status label with a coloured dot. Casing is applied with CSS, so pass ordinary text.
- * The label carries the meaning; the dot is decorative, so colour is never the only signal.
+ * The label carries the meaning, so color is never the only signal; the dot still passes 3:1.
  */
 export function StatusPill({ label, tone, className = "" }: StatusPillProps) {
   const classes = TONE_CLASSES[tone];

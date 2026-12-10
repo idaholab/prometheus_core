@@ -21,10 +21,10 @@ import { useArtifactText } from "./useArtifactText";
 const MAX_HIGHLIGHT_CHARS = 1_000_000;
 
 const TOKEN_CLASS: Record<JsonToken["type"], string> = {
-  key: "text-primary",
-  string: "text-success",
-  number: "text-info",
-  boolean: "text-warning",
+  key: "text-primary-text",
+  string: "text-success-text",
+  number: "text-info-text",
+  boolean: "text-warning-text",
   null: "text-base-content/50 italic",
   punct: "text-base-content/60",
   space: "",
@@ -78,7 +78,7 @@ export function JSONViewer({ element }: ViewerProps) {
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="flex items-center gap-1.5 text-base-content/80 hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary rounded"
+          className="flex items-center gap-1.5 text-base-content/80 hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
         >
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           <FileJson size={14} className="text-base-content/50" />
@@ -93,7 +93,7 @@ export function JSONViewer({ element }: ViewerProps) {
             className="btn btn-ghost btn-xs gap-1"
             aria-label="Copy JSON"
           >
-            {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
+            {copied ? <Check size={14} className="text-success-text" /> : <Copy size={14} />}
             {copied ? "Copied" : "Copy"}
           </button>
         )}

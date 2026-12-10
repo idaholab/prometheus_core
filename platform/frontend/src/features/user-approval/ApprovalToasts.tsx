@@ -139,7 +139,7 @@ export function ApprovalToasts({
             className="w-80 space-y-2 rounded-xl border border-warning/50 bg-base-200 p-3 text-sm shadow-lg"
           >
             <p className="flex items-center gap-2 font-medium">
-              <PauseCircle size={16} className="text-warning" aria-hidden />
+              <PauseCircle size={16} className="text-warning-text" aria-hidden />
               {interaction.agent} asks for your approval
             </p>
             <p className="line-clamp-2 text-base-content/80">{firstLine(interaction.message)}</p>

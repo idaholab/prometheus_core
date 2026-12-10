@@ -51,7 +51,7 @@ export function ReferenceElement({ element }: ViewerProps) {
             href={uri}
             target="_blank"
             rel="noreferrer"
-            className="text-sm font-medium text-primary underline inline-flex items-center gap-1 break-words"
+            className="text-sm font-medium text-primary-text underline inline-flex items-center gap-1 break-words"
           >
             {title}
             <ExternalLink size={12} className="shrink-0" />

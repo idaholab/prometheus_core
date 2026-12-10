@@ -26,9 +26,9 @@ export type ListCardState = ListCardTone | "selected";
 /** Fill and border per state (Figma ListCard 2383:676). A 1px border in every state, so selecting never shifts the layout. */
 const STATE_CLASSES: Record<ListCardState, string> = {
   neutral: "border-base-content/10 bg-base-200 hover:border-base-content/25",
-  selected: "border-primary bg-primary/10",
-  warning: "border-warning bg-warning/8 hover:bg-warning/12",
-  error: "border-error bg-error/8 hover:bg-error/12",
+  selected: "border-primary-mark bg-primary/10",
+  warning: "border-warning-mark bg-warning/8 hover:bg-warning/12",
+  error: "border-error-mark bg-error/8 hover:bg-error/12",
 };
 
 interface ListCardProps {
@@ -76,7 +76,7 @@ export function ListCard({
       onClick={onSelect}
       aria-current={selected || undefined}
       data-state={state}
-      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${STATE_CLASSES[state]}`}
+      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark ${STATE_CLASSES[state]}`}
     >
       {/* Figma's top row: icon, then the ID over the title (2px apart), then the
           status, all aligned to the top. Sizes go on each span: the base layer
