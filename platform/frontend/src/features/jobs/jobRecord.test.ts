@@ -233,4 +233,8 @@ test("exportRecord holds the record shown on the page", () => {
     artifacts: [],
     events: [],
   });
+
+  // An ended job's card shows its age; the record holds its run time, as the header does.
+  const ended = job({ time: "2h ago", detail: detail({ record: RECORD, duration: "14m 51s" }) });
+  expect(JSON.parse(exportRecord(ended)).duration).toBe("14m 51s");
 });

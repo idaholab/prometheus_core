@@ -122,7 +122,8 @@ export function exportRecord(job: Job): string {
     source: detail?.source,
     startedBy: detail?.startedBy,
     started: detail?.started,
-    duration: job.time,
+    // The run time the header shows; job.time is the card's age once a job ends
+    duration: detail?.duration ?? job.time,
     failedAt: detail?.failedAt,
     error: detail?.error,
     inputs: detail?.record?.inputs ?? [],
