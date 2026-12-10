@@ -10,9 +10,10 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Every way a session ends: what chat keeps, that the user is forgotten, and
- * that the server-data cache is dropped only after the caller has navigated
- * away (a reset refetches every mounted query, which would 401). */
+/* Every way a session ends: that the event stream closes first, what chat keeps,
+ * that the user is forgotten, and that the server-data cache is dropped only
+ * after the caller has navigated away (a reset refetches every mounted query,
+ * which would 401). */
 import { beforeEach, expect, test, vi } from "vitest";
 
 const calls: string[] = [];
@@ -32,6 +33,9 @@ vi.mock("@/lib/api/baseApi", () => ({
 vi.mock("@/lib/api/store", () => ({
   appStore: { dispatch: (action: { type: string }) => calls.push(`dispatch(${action.type})`) },
 }));
+vi.mock("@/lib/api/stream", () => ({
+  eventStream: { stop: () => calls.push("stream.stop") },
+}));
 
 const { endSession } = await import("./endSession.ts");
 
@@ -39,14 +43,21 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-test("logging out forgets chat's conversation and the user, leaves, then drops the cache", async () => {
+test("logging out stops the stream, forgets chat's conversation and the user, leaves, then drops the cache", async () => {
   await endSession("logout", () => void calls.push("leave"));
-  expect(calls).toEqual(["chat.clear", "setCurrentUser(null)", "leave", "dispatch(api/resetApiState)"]);
+  expect(calls).toEqual([
+    "stream.stop",
+    "chat.clear",
+    "setCurrentUser(null)",
+    "leave",
+    "dispatch(api/resetApiState)",
+  ]);
 });
 
-test("a lost session keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
+test("a lost session stops the stream, keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
   await endSession("lost", () => void calls.push("leave"));
   expect(calls).toEqual([
+    "stream.stop",
     "chat.suspendForReauth",
     "setCurrentUser(null)",
     "leave",

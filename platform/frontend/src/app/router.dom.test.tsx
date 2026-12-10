@@ -10,21 +10,22 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The real route table, guards and app shell in a memory router. The API is
- * stubbed and the heavier pages are stand-ins, so this checks routing and
- * access, not what each screen shows. */
+/* The real route table, guards and app shell in a memory router, under the app's
+ * Redux store. The API is stubbed (the client mock, and `fetch` for the server
+ * data the RTK Query cache reads) and the heavier pages are stand-ins, so this
+ * checks routing and access, not what each screen shows. */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { User } from "@/lib/api/types";
+import type { ConversationHistoryResponse, User } from "@/lib/api/types";
 
 const api = vi.hoisted(() => ({
   login: vi.fn(),
   bootstrap: vi.fn(),
   setupStatus: vi.fn(),
   me: vi.fn(),
-  getRecentConversations: vi.fn(),
   listAuthProviders: vi.fn(),
 }));
 const logout = vi.hoisted(() => vi.fn());
@@ -86,19 +87,43 @@ vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
 
+// jsdom has no EventSource; the shell starts the app's event stream once signed in.
+const stream = vi.hoisted(() => ({ open: vi.fn(() => () => {}) }));
+vi.mock("@/lib/api/events", () => ({ openEventStream: stream.open }));
+
 // jsdom has no matchMedia; the header's theme picker reads it.
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+
+/** What GET /api/conversations/recent answers; the sidebar's history reads it from the cache. */
+const server = { recent: { available: true, conversations: [] } as ConversationHistoryResponse };
+const fetchMock = vi.fn<typeof fetch>(async (input) => {
+  const url = new URL((input as Request).url);
+  const found = url.pathname === "/api/conversations/recent";
+  return new Response(JSON.stringify(found ? server.recent : { detail: "Not stubbed" }), {
+    status: found ? 200 : 404,
+    headers: { "content-type": "application/json" },
+  });
+});
+vi.stubGlobal("fetch", fetchMock);
 
 const { setCurrentUser } = await import("@/features/auth");
 const { routes } = await import("./router.tsx");
 const { ApiError } = await import("@/lib/api/client");
+const { appStore } = await import("@/lib/api/store");
+const { baseApi } = await import("@/lib/api/baseApi");
+const { eventStream } = await import("@/lib/api/stream");
 
 const USER: User = { identifier: "someone", role: "user", provider: "local" };
 const ADMIN: User = { ...USER, role: "admin" };
 
 function open(url: string) {
   const router = createMemoryRouter(routes, { initialEntries: [url] });
-  render(<RouterProvider router={router} />);
+  // The app's own store, as App.tsx provides it: the chat store dispatches to it too.
+  render(
+    <Provider store={appStore}>
+      <RouterProvider router={router} />
+    </Provider>,
+  );
   return router;
 }
 
@@ -111,8 +136,14 @@ beforeEach(() => {
   setCurrentUser(null);
   api.setupStatus.mockResolvedValue({ needs_setup: false });
   api.me.mockRejectedValue(new ApiError(401, "Not authenticated"));
-  api.getRecentConversations.mockResolvedValue({ available: true, conversations: [] });
   api.listAuthProviders.mockResolvedValue([]);
+  server.recent = { available: true, conversations: [] };
+});
+
+// The app's store and its event stream are module state: each test starts with an empty cache.
+afterEach(() => {
+  eventStream.stop();
+  appStore.dispatch(baseApi.util.resetApiState());
 });
 
 test("a deep link opens that page, with its nav item current and its title", async () => {
@@ -300,7 +331,7 @@ test("the collapsed sidebar's new-chat button also goes Home", async () => {
 test("opening a past conversation from the history goes Home", async () => {
   const user = userEvent.setup();
   setCurrentUser(USER);
-  api.getRecentConversations.mockResolvedValue({
+  server.recent = {
     available: true,
     conversations: [
       {
@@ -312,12 +343,35 @@ test("opening a past conversation from the history goes Home", async () => {
         pending: false,
       },
     ],
-  });
+  };
   const router = open("/workflows");
 
   await user.click(await screen.findByRole("button", { name: "Corrosion study" }));
   expect(router.state.location.pathname).toBe("/");
   expect(chat.store.loadConversation).toHaveBeenCalledWith("c-1");
+});
+
+test("signing back in after a lost session opens the event stream again", async () => {
+  const user = userEvent.setup();
+  setCurrentUser(USER);
+  const router = open("/approval-queue");
+  await screen.findByText("Approval Queue page");
+  expect(stream.open).toHaveBeenCalled();
+
+  // The stream found the session gone: the shell ends it and goes to Login.
+  chat.authLost = true;
+  await act(() => router.navigate("/approval-queue?lost"));
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  chat.authLost = false;
+  const opensBeforeSignIn = stream.open.mock.calls.length;
+
+  api.login.mockResolvedValue(USER);
+  await user.type(screen.getByRole("textbox", { name: "Username" }), "someone");
+  await user.type(screen.getByLabelText("Password"), "the-password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByText("Approval Queue page")).toBeInTheDocument();
+  await waitFor(() => expect(stream.open.mock.calls.length).toBeGreaterThan(opensBeforeSignIn));
 });
 
 test("a lost session goes to Login, remembering the page", async () => {

@@ -11,11 +11,14 @@
 // SPDX-License-Identifier: MIT
 
 /* Drops on the chat composer, through a live <Chat> with the chat store and the API
- * client mocked. Each describe block covers one test-plan entry and shares the render
- * helper, the store state and the fake uploadFile below. A test that sets
- * `mocks.realStore` renders the real store's state instead, driven through the fake API. */
+ * client mocked. The config, the slash commands, uploads and resuming a conversation go
+ * through the RTK Query cache, so a fetch stub (`server` below) answers them under a
+ * Provider of a fresh store. Each describe block covers one test-plan entry and shares the
+ * render helper, the store state and the stub. A test that sets `mocks.realStore` renders
+ * the real store's state instead, driven through the fake API. */
 import { createRef } from "react";
-import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -31,7 +34,10 @@ import type {
   TurnDoneEvent,
   UploadStatus,
 } from "@/lib/api/types";
+import { baseApi } from "@/lib/api/baseApi";
 import { ApiError } from "@/lib/api/client";
+import { appStore, createAppStore } from "@/lib/api/store";
+import { eventStream } from "@/lib/api/stream";
 import { approvalStore } from "@/features/user-approval";
 import { chatStore, useChatState, type ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
@@ -39,20 +45,14 @@ import { Chat } from "./Chat.tsx";
 /** The `turn_id` of the newest POST: the store settles only the turn it sent (PR #382). */
 const sentTurnId = (): string => mocks.sendMessage.mock.calls.at(-1)?.[0]?.turn_id ?? "";
 
-type ComposerState = Pick<
-  ChatState,
-  "items" | "awaiting" | "config" | "resumingConversationId" | "conversationId"
->;
+type ComposerState = Pick<ChatState, "items" | "awaiting" | "resumingConversationId" | "conversationId">;
 
 const mocks = vi.hoisted(() => ({
   state: {} as ComposerState,
-  uploadFile: vi.fn<(file: File) => Promise<UploadDescriptor>>(),
-  listCommands: vi.fn<() => Promise<CommandListResponse>>(),
   sendTurn: vi.fn(),
   sendMessage: vi.fn<(body: ChatMessageRequest) => Promise<ChatMessageResponse>>(),
-  /** The handlers the store passed to the event stream, so a test can send `turn_done`. */
+  /** The handlers the app's event stream passed to `openEventStream`, so a test can send `turn_done`. */
   stream: {} as { onTurnDone?: (e: TurnDoneEvent) => void },
-  resumeConversation: vi.fn<() => Promise<ConversationDetailResponse>>(),
   /** When set, <Chat> reads and drives the real store instead of `state` and `sendTurn`. */
   realStore: false,
 }));
@@ -92,10 +92,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   return {
     ApiError: StubApiError,
     api: {
-      uploadFile: mocks.uploadFile,
-      listCommands: mocks.listCommands,
       sendMessage: mocks.sendMessage,
-      resumeConversation: mocks.resumeConversation,
     },
     artifactContentUrl,
   };
@@ -114,25 +111,116 @@ vi.stubGlobal(
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 Element.prototype.scrollTo = () => {};
 
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+/** The multipart `file` field of a POST /api/uploads, as the stub receives it. */
+interface UploadedPart {
+  name: string;
+  type: string;
+  size: number;
+}
+const partOf = (file: File): UploadedPart => ({ name: file.name, type: file.type, size: file.size });
+
+/** The FormData each request was built from. Node 24's undici does not read a jsdom File,
+ * so it serializes the part empty and `request.formData()` then rejects; the stub reads
+ * the form that fetchBaseQuery handed to `new Request` instead of the serialized body. */
+const formOf = new WeakMap<Request, FormData>();
+vi.stubGlobal(
+  "Request",
+  class extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input, init);
+      if (init?.body instanceof FormData) formOf.set(this, init.body);
+    }
+  },
+);
+
+const CONFIG: ConfigResponse = {
+  profiles: [],
+  chat_intro: "",
+  chat_suggestion_title: "",
+  workflow_suggestions: [],
+  auto_approve_steps: false,
+  max_upload_bytes: 100 * 1024 * 1024,
+};
+
+/** What the backend answers. Each test sets the parts it reads. */
+const server = {
+  config: CONFIG,
+  commands: vi.fn<() => Promise<Response>>(),
+  upload: vi.fn<(part: UploadedPart) => Promise<Response>>(),
+  /** The conversation that POST /api/conversations/{id}/resume returns. */
+  conversation: null as ConversationDetailResponse | null,
+};
+
+const fetchMock = vi.fn<typeof fetch>(async (input) => {
+  const request = input as Request;
+  const call = `${request.method} ${new URL(request.url).pathname}`;
+  if (call === "GET /api/config") return json(server.config);
+  if (call === "GET /api/commands") return server.commands();
+  if (call === "POST /api/uploads") {
+    const file = formOf.get(request)?.get("file");
+    if (file == null || typeof file === "string") return json({ detail: "No file field" }, 422);
+    return server.upload(partOf(file));
+  }
+  if (
+    server.conversation &&
+    call === `POST /api/conversations/${server.conversation.conversation_id}/resume`
+  ) {
+    return json(server.conversation);
+  }
+  return json({ detail: `No stub for ${call}` }, 404);
+});
+vi.stubGlobal("fetch", fetchMock);
+
+/** "METHOD /path" of every request the stub received, in order. */
+function requests(): string[] {
+  return fetchMock.mock.calls.map(([input]) => {
+    const request = input as Request;
+    return `${request.method} ${new URL(request.url).pathname}`;
+  });
+}
+
+/** Waits until the stub has received `count` uploads. */
+const uploadsReceived = (count: number) => waitFor(() => expect(server.upload).toHaveBeenCalledTimes(count));
+
+/** A file that a test drops after the step it checks. Its upload reaches the stub after
+ * any request that step started, so once its chip is ready no earlier upload is still on its way. */
+const laterFile = new File(["x,y\n1,2\n"], "later.csv", { type: "text/csv" });
+async function dropLaterFileAndWait() {
+  server.upload.mockImplementation(async () => json(descriptorFor(laterFile)));
+  dropFiles([laterFile]);
+  await waitFor(() => expect(chipSpinner(laterFile.name)).toBeNull());
+}
+
 beforeEach(() => {
-  mocks.uploadFile.mockReset();
+  fetchMock.mockClear();
+  server.config = CONFIG;
+  server.upload.mockReset();
+  server.conversation = null;
   mocks.sendMessage.mockReset();
   mocks.stream = {};
-  mocks.resumeConversation.mockReset();
   mocks.realStore = false;
 });
-afterEach(() => chatStore.clear()); // the real store is a module singleton
+afterEach(() => {
+  chatStore.clear(); // the real store is a module singleton
+  eventStream.stop(); // and so is the stream, which opening a conversation starts
+  appStore.dispatch(baseApi.util.resetApiState()); // the store the chat store dispatches to
+});
 
 /** Open an empty conversation in the real store: since PR #382 a send needs one. */
 async function openEmptyConversation(): Promise<void> {
-  mocks.resumeConversation.mockResolvedValue({
+  server.conversation = {
     conversation_id: "c-send",
     title: "",
     profile: "",
     auto_approve_steps: false,
     messages: [],
     artifacts: [],
-  } as ConversationDetailResponse);
+  } as ConversationDetailResponse;
+  chatStore.connect(); // what the app shell does once signed in
   await act(() => chatStore.loadConversation("c-send"));
 }
 
@@ -140,12 +228,23 @@ function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HT
   mocks.state = {
     items: [],
     awaiting: false,
-    config: null,
     resumingConversationId: null,
     conversationId: null,
     ...state,
   };
-  return render(<Chat scrollContainerRef={scrollRef} />);
+  const store = createAppStore();
+  const tree = () => (
+    <Provider store={store}>
+      <Chat scrollContainerRef={scrollRef} />
+    </Provider>
+  );
+  const result = render(tree());
+  /** Re-renders the same chat, on the same cache, with `next` merged into the store state. */
+  const setState = (next: Partial<ComposerState>) => {
+    mocks.state = { ...mocks.state, ...next };
+    result.rerender(tree());
+  };
+  return { ...result, setState };
 }
 
 function deferred<T>() {
@@ -181,38 +280,39 @@ const chipOf = (name: string) =>
 const chipSpinner = (name: string) => within(chipOf(name)).queryByRole("img", { name: "Uploading" });
 
 describe("composer_drop_attaches_files", () => {
-  test("a dropped file shows an uploading chip that turns ready when uploadFile resolves", async () => {
-    const upload = deferred<UploadDescriptor>();
-    mocks.uploadFile.mockReturnValue(upload.promise);
+  test("a dropped file shows an uploading chip that turns ready when the upload answers", async () => {
+    const upload = deferred<Response>();
+    server.upload.mockReturnValue(upload.promise);
     const file = new File(["hello"], "a.txt", { type: "text/plain" });
     renderChat();
 
     dropFiles([file]);
 
-    expect(mocks.uploadFile).toHaveBeenCalledExactlyOnceWith(file);
+    await uploadsReceived(1);
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(file));
     expect(screen.getByText("a.txt")).toBeInTheDocument();
     expect(chipSpinner("a.txt")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 
-    await act(async () => upload.resolve(descriptorFor(file)));
+    upload.resolve(json(descriptorFor(file)));
 
+    await waitFor(() => expect(chipSpinner("a.txt")).toBeNull());
     expect(screen.getByText("a.txt")).toBeInTheDocument();
-    expect(chipSpinner("a.txt")).toBeNull();
     expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
   });
 
   test("a drop of two files uploads each and shows two chips; Remove a.txt removes only its chip", async () => {
     const user = userEvent.setup();
-    mocks.uploadFile.mockImplementation(() => deferred<UploadDescriptor>().promise);
+    server.upload.mockImplementation(() => deferred<Response>().promise);
     const a = new File(["hello"], "a.txt", { type: "text/plain" });
     const b = new File(["x,y\n1,2\n"], "b.csv", { type: "text/csv" });
     renderChat();
 
     dropFiles([a, b]);
 
-    expect(mocks.uploadFile).toHaveBeenCalledTimes(2);
-    expect(mocks.uploadFile).toHaveBeenNthCalledWith(1, a);
-    expect(mocks.uploadFile).toHaveBeenNthCalledWith(2, b);
+    await uploadsReceived(2);
+    expect(server.upload).toHaveBeenNthCalledWith(1, partOf(a));
+    expect(server.upload).toHaveBeenNthCalledWith(2, partOf(b));
     expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
     expect(screen.getByText("a.txt")).toBeInTheDocument();
     expect(screen.getByText("b.csv")).toBeInTheDocument();
@@ -228,8 +328,8 @@ describe("composer_drop_attaches_files", () => {
   test("a file picked with the paperclip attaches through the same path as a drop", async () => {
     // user-event does not read accept="*/*" as a wildcard, so it would drop every file.
     const user = userEvent.setup({ applyAccept: false });
-    const upload = deferred<UploadDescriptor>();
-    mocks.uploadFile.mockReturnValue(upload.promise);
+    const upload = deferred<Response>();
+    server.upload.mockReturnValue(upload.promise);
     const file = new File(["hello"], "picked.txt", { type: "text/plain" });
     const { container } = renderChat();
     // The input is hidden; the "Attach files" button opens its picker.
@@ -238,64 +338,123 @@ describe("composer_drop_attaches_files", () => {
 
     await user.upload(input!, file);
 
-    expect(mocks.uploadFile).toHaveBeenCalledExactlyOnceWith(file);
+    await uploadsReceived(1);
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(file));
     expect(chipSpinner("picked.txt")).not.toBeNull();
     expect(input!.value).toBe("");
 
-    await act(async () => upload.resolve(descriptorFor(file)));
+    upload.resolve(json(descriptorFor(file)));
 
-    expect(chipSpinner("picked.txt")).toBeNull();
+    await waitFor(() => expect(chipSpinner("picked.txt")).toBeNull());
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+  });
+
+  test("a failed upload marks its chip with the backend's message and sends nothing", async () => {
+    server.upload.mockImplementation(async () => json({ detail: "The file is too large to store" }, 413));
+    const file = new File(["hello"], "a.txt", { type: "text/plain" });
+    renderChat();
+
+    dropFiles([file]);
+
+    await waitFor(() => expect(chipOf("a.txt")).toHaveAttribute("title", "The file is too large to store"));
+    expect(chipSpinner("a.txt")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
+  test("an upload that fails beside a ready one marks only its own chip, and the ready file still sends", async () => {
+    const a = new File(["hello"], "a.txt", { type: "text/plain" });
+    const b = new File(["x,y\n1,2\n"], "b.csv", { type: "text/csv" });
+    server.upload.mockImplementation(async (part) =>
+      part.name === a.name ? json(descriptorFor(a)) : json({ detail: "Could not store b.csv" }, 500),
+    );
+    renderChat();
+
+    dropFiles([a, b]);
+
+    await waitFor(() => expect(chipOf("b.csv")).toHaveAttribute("title", "Could not store b.csv"));
+    await waitFor(() => expect(chipSpinner("a.txt")).toBeNull());
+    expect(chipOf("a.txt")).not.toHaveAttribute("title", "Could not store b.csv");
+    expect(chipSpinner("b.csv")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+  });
+
+  test("an upload that fails while another is still uploading leaves that one uploading", async () => {
+    const pending = deferred<Response>();
+    const a = new File(["hello"], "a.txt", { type: "text/plain" });
+    const b = new File(["x,y\n1,2\n"], "b.csv", { type: "text/csv" });
+    server.upload.mockImplementation((part) =>
+      part.name === a.name
+        ? pending.promise
+        : Promise.resolve(json({ detail: "Could not store b.csv" }, 500)),
+    );
+    renderChat();
+
+    dropFiles([a, b]);
+
+    await waitFor(() => expect(chipOf("b.csv")).toHaveAttribute("title", "Could not store b.csv"));
+    expect(chipSpinner("a.txt")).not.toBeNull();
+    expect(chipOf("a.txt")).not.toHaveAttribute("title", "Could not store b.csv");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+
+    pending.resolve(json(descriptorFor(a)));
+
+    await waitFor(() => expect(chipSpinner("a.txt")).toBeNull());
+    expect(chipOf("b.csv")).toHaveAttribute("title", "Could not store b.csv");
     expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
   });
 });
 
 describe("composer_drop_size_limit", () => {
-  const config: ConfigResponse = {
-    profiles: [],
-    chat_intro: "",
-    chat_suggestion_title: "",
-    workflow_suggestions: [],
-    auto_approve_steps: false,
-    max_upload_bytes: 10,
-  };
+  // Far below the 100 MB default, so only a limit read from GET /api/config rejects 11 bytes.
+  const config: ConfigResponse = { ...CONFIG, chat_intro: "Files up to 10 bytes", max_upload_bytes: 10 };
+
+  /** Renders the chat once GET /api/config has answered: the welcome screen shows its intro. */
+  async function renderWithLimit() {
+    server.config = config;
+    renderChat();
+    await screen.findByRole("heading", { level: 2, name: config.chat_intro });
+  }
 
   test("a dropped file above max_upload_bytes shows the limit error chip and is not uploaded; a smaller file in the same drop uploads", async () => {
-    const upload = deferred<UploadDescriptor>();
-    mocks.uploadFile.mockReturnValue(upload.promise);
+    const upload = deferred<Response>();
+    server.upload.mockReturnValue(upload.promise);
     const big = new File(["x".repeat(11)], "big.bin", { type: "application/octet-stream" });
     const small = new File(["hello"], "small.txt", { type: "text/plain" });
-    renderChat({ config });
+    await renderWithLimit();
 
     dropFiles([big, small]);
 
-    expect(mocks.uploadFile).toHaveBeenCalledExactlyOnceWith(small);
+    // big.bin comes first in the drop, so an upload of it would reach the stub before small.txt's.
+    await uploadsReceived(1);
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(small));
     expect(chipOf("big.bin")).toHaveAttribute("title", "File exceeds the upload limit");
     expect(chipSpinner("big.bin")).toBeNull();
     expect(chipSpinner("small.txt")).not.toBeNull();
 
-    await act(async () => upload.resolve(descriptorFor(small)));
+    upload.resolve(json(descriptorFor(small)));
 
-    expect(chipSpinner("small.txt")).toBeNull();
+    await waitFor(() => expect(chipSpinner("small.txt")).toBeNull());
     expect(chipOf("small.txt")).not.toHaveAttribute("title", "File exceeds the upload limit");
     expect(chipOf("big.bin")).toHaveAttribute("title", "File exceeds the upload limit");
-    expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(small));
   });
 
   test("a dropped file of exactly max_upload_bytes uploads and shows no limit error", async () => {
-    const upload = deferred<UploadDescriptor>();
-    mocks.uploadFile.mockReturnValue(upload.promise);
+    const upload = deferred<Response>();
+    server.upload.mockReturnValue(upload.promise);
     const atLimit = new File(["x".repeat(10)], "limit.bin", { type: "application/octet-stream" });
-    renderChat({ config });
+    await renderWithLimit();
 
     dropFiles([atLimit]);
 
-    expect(mocks.uploadFile).toHaveBeenCalledExactlyOnceWith(atLimit);
+    await uploadsReceived(1);
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(atLimit));
     expect(chipSpinner("limit.bin")).not.toBeNull();
     expect(chipOf("limit.bin")).not.toHaveAttribute("title", "File exceeds the upload limit");
 
-    await act(async () => upload.resolve(descriptorFor(atLimit)));
+    upload.resolve(json(descriptorFor(atLimit)));
 
-    expect(chipSpinner("limit.bin")).toBeNull();
+    await waitFor(() => expect(chipSpinner("limit.bin")).toBeNull());
     expect(chipOf("limit.bin")).not.toHaveAttribute("title", "File exceeds the upload limit");
   });
 });
@@ -306,12 +465,12 @@ describe("composer_drop_ignored_when_disabled", () => {
     ["a conversation is resuming", { resumingConversationId: "c-1" }],
   ])(
     "while %s a file drag shows no drop target and a drop attaches nothing but is still defaultPrevented",
-    (_when, state) => {
-      mocks.uploadFile.mockImplementation(() => deferred<UploadDescriptor>().promise);
+    async (_when, state) => {
+      server.upload.mockImplementation(() => deferred<Response>().promise);
       const file = new File(["hello"], "a.txt", { type: "text/plain" });
       // Starts at "copy", so only the disabled composer's dragOver can turn it to "none".
       const dataTransfer = { types: ["Files"], files: [file], dropEffect: "copy" };
-      renderChat(state);
+      const { setState } = renderChat(state);
 
       fireEvent.dragEnter(composer(), { dataTransfer });
       fireEvent.dragOver(composer(), { dataTransfer });
@@ -323,9 +482,14 @@ describe("composer_drop_ignored_when_disabled", () => {
       const notPrevented = fireEvent.drop(composer(), { dataTransfer });
 
       expect(notPrevented).toBe(false);
-      expect(mocks.uploadFile).not.toHaveBeenCalled();
       expect(screen.queryByText("a.txt")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+
+      // Once the composer is enabled again, a later drop uploads only its own file.
+      setState({ awaiting: false, resumingConversationId: null });
+      await dropLaterFileAndWait();
+      expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(laterFile));
+      expect(screen.queryByText("a.txt")).not.toBeInTheDocument();
     },
   );
 });
@@ -379,7 +543,7 @@ describe("composer_drag_state", () => {
   });
 
   test("a drop of files on the composer hides the drop target", () => {
-    mocks.uploadFile.mockImplementation(() => deferred<UploadDescriptor>().promise);
+    server.upload.mockImplementation(() => deferred<Response>().promise);
     const dataTransfer = { ...fileDrag(), files: [new File(["hello"], "a.txt", { type: "text/plain" })] };
     renderChat();
 
@@ -393,7 +557,7 @@ describe("composer_drag_state", () => {
     expect(dropTarget()).not.toBeInTheDocument();
   });
 
-  test("a drag of text or a link shows no drop target, and its leave and drop attach nothing", () => {
+  test("a drag of text or a link shows no drop target, and its leave and drop attach nothing", async () => {
     const dataTransfer = { types: ["text/plain", "text/uri-list"], files: [] as File[], dropEffect: "none" };
     renderChat();
 
@@ -408,8 +572,12 @@ describe("composer_drag_state", () => {
 
     expect(notPrevented).toBe(true);
     expect(dropTarget()).not.toBeInTheDocument();
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+
+    // A later file drop uploads only its own file: the text drop started no upload.
+    await dropLaterFileAndWait();
+    expect(server.upload).toHaveBeenCalledExactlyOnceWith(partOf(laterFile));
+    expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(1);
   });
 
   test("a file drop on window outside the composer is defaultPrevented; a text drop is not", () => {
@@ -501,9 +669,14 @@ describe("slash command menu", () => {
   /** The menu's options, once the fetched list has rendered. */
   const findSlashOptions = () => within(slashMenu()).findAllByRole("option");
 
-  /** Renders the chat with SLASH_COMMANDS behind api.listCommands; returns the user-event user. */
+  /** Answers GET /api/commands with `list`. */
+  const commandsAnswer = (list: CommandListResponse) => async () => json(list);
+  /** GET /api/commands calls, so a test can count the fetches. */
+  const commandRequests = () => requests().filter((call) => call === "GET /api/commands");
+
+  /** Renders the chat with SLASH_COMMANDS behind GET /api/commands; returns the user-event user. */
   function renderSlashChat(commands: SlashCommand[] = SLASH_COMMANDS) {
-    mocks.listCommands.mockResolvedValue({ available: true, commands });
+    server.commands.mockImplementation(commandsAnswer({ available: true, commands }));
     const user = userEvent.setup();
     renderChat();
     return user;
@@ -513,7 +686,7 @@ describe("slash command menu", () => {
   const typeMessage = (user: ReturnType<typeof userEvent.setup>, text: string) => user.type(composer(), text);
 
   beforeEach(() => {
-    mocks.listCommands.mockReset();
+    server.commands.mockReset();
     mocks.sendTurn.mockReset();
   });
 
@@ -524,7 +697,7 @@ describe("slash command menu", () => {
       await typeMessage(user, "/");
       const options = await findSlashOptions();
 
-      expect(mocks.listCommands).toHaveBeenCalledOnce();
+      expect(commandRequests()).toHaveLength(1);
       expect(composer()).toHaveAttribute("aria-controls", slashMenu().id);
       expect(options).toHaveLength(SLASH_COMMANDS.length);
       SLASH_COMMANDS.forEach((command, i) => {
@@ -609,7 +782,7 @@ describe("slash command menu", () => {
     const slashStatus = () => screen.getByRole("status");
 
     test("a pending command list shows the loading text and Enter sends /", async () => {
-      mocks.listCommands.mockReturnValue(new Promise<CommandListResponse>(() => {}));
+      server.commands.mockReturnValue(new Promise<Response>(() => {}));
       const user = userEvent.setup();
       renderChat();
 
@@ -625,7 +798,7 @@ describe("slash command menu", () => {
     });
 
     test("an unavailable command list shows the unavailable text and Enter sends /", async () => {
-      mocks.listCommands.mockResolvedValue({ available: false, commands: [] });
+      server.commands.mockImplementation(commandsAnswer({ available: false, commands: [] }));
       const user = userEvent.setup();
       renderChat();
 
@@ -675,19 +848,49 @@ describe("slash command menu", () => {
     });
 
     test("a / typed again after an unavailable list fetches the commands again and shows them", async () => {
-      mocks.listCommands.mockResolvedValueOnce({ available: false, commands: [] });
+      server.commands.mockImplementationOnce(commandsAnswer({ available: false, commands: [] }));
       const user = userEvent.setup();
       renderChat();
       await typeMessage(user, "/");
       expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
 
       await user.clear(composer());
-      mocks.listCommands.mockResolvedValueOnce({ available: true, commands: SLASH_COMMANDS });
+      server.commands.mockImplementationOnce(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
       await typeMessage(user, "/");
 
       expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
-      expect(mocks.listCommands).toHaveBeenCalledTimes(2);
+      expect(commandRequests()).toHaveLength(2);
       expect(slashStatus()).toBeEmptyDOMElement();
+    });
+
+    test("a / typed again after a failed list request fetches the commands again and shows them", async () => {
+      server.commands.mockImplementationOnce(async () => json({ detail: "Registry down" }, 503));
+      const user = userEvent.setup();
+      renderChat();
+      await typeMessage(user, "/");
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+
+      await user.clear(composer());
+      server.commands.mockImplementationOnce(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      await typeMessage(user, "/");
+
+      expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
+      expect(commandRequests()).toHaveLength(2);
+      expect(slashStatus()).toBeEmptyDOMElement();
+    });
+
+    test("an available list is fetched once: a later / reads it from the cache", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      await findSlashOptions();
+
+      await user.clear(composer());
+      await typeMessage(user, "/");
+
+      expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
+      // A file dropped after the second / reaches the stub after any refetch that / started.
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(1);
     });
 
     test("Shift+Enter with an active option neither completes the input nor sends", async () => {
@@ -784,6 +987,8 @@ describe("user_message_shows_upload_lines", () => {
     artifact: chart,
   };
   const failedTxt: UploadStatus = { name: "notes.txt", mime_type: "text/plain", size_bytes: 5, saved: false };
+  const chartFile = new File([new Uint8Array(2048)], "chart.png", { type: "image/png" });
+  const notesFile = new File(["hello"], "notes.txt", { type: "text/plain" });
   const ask = "Describe these files";
   const answer = "Here is what the files hold.";
   // The assistant avatar is the only other <img>; every upload thumbnail is an artifact URL.
@@ -794,17 +999,16 @@ describe("user_message_shows_upload_lines", () => {
   /** Attach a 2 KB PNG and a 5 B text file and send them; returns the pending reply. */
   async function sendTwoFiles() {
     mocks.realStore = true;
-    mocks.uploadFile.mockImplementation(async (file) => descriptorFor(file));
+    server.upload.mockImplementation(async (part) =>
+      json(descriptorFor(part.name === chartFile.name ? chartFile : notesFile)),
+    );
     const reply = deferred<ChatMessageResponse>();
     mocks.sendMessage.mockReturnValue(reply.promise);
     const user = userEvent.setup();
     renderChat();
     await openEmptyConversation();
-    dropFiles([
-      new File([new Uint8Array(2048)], "chart.png", { type: "image/png" }),
-      new File(["hello"], "notes.txt", { type: "text/plain" }),
-    ]);
-    await act(async () => {});
+    dropFiles([chartFile, notesFile]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
     await user.type(composer(), ask);
     await user.click(screen.getByRole("button", { name: "Send message" }));
     return { reply, user };
@@ -885,7 +1089,7 @@ describe("user_message_shows_upload_lines", () => {
   /** A reopened conversation: one user turn with `uploads`, then the reply. */
   async function reopen(turnUploads: UploadStatus[], artifacts: ArtifactMeta[]) {
     mocks.realStore = true;
-    mocks.resumeConversation.mockResolvedValue({
+    server.conversation = {
       conversation_id: "c-1",
       title: "Files",
       profile: "default",
@@ -895,7 +1099,7 @@ describe("user_message_shows_upload_lines", () => {
         { role: "assistant", content: answer, timestamp: "", artifact_ids: [], uploads: [] },
       ],
       artifacts,
-    });
+    };
     renderChat();
     await act(() => chatStore.loadConversation("c-1"));
   }

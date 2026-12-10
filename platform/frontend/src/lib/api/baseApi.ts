@@ -29,6 +29,12 @@ export interface ApiQueryError {
   message: string;
 }
 
+/** The message of a failed request (an `ApiQueryError`, or an `Error`), or `fallback`. */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = (error as Partial<ApiQueryError> | undefined)?.message;
+  return typeof message === "string" && message ? message : fallback;
+}
+
 // The page's own origin, so requests go to the same /api as client.ts. Spelled
 // out because fetchBaseQuery builds a Request, which needs an absolute URL
 // outside a browser (tests).
@@ -78,6 +84,6 @@ export const baseApi = createApi({
   reducerPath: "api",
   baseQuery,
   // Each feature lists the tags its endpoints use when it injects them
-  tagTypes: ["AdminUser", "SigningKey", "OidcProvider", "Workflows"],
+  tagTypes: ["AdminUser", "SigningKey", "OidcProvider", "Workflows", "Conversation"],
   endpoints: () => ({}),
 });

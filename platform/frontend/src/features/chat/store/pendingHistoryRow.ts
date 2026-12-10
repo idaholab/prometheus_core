@@ -20,8 +20,8 @@
  * server row wins and the local row goes away.
  *
  * Kept as a leaf module with only a type import, which is erased, so it is
- * unit-testable under `node --test` (`ChatHistory.tsx` itself pulls in the API client
- * and can only run inside Vite).
+ * unit-testable under `node --test` (`ChatHistory.tsx` itself reads the list from the
+ * RTK Query cache in `chatApi.ts`, so its tests need a store and run under Vitest).
  */
 
 import type { ConversationSummary } from "@/lib/api/types.ts";
