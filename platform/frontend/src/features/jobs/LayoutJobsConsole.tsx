@@ -90,6 +90,10 @@ export function LayoutJobsConsole({
     canceling.current = false;
     if (!selectedShown) list.current?.focus();
   }, [jobs, selectedShown]);
+  // Set when Re-run or a link opens another job. The old panel, and the
+  // control that had focus, unmount with it, so the new panel focuses its
+  // heading. Read once by the panel it opens.
+  const openedFromPanel = useRef(false);
 
   if (!hasJobs) {
     return (
@@ -191,8 +195,15 @@ export function LayoutJobsConsole({
               canceling.current = true;
               onCancel(id);
             }}
-            onRerun={onRerun}
-            onOpenJob={onOpenJob}
+            onRerun={(id) => {
+              openedFromPanel.current = true;
+              onRerun(id);
+            }}
+            onOpenJob={(id) => {
+              openedFromPanel.current = true;
+              onOpenJob(id);
+            }}
+            focusOnOpenRef={openedFromPanel}
             knownJobs={knownJobs}
           />
         )

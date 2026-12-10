@@ -93,6 +93,9 @@ interface JobDetailProps {
   onOpenJob: (id: string) => void;
   /** IDs of the jobs on the page, which a record's links can open. */
   knownJobs: ReadonlySet<string>;
+  /** When set, the panel focuses its heading as it opens and clears it: the
+   *  control that opened it, in the job before, is gone. */
+  focusOnOpenRef?: { current: boolean };
 }
 
 /**
@@ -100,7 +103,15 @@ interface JobDetailProps {
  * strip and its details popover, and the Steps, Artifacts and Provenance tabs.
  * The panel is keyed by job, so switching jobs opens each on its own default tab.
  */
-export function JobDetail({ job, paths, onCancel, onRerun, onOpenJob, knownJobs }: JobDetailProps) {
+export function JobDetail({
+  job,
+  paths,
+  onCancel,
+  onRerun,
+  onOpenJob,
+  knownJobs,
+  focusOnOpenRef,
+}: JobDetailProps) {
   const [confirming, setConfirming] = useState(false);
   const [tab, setTab] = useState<DetailTab>(() => defaultTab(job));
   const heading = useRef<HTMLHeadingElement>(null);
@@ -115,6 +126,11 @@ export function JobDetail({ job, paths, onCancel, onRerun, onOpenJob, knownJobs 
       heading.current?.focus();
     }
   }, [job.status]);
+  useEffect(() => {
+    if (!focusOnOpenRef?.current) return;
+    focusOnOpenRef.current = false;
+    heading.current?.focus();
+  }, [focusOnOpenRef]);
   const detail = job.detail;
   const tabs = detailTabs(job);
   const popover = popoverFor(job);
