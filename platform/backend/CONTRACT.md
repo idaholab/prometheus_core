@@ -888,7 +888,7 @@ The platform's tenants and their members (`app/routers/organizations.py`, with t
 and queries in `app/services/rbac.py`). Unlike the sections above, these request and
 response models are defined in the router, not in `app/contract.py`; the generated
 `openapi/openapi.json` is their machine definition. The frontend doesn't call these
-routes yet (the admin UI that will is PPLT-39).
+routes yet. The admin UI that will call them is tracked as PPLT-39.
 
 **Authentication.** These routes use the session cookie. A request without a valid
 session answers `401`.
@@ -928,7 +928,7 @@ organization.
       "oidc_provider_id": "6f1c1a8e-3f6d-4c1e-9a55-2b7f0c9d4e21",
       "metadata": { "site": "Example Site" },
       "deeplynx_organization_id": 7,
-      "created_at": "2026-12-04T17:02:11.204518+00:00"
+      "created_at": "2026-12-04T17:02:11.204518Z"
     }
   ]
 }
@@ -981,7 +981,7 @@ The organization's members, sorted by username. Open to members and platform adm
       "username": "alice",
       "display_name": "Alice",
       "email": "alice@example.com",
-      "joined_at": "2026-12-04T17:05:42.118930+00:00"
+      "joined_at": "2026-12-04T17:05:42.118930Z"
     }
   ]
 }
@@ -1017,6 +1017,95 @@ one granted by a concurrent request.
 `DELETE /api/admin/users/{id}` answers `409` while the user is an organization member or
 holds a project role, and `DELETE /api/admin/oidc-providers/{id}` answers `409` while an
 organization uses the provider.
+
+## Projects
+
+Workspaces inside an organization (`app/routers/projects.py`, with the rules and queries
+in `app/services/rbac.py`). As for organizations, these models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these routes yet. The admin UI that will call them is
+tracked as PPLT-39.
+
+**Paths.** The collection is nested under its organization, because a project is created
+in and listed by one: `/api/organizations/{org_id}/projects`. A single project is reached
+by its id alone, `/api/projects/{project_id}`: the id is globally unique, and the
+project's organization is stored on its row, so the server checks that organization
+itself rather than trusting one sent in the path.
+
+**Authentication, roles and errors** are as for [organizations](#organizations): the
+session cookie, reads for members and platform admins, and writes for the `admin` role.
+`POST` raises no `422` of its own, so its `422` is always FastAPI's validation error;
+`PATCH` can answer either shape.
+
+**Who sees a project.** Until project role grants exist (PPLT-538), a project is visible
+to every active member of its organization and to platform admins. A project the caller
+can't see answers `404` with `Project not found`, the same as one that doesn't exist.
+
+**Fixed organization.** A project's organization is set at creation and can't change:
+the update has no `organization_id` field, and one sent in the body is ignored.
+
+**Unique names.** A project's `name` is unique within its organization, not across
+organizations, so two organizations can each have a project of the same name.
+
+**DeepLynx id.** `deeplynx_project_id` is the id of a project that already exists in
+DeepLynx, an integer from `1` to `2^63 - 1`, stored as given, as for
+[organizations](#organizations). Using it as the project's egress target is PPLT-555.
+
+### `GET /api/organizations/{org_id}/projects` → `ProjectList`
+
+The organization's projects, sorted by name. Open to the organization's members and
+platform admins; an organization the caller can't see answers `404`.
+
+```json
+{
+  "projects": [
+    {
+      "id": "b7e2d4a1-5c3f-4e8b-9a6d-1f0c2e4b6a83",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "name": "Core Design",
+      "description": "Main design work",
+      "metadata": { "phase": "concept" },
+      "deeplynx_project_id": 11,
+      "created_at": "2026-12-10T17:12:03.552190Z"
+    }
+  ]
+}
+```
+
+### `POST /api/organizations/{org_id}/projects` → `201 ProjectOut`
+
+Creates a project in the organization. Requires the `admin` role. `name` (1 to 500
+characters, trimmed) is required.
+
+```json
+{ "name": "Core Design" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found` |
+| `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
+
+### `GET /api/projects/{project_id}` → `ProjectOut`
+
+One project, for members of its organization and platform admins. `404` otherwise.
+
+### `PATCH /api/projects/{project_id}` → `ProjectOut`
+
+A partial update with JSON Merge Patch (RFC 7396) semantics, as for organizations.
+Requires the `admin` role. `description`, `metadata` and `deeplynx_project_id` can be
+cleared with `null`; `name` can't. Renaming to the project's own name, or re-sending its
+own DeepLynx id, isn't a conflict.
+
+```json
+{ "name": "Core Design and Safety" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Project not found` |
+| `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
+| `422` | `name can't be cleared`, or a validation error |
 
 ## Workflows
 

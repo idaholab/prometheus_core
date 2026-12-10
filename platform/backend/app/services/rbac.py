@@ -28,9 +28,10 @@ its HTTP status, and the handler that ``app.main`` registers for :class:`RbacErr
 turns any of them into a ``{"detail": ...}`` response, so routers just call these
 functions and let the errors propagate.
 
-Visibility rules also live here (:func:`visible_organization`, :func:`member_scope`),
-not in the routers: platform admins see everything, other users see only the
-organizations they belong to, and anything hidden is reported as not found.
+Visibility rules also live here (:func:`visible_organization`, :func:`visible_project`,
+:func:`member_scope`), not in the routers: platform admins see everything, other users
+see only the organizations they belong to and those organizations' projects, and
+anything hidden is reported as not found.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ from app.db.models import (
     Organization,
     OrganizationUser,
     OrganizationUserRole,
+    Project,
     User,
 )
 from app.security import User as Caller, is_platform_admin
@@ -65,7 +67,7 @@ class RbacError(Exception):
 
 
 class NotFound(RbacError):
-    """The organization, user or membership doesn't exist (or isn't visible)."""
+    """The organization, project, user or membership doesn't exist (or isn't visible)."""
 
     status_code = 404
 
@@ -90,6 +92,10 @@ DEEPLYNX_ORG_TAKEN = "Another organization already uses this DeepLynx organizati
 UNKNOWN_PROVIDER = "oidc_provider_id does not name an OIDC provider"
 MEMBER_IN_USE = "Remove the member's group memberships and organization roles first"
 REQUIRED_NOT_CLEARABLE = "name and oidc_provider_id can't be cleared"
+PROJECT_NOT_FOUND = "Project not found"
+PROJECT_NAME_TAKEN = "Another project in this organization already has this name"
+DEEPLYNX_PROJECT_TAKEN = "Another project already uses this DeepLynx project id"
+PROJECT_NAME_NOT_CLEARABLE = "name can't be cleared"
 
 # Organization fields whose columns are NOT NULL, so a partial update can't clear them
 _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
@@ -99,6 +105,12 @@ _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
 # name for a table's primary key, "<table>_pkey".
 _DEEPLYNX_ORG_UNIQUE = ("uq_organizations_deeplynx_organization_id", "organizations.deeplynx_organization_id")
 _MEMBERSHIP_PK = ("organization_users_pkey", "organization_users.user_id, organization_users.organization_id")
+_PROJECT_NAME_UNIQUE = ("uq_projects_organization_name", "projects.organization_id, projects.name")
+_DEEPLYNX_PROJECT_UNIQUE = ("uq_projects_deeplynx_project_id", "projects.deeplynx_project_id")
+_PROJECT_CONFLICTS = {
+    _PROJECT_NAME_UNIQUE: PROJECT_NAME_TAKEN,
+    _DEEPLYNX_PROJECT_UNIQUE: DEEPLYNX_PROJECT_TAKEN,
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -213,10 +225,14 @@ def _is_foreign_key_violation(exc: IntegrityError) -> bool:
 
 
 async def _write_or_conflict(
-    db: AsyncSession, detail: str, constraint: tuple[str, str], apply: Callable[[], None]
+    db: AsyncSession, conflicts: dict[tuple[str, str], str], apply: Callable[[], None]
 ) -> None:
-    """Run *apply* and flush, inside a SAVEPOINT; a violation of *constraint* (its name
-    and, for SQLite, its columns) becomes :class:`Conflict`.
+    """Run *apply* and flush, inside a SAVEPOINT; a violation of one of *conflicts*
+    becomes :class:`Conflict` with that constraint's message.
+
+    *conflicts* maps each constraint the write can race on, as (name on Postgres, columns
+    as SQLite reports them), to the message for its 409. A write with two unique
+    constraints, such as a project's name and its DeepLynx id, lists both.
 
     *apply* makes the change: ``db.add(row)`` for a new row, or setting attributes for an
     update. It must run inside the SAVEPOINT. ``begin_nested()`` first flushes whatever
@@ -234,8 +250,9 @@ async def _write_or_conflict(
             apply()
             await db.flush()
     except IntegrityError as exc:
-        if _violates(exc, *constraint):
-            raise Conflict(detail) from None
+        for constraint, detail in conflicts.items():
+            if _violates(exc, *constraint):
+                raise Conflict(detail) from None
         raise
 
 
@@ -265,7 +282,7 @@ async def create_organization(
         metadata_=metadata,
         deeplynx_organization_id=deeplynx_organization_id,
     )
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, lambda: db.add(org))
+    await _write_or_conflict(db, {_DEEPLYNX_ORG_UNIQUE: DEEPLYNX_ORG_TAKEN}, lambda: db.add(org))
     await db.refresh(org)
     return org
 
@@ -289,7 +306,7 @@ async def update_organization(db: AsyncSession, org_id: uuid.UUID, changes: dict
         for field, value in changes.items():
             setattr(org, "metadata_" if field == "metadata" else field, value)
 
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, _apply)
+    await _write_or_conflict(db, {_DEEPLYNX_ORG_UNIQUE: DEEPLYNX_ORG_TAKEN}, _apply)
     await db.refresh(org)
     return org
 
@@ -319,7 +336,7 @@ async def add_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) ->
     if await is_member(db, org_id, user_id):
         raise Conflict(ALREADY_MEMBER)
     membership = OrganizationUser(user_id=user_id, organization_id=org_id)
-    await _write_or_conflict(db, ALREADY_MEMBER, _MEMBERSHIP_PK, lambda: db.add(membership))
+    await _write_or_conflict(db, {_MEMBERSHIP_PK: ALREADY_MEMBER}, lambda: db.add(membership))
     await db.refresh(membership)
     return membership, user
 
@@ -362,3 +379,109 @@ async def remove_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID)
         if _is_foreign_key_violation(exc):
             raise Conflict(MEMBER_IN_USE) from None
         raise
+
+
+# --------------------------------------------------------------------------- #
+# Projects
+# --------------------------------------------------------------------------- #
+
+
+async def get_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await db.get(Project, project_id)
+    if project is None:
+        raise NotFound(PROJECT_NOT_FOUND)
+    return project
+
+
+async def visible_project(db: AsyncSession, project_id: uuid.UUID, caller: Caller) -> Project:
+    """The project, if *caller* is a platform admin or a member of the project's
+    organization.
+
+    The organization comes from the project's own row, not from the request, so a
+    project is reachable by its id alone and can't be read through another
+    organization's path. Until role grants exist (PPLT-538), membership of the
+    organization is what makes its projects visible. Raises :class:`NotFound` with the
+    same message whether the project doesn't exist or the caller can't see it.
+    """
+    project = await get_project(db, project_id)
+    scope = await member_scope(db, caller)
+    if scope is not ALL and not await is_member(db, project.organization_id, scope):
+        raise NotFound(PROJECT_NOT_FOUND)
+    return project
+
+
+async def list_projects(db: AsyncSession, org_id: uuid.UUID) -> Sequence[Project]:
+    """The organization's projects, sorted by name. The caller's access to the
+    organization is checked by the router, with :func:`visible_organization`."""
+    await get_organization(db, org_id)
+    stmt = select(Project).where(Project.organization_id == org_id).order_by(Project.name, Project.id)
+    return (await db.scalars(stmt)).all()
+
+
+async def _project_name_taken(
+    db: AsyncSession, org_id: uuid.UUID, name: str, *, exclude: Optional[uuid.UUID] = None
+) -> bool:
+    stmt = select(Project.id).where(Project.organization_id == org_id, Project.name == name)
+    if exclude is not None:
+        stmt = stmt.where(Project.id != exclude)
+    return await db.scalar(stmt) is not None
+
+
+async def _deeplynx_project_taken(db: AsyncSession, deeplynx_id: int, *, exclude: Optional[uuid.UUID] = None) -> bool:
+    stmt = select(Project.id).where(Project.deeplynx_project_id == deeplynx_id)
+    if exclude is not None:
+        stmt = stmt.where(Project.id != exclude)
+    return await db.scalar(stmt) is not None
+
+
+async def create_project(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    *,
+    name: str,
+    description: Optional[str] = None,
+    metadata: Optional[dict[str, Any]] = None,
+    deeplynx_project_id: Optional[int] = None,
+) -> Project:
+    await get_organization(db, org_id)
+    if await _project_name_taken(db, org_id, name):
+        raise Conflict(PROJECT_NAME_TAKEN)
+    if deeplynx_project_id is not None and await _deeplynx_project_taken(db, deeplynx_project_id):
+        raise Conflict(DEEPLYNX_PROJECT_TAKEN)
+    project = Project(
+        organization_id=org_id,
+        name=name,
+        description=description,
+        metadata_=metadata,
+        deeplynx_project_id=deeplynx_project_id,
+    )
+    await _write_or_conflict(db, _PROJECT_CONFLICTS, lambda: db.add(project))
+    await db.refresh(project)
+    return project
+
+
+async def update_project(db: AsyncSession, project_id: uuid.UUID, changes: dict[str, Any]) -> Project:
+    """Apply a partial update. ``changes`` holds only the fields the caller sent.
+
+    A field sent as ``null`` clears it, except ``name``: its column is NOT NULL, so
+    clearing it raises :class:`Invalid`. A project's organization is fixed at creation;
+    the update model has no ``organization_id`` field, so it can't change here.
+    """
+    if "name" in changes and changes["name"] is None:
+        raise Invalid(PROJECT_NAME_NOT_CLEARABLE)
+    project = await get_project(db, project_id)
+    if "name" in changes and await _project_name_taken(
+        db, project.organization_id, changes["name"], exclude=project_id
+    ):
+        raise Conflict(PROJECT_NAME_TAKEN)
+    deeplynx_id = changes.get("deeplynx_project_id")
+    if deeplynx_id is not None and await _deeplynx_project_taken(db, deeplynx_id, exclude=project_id):
+        raise Conflict(DEEPLYNX_PROJECT_TAKEN)
+
+    def _apply() -> None:
+        for field, value in changes.items():
+            setattr(project, "metadata_" if field == "metadata" else field, value)
+
+    await _write_or_conflict(db, _PROJECT_CONFLICTS, _apply)
+    await db.refresh(project)
+    return project
