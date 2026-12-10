@@ -56,7 +56,7 @@ function NavItemLink({
           collapsed ? "size-9 justify-center" : "w-full gap-2.5 px-2.5 py-2"
         } ${
           isActive
-            ? "border-primary bg-primary/15 font-semibold text-base-content"
+            ? "border-primary-mark bg-primary/15 font-semibold text-base-content"
             : "border-transparent text-base-content/60 hover:bg-base-300 hover:text-base-content"
         }`
       }

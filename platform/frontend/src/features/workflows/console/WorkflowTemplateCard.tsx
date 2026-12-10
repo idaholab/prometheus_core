@@ -51,7 +51,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
   return (
     <article
       className={`card rounded-lg bg-base-200 ${
-        selected ? "border-[1.5px] border-primary" : "border border-base-content/10"
+        selected ? "border-[1.5px] border-primary-mark" : "border border-base-content/10"
       }`}
     >
       <div className="card-body min-w-0 gap-3 p-4">

@@ -228,7 +228,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   if (!fileUrl) {
     return (
-      <div className="text-sm text-error/70 bg-error/10 rounded px-3 py-2 my-2">
+      <div className="text-sm text-error-text bg-error/10 rounded px-3 py-2 my-2">
         No IFC file URL was provided to the viewer.
       </div>
     );

@@ -25,7 +25,7 @@ const CHIPS = [
 ];
 
 for (const theme of THEMES) {
-  // Behavior: the selected chip has a primary border, a primary tint and bold
+  // Behavior: the selected chip has a primary-mark border (3:1 in both themes), a primary tint and bold
   // text; the others have a plain border, no fill and normal weight. Its text
   // stays the ordinary text color, so it reads in both themes.
   test(`the selected chip stands out (${theme} theme)`, () => {
@@ -34,7 +34,7 @@ for (const theme of THEMES) {
     const selected = getComputedStyle(screen.getByRole("button", { name: "Running" }));
     const other = getComputedStyle(screen.getByRole("button", { name: "All" }));
 
-    expect(selected.borderColor).toBe(token("primary"));
+    expect(selected.borderColor).toBe(token("primary-mark"));
     expect(selected.backgroundColor).toBe(token("primary", 20));
     expect(selected.color).toBe(token("base-content"));
     expect(Number(selected.fontWeight)).toBe(700);

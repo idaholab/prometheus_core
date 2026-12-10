@@ -17,10 +17,10 @@ import { BUILDER_MODES, type BuilderMode } from "@/features/workflows/builderMod
 
 /** The badge's tone. Text stays base-content so it passes AA on the tint in both themes. */
 const TONE_CLASSES = {
-  info: { badge: "border-info/60 bg-info/10 hover:border-info hover:bg-info/20", dot: "bg-info" },
+  info: { badge: "border-info/60 bg-info/10 hover:border-info hover:bg-info/20", dot: "bg-info-mark" },
   warning: {
     badge: "border-warning/60 bg-warning/10 hover:border-warning hover:bg-warning/20",
-    dot: "bg-warning",
+    dot: "bg-warning-mark",
   },
 } as const;
 

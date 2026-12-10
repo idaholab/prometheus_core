@@ -10,10 +10,13 @@
    conversation. Excluding it from the scan removes the node, so editing it is a
    no-op for HMR instead of a reload. */
 @source not "./lib/api/types.ts";
-/* Every tone's badge and link class, so a badge or link in any tone gets
-   DaisyUI's styles and the -text rule below, even before a screen uses it. */
+/* Every tone's badge, link, progress, range and toggle class, so one in any
+   tone gets DaisyUI's styles and the -text or -mark rule below, even before a
+   screen uses it. */
 @source inline("badge-{primary,secondary,accent,neutral,info,success,warning,error}");
 @source inline("link-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("{progress,range,toggle}-{primary,secondary,accent,neutral,info,success,warning,error}");
+@source inline("bg-{primary,secondary,accent,neutral,info,success,warning,error}-mark");
 
 @plugin "daisyui" {
   themes:
@@ -65,6 +68,18 @@
   --color-success-text: #137336;
   --color-warning-text: #8a5a00;
   --color-error-text: oklch(40% 0.3 25);
+  /* Each tone's color for a small mark on the page: a status dot, a progress
+     or step segment. It needs 3:1, and where the tone falls short (light
+     success, warning, info; dark primary) its -text passes, so a mark uses
+     that. An alias, so a theme can give marks their own color in one place. */
+  --color-primary-mark: var(--color-primary-text);
+  --color-secondary-mark: var(--color-secondary-text);
+  --color-accent-mark: var(--color-accent-text);
+  --color-neutral-mark: var(--color-neutral-text);
+  --color-info-mark: var(--color-info-text);
+  --color-success-mark: var(--color-success-text);
+  --color-warning-mark: var(--color-warning-text);
+  --color-error-mark: var(--color-error-text);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -121,6 +136,18 @@
   --color-success-text: oklch(70% 0.2 145);
   --color-warning-text: oklch(85% 0.3 95);
   --color-error-text: oklch(67.34% 0.215 20.09);
+  /* Each tone's color for a small mark on the page: a status dot, a progress
+     or step segment. It needs 3:1, and where the tone falls short (light
+     success, warning, info; dark primary) its -text passes, so a mark uses
+     that. An alias, so a theme can give marks their own color in one place. */
+  --color-primary-mark: var(--color-primary-text);
+  --color-secondary-mark: var(--color-secondary-text);
+  --color-accent-mark: var(--color-accent-text);
+  --color-neutral-mark: var(--color-neutral-text);
+  --color-info-mark: var(--color-info-text);
+  --color-success-mark: var(--color-success-text);
+  --color-warning-mark: var(--color-warning-text);
+  --color-error-mark: var(--color-error-text);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -143,8 +170,8 @@
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* The -text colors as Tailwind colors (text-primary-text and so on), read from
-   the active theme. */
+/* The -text and -mark colors as Tailwind colors (text-primary-text,
+   bg-success-mark and so on), read from the active theme. */
 @theme inline {
   --color-primary-text: var(--color-primary-text);
   --color-secondary-text: var(--color-secondary-text);
@@ -154,6 +181,14 @@
   --color-success-text: var(--color-success-text);
   --color-warning-text: var(--color-warning-text);
   --color-error-text: var(--color-error-text);
+  --color-primary-mark: var(--color-primary-mark);
+  --color-secondary-mark: var(--color-secondary-mark);
+  --color-accent-mark: var(--color-accent-mark);
+  --color-neutral-mark: var(--color-neutral-mark);
+  --color-info-mark: var(--color-info-mark);
+  --color-success-mark: var(--color-success-mark);
+  --color-warning-mark: var(--color-warning-mark);
+  --color-error-mark: var(--color-error-mark);
 }
 
 /* Outline and soft buttons show their tone as text at rest. DaisyUI reads that
@@ -187,6 +222,77 @@
   }
   .btn-error {
     --btn-rest-fg: var(--color-error-text);
+  }
+}
+
+/* Progress bars, sliders and checked toggles draw their tone as a part on
+   the page, which needs 3:1. DaisyUI uses the tone itself, which falls short
+   in places (dark primary, light success and warning), so point them at the
+   tone's mark color. In utilities, after DaisyUI's own layers. */
+@layer utilities {
+  .progress-primary,
+  .range-primary {
+    color: var(--color-primary-mark);
+  }
+  .toggle-primary:checked,
+  .toggle-primary[aria-checked="true"] {
+    --input-color: var(--color-primary-mark);
+  }
+  .progress-secondary,
+  .range-secondary {
+    color: var(--color-secondary-mark);
+  }
+  .toggle-secondary:checked,
+  .toggle-secondary[aria-checked="true"] {
+    --input-color: var(--color-secondary-mark);
+  }
+  .progress-accent,
+  .range-accent {
+    color: var(--color-accent-mark);
+  }
+  .toggle-accent:checked,
+  .toggle-accent[aria-checked="true"] {
+    --input-color: var(--color-accent-mark);
+  }
+  .progress-neutral,
+  .range-neutral {
+    color: var(--color-neutral-mark);
+  }
+  .toggle-neutral:checked,
+  .toggle-neutral[aria-checked="true"] {
+    --input-color: var(--color-neutral-mark);
+  }
+  .progress-info,
+  .range-info {
+    color: var(--color-info-mark);
+  }
+  .toggle-info:checked,
+  .toggle-info[aria-checked="true"] {
+    --input-color: var(--color-info-mark);
+  }
+  .progress-success,
+  .range-success {
+    color: var(--color-success-mark);
+  }
+  .toggle-success:checked,
+  .toggle-success[aria-checked="true"] {
+    --input-color: var(--color-success-mark);
+  }
+  .progress-warning,
+  .range-warning {
+    color: var(--color-warning-mark);
+  }
+  .toggle-warning:checked,
+  .toggle-warning[aria-checked="true"] {
+    --input-color: var(--color-warning-mark);
+  }
+  .progress-error,
+  .range-error {
+    color: var(--color-error-mark);
+  }
+  .toggle-error:checked,
+  .toggle-error[aria-checked="true"] {
+    --input-color: var(--color-error-mark);
   }
 }
 

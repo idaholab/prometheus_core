@@ -26,9 +26,9 @@ export type ListCardState = ListCardTone | "selected";
 /** Fill and border per state (Figma ListCard 2383:676). A 1px border in every state, so selecting never shifts the layout. */
 const STATE_CLASSES: Record<ListCardState, string> = {
   neutral: "border-base-content/10 bg-base-200 hover:border-base-content/25",
-  selected: "border-primary bg-primary/10",
-  warning: "border-warning bg-warning/8 hover:bg-warning/12",
-  error: "border-error bg-error/8 hover:bg-error/12",
+  selected: "border-primary-mark bg-primary/10",
+  warning: "border-warning-mark bg-warning/8 hover:bg-warning/12",
+  error: "border-error-mark bg-error/8 hover:bg-error/12",
 };
 
 interface ListCardProps {

@@ -244,7 +244,7 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
 
       {error ? (
         <div className="p-4">
-          <div className="text-sm text-error/80 bg-error/10 border border-error/30 rounded px-3 py-2">
+          <div className="text-sm text-error-text bg-error/10 border border-error/30 rounded px-3 py-2">
             {error}
           </div>
         </div>

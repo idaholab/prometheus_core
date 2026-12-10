@@ -36,11 +36,11 @@ const STATES: {
   fill: [string, number?];
 }[] = [
   { name: "Neutral", tone: "neutral", border: ["base-content", 10], fill: ["base-200"] },
-  { name: "Selected", tone: "neutral", selected: true, border: ["primary"], fill: ["primary", 10] },
-  { name: "Warning", tone: "warning", border: ["warning"], fill: ["warning", 8] },
-  { name: "Error", tone: "error", border: ["error"], fill: ["error", 8] },
+  { name: "Selected", tone: "neutral", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
+  { name: "Warning", tone: "warning", border: ["warning-mark"], fill: ["warning", 8] },
+  { name: "Error", tone: "error", border: ["error-mark"], fill: ["error", 8] },
   // Selected wins over a tone.
-  { name: "Selected error", tone: "error", selected: true, border: ["primary"], fill: ["primary", 10] },
+  { name: "Selected error", tone: "error", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
 ];
 
 for (const theme of THEMES) {

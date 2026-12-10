@@ -50,7 +50,7 @@ export function QueueSummary({ counters }: QueueSummaryProps) {
         >
           {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
           <span className={`inline-flex items-center gap-1.5 text-[13px] font-bold ${TONE_CLASSES[tone]}`}>
-            {tone === "error" && <span aria-hidden="true" className="size-1.5 rounded-full bg-error" />}
+            {tone === "error" && <span aria-hidden="true" className="size-1.5 rounded-full bg-error-mark" />}
             {count}
           </span>
           <span className="text-[13px] text-base-content/70">{label}</span>

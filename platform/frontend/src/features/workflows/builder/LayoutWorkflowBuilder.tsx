@@ -74,8 +74,8 @@ const COMMIT_ACTIONS: Record<BuilderMode, string[]> = {
 
 /** The mode strip's tone, matching the badge. */
 const STRIP_CLASSES = {
-  info: { strip: "border-info/40 bg-info/10", dot: "bg-info" },
-  warning: { strip: "border-warning/40 bg-warning/10", dot: "bg-warning" },
+  info: { strip: "border-info/40 bg-info/10", dot: "bg-info-mark" },
+  warning: { strip: "border-warning/40 bg-warning/10", dot: "bg-warning-mark" },
 } as const;
 
 function modeMessage(mode: BuilderMode, name: string, version: string, nextVersion: string): string {

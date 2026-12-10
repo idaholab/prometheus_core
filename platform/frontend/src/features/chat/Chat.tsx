@@ -595,9 +595,9 @@ export function Chat({ scrollContainerRef }: ChatProps) {
         return (
           <div key={item.id} className="flex gap-2 justify-start">
             <div className="w-6 h-6 shrink-0 flex items-center justify-center">
-              <AlertCircle size={14} className="text-error/70" />
+              <AlertCircle size={14} className="text-error-text" />
             </div>
-            <div className="flex-1 text-sm text-error/90 bg-error/10 rounded px-3 py-2">{item.text}</div>
+            <div className="flex-1 text-sm text-error-text bg-error/10 rounded px-3 py-2">{item.text}</div>
           </div>
         );
 
@@ -753,8 +753,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
           <div
             className={`relative rounded-3xl border shadow-sm focus-within:shadow-md transition-all ${
               showDropTarget
-                ? "border-primary bg-primary/10"
-                : "border-base-300 bg-base-200 focus-within:border-primary/60"
+                ? "border-primary-mark bg-primary/10"
+                : "border-base-300 bg-base-200 focus-within:border-primary-mark"
             }`}
             role="group"
             aria-label="Message composer"

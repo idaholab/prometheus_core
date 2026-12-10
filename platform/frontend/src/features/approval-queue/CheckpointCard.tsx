@@ -32,7 +32,7 @@ export function CheckpointCard({ checkpoint, selected = false }: CheckpointCardP
       aria-label={`${id}: ${title}`}
       aria-current={selected || undefined}
       className={`@container flex w-full min-w-0 flex-col gap-3 rounded-lg bg-base-200 p-4 ${
-        selected ? "border-[1.5px] border-primary" : "border border-base-content/10"
+        selected ? "border-[1.5px] border-primary-mark" : "border border-base-content/10"
       }`}
     >
       {/* In a card narrower than 384px (phones, and the side-by-side list near
