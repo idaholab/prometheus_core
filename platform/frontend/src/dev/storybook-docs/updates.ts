@@ -28,6 +28,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "DetailsPopover",
+    ticket: "PPLT-554",
+    summary:
+      "A new shared component: a link such as Details or View error that opens the full explanation in place, so a status strip stays one line. It shows a body with up to three label and value rows, or who reported an error and the message.",
+    action: "Use it instead of a popover of your own for an explanation behind a link.",
+  },
+  {
+    date: null,
     title: "Geist and Geist Mono",
     ticket: "PPLT-561",
     summary:

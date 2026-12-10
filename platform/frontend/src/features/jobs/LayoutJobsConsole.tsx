@@ -46,6 +46,12 @@ interface LayoutJobsConsoleProps {
   onSelect: (id: string) => void;
   /** Cancels a job, after the user confirms. */
   onCancel: (id: string) => void;
+  /** Runs a job again with the same inputs. */
+  onRerun: (id: string) => void;
+  /** Opens a job a record links to, clearing filters that would hide it. */
+  onOpenJob: (id: string) => void;
+  /** IDs of every job on the page, before filters, which a record's links can open. */
+  knownJobs: ReadonlySet<string>;
   /** Where the empty page's and the detail's buttons go. */
   paths: JobDetailPaths;
 }
@@ -68,6 +74,9 @@ export function LayoutJobsConsole({
   selectedId,
   onSelect,
   onCancel,
+  onRerun,
+  onOpenJob,
+  knownJobs,
   paths,
 }: LayoutJobsConsoleProps) {
   const list = useRef<HTMLDivElement>(null);
@@ -81,6 +90,10 @@ export function LayoutJobsConsole({
     canceling.current = false;
     if (!selectedShown) list.current?.focus();
   }, [jobs, selectedShown]);
+  // Set when Re-run or a link opens another job. The old panel, and the
+  // control that had focus, unmount with it, so the new panel focuses its
+  // heading. Read once by the panel it opens.
+  const openedFromPanel = useRef(false);
 
   if (!hasJobs) {
     return (
@@ -182,6 +195,16 @@ export function LayoutJobsConsole({
               canceling.current = true;
               onCancel(id);
             }}
+            onRerun={(id) => {
+              openedFromPanel.current = true;
+              onRerun(id);
+            }}
+            onOpenJob={(id) => {
+              openedFromPanel.current = true;
+              onOpenJob(id);
+            }}
+            focusOnOpenRef={openedFromPanel}
+            knownJobs={knownJobs}
           />
         )
       }

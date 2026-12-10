@@ -74,7 +74,7 @@ test("a status tab shows only its jobs", async () => {
 
   await user.click(screen.getByRole("tab", { name: "Failed 1" }));
 
-  const cards = within(screen.getByRole("tabpanel")).getAllByRole("button");
+  const cards = within(screen.getByRole("tabpanel", { name: / jobs$/ })).getAllByRole("button");
   expect(cards).toHaveLength(1);
   expect(cards[0]).toHaveTextContent("Structural FEA · RPV Nozzle");
 });
@@ -93,10 +93,11 @@ test("each placeholder job opens its detail, and canceling works on them", async
   await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "All time");
   const details = () => within(screen.getByRole("region", { name: "Job details" }));
 
-  for (const card of within(screen.getByRole("tabpanel")).getAllByRole("button")) {
+  for (const card of within(screen.getByRole("tabpanel", { name: / jobs$/ })).getAllByRole("button")) {
     await user.click(card);
     expect(details().getByRole("status")).not.toBeEmptyDOMElement();
-    expect(details().getByRole("heading", { name: "Steps" })).toBeInTheDocument();
+    // Steps is a tab when the job has others, and a heading when it's the only one.
+    expect(details().getByText("Steps", { selector: "h3, [role=tab]" })).toBeInTheDocument();
   }
 
   await user.click(screen.getByRole("button", { name: /Coolant Loop CFD Sweep/ }));
