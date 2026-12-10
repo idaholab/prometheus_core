@@ -47,7 +47,7 @@ function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
     <div className="relative group my-2">
       <button
         onClick={handleCopy}
-        className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-base-100/50 hover:bg-base-100 text-base-content/50 hover:text-base-content"
+        className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-base-100/50 hover:bg-base-100 text-content-subtle hover:text-base-content"
         aria-label={copied ? "Copied" : "Copy code"}
       >
         {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -102,7 +102,7 @@ const untrustedComponents = {
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
     <a href={href} target="_blank" rel="noopener noreferrer nofollow">
       {children}
-      {href && String(children) !== href && <span className="text-base-content/60"> ({href})</span>}
+      {href && String(children) !== href && <span className="text-content-subtle"> ({href})</span>}
     </a>
   ),
 };

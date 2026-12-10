@@ -105,7 +105,7 @@ export function AdminSigningKeys() {
       <div className="flex items-center justify-between">
         <div>
           <h3>Signing Keys</h3>
-          <p className="text-xs text-base-content/50">
+          <p className="text-xs text-content-subtle">
             Point every agent's <code>JWKS_URL</code> at this backend's <code>/.well-known/jwks.json</code>{" "}
             instead of distributing a public key by hand.
           </p>
@@ -131,7 +131,7 @@ export function AdminSigningKeys() {
           {loadError}
         </div>
       ) : keys === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="table table-sm">
@@ -157,8 +157,8 @@ export function AdminSigningKeys() {
                     <td>
                       <StatusPill label={status} tone={KEY_STATUS_TONE[status]} />
                     </td>
-                    <td className="text-base-content/60">{new Date(key.created_at).toLocaleString()}</td>
-                    <td className="text-base-content/60">
+                    <td className="text-content-subtle">{new Date(key.created_at).toLocaleString()}</td>
+                    <td className="text-content-subtle">
                       {key.retired_at ? new Date(key.retired_at).toLocaleString() : "—"}
                     </td>
                     <td className="flex gap-1 justify-end">
@@ -194,7 +194,7 @@ export function AdminSigningKeys() {
               })}
               {keys.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="text-center text-base-content/50">
+                  <td colSpan={5} className="text-center text-content-subtle">
                     No signing keys yet -- generate one, then activate it.
                   </td>
                 </tr>

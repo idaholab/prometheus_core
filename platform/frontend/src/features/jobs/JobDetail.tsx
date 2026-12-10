@@ -73,7 +73,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
     <div className="flex items-baseline gap-1.5 text-xs leading-4">
-      <dt id={id} className="font-mono text-xs leading-4 uppercase text-base-content/50">
+      <dt id={id} className="font-mono text-xs leading-4 uppercase text-content-subtle">
         {label}
       </dt>
       <dd aria-labelledby={id} className="m-0 text-xs leading-4 font-medium text-base-content">
@@ -142,7 +142,7 @@ export function JobDetail({
       <header className="flex flex-col gap-2.5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="font-mono text-[11px] text-base-content/70">{job.id}</span>
+            <span className="font-mono text-[11px] text-content-muted">{job.id}</span>
             <h2 ref={heading} tabIndex={-1} className="m-0 text-lg font-bold text-base-content outline-none">
               {job.title}
             </h2>
@@ -230,7 +230,7 @@ export function JobDetail({
       <StatusStrip
         tone={tone}
         text={stripText(job)}
-        icon={canceled ? <Ban size={16} className="text-base-content/70" /> : STRIP_ICON[tone]}
+        icon={canceled ? <Ban size={16} className="text-content-muted" /> : STRIP_ICON[tone]}
         trailing={
           <>
             {(job.status === "running" || job.status === "failed") && job.segments && (

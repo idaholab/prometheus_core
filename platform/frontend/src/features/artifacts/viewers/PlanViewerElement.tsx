@@ -75,17 +75,17 @@ export function PlanViewerElement({ element }: ViewerProps) {
         )}
       </div>
 
-      {intent && <p className="text-sm text-base-content/60 italic">{intent}</p>}
+      {intent && <p className="text-sm text-content-subtle italic">{intent}</p>}
 
       <ol className="space-y-2">
         {steps.map((step, i) => {
           const { title, subtitle } = stepLabel(step);
           return (
             <li key={i} className="flex items-start gap-2.5">
-              <span className="text-sm text-base-content/50 w-5 shrink-0 tabular-nums">{i + 1}.</span>
+              <span className="text-sm text-content-subtle w-5 shrink-0 tabular-nums">{i + 1}.</span>
               <div className="flex-1 min-w-0">
                 <span className="text-sm text-base-content block">{title}</span>
-                {subtitle && <p className="text-xs text-base-content/50 mt-0.5">{subtitle}</p>}
+                {subtitle && <p className="text-xs text-content-subtle mt-0.5">{subtitle}</p>}
               </div>
             </li>
           );
@@ -95,17 +95,17 @@ export function PlanViewerElement({ element }: ViewerProps) {
       {hasDetails && (
         <div className="pt-1">
           <button
-            className="flex items-center gap-1 text-xs text-base-content/60 hover:text-base-content"
+            className="flex items-center gap-1 text-xs text-content-subtle hover:text-base-content"
             onClick={() => setDetailsOpen((v) => !v)}
           >
             {detailsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             {detailsOpen ? "Hide details" : "Show details"}
           </button>
           {detailsOpen && (
-            <div className="mt-2 space-y-1 text-xs text-base-content/60">
+            <div className="mt-2 space-y-1 text-xs text-content-subtle">
               {workflowId && (
                 <p>
-                  Workflow ID: <code className="text-base-content/80">{workflowId}</code>
+                  Workflow ID: <code className="text-base-content">{workflowId}</code>
                 </p>
               )}
               {selectionSource && <p>Selection source: {selectionSource}</p>}

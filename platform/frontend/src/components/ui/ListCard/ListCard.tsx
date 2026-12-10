@@ -83,17 +83,17 @@ export function ListCard({
           sets span font-size, so it isn't inherited. */}
       <span className="flex w-full min-w-0 items-start gap-2.5">
         {icon && (
-          <span aria-hidden="true" className="flex size-4 shrink-0 text-base-content/70">
+          <span aria-hidden="true" className="flex size-4 shrink-0 text-content-muted">
             {icon}
           </span>
         )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {itemId && <span className="truncate font-mono text-[11px] text-base-content/70">{itemId}</span>}
+          {itemId && <span className="truncate font-mono text-[11px] text-content-muted">{itemId}</span>}
           <span className="wrap-break-word text-sm font-semibold text-base-content">{title}</span>
         </span>
         {status && <StatusPill label={status.label} tone={status.tone} />}
       </span>
-      {meta && <span className="min-w-0 text-xs text-base-content/70">{meta}</span>}
+      {meta && <span className="min-w-0 text-xs text-content-muted">{meta}</span>}
       {children}
     </button>
   );

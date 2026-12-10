@@ -26,6 +26,11 @@ import {
 import React, { useEffect, useRef, useState } from "react";
 import type { TreeGroup } from "./treeGrouping";
 
+// A hidden item: faded and struck through. It's an inactive state, which
+// WCAG exempts from contrast, so it can sit below content-subtle; the strike
+// and the eye-off icon say it's hidden, not the fade alone.
+const HIDDEN = "text-base-content/40";
+
 type Item = { key: string; label: string };
 
 export type SectionData = {
@@ -284,7 +289,7 @@ const ViewerOverlayPanels: React.FC<Props> = ({
   );
 
   const controlsLegend = (
-    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-base-100/80 backdrop-blur text-xs text-base-content/60 whitespace-nowrap">
+    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-base-100/80 backdrop-blur text-xs text-content-subtle whitespace-nowrap">
       Left-drag: Rotate &middot; Right-drag: Pan &middot; Scroll: Zoom
     </div>
   );
@@ -399,7 +404,7 @@ const Section: React.FC<SectionProps> = ({ title, icon, isOpen, onToggleOpen, ch
   <div className="border-b border-base-300 last:border-b-0">
     <button
       type="button"
-      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-base-content/70 hover:bg-base-200"
+      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-content-muted hover:bg-base-200"
       onClick={onToggleOpen}
     >
       <span className="flex items-center gap-1.5">
@@ -446,9 +451,9 @@ const ListSection: React.FC<ListSectionProps> = ({
               {on ? (
                 <Eye size={14} className="text-primary-text shrink-0" />
               ) : (
-                <EyeOff size={14} className="text-base-content/40 shrink-0" />
+                <EyeOff size={14} className={`${HIDDEN} shrink-0`} />
               )}
-              <span className={on ? "" : "text-base-content/40 line-through"}>{item.label}</span>
+              <span className={on ? "" : `${HIDDEN} line-through`}>{item.label}</span>
             </button>
           </li>
         );
@@ -482,7 +487,7 @@ function getGroupState(group: TreeGroup, memberVisibility: Record<string, boolea
 
 const GroupEyeIcon: React.FC<{ state: GroupState }> = ({ state }) => {
   if (state === "all") return <Eye size={14} className="text-primary-text shrink-0" />;
-  if (state === "none") return <EyeOff size={14} className="text-base-content/40 shrink-0" />;
+  if (state === "none") return <EyeOff size={14} className={`${HIDDEN} shrink-0`} />;
   return <Minus size={14} className="text-warning-text shrink-0" />;
 };
 
@@ -503,7 +508,7 @@ const GroupedTreeSection: React.FC<GroupedTreeSectionProps> = ({
   <div className="border-b border-base-300 last:border-b-0">
     <button
       type="button"
-      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-base-content/70 hover:bg-base-200"
+      className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-content-muted hover:bg-base-200"
       onClick={onToggleOpen}
     >
       <span>{title}</span>
@@ -533,9 +538,7 @@ const GroupedTreeSection: React.FC<GroupedTreeSectionProps> = ({
                   onClick={() => onToggleGroup(group.key)}
                 >
                   <GroupEyeIcon state={groupState} />
-                  <span className={groupState === "none" ? "text-base-content/40 line-through" : ""}>
-                    {group.label}
-                  </span>
+                  <span className={groupState === "none" ? `${HIDDEN} line-through` : ""}>{group.label}</span>
                 </button>
               </div>
               {groupOpen && (
@@ -553,11 +556,9 @@ const GroupedTreeSection: React.FC<GroupedTreeSectionProps> = ({
                           {on ? (
                             <Eye size={13} className="text-primary-text shrink-0" />
                           ) : (
-                            <EyeOff size={13} className="text-base-content/40 shrink-0" />
+                            <EyeOff size={13} className={`${HIDDEN} shrink-0`} />
                           )}
-                          <span className={on ? "" : "text-base-content/40 line-through"}>
-                            {member.label}
-                          </span>
+                          <span className={on ? "" : `${HIDDEN} line-through`}>{member.label}</span>
                         </button>
                       </li>
                     );

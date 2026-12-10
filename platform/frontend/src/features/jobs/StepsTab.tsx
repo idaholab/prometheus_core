@@ -17,7 +17,7 @@ import type { JobDetail, JobStep } from "./types";
 function GroupLabel({ text, tone = "muted" }: { text: string; tone?: "muted" | "primary" }) {
   return (
     <p
-      className={`m-0 font-mono text-[11px] uppercase ${tone === "primary" ? "text-primary-text" : "text-base-content/50"}`}
+      className={`m-0 font-mono text-[11px] uppercase ${tone === "primary" ? "text-primary-text" : "text-content-subtle"}`}
     >
       {text}
     </p>
@@ -26,12 +26,12 @@ function GroupLabel({ text, tone = "muted" }: { text: string; tone?: "muted" | "
 
 /** Status line colors: a paused step's line reads as a warning (Figma J.4). */
 const STATUS_CLASS: Record<JobStep["state"], string> = {
-  done: "text-base-content/70",
-  running: "text-base-content/70",
+  done: "text-content-muted",
+  running: "text-content-muted",
   paused: "text-warning-text",
   failed: "text-error",
-  stopped: "text-base-content/70",
-  pending: "text-base-content/50",
+  stopped: "text-content-muted",
+  pending: "text-content-subtle",
 };
 
 /**
@@ -50,15 +50,15 @@ function StepRow({ step, number, last }: { step: JobStep; number: number; last: 
       <span className={`flex min-w-0 flex-1 flex-col gap-1 ${last ? "" : "pb-4"}`}>
         <span className="flex items-start justify-between gap-3">
           <span
-            className={`min-w-0 text-[13px] font-semibold ${notStarted ? "text-base-content/70" : "text-base-content"}`}
+            className={`min-w-0 text-[13px] font-semibold ${notStarted ? "text-content-muted" : "text-base-content"}`}
           >
             {number}. {step.name}
           </span>
-          <span className="shrink-0 font-mono text-[11px] text-base-content/50">
+          <span className="shrink-0 font-mono text-[11px] text-content-subtle">
             {step.elapsed ?? <span aria-label="Not started">–</span>}
           </span>
         </span>
-        <span className="text-xs text-base-content/70">{step.agent}</span>
+        <span className="text-xs text-content-muted">{step.agent}</span>
         <span className={`font-mono text-xs ${STATUS_CLASS[step.state]}`}>{step.status}</span>
       </span>
     </li>
@@ -85,10 +85,10 @@ export function StepsTab({ detail, byStage }: { detail: JobDetail; byStage: bool
           <li className="flex gap-3">
             <StepIcon state="pending" />
             <span className="flex flex-col gap-1">
-              <span className="text-[13px] font-semibold text-base-content/70">
+              <span className="text-[13px] font-semibold text-content-muted">
                 Next step chosen after this one
               </span>
-              <span className="font-mono text-xs text-base-content/50">
+              <span className="font-mono text-xs text-content-subtle">
                 The agent decides from step {detail.nextStepAfter}’s result
               </span>
             </span>

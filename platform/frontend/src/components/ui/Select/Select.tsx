@@ -45,7 +45,7 @@ export function Select<T extends string>({
   return (
     <label className={`select select-sm ${className}`}>
       {icon && (
-        <span aria-hidden="true" className="flex shrink-0 text-base-content/70">
+        <span aria-hidden="true" className="flex shrink-0 text-content-muted">
           {icon}
         </span>
       )}

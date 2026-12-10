@@ -167,7 +167,7 @@ export function AdminOidcProviders() {
       <div className="flex items-center justify-between">
         <div>
           <h3>Identity Providers</h3>
-          <p className="text-xs text-base-content/50">
+          <p className="text-xs text-content-subtle">
             Generic OIDC only. Redirect URI to register with the provider: this backend's{" "}
             <code>/api/auth/callback/&lt;provider_id&gt;</code>.
           </p>
@@ -186,7 +186,7 @@ export function AdminOidcProviders() {
           {loadError}
         </div>
       ) : providers === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="table table-sm">
@@ -205,7 +205,7 @@ export function AdminOidcProviders() {
                 <tr key={provider.id}>
                   <td className="font-mono text-xs">{provider.provider_id}</td>
                   <td>{provider.display_name}</td>
-                  <td className="text-base-content/60">{provider.issuer_url}</td>
+                  <td className="text-content-subtle">{provider.issuer_url}</td>
                   <td>{provider.default_role}</td>
                   <td>
                     <StatusPill
@@ -234,7 +234,7 @@ export function AdminOidcProviders() {
               ))}
               {providers.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="text-center text-base-content/50">
+                  <td colSpan={6} className="text-center text-content-subtle">
                     No identity providers configured.
                   </td>
                 </tr>
@@ -267,7 +267,7 @@ export function AdminOidcProviders() {
                 onChange={(e) => setCreateProviderId(e.target.value)}
                 autoFocus
               />
-              <span className="text-xs text-base-content/40 mt-1">
+              <span className="text-xs text-content-subtle mt-1">
                 Lowercase letters, digits, hyphens. Cannot be changed later.
               </span>
             </div>

@@ -53,7 +53,7 @@ export function QueueSummary({ counters }: QueueSummaryProps) {
             {tone === "error" && <span aria-hidden="true" className="size-1.5 rounded-full bg-error-mark" />}
             {count}
           </span>
-          <span className="text-[13px] text-base-content/70">{label}</span>
+          <span className="text-[13px] text-content-muted">{label}</span>
         </li>
       ))}
     </ul>

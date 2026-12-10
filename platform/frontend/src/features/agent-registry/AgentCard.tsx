@@ -46,13 +46,11 @@ export function AgentCard({ agent }: { agent: Agent }) {
           <h3 className="m-0 truncate font-semibold text-base-content" title={agent.name}>
             {agent.name}
           </h3>
-          <p className="m-0 mt-1 min-h-[2lh] line-clamp-2 text-sm text-base-content/60">
-            {agent.description}
-          </p>
+          <p className="m-0 mt-1 min-h-[2lh] line-clamp-2 text-sm text-content-subtle">{agent.description}</p>
         </div>
         <div className="divider my-0" />
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs text-base-content/50">{formatVersion(agent.version)}</span>
+          <span className="font-mono text-xs text-content-subtle">{formatVersion(agent.version)}</span>
           <span className="text-xs text-primary-text">AVG: {formatRunTime(agent.avgRunSeconds)}</span>
         </div>
         <div className="flex items-center justify-between rounded bg-base-300/50 px-3 py-1.5 text-xs">
@@ -60,7 +58,7 @@ export function AgentCard({ agent }: { agent: Agent }) {
             <ArrowUp size={12} aria-hidden="true" />
             {formatUptime(agent.uptimePercent)}
           </span>
-          <span className="text-base-content/60">{formatLatency(agent.latencyMs)}</span>
+          <span className="text-content-subtle">{formatLatency(agent.latencyMs)}</span>
         </div>
         <Button variant="primary" soft wide size="sm" label="Direct Invoke" />
       </div>

@@ -30,7 +30,7 @@ export function RoleCard({ name, memberCount, permissions }: Props) {
           <h3 className="m-0 font-semibold text-base-content">{name}</h3>
           <Count count={memberCount} noun="member" />
         </div>
-        <ul className="m-0 list-disc space-y-1 pl-5 text-xs leading-snug text-base-content/70 marker:text-primary-text">
+        <ul className="m-0 list-disc space-y-1 pl-5 text-xs leading-snug text-content-muted marker:text-primary-text">
           {permissions.map((permission) => (
             <li key={permission}>{permission}</li>
           ))}

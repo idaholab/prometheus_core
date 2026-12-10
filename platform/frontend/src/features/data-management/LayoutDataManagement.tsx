@@ -55,7 +55,7 @@ export function LayoutDataManagement({
   onToggleSource,
 }: Props) {
   if (status === "loading") {
-    return <div className="flex-1 min-w-0 p-4 text-sm text-base-content/50">Loading...</div>;
+    return <div className="flex-1 min-w-0 p-4 text-sm text-content-subtle">Loading...</div>;
   }
   if (status === "error") {
     return (

@@ -142,8 +142,8 @@ export function ApprovalToasts({
               <PauseCircle size={16} className="text-warning-text" aria-hidden />
               {interaction.agent} asks for your approval
             </p>
-            <p className="line-clamp-2 text-base-content/80">{firstLine(interaction.message)}</p>
-            <p className="text-xs text-base-content/60">
+            <p className="line-clamp-2 text-base-content">{firstLine(interaction.message)}</p>
+            <p className="text-xs text-content-subtle">
               Auto-declines at {formatClock(interaction.expires_at)}
             </p>
             {error && <p className="text-xs text-error">{error}</p>}

@@ -83,12 +83,12 @@ function DetailRow({ label, value, error = false }: { label: string; value: stri
   return (
     <div className="flex min-w-0 items-center gap-1.5 font-mono">
       <span
-        className={`w-4.5 shrink-0 text-[8.5px] leading-3 ${error ? "text-error" : "text-base-content/50"}`}
+        className={`w-4.5 shrink-0 text-[8.5px] leading-3 ${error ? "text-error" : "text-content-subtle"}`}
       >
         {label}
       </span>
       <span
-        className={`min-w-0 flex-1 truncate text-[9px] leading-3 ${error ? "text-error" : "text-base-content/70"}`}
+        className={`min-w-0 flex-1 truncate text-[9px] leading-3 ${error ? "text-error" : "text-content-muted"}`}
       >
         {value}
       </span>
@@ -139,7 +139,7 @@ export function WorkflowCheckpointNode({ data }: NodeProps<CheckpointNode>) {
         <span className="text-[9px] font-medium leading-3 tracking-[0.03em] text-base-content">
           {data.name}
         </span>
-        <span className="text-[7.5px] leading-3 tracking-[0.04em] text-base-content/50">Checkpoint</span>
+        <span className="text-[7.5px] leading-3 tracking-[0.04em] text-content-subtle">Checkpoint</span>
       </div>
       <Handle type="source" position={Position.Bottom} isConnectable={false} className={HANDLE_CLASS} />
     </div>
@@ -242,7 +242,7 @@ export function WorkflowConnectEndpoint({ data }: NodeProps<ConnectEndpointNode>
         aria-hidden="true"
         className="size-2.5 rounded-full border-[1.5px] border-primary-mark bg-base-content/80"
       />
-      <span className="absolute left-full top-1/2 ml-2.5 -translate-y-1/2 whitespace-nowrap font-mono text-[9px] leading-3 tracking-[0.04em] text-base-content/50">
+      <span className="absolute left-full top-1/2 ml-2.5 -translate-y-1/2 whitespace-nowrap font-mono text-[9px] leading-3 tracking-[0.04em] text-content-subtle">
         {data.label}
       </span>
     </div>

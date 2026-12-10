@@ -133,7 +133,7 @@ export function ThermalAnalysisElement({ element }: ViewerProps) {
             Thermal Analysis — Failed
           </div>
           <div className="text-lg font-bold">{name}</div>
-          {description ? <div className="mt-1 text-sm text-base-content/70">{description}</div> : null}
+          {description ? <div className="mt-1 text-sm text-content-muted">{description}</div> : null}
           <div className="mt-3 rounded-lg bg-error/10 p-4 text-sm text-error">{analysis.error}</div>
         </div>
       </div>
@@ -176,7 +176,7 @@ export function ThermalAnalysisElement({ element }: ViewerProps) {
               Thermal Analysis
             </div>
             <div className="text-lg font-bold">{String(analysis.material_id ?? name)}</div>
-            {description ? <div className="mt-1 text-sm text-base-content/70">{description}</div> : null}
+            {description ? <div className="mt-1 text-sm text-content-muted">{description}</div> : null}
           </div>
           <div className={`badge ${statusBadgeClass(status)} badge-outline uppercase font-semibold`}>
             {status}

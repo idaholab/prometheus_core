@@ -147,7 +147,7 @@ function ButtonView(props: ButtonProps) {
         ? "bg-primary/15 text-primary-text"
         : props.muted === false
           ? ""
-          : "text-base-content/60 hover:text-base-content"
+          : "text-content-subtle hover:text-base-content"
       : undefined;
 
   const shape = iconOnly

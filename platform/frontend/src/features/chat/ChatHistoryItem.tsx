@@ -133,7 +133,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
       >
         <span
           className={`truncate text-[13px] ${
-            active ? "font-semibold text-base-content" : "text-base-content/80"
+            active ? "font-semibold text-base-content" : "text-base-content"
           }`}
         >
           {label}
@@ -152,7 +152,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
           height; the taller menu button overflows it but stays inside the
           row's padding. */}
       <div className="flex h-4 shrink-0 items-center">
-        <span className="pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
+        <span className="pl-2 text-[11px] text-content-subtle group-hover:hidden group-focus-within:hidden">
           {relativeDay(conversation.timestamp)}
         </span>
         <details

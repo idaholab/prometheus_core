@@ -37,7 +37,7 @@ function Field({ field }: { field: InspectorField }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-mono text-[9px] uppercase tracking-[0.04em] text-base-content/50">
+      <label htmlFor={id} className="font-mono text-[9px] uppercase tracking-[0.04em] text-content-subtle">
         {field.name}
       </label>
       <input
@@ -54,7 +54,7 @@ function Field({ field }: { field: InspectorField }) {
 function FieldGroup({ label, fields }: { label: string; fields: InspectorField[] }) {
   return (
     <section className="flex flex-col gap-3">
-      <SectionLabel variant="panel" as="h3" className="text-base-content/70">
+      <SectionLabel variant="panel" as="h3" className="text-content-muted">
         {label}
       </SectionLabel>
       {fields.map((field) => (
@@ -91,9 +91,7 @@ export function NodeInspector({ node }: { node: InspectedNode | null }) {
                 {node.name}
               </p>
             </div>
-            <p className="m-0 break-all font-mono text-[9px] text-base-content/50">
-              skill_id: {node.skillId}
-            </p>
+            <p className="m-0 break-all font-mono text-[9px] text-content-subtle">skill_id: {node.skillId}</p>
           </div>
           <FieldGroup label="Inputs" fields={node.inputs} />
           <FieldGroup label={node.outputs.length === 1 ? "Output" : "Outputs"} fields={node.outputs} />
@@ -101,7 +99,7 @@ export function NodeInspector({ node }: { node: InspectedNode | null }) {
         </>
       ) : (
         // Sizes go on each p: the base layer sets p font-size, so it isn't inherited.
-        <div className="flex flex-col gap-1 font-mono text-base-content/50">
+        <div className="flex flex-col gap-1 font-mono text-content-subtle">
           <p className="m-0 text-[10px]">No node selected.</p>
           <p className="m-0 text-[10px]">Click a node to edit its inputs.</p>
         </div>

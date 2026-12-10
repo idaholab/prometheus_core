@@ -55,8 +55,8 @@ export function VersionItem({ version: item, selected = false }: VersionItemProp
             </span>
           )}
         </div>
-        <p className="m-0 wrap-break-word text-[11px] leading-snug text-base-content/80">{summary}</p>
-        <span className="font-mono text-[9px] leading-3 text-base-content/50">
+        <p className="m-0 wrap-break-word text-[11px] leading-snug text-base-content">{summary}</p>
+        <span className="font-mono text-[9px] leading-3 text-content-subtle">
           {date} · by {author}
         </span>
       </div>

@@ -59,7 +59,7 @@ export function SourceCard({
             />
           </div>
         </div>
-        <div className="flex min-w-0 flex-wrap justify-between gap-x-6 gap-y-1 text-xs text-base-content/60">
+        <div className="flex min-w-0 flex-wrap justify-between gap-x-6 gap-y-1 text-xs text-content-subtle">
           <span className="min-w-0">
             LAST SYNC: <span className="font-mono text-base-content">{lastSync}</span>
           </span>

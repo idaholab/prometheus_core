@@ -25,10 +25,10 @@ const TOKEN_CLASS: Record<JsonToken["type"], string> = {
   string: "text-success-text",
   number: "text-info-text",
   boolean: "text-warning-text",
-  null: "text-base-content/50 italic",
-  punct: "text-base-content/60",
+  null: "text-content-subtle italic",
+  punct: "text-content-subtle",
   space: "",
-  text: "text-base-content/80",
+  text: "text-base-content",
 };
 
 export function JSONViewer({ element }: ViewerProps) {
@@ -78,10 +78,10 @@ export function JSONViewer({ element }: ViewerProps) {
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="flex items-center gap-1.5 text-base-content/80 hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
+          className="flex items-center gap-1.5 text-base-content hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
         >
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <FileJson size={14} className="text-base-content/50" />
+          <FileJson size={14} className="text-content-subtle" />
           <span className="font-medium">{name}</span>
           {ready && <span className="badge badge-sm badge-ghost">{lines.length} lines</span>}
           {ready && !valid && <span className="badge badge-sm badge-warning badge-outline">unparsed</span>}
@@ -101,7 +101,7 @@ export function JSONViewer({ element }: ViewerProps) {
 
       {expanded && loadState === "loading" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Loading…</span>
+          <span className="text-xs text-content-subtle">Loading…</span>
         </div>
       )}
       {expanded && loadState === "error" && (
@@ -114,14 +114,14 @@ export function JSONViewer({ element }: ViewerProps) {
       )}
       {expanded && loadState === "idle" && text === "" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Empty file</span>
+          <span className="text-xs text-content-subtle">Empty file</span>
         </div>
       )}
       {expanded && ready && (
         <div className="overflow-y-auto overflow-x-hidden font-mono leading-relaxed" style={{ maxHeight }}>
           {lines.map((line, i) => (
             <div key={i} className="flex items-start px-3 hover:bg-base-300/20">
-              <span className="w-8 shrink-0 text-right pr-3 pt-px text-base-content/30 select-none">
+              <span className="w-8 shrink-0 text-right pr-3 pt-px text-content-subtle select-none">
                 {i + 1}
               </span>
               <span className="whitespace-pre-wrap wrap-break-word min-w-0">

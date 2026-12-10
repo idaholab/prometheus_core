@@ -94,14 +94,14 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
             {download}
           </span>
           {downloadUrl && (
-            <span className="text-xs text-base-content/50">
+            <span className="text-xs text-content-subtle">
               The original file opens in a mesh tool such as ParaView.
             </span>
           )}
         </>
       )}
       {state.kind === "loading" && (
-        <span className="flex items-center gap-2 text-base-content/60">
+        <span className="flex items-center gap-2 text-content-subtle">
           <span className="loading loading-spinner loading-xs" />
           Preparing mesh… the first view can take a minute.
         </span>

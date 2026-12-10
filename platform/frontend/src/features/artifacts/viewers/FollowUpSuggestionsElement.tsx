@@ -35,7 +35,7 @@ export function FollowUpSuggestionsElement({ element, onSend }: ViewerProps) {
 
   return (
     <div className="border border-base-300 rounded-lg p-4 my-2 bg-base-200/40 space-y-2 max-w-xl">
-      <div className="text-sm font-medium text-base-content/80">{title}</div>
+      <div className="text-sm font-medium text-base-content">{title}</div>
       <div className="flex flex-col gap-2">
         {suggestions.map((s, i) => (
           <button

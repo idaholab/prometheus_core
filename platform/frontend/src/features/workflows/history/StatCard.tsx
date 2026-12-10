@@ -30,11 +30,11 @@ export function StatCard({ label, value, detail }: StatCardProps) {
       aria-label={label}
       className="flex min-w-0 flex-col gap-1 rounded-lg border border-base-content/10 bg-base-content/5 px-4 py-3"
     >
-      <h4 className="m-0 font-mono text-[9px] font-normal uppercase leading-3 tracking-[0.04em] text-base-content/60">
+      <h4 className="m-0 font-mono text-[9px] font-normal uppercase leading-3 tracking-[0.04em] text-content-subtle">
         {label}
       </h4>
       <p className="m-0 wrap-break-word text-xl font-bold text-base-content">{value}</p>
-      <p className="m-0 wrap-break-word font-mono text-[9px] leading-3 text-base-content/60">{detail}</p>
+      <p className="m-0 wrap-break-word font-mono text-[9px] leading-3 text-content-subtle">{detail}</p>
     </article>
   );
 }

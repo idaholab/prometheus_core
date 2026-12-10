@@ -153,10 +153,10 @@ export function LayoutJobsConsole({
             />
           </div>
           <div className="flex items-center justify-between gap-4 font-mono text-[11px] uppercase">
-            <span className="font-mono text-[11px] text-base-content/70">
+            <span className="font-mono text-[11px] text-content-muted">
               {tabLabel} jobs · {rangeLabel}
             </span>
-            <span className="font-mono text-[11px] text-base-content/50">Sort: Needs attention first</span>
+            <span className="font-mono text-[11px] text-content-subtle">Sort: Needs attention first</span>
           </div>
         </div>
       }
@@ -172,7 +172,7 @@ export function LayoutJobsConsole({
             className="outline-none"
           >
             {jobs.length === 0 ? (
-              <p className="m-0 py-8 text-center text-sm text-base-content/60">No matching jobs.</p>
+              <p className="m-0 py-8 text-center text-sm text-content-subtle">No matching jobs.</p>
             ) : (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {jobs.map((job) => (

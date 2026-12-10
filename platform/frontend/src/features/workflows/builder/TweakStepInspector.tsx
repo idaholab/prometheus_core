@@ -28,7 +28,7 @@ export interface TweakedStep {
 }
 
 /** Same small mono label as the Node Inspector's fields (D.2). */
-const LABEL_CLASSES = "font-mono text-[9px] uppercase tracking-[0.04em] text-base-content/50";
+const LABEL_CLASSES = "font-mono text-[9px] uppercase tracking-[0.04em] text-content-subtle";
 
 function Setting({ field }: { field: InspectorField }) {
   const id = useId();
@@ -100,12 +100,12 @@ export function TweakStepInspector({ step }: { step: TweakedStep | null }) {
         </>
       ) : (
         // Sizes go on each p: the base layer sets p font-size, so it isn't inherited.
-        <div className="flex flex-col gap-1 font-mono text-base-content/50">
+        <div className="flex flex-col gap-1 font-mono text-content-subtle">
           <p className="m-0 text-[10px]">No step selected.</p>
           <p className="m-0 text-[10px]">Click a step to tweak it for this run.</p>
         </div>
       )}
-      <p className="m-0 border-t border-base-content/10 pt-4 text-[11px] text-base-content/60">
+      <p className="m-0 border-t border-base-content/10 pt-4 text-[11px] text-content-subtle">
         To add, wire or remove steps, switch to "the template".
       </p>
     </div>

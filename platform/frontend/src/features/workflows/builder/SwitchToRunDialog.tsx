@@ -62,7 +62,7 @@ export function SwitchToRunDialog({
         <h2 id={titleId} className="m-0 text-base font-semibold">
           Switch to changing this run?
         </h2>
-        <p id={bodyId} className="mt-3 mb-0 text-xs leading-relaxed text-base-content/70">
+        <p id={bodyId} className="mt-3 mb-0 text-xs leading-relaxed text-content-muted">
           You have unsaved structural changes to the template ({changes}). A run can only change step
           settings, so these changes would be dropped.
         </p>

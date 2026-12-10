@@ -118,7 +118,7 @@ export function BuilderModeBadge({ mode, workflowName, onChange }: BuilderModeBa
       >
         <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${TONE_CLASSES[tone].dot}`} />
         {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
-        <span className="text-xs text-base-content/70">Changing:</span>
+        <span className="text-xs text-content-muted">Changing:</span>
         <span className="-ml-1 text-xs font-semibold text-base-content">{badge}</span>
         <ChevronDown aria-hidden className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -156,7 +156,7 @@ export function BuilderModeBadge({ mode, workflowName, onChange }: BuilderModeBa
                 >
                   {copy.option}
                   {option === mode ? <Check aria-hidden className="size-4 text-base-content" /> : <span />}
-                  <span id={descriptionId} className="col-span-2 text-xs text-base-content/60">
+                  <span id={descriptionId} className="col-span-2 text-xs text-content-subtle">
                     {copy.description(workflowName)}
                   </span>
                 </button>

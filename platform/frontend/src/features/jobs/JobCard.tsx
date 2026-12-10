@@ -40,11 +40,11 @@ export function JobCard({ job, selected, onSelect }: JobCardProps) {
       {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
       <span className="flex w-full min-w-0 items-center justify-between gap-2">
         <span
-          className={`min-w-0 truncate font-mono text-[11px] uppercase ${footer.error ? "text-error" : "text-base-content/70"}`}
+          className={`min-w-0 truncate font-mono text-[11px] uppercase ${footer.error ? "text-error" : "text-content-muted"}`}
         >
           {footer.text}
         </span>
-        <span className="shrink-0 font-mono text-[11px] text-base-content/50">
+        <span className="shrink-0 font-mono text-[11px] text-content-subtle">
           {time.label && <span className="font-mono text-[11px] uppercase">{time.label} </span>}
           {time.value}
         </span>

@@ -27,7 +27,7 @@ interface CountProps {
 export function Count({ count, noun, plural = `${noun}s`, className = "" }: CountProps) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded bg-base-content/10 px-1.5 py-0.5 text-[10px] leading-3 text-base-content/70 ${className}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded bg-base-content/10 px-1.5 py-0.5 text-[10px] leading-3 text-content-muted ${className}`}
     >
       {count} {count === 1 ? noun : plural}
     </span>

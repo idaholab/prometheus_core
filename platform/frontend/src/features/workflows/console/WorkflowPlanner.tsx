@@ -50,7 +50,7 @@ function FileList({ label, files, empty }: { label: string; files: string[]; emp
     <div className="flex flex-col gap-2">
       <SectionLabel as="h3">{label}</SectionLabel>
       {files.length === 0 && empty ? (
-        <p className="m-0 text-[11px] leading-4 text-base-content/60">{empty}</p>
+        <p className="m-0 text-[11px] leading-4 text-content-subtle">{empty}</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {files.map((file) => (
@@ -105,7 +105,7 @@ export function WorkflowPlanner({
             </span>
           ))}
         </span>
-        <span className="text-[10px] leading-3 text-base-content/50">{plan.status}</span>
+        <span className="text-[10px] leading-3 text-content-subtle">{plan.status}</span>
       </div>
 
       <aside className="flex flex-col gap-5 border-y border-base-content/10 p-5 md:grid md:grid-cols-3 md:items-start md:gap-x-10 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:flex xl:items-stretch xl:border-y-0 xl:border-l xl:p-6">
@@ -113,24 +113,24 @@ export function WorkflowPlanner({
           <SectionLabel as="h3">Plan Summary</SectionLabel>
           <dl className="m-0 flex flex-col gap-2 text-[13px]">
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Total Agents Involved</dt>
+              <dt className="text-content-subtle">Total Agents Involved</dt>
               <dd className="m-0 text-base-content">
                 {plan.agents} {plan.agents === 1 ? "Agent" : "Agents"}
               </dd>
             </div>
             {plan.pipelineTime !== null && (
               <div className="flex justify-between gap-2">
-                <dt className="text-base-content/60">Pipeline Time</dt>
+                <dt className="text-content-subtle">Pipeline Time</dt>
                 <dd className="m-0 text-primary-text">{plan.pipelineTime}</dd>
               </div>
             )}
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Checkpoints</dt>
+              <dt className="text-content-subtle">Checkpoints</dt>
               <dd className="m-0 text-primary-text">{plan.checkpoints}</dd>
             </div>
             {plan.requiresApproval && (
               <div className="flex justify-between gap-2">
-                <dt className="text-base-content/60">Approval</dt>
+                <dt className="text-content-subtle">Approval</dt>
                 <dd className="m-0 text-primary-text">Required before run</dd>
               </div>
             )}

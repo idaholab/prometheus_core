@@ -44,7 +44,7 @@ export function SkillLibraryItem({ name, tone }: SkillLibraryItemProps) {
       <span className="min-w-0 flex-1 truncate text-xs text-base-content" title={name}>
         {name}
       </span>
-      <GripVertical size={12} aria-hidden="true" className="shrink-0 text-base-content/40" />
+      <GripVertical size={12} aria-hidden="true" className="shrink-0 text-content-subtle" />
     </div>
   );
 }
@@ -64,7 +64,7 @@ export function SkillLibrary({ groups, locked = false }: { groups: SkillGroup[];
       <SectionLabel variant="panel">Skill Library</SectionLabel>
       {locked && (
         <p className="m-0 flex gap-2.5 rounded-md border border-info/40 bg-info/10 p-3 text-[11px] leading-snug text-base-content">
-          <Lock aria-hidden="true" size={12} className="mt-0.5 shrink-0 text-base-content/70" />
+          <Lock aria-hidden="true" size={12} className="mt-0.5 shrink-0 text-content-muted" />
           Adding, wiring and removing steps changes the template. Switch to "the template" to do that.
         </p>
       )}
