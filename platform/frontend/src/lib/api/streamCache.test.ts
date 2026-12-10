@@ -1,0 +1,214 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* The stream-to-cache bridge on a fresh store and a fake stream: an event runs the rules
+ * registered for its type, every open refetches the reconnect tags, a key registered again
+ * replaces what it registered before, and the rules of every key run. */
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { baseApi } from "./baseApi.ts";
+import { createAppStore, type AppStore } from "./store.ts";
+import { bridgeStreamToCache, registerStreamRules, type StreamRule } from "./streamCache.ts";
+import type { StreamHandlers } from "./stream.ts";
+import type { StatusEvent, TaskDoneEvent, TaskProgressEvent, TurnDoneEvent } from "./types.ts";
+
+// The bridge knows no feature; each probe stands in for a feature list with its list tag.
+const LIST_TAG = { type: "Conversation", id: "LIST" } as const;
+const OTHER_TAG = { type: "Workflows", id: "LIST" } as const;
+
+interface ProbeData {
+  fetches: number;
+  note: string | null;
+}
+
+const probe = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    streamCacheProbe: build.query<ProbeData, void>({
+      query: () => "/stream-cache-probe",
+      providesTags: [LIST_TAG],
+    }),
+    streamCacheOtherProbe: build.query<ProbeData, void>({
+      query: () => "/stream-cache-other-probe",
+      providesTags: [OTHER_TAG],
+    }),
+  }),
+  overrideExisting: true,
+});
+
+const probes = { list: probe.endpoints.streamCacheProbe, other: probe.endpoints.streamCacheOtherProbe };
+type ProbeName = keyof typeof probes;
+
+// Test-only keys. The registry is module state with no reset, so `beforeEach` puts both keys
+// back to a known state, which a second registration under the same key does.
+const KEY = "streamCache.test";
+const OTHER_KEY = "streamCache.test.other";
+
+// `status` has no rule.
+const turnDoneRefetchesList: StreamRule = { on: "turn_done", invalidate: [LIST_TAG] };
+const progressNotesList: StreamRule = {
+  on: "task_progress",
+  update: (e, dispatch) => {
+    dispatch(
+      probe.util.updateQueryData("streamCacheProbe", undefined, (draft) => {
+        draft.note = e.message;
+      }),
+    );
+  },
+};
+
+const turnDone: TurnDoneEvent = {
+  type: "turn_done",
+  turn_id: "t1",
+  response: { turn_id: "t1", status: "answer" },
+};
+const status: StatusEvent = { type: "status", turn_id: "t1", message: "Thinking" };
+const progress: TaskProgressEvent = { type: "task_progress", task_id: "job-1", message: "Halfway" };
+const taskDone: TaskDoneEvent = { type: "task_done", task_id: "job-1", state: "completed" };
+
+const fetchMock = vi.fn<typeof fetch>();
+
+/** A stream that hands its one subscriber back to the test. */
+let subscriber: StreamHandlers | null = null;
+const fakeStream = {
+  subscribe: (handlers: StreamHandlers) => {
+    subscriber = handlers;
+    return () => {
+      subscriber = null;
+    };
+  },
+};
+
+function stream(): StreamHandlers {
+  if (!subscriber) throw new Error("the bridge did not subscribe to the stream");
+  return subscriber;
+}
+
+let store: AppStore;
+let cleanups: (() => void)[] = [];
+
+/** Bridge a fresh store, and hold a subscription to each probe so it refetches when invalidated. */
+async function startProbes(...names: ProbeName[]) {
+  store = createAppStore();
+  cleanups.push(bridgeStreamToCache(store, fakeStream));
+  for (const name of names.length ? names : (["list"] as const)) {
+    const query = store.dispatch(probes[name].initiate());
+    cleanups.push(() => query.unsubscribe());
+    await query;
+  }
+}
+
+const probeState = (name: ProbeName = "list") => probes[name].select()(store.getState());
+const cached = (name: ProbeName = "list") => probeState(name).data;
+
+/** Wait until the probe's cache holds the answer to its fetch number `n`. */
+const fetched = (n: number, name: ProbeName = "list") =>
+  vi.waitFor(() => expect(cached(name)?.fetches).toBe(n));
+
+/** An invalidation starts its refetch in the same dispatch, so a probe that is still
+ * fulfilled right after an event means the event started no fetch. */
+const notRefetching = (name: ProbeName = "list") => expect(probeState(name).status).toBe("fulfilled");
+
+beforeEach(() => {
+  registerStreamRules(KEY, [turnDoneRefetchesList, progressNotesList], [LIST_TAG]);
+  registerStreamRules(OTHER_KEY, [], []);
+
+  // Each probe path counts its own fetches.
+  const fetches = new Map<string, number>();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (input) => {
+    const path = new URL((input as Request).url).pathname;
+    const n = (fetches.get(path) ?? 0) + 1;
+    fetches.set(path, n);
+    return new Response(JSON.stringify({ fetches: n, note: null }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  for (const cleanup of cleanups) cleanup();
+  cleanups = [];
+  vi.unstubAllGlobals();
+});
+
+test("a turn_done rule and each stream open refetch the tagged list; a status event with no rule does not", async () => {
+  await startProbes();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  stream().onTurnDone?.(turnDone);
+  expect(probeState().status).toBe("pending"); // what notRefetching() relies on
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  stream().onStatus?.(status);
+  notRefetching();
+
+  // The next fetch is the reconnect's, so the status event added none in between.
+  stream().onOpen?.();
+  await fetched(3);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+test("an update rule writes the event into the cached data without a fetch", async () => {
+  await startProbes();
+  expect(cached()).toEqual({ fetches: 1, note: null });
+
+  stream().onTaskProgress?.(progress);
+  expect(cached()).toEqual({ fetches: 1, note: "Halfway" });
+  notRefetching();
+
+  // The next fetch is the reconnect's, and it answers with the server's data again.
+  stream().onOpen?.();
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(cached()).toEqual({ fetches: 2, note: null });
+});
+
+test("registering a key again replaces its rules and reconnect tags instead of adding to them", async () => {
+  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
+  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
+  await startProbes();
+
+  // One rule left, so one invalidation and one refetch; a second would refetch again after it.
+  stream().onTurnDone?.(turnDone);
+  await fetched(2);
+  notRefetching();
+
+  // The next fetch is the reconnect's, so the turn_done made only one; the open makes one too.
+  stream().onOpen?.();
+  await fetched(3);
+  notRefetching();
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+test("the rules and reconnect tags of every key run", async () => {
+  registerStreamRules(OTHER_KEY, [{ on: "task_done", invalidate: () => [OTHER_TAG] }], [OTHER_TAG]);
+  await startProbes("list", "other");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  // Each key's rule fires for its own event and refetches only its own list.
+  stream().onTaskDone?.(taskDone);
+  notRefetching("list");
+  await fetched(2, "other");
+
+  stream().onTurnDone?.(turnDone);
+  notRefetching("other");
+  await fetched(2, "list");
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+
+  // One open refetches the reconnect tags of both keys.
+  stream().onOpen?.();
+  await fetched(3, "list");
+  await fetched(3, "other");
+  expect(fetchMock).toHaveBeenCalledTimes(6);
+});

@@ -18,6 +18,7 @@ import { setCurrentUser } from "@/features/auth";
 import { chatStore } from "@/features/chat";
 import { baseApi } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
+import { eventStream } from "@/lib/api/stream";
 
 /**
  * - `"logout"`: the user signed out. Chat forgets this tab's conversation, so
@@ -34,6 +35,8 @@ export type SessionEnd = "logout" | "lost";
  * fetch again, and on the old page that request would come back 401.
  */
 export async function endSession(how: SessionEnd, leave: () => void | Promise<void>): Promise<void> {
+  // The stream belongs to the session, so it closes with it; the next sign-in opens a new one.
+  eventStream.stop();
   if (how === "logout") chatStore.clear();
   else chatStore.suspendForReauth();
   setCurrentUser(null);

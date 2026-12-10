@@ -11,7 +11,8 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
+import { eventStream } from "@/lib/api/stream";
 import type { Interaction } from "@/lib/api/types";
 import { approvalStore } from "./store.ts";
 
@@ -21,7 +22,47 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api/client", () => ({ api }));
 
+/** The `EventSource` behind the real `eventStream`, as in `lib/api/stream.test.ts`. */
+class FakeEventSource {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
+  static all: FakeEventSource[] = [];
+  readyState = FakeEventSource.CONNECTING;
+  listeners = new Map<string, Set<(ev: Event) => void>>();
+  constructor(public url: string) {
+    FakeEventSource.all.push(this);
+  }
+  addEventListener(type: string, fn: (ev: Event) => void) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type)!.add(fn);
+  }
+  removeEventListener(type: string, fn: (ev: Event) => void) {
+    this.listeners.get(type)?.delete(fn);
+  }
+  close() {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+  emit(type: string, data?: unknown) {
+    const ev = (data === undefined ? { type } : { type, data: JSON.stringify(data) }) as unknown as Event;
+    for (const fn of this.listeners.get(type) ?? []) fn(ev);
+  }
+}
+
+const stream = () => {
+  assert.equal(FakeEventSource.all.length, 1, "expected exactly one EventSource");
+  return FakeEventSource.all[0];
+};
+
+beforeEach(() => {
+  FakeEventSource.all = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+});
+
 afterEach(() => {
+  approvalStore.disconnect();
+  eventStream.stop();
+  vi.unstubAllGlobals();
   approvalStore.clear();
   vi.resetAllMocks();
 });
@@ -218,4 +259,40 @@ test("a reload that lands after clear() (sign-out) writes nothing back", async (
   list([record()]);
   await reloading;
   assert.equal(approvalStore.get("ia_1"), undefined);
+});
+
+test("connect() twice subscribes once: one stream open reloads pending once", async () => {
+  api.listPendingInteractions.mockResolvedValue([record({ id: "ia_2" })]);
+  approvalStore.connect();
+  approvalStore.connect();
+  eventStream.start();
+  stream().emit("open");
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_2"), "the open reloaded pending"));
+  assert.equal(api.listPendingInteractions.mock.calls.length, 1);
+});
+
+test("approval events from the stream reach the store after connect()", () => {
+  approvalStore.connect();
+  eventStream.start();
+  stream().emit("approval_requested", { type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "pending");
+  stream().emit("approval_resolved", {
+    type: "approval_resolved",
+    interaction_id: "ia_1",
+    state: "accepted",
+    resolved_by: "user",
+  });
+  assert.equal(approvalStore.get("ia_1")?.interaction.state, "accepted");
+});
+
+test("disconnect() after a double connect() stops every stream event", async () => {
+  approvalStore.connect();
+  approvalStore.connect();
+  approvalStore.disconnect();
+  eventStream.start();
+  stream().emit("approval_requested", { type: "approval_requested", interaction: record() });
+  stream().emit("open");
+  await Promise.resolve();
+  assert.equal(approvalStore.get("ia_1"), undefined);
+  assert.equal(api.listPendingInteractions.mock.calls.length, 0);
 });

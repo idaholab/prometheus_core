@@ -18,19 +18,26 @@
  * No shared dropdown/menu primitive exists yet in this app — daisyui's
  * `dropdown`/`menu` classes are already loaded (see `index.css`), so this is
  * the lowest-friction idiomatic choice here.
+ *
+ * Rename and delete change the cached list at once (`chatApi.ts`), so the row
+ * shows the new title, or drops out, before the server answers. Each row keeps its
+ * mutation state under a `rename:<id>` and `delete:<id>` key, so a row that comes
+ * back after a failed request still shows the error.
  */
 
 import { useRef, useState } from "react";
 import { MoreVertical, Trash2, Pencil, Loader2 } from "lucide-react";
-import { api, ApiError } from "@/lib/api/client";
 import type { ConversationSummary } from "@/lib/api/types";
+import { useDeleteConversationMutation, useRenameConversationMutation } from "./chatApi";
 
 interface Props {
   conversation: ConversationSummary;
   active: boolean;
   onSelect: () => void;
-  onRenamed: (title: string) => void;
+  /** Called as the delete starts, when the cache drops the row. */
   onDeleted: () => void;
+  /** Called when the delete fails and the cache puts the row back. */
+  onDeleteFailed: () => void;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,47 +59,53 @@ function relativeDay(timestamp: string): string {
   });
 }
 
-export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onDeleted }: Props) {
+export function ChatHistoryItem({ conversation, active, onSelect, onDeleted, onDeleteFailed }: Props) {
+  const id = conversation.conversation_id;
   const [renaming, setRenaming] = useState(false);
   const label = conversation.title || conversation.query || "Untitled chat";
   // Holds the rename input only; the row itself renders `label` from props.
   const [title, setTitle] = useState(label);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [rename, renameState] = useRenameConversationMutation({ fixedCacheKey: `rename:${id}` });
+  const [remove, removeState] = useDeleteConversationMutation({ fixedCacheKey: `delete:${id}` });
+  const busy = renameState.isLoading || removeState.isLoading;
+  // Each action clears the other's state, so at most one error shows. A failed
+  // request's error is an `ApiQueryError` carrying the backend's message.
+  const error = renameState.isError
+    ? renameState.error?.message || "Failed to rename."
+    : removeState.isError
+      ? removeState.error?.message || "Failed to delete."
+      : null;
   const detailsRef = useRef<HTMLDetailsElement>(null);
 
   const closeMenu = () => detailsRef.current?.removeAttribute("open");
 
   async function submitRename(): Promise<void> {
     const next = title.trim();
+    setRenaming(false);
     if (!next || next === label) {
-      setRenaming(false);
       setTitle(label);
       return;
     }
-    setBusy(true);
-    setError(null);
+    removeState.reset();
     try {
-      await api.renameConversation(conversation.conversation_id, next);
-      onRenamed(next);
-      setRenaming(false);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to rename.");
-    } finally {
-      setBusy(false);
+      await rename({ id, title: next }).unwrap();
+      // Only a failure needs to outlive the row; drop the stored result.
+      renameState.reset();
+    } catch {
+      // The cache puts the old title back; the row shows the error from `renameState`.
     }
   }
 
   async function handleDelete(): Promise<void> {
     closeMenu();
-    setBusy(true);
-    setError(null);
+    renameState.reset();
+    onDeleted();
     try {
-      await api.deleteConversation(conversation.conversation_id);
-      onDeleted();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to delete.");
-      setBusy(false);
+      await remove(id).unwrap();
+      removeState.reset();
+    } catch {
+      // The cache puts the row back; it shows the error from `removeState`.
+      onDeleteFailed();
     }
   }
 
@@ -114,75 +127,85 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
           }}
           onBlur={() => void submitRename()}
         />
-        {error && <p className="text-error text-xs px-1 pt-0.5">{error}</p>}
+        {error && (
+          <p role="alert" className="text-error text-xs px-1 pt-0.5">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <div
-      className={`group flex items-center rounded-md border py-1.5 pl-3 pr-2 ${
-        active ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"
-      }`}
-    >
-      <button
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-        onClick={onSelect}
-        disabled={busy}
-        title={conversation.pending ? `${label} (response in progress)` : label}
+    <>
+      <div
+        className={`group flex items-center rounded-md border py-1.5 pl-3 pr-2 ${
+          active ? "border-primary bg-primary/15" : "border-transparent hover:bg-base-300"
+        }`}
       >
-        <span
-          className={`truncate text-[13px] ${
-            active ? "font-semibold text-base-content" : "text-base-content/80"
-          }`}
+        <button
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          onClick={onSelect}
+          disabled={busy}
+          title={conversation.pending ? `${label} (response in progress)` : label}
         >
-          {label}
-        </span>
-        {conversation.pending && (
-          <Loader2
-            size={12}
-            className="shrink-0 animate-spin text-primary"
-            aria-label="Response in progress"
-          />
-        )}
-      </button>
+          <span
+            className={`truncate text-[13px] ${
+              active ? "font-semibold text-base-content" : "text-base-content/80"
+            }`}
+          >
+            {label}
+          </span>
+          {conversation.pending && (
+            <Loader2
+              size={12}
+              className="shrink-0 animate-spin text-primary"
+              aria-label="Response in progress"
+            />
+          )}
+        </button>
 
-      {/* Date by default; the options menu takes its place on hover/focus. The
-          slot has a fixed height (h-4) so the swap never changes the row's
-          height; the taller menu button overflows it but stays inside the
-          row's padding. */}
-      <div className="flex h-4 shrink-0 items-center">
-        <span className="pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
-          {relativeDay(conversation.timestamp)}
-        </span>
-        <details
-          ref={detailsRef}
-          className="dropdown dropdown-end hidden group-hover:block group-focus-within:block"
-        >
-          <summary className="btn btn-ghost btn-xs btn-square" aria-label="Chat options">
-            <MoreVertical size={14} />
-          </summary>
-          <ul className="dropdown-content menu menu-sm menu-panel z-10 w-32">
-            <li>
-              <button
-                onClick={() => {
-                  closeMenu();
-                  setTitle(label);
-                  setRenaming(true);
-                }}
-              >
-                <Pencil size={13} /> Rename
-              </button>
-            </li>
-            <li>
-              <button className="text-error" onClick={() => void handleDelete()}>
-                <Trash2 size={13} /> Delete
-              </button>
-            </li>
-          </ul>
-        </details>
+        {/* Date by default; the options menu takes its place on hover/focus. The
+            slot has a fixed height (h-4) so the swap never changes the row's
+            height; the taller menu button overflows it but stays inside the
+            row's padding. */}
+        <div className="flex h-4 shrink-0 items-center">
+          <span className="pl-2 text-[11px] text-base-content/50 group-hover:hidden group-focus-within:hidden">
+            {relativeDay(conversation.timestamp)}
+          </span>
+          <details
+            ref={detailsRef}
+            className="dropdown dropdown-end hidden group-hover:block group-focus-within:block"
+          >
+            <summary className="btn btn-ghost btn-xs btn-square" aria-label="Chat options">
+              <MoreVertical size={14} />
+            </summary>
+            <ul className="dropdown-content menu menu-sm menu-panel z-10 w-32">
+              <li>
+                <button
+                  onClick={() => {
+                    closeMenu();
+                    setTitle(label);
+                    setRenaming(true);
+                  }}
+                >
+                  <Pencil size={13} /> Rename
+                </button>
+              </li>
+              <li>
+                <button className="text-error" onClick={() => void handleDelete()}>
+                  <Trash2 size={13} /> Delete
+                </button>
+              </li>
+            </ul>
+          </details>
+        </div>
       </div>
-      {error && <p className="text-error text-xs px-1">{error}</p>}
-    </div>
+      {error && (
+        <p role="alert" className="text-error text-xs px-3">
+          {error}
+        </p>
+      )}
+    </>
   );
 }

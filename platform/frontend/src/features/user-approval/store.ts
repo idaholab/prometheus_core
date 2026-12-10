@@ -13,20 +13,23 @@
 /**
  * Mid-execution approval requests (docs/design/user-approval.md), keyed by id.
  *
- * Fed by the `approval_requested` / `approval_resolved` SSE events (wired into the
- * chat store's event stream) and by `GET /api/interactions?state=pending` when the
- * stream opens. Both the inline card and the background toast read from here, so an
- * answer in one place — or in another tab — updates every view.
+ * Fed by the `approval_requested` / `approval_resolved` SSE events (subscribed to the
+ * app's event stream by `connect()`, which chat calls) and by
+ * `GET /api/interactions?state=pending` when the stream opens. Both the inline card and
+ * the background toast read from here, so an answer in one place — or in another tab —
+ * updates every view.
  *
  * Not on RTK Query yet, as the README ("Server data") records: PPLT-530 moves these
  * records into the RTK Query cache, with the events updating it, once chat has the
  * stream-to-cache bridge (PPLT-529). Until then this store lives and is torn down with
- * chat (`chatStore.clear` / `suspendForReauth` call `clear()` here), and components
+ * chat (`chatStore.connect` / `disconnect` call `connect()` / `disconnect()` here, and
+ * `chatStore.clear` / `suspendForReauth` call `clear()`), and components
  * should use only this feature's hooks, so the move does not touch them.
  */
 
 import { useSyncExternalStore } from "react";
 import { api } from "@/lib/api/client";
+import { eventStream } from "@/lib/api/stream";
 import type { ApprovalRequestedEvent, ApprovalResolvedEvent, Interaction } from "@/lib/api/types";
 
 export interface ApprovalEntry {
@@ -44,6 +47,7 @@ let entries: ApprovalMap = new Map();
  * user's records back into the emptied store. */
 let generation = 0;
 const listeners = new Set<() => void>();
+let unsubscribeStream: (() => void) | null = null;
 
 function commit(next: Map<string, ApprovalEntry>): void {
   entries = next;
@@ -142,10 +146,30 @@ function clear(): void {
   commit(new Map());
 }
 
+/** Subscribe to the event stream, once. On every (re)connect the stream re-sends pending
+ * requests; the REST reload on every connect follows docs/design/user-approval.md
+ * (section 5.3), costs one small GET and drops requests that left `pending` while the
+ * stream was down. */
+function connect(): void {
+  if (unsubscribeStream) return;
+  unsubscribeStream = eventStream.subscribe({
+    onApprovalRequested: onRequested,
+    onApprovalResolved: onResolved,
+    onOpen: () => void reloadPending(),
+  });
+}
+
+function disconnect(): void {
+  unsubscribeStream?.();
+  unsubscribeStream = null;
+}
+
 export const approvalStore = {
   onRequested,
   onResolved,
   reloadPending,
+  connect,
+  disconnect,
   answer,
   clear,
   get(id: string): ApprovalEntry | undefined {
