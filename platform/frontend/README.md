@@ -63,9 +63,10 @@ e2e/          Playwright end-to-end tests, by user flow
 - **Other code imports a feature only through its `index.ts`.** Write `import { Chat } from "@/features/chat"`, not `@/features/chat/Chat`. The index names what the feature shares; everything else in the folder is internal to it, so it can change without touching other features. When another feature needs something new, export it from the index. Inside a feature, import its own files directly.
 - **Import anything outside your own folder with `@/`**, never `../`, so a file can move without its imports breaking. Use `./` only within the same folder or below it.
 - **A shared component gets its own folder** in `components/ui/`, holding the component, its helpers, its tests and an `index.ts` that re-exports it: `components/ui/Button/` has `Button.tsx`, `buttonStyle.ts`, `Button.dom.test.tsx`, `Button.browser.test.tsx`, `Button.stories.tsx` and `index.ts`. Import it as `@/components/ui/Button`.
-- **Code moves to `lib/` or `components/ui/` once a second feature needs it**, not before.
+- **Code moves to `lib/` or `components/ui/` once a second feature needs it**, not before. The exception is the common building blocks every screen uses: tables, dialogs, menus, form fields, toasts and the like.
+- **Common building blocks are shared from the first use.** A screen that needs a table, a dialog or another common element uses the shared one in `components/ui/` (`DataTable` for tables), not DaisyUI markup written in the feature. If there isn't one yet, add it to `components/ui/`, with its story, in the same PR, or say in the PR that it's missing. One shared version means a framework or DaisyUI upgrade changes one file instead of every screen, and each screen's PR stays smaller.
 
-`npm run lint` enforces the import rules: it fails a deep import into another feature and any `../` import.
+`npm run lint` enforces the import rules: it fails a deep import into another feature, any `../` import, and an `api` import from `lib/api/client.ts` outside the allowlist (see "Server data").
 
 ## Routes
 
@@ -88,11 +89,22 @@ Notes:
 
 ## Server data
 
-Data from the backend goes through [RTK Query](https://redux-toolkit.js.org/rtk-query/overview), which fetches, caches and refetches it. Screens use its hooks and don't call `lib/api/client.ts` themselves. Admin and Workflows use it; other screens move when their real API lands. Chat and its event stream, the signed-in session and the page header keep their own stores. Approval requests (`features/user-approval`) also still have their own store; they have a REST endpoint, so they move to RTK Query in PPLT-530. New server data uses RTK Query from the start, even when the event stream also updates it.
+The frontend keeps one cache for server data: [RTK Query](https://redux-toolkit.js.org/rtk-query/overview)'s. If the backend has a REST endpoint for something, screens read it through RTK Query, even when the event stream (`/api/events`) also sends updates about it. New code that handles a stream event updates that cache (`updateQueryData`, or tag invalidation so it refetches); it doesn't feed a separate store. Admin, Workflows and the mesh viewer use RTK Query today.
+
+That bridge from the stream to the cache doesn't exist yet. Today the stream's only subscriber is `features/chat/store/chat.ts`, which feeds its own store and the approval store. Chat's history, config and session data move to RTK Query in PPLT-529, and approval requests (`features/user-approval`) in PPLT-530.
+
+Three kinds of state are exceptions. The client owns them, so they keep their own stores:
+
+- **The running turn:** its progress and result, from the POST reply or `turn_done` (`backend/CONTRACT.md`, "Delivery"), in `features/chat/store/chat.ts`. Its `GET /api/chat/turns/{turn_id}` is a recovery read, not the source of the turn.
+- **The signed-in session:** `app/session.ts` and `features/auth`. It decides routing before any screen loads, so it reads `GET /api/auth/me` itself.
+- **UI state,** such as the page header.
+
+`npm run lint` enforces the rule in `src/features`, `src/pages`, `src/layouts` and `src/app`, test files included. There, `@/lib/api/client` may be imported only for `ApiError` and the three helpers that load no server data: `artifactContentUrl`, `loginUrl` and `logout`. A test there that needs the client mocks the module with `vi.mock("@/lib/api/client", ...)` instead of importing `api`. Each file that still imports `api` is listed in `eslint.config.js` with the `api` methods it may call and its reason, so a new call in that file fails lint too. The change that moves a call to RTK Query deletes that method, and the file's entry once it has none left.
 
 - **One API, in `src/lib/api/baseApi.ts`.** It uses the same `/api` base and session cookie as `client.ts`. Errors reach screens as `{ status, message }`, where `message` is the backend's `detail`, or a generic message when the body isn't JSON (a proxy's error page). A 401 from any request sends the user to Login and back to the page afterward (wired in `App.tsx`).
 - **Endpoints live in their feature.** A feature adds its endpoints with `baseApi.injectEndpoints` in its own file, as `features/admin/adminApi.ts` does, and exports the hooks it generates.
 - **The store is in `src/lib/api/store.ts`.** It holds only RTK Query's cache. Tests call `createAppStore()` for a fresh cache each.
+- **Chat waits for its session.** On load, `chatStore.bootstrap()` creates the chat session in the background. A message sent before it is ready waits for it (the Stop button and the loading dots show) and is then sent into the conversation it opened, instead of failing with "no conversation is open yet". Stop, New chat, opening another conversation, and signing out or back in cancel the waiting message. The error still shows when the session could not be created.
 - **A session ends in one place, `src/app/endSession.ts`.** Logging out, a lost event stream and a 401 all go through it: it stops chat, forgets the user, goes to Login, and then empties the cache, so the next user in the tab never sees the previous one's data.
 
 To add an endpoint:
@@ -129,8 +141,40 @@ Each is also `npm run <name>` (`npm run test:storybook` for the last), and from 
 - **Stories look like the app.** `.storybook/preview.tsx` loads the app's fonts and `index.css` (Tailwind and DaisyUI), and Storybook builds with `vite.config.ts`, so `@/` imports work.
 - **The toolbar's theme switch** sets `data-theme` on `<html>` to `light` or `dark`, as the app's theme setting does.
 - **Every story renders inside a router** (a memory router), so a component that links, such as `<Button navTo>`, works and its clicks stay in the story.
-- **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing in the light and dark themes side by side. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens, except `--input-color`, which only the light theme sets. The sizes shown are measured in the page.
+- **Design tokens** (Storybook's "Design tokens" section) show the colors, type and spacing. The color page shows each color's light and dark values side by side; type and spacing are the same in both themes, so they follow the toolbar's theme switch. The color and shape pages read `index.css` itself (`src/dev/design-tokens/themeTokens.ts`), so a token added or renamed there shows up with no edit, and `themeTokens.test.ts` fails if the two themes stop defining the same tokens. The sizes shown are measured in the page.
+- **"Start here"** is the first section in the sidebar: **Welcome** (who Storybook is for and the rules for following Prometheus) and **Updates** (what changed in the shared components and tokens, and what someone building on them has to change). They're stories in `src/dev/storybook-docs/`, so they use the app's CSS and theme. They and the Design tokens pages are tagged `page`, which shows them without the addons panel (`.storybook/manager.ts`): they're for reading, so there are no Controls and no Accessibility tab over them, but `make test-storybook` still checks them like every story. **A change to a shared component or token adds an entry to Updates** in the same PR, in `src/dev/storybook-docs/updates.ts`.
 - Story files don't count toward test coverage. Telemetry is off.
+
+### Adding a story
+
+**A new or changed shared component gets a story in the same PR.** That covers anything in `components/ui/`: a new component gets a `<Component>.stories.tsx` in its folder, and a change that adds a variant, a state or a prop that changes how it looks gets a story for it. Storybook is where the platform team, and anyone building an app or viewer that has to look and behave like Prometheus, looks up what the shared components are and how to use them, so a component without a story is one they won't find and will rebuild. Feature components (`features/<area>/`) don't need one.
+
+A story file has a `meta` that names the component and its place in the sidebar, and one export per state worth showing:
+
+```tsx
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { StatusPill } from "./StatusPill";
+
+const meta = {
+  title: "UI/StatusPill",      // "UI/<Component>" for everything in components/ui
+  component: StatusPill,
+  args: { label: "Running", tone: "info" },  // shared by every story below
+} satisfies Meta<typeof StatusPill>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Info: Story = {};
+export const Failed: Story = { args: { label: "Failed", tone: "error" } };
+```
+
+- **Show every state someone would pick between:** each variant and size, disabled, loading, empty, and long text that wraps or truncates. One story per state, with `args`, so each can be opened and checked on its own.
+- **Use the app's real words** for labels and sample data ("Run workflow", "Failed"), not "Lorem ipsum" or "Click me", so a story shows how the component reads in place.
+- **Don't wrap stories in a theme or router;** the preview already does both. Switch the theme from the toolbar and check the story in both.
+- **Check the Accessibility tab** before opening the PR, and handle what it finds as in "Accessibility checks" below.
+- **A short comment above an export** (`/** ... */`) says when to pick that state.
+
+`components/ui/Button/Button.stories.tsx` is the working example.
 
 ### Accessibility checks
 
@@ -144,7 +188,7 @@ A passing run is not the same as accessible: problems are warnings, and automate
 
 `make test-storybook` downloads the Chromium build Playwright needs. **On Linux and WSL2** it also needs system libraries the first time; if Chromium won't start ("missing dependencies" or "error while loading shared libraries"), run `sudo npx playwright install-deps chromium` once. macOS needs nothing extra.
 
-- **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. Each one names the axe rule, the elements it found, and a link to how to fix it.
+- **In Storybook,** the **Accessibility** tab under a story lists its problems for the theme you're viewing. It's in the addons panel, which component stories show (Alt+A, or the panel button at the top right, brings it back if you close it); the reading pages have no panel, so check them with `make test-storybook`. Each one names the axe rule, the elements it found, and a link to how to fix it.
 - **In the terminal and CI,** a story's problems are **warnings by default: they don't fail the build or block a merge.** After a run, every story's problems are listed by story and theme, and in CI they're added to the job summary of "platform: frontend e2e" as "Accessibility warnings". A story set to fail (below) does fail the build.
 - **Both themes are checked** because contrast differs between them: `text-warning` on the page passes in dark and fails in light.
 - **What does fail the run:** a problem in a story set to fail, a story that crashes while rendering, and the checks not running at all. `src/test/A11yFixture.stories.tsx` breaks a rule on purpose (it's hidden from the sidebar); if axe stops reporting it, the run fails, so an empty warnings list really means no warnings.

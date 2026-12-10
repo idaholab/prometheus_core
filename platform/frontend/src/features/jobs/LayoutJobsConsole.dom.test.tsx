@@ -89,6 +89,9 @@ function Console({ jobs: initial }: { jobs: Job[] }) {
       selectedId={selectedId}
       onSelect={setSelectedId}
       onCancel={(id) => setJobs((all) => all.map((j) => (j.id === id ? cancelJob(j) : j)))}
+      onRerun={() => {}}
+      onOpenJob={() => {}}
+      knownJobs={new Set()}
       paths={{ conversation: "/", workflows: "/workflows", approvalQueue: "/approval-queue" }}
     />
   );
@@ -109,7 +112,7 @@ function renderConsole(jobs: Job[] = JOBS) {
 }
 
 const cards = () =>
-  within(screen.getByRole("tabpanel"))
+  within(screen.getByRole("tabpanel", { name: / jobs$/ }))
     .queryAllByRole("button")
     .map((card) => within(card).getByText(/^JOB-/).textContent);
 

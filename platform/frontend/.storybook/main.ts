@@ -19,6 +19,10 @@ import type { StorybookConfig } from "@storybook/react-vite";
 const config: StorybookConfig = {
   framework: "@storybook/react-vite",
   stories: ["../src/**/*.stories.@(ts|tsx)"],
+  // The app's public/ folder, so stories can show /logo_light.png and the like
+  staticDirs: ["../public"],
+  // The sidebar's order: "Start here" first, then the tokens, then the components
+  storySorts: [{ order: ["Start here", ["Welcome", "Updates"], "Design tokens", "UI"] }],
   addons: [
     "@storybook/addon-themes",
     // Runs axe on the story being viewed (the Accessibility tab) and in the

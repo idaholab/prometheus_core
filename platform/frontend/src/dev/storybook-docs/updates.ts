@@ -1,0 +1,81 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* What changed in the shared components, tokens and patterns, for Storybook's
+ * Updates page. A change to a shared component or token adds an entry here in
+ * the same PR. Newest first; an entry whose PR hasn't merged has no date yet. */
+
+export interface Update {
+  /** The day it merged, YYYY-MM-DD; null while its PR is still open. */
+  date: string | null;
+  title: string;
+  ticket: string;
+  /** What changed, in a sentence or two. */
+  summary: string;
+  /** What someone building on Prometheus has to change, or "Nothing." */
+  action: string;
+}
+
+export const UPDATES: Update[] = [
+  {
+    date: null,
+    title: "DetailsPopover",
+    ticket: "PPLT-554",
+    summary:
+      "A new shared component: a link such as Details or View error that opens the full explanation in place, so a status strip stays one line. It shows a body with up to three label and value rows, or who reported an error and the message.",
+    action: "Use it instead of a popover of your own for an explanation behind a link.",
+  },
+  {
+    date: null,
+    title: "Geist and Geist Mono",
+    ticket: "PPLT-561",
+    summary:
+      "All text is now Geist, as in Figma, and font-mono (IDs, code, raw values) is Geist Mono. Roboto is gone. An element with its own data-theme now keeps the app font instead of falling back to the system's.",
+    action:
+      "A sub-app or viewer that loads its own fonts should load Geist and Geist Mono. Use font-sans and font-mono, not a font family name.",
+  },
+  {
+    date: null,
+    title: "Storybook",
+    ticket: "PPLT-506",
+    summary:
+      "The shared components and design tokens now have this Storybook, with an accessibility check on every story in both themes.",
+    action: "Look here before you build a component of your own.",
+  },
+  {
+    date: "2026-12-08",
+    title: "ListCard and ListDetailLayout",
+    ticket: "PPLT-551",
+    summary:
+      "New shared components for list/detail screens: a list of cards on the left and the selected item's detail on the right, as in the Jobs Console.",
+    action: "If your screen hand-rolls this list/detail pattern, move it to these components.",
+  },
+  {
+    date: "2026-12-08",
+    title: "React 19",
+    ticket: "PPLT-325",
+    summary: "The app moved from React 18 to React 19.",
+    action: "A sub-app or viewer that shares the app's components needs React 19 too.",
+  },
+];
+
+/** "Dec 8, 2026", or "In review" for an entry whose PR hasn't merged. */
+export function formatUpdateDate(date: string | null): string {
+  if (date === null) return "In review";
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
