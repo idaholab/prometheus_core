@@ -12,14 +12,23 @@
 
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
-import { Atom, MessageSquarePlus, PanelLeft } from "lucide-react";
+import { Atom, MessageSquarePlus, PanelLeft, X } from "lucide-react";
 import { useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
 import { NAV_ITEMS, ADMIN_NAV_ITEM, type NavId, type NavItem } from "./nav";
 
+/** The nav drawer's id, for its toggle's aria-controls. */
+export const NAV_DRAWER_ID = "app-nav";
+
 interface Props {
+  /** From lg up: whether the docked sidebar is expanded. Below lg: whether
+   * the nav drawer is open. */
   isOpen: boolean;
   onToggle: () => void;
+  /** Below lg the sidebar is a drawer over the page, opened from the header's
+   * menu button; from lg up it docks and pushes the page. */
+  docked: boolean;
   /** The URL of each destination. */
   navPaths: Record<NavId, string>;
   /** Called on every nav click, including the current section. */
@@ -61,7 +70,7 @@ function NavItemLink({
         }`
       }
     >
-      <span className="flex size-[18px] shrink-0 items-center justify-center">{item.icon}</span>
+      <span className="flex size-4.5 shrink-0 items-center justify-center">{item.icon}</span>
       {!collapsed && <span className="truncate">{item.label}</span>}
     </NavLink>
   );
@@ -70,51 +79,82 @@ function NavItemLink({
 /**
  * The app shell's left sidebar — the primary navigation (Figma nav list), plus
  * brand, the chat-history slot, and a role-gated Admin entry pinned to the
- * bottom. Collapses to a 64px icon rail, which keeps a new-chat button of its
- * own since the history block (and the "New Chat" button inside it) is hidden
- * while collapsed.
+ * bottom. From lg up it docks beside the page and collapses to a 64px icon
+ * rail, which keeps a new-chat button of its own since the history block (and
+ * the "New Chat" button inside it) is hidden while collapsed.
+ *
+ * Below lg (Figma Small screens, T.2 and P.2) there is no rail: the header's
+ * menu button opens it, always expanded, as a drawer over the page, closed by
+ * its X. Choosing a nav item or a chat closes it too (LayoutApp does that).
  */
-export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, children }: Props) {
-  const collapsed = !isOpen;
+export function LeftPanel({ isOpen, onToggle, docked, navPaths, onNavSelect, onNewChat, children }: Props) {
+  const collapsed = docked && !isOpen;
   const isAdmin = useCurrentUser()?.role === "admin";
 
   return (
-    <aside
-      className={`${isOpen ? "w-64 overflow-hidden" : "w-16 overflow-visible"} flex flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200`}
+    <Drawer
+      id={NAV_DRAWER_ID}
+      label="Navigation"
+      side="left"
+      open={isOpen}
+      onClose={onToggle}
+      widthClass="md:w-64"
+      docked={docked}
+      dockedClassName={`${isOpen ? "w-64 overflow-hidden" : "w-16 overflow-visible"} flex shrink-0 flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200`}
     >
-      {/* Brand */}
+      {/* Brand, with the drawer's close button beside it */}
       <div className={`flex items-center gap-2.5 p-3 ${collapsed ? "justify-center" : ""}`}>
         <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-primary/15 text-accent">
           <Atom size={18} />
         </div>
         {!collapsed && (
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="m-0 text-[10px] font-bold tracking-widest text-base-content/50">INL</p>
             <h2 className="m-0 text-base font-bold leading-tight text-base-content">Prometheus</h2>
           </div>
         )}
+        {!docked && (
+          <Button
+            variant="ghost"
+            size="md"
+            icon={<X />}
+            muted={false}
+            ariaLabel="Close navigation"
+            tooltipPlacement="left"
+            onClick={onToggle}
+          />
+        )}
       </div>
+      {/* The tagline shows in the drawer too; only the icon rail has no room.
+          The drawer has no collapse toggle under it, so it gets more space
+          before the nav instead */}
       {!collapsed && (
-        <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary-text">
+        <p className={`m-0 px-3 text-[10px] font-medium text-primary-text ${docked ? "pb-0" : "pb-4"}`}>
           Accelerate Nuclear Deployment
         </p>
       )}
 
-      {/* Collapse toggle */}
-      <div className={`flex px-2 pb-2 ${collapsed ? "justify-center" : "justify-end"}`}>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<PanelLeft />}
-          muted={false}
-          ariaLabel={isOpen ? "Collapse sidebar" : "Expand sidebar"}
-          tooltipPlacement={isOpen ? "left" : "right"}
-          onClick={onToggle}
-        />
-      </div>
+      {/* Collapse toggle: the docked sidebar only */}
+      {docked && (
+        <div className={`flex px-2 pb-2 ${collapsed ? "justify-center" : "justify-end"}`}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<PanelLeft />}
+            muted={false}
+            ariaLabel={isOpen ? "Collapse sidebar" : "Expand sidebar"}
+            tooltipPlacement={isOpen ? "left" : "right"}
+            onClick={onToggle}
+          />
+        </div>
+      )}
 
-      {/* Primary nav */}
-      <nav className={`flex flex-col gap-1 px-2 ${collapsed ? "items-center" : ""}`}>
+      {/* Primary nav. An opened drawer focuses its first item */}
+      <nav
+        aria-label="Primary"
+        data-drawer-focus
+        className={`flex flex-col gap-1 px-2 ${collapsed ? "items-center" : ""}`}
+      >
         {NAV_ITEMS.map((item) => (
           <NavItemLink
             key={item.id}
@@ -159,6 +199,6 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
           />
         </div>
       )}
-    </aside>
+    </Drawer>
   );
 }

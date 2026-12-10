@@ -10,21 +10,28 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The theme picker in the header's user menu. */
+/* The header's user menu: the theme picker, and where the profile name shows. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-// jsdom has no matchMedia; the theme picker reads it. The OS is light here.
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: false,
-  media: query,
-  addEventListener() {},
-  removeEventListener() {},
-}));
+// jsdom has no matchMedia; the theme picker reads it, and the header reads the
+// window width. The OS is light here, and the width is set per test.
+const viewport = vi.hoisted(() => ({ width: 1280 }));
+vi.stubGlobal("matchMedia", (query: string) => {
+  const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? NaN);
+  return {
+    matches: Number.isNaN(min) ? false : viewport.width >= min,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+});
 
 const { Header } = await import("./Header");
 const { setThemeChoice } = await import("@/lib/useTheme");
+const { setCurrentUser } = await import("@/features/auth");
+const { usePageHeader } = await import("./store/pageHeader");
 
 const renderHeader = () => render(<Header title="Chat" onLogout={() => {}} />);
 const picker = () => screen.getByRole("group", { name: "Theme" });
@@ -32,6 +39,8 @@ const picker = () => screen.getByRole("group", { name: "Theme" });
 beforeEach(() => {
   localStorage.clear();
   setThemeChoice("system");
+  viewport.width = 1280;
+  setCurrentUser(null);
 });
 
 afterEach(() => {
@@ -69,4 +78,48 @@ test("the arrow keys move the choice, as in any radio group", async () => {
 
   expect(within(picker()).getByRole("radio", { name: "Dark" })).toBeChecked();
   expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+});
+
+// The name is on the page once at each width, so a lookup by it (as the
+// full-stack sign-in test does) finds one element: in the bar from md, and in
+// the menu below it, not both with one hidden.
+test.each([
+  ["from md, in the bar", 768, "button"],
+  ["below md, in the menu", 375, "menu"],
+] as const)("the profile name shows once, %s", (_, width, where) => {
+  viewport.width = width;
+  setCurrentUser({ identifier: "e2e-admin", role: "admin", provider: "local" });
+  renderHeader();
+
+  const names = screen.getAllByText("e2e-admin", { exact: true });
+  expect(names).toHaveLength(1);
+  const account = screen.getByRole("button", { name: "Account: e2e-admin" });
+  expect(account.contains(names[0])).toBe(where === "button");
+});
+
+/** A page under a nav section, as the Workflow Builder is under Workflows. */
+function BuilderPage() {
+  usePageHeader({ trail: ["Workflow Builder"] });
+  return null;
+}
+
+test("a page's trail follows the section crumb, and only the last crumb is current", () => {
+  render(
+    <>
+      <Header title="Workflows" onLogout={() => {}} />
+      <BuilderPage />
+    </>,
+  );
+  const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+  expect(crumbs.getByText("Workflows")).not.toHaveAttribute("aria-current");
+  expect(crumbs.getByText("Workflow Builder")).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("heading", { level: 1, name: "Workflow Builder" })).toBeInTheDocument();
+  expect(document.title).toBe("Workflow Builder · Prometheus");
+});
+
+test("the tab shows the page title and the app name, or the app name alone with no title", () => {
+  const { rerender } = render(<Header title="Approval Queue" onLogout={() => {}} />);
+  expect(document.title).toBe("Approval Queue · Prometheus");
+  rerender(<Header title="" onLogout={() => {}} />);
+  expect(document.title).toBe("Prometheus");
 });
