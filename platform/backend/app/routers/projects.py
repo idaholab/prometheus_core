@@ -200,7 +200,6 @@ async def list_projects(
         **ADMIN_RESPONSES,
         **_ORG_NOT_FOUND,
         **_PROJECT_CONFLICT,
-        **unprocessable("The request body or org_id is malformed."),
     },
     dependencies=[Depends(require_admin)],
 )

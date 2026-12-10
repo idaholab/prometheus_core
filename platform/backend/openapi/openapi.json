@@ -5333,18 +5333,11 @@
             }
           },
           "422": {
-            "description": "The request body or org_id is malformed. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/HTTPValidationError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }

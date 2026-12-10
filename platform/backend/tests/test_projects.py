@@ -310,8 +310,21 @@ def _documented_422(method: str, path: str) -> set[str]:
     return {ref["$ref"].rsplit("/", 1)[-1] for ref in schema.get("oneOf", [schema])}
 
 
-async def test_post_and_patch_document_both_422_shapes(monkeypatch, wire_db_session):
-    assert _documented_422("post", "/api/organizations/{org_id}/projects") == {"ErrorResponse", "HTTPValidationError"}
+async def test_post_documents_only_the_validation_422(monkeypatch, wire_db_session):
+    """POST raises no 422 of its own (only NotFound and Conflict), so its one 422 is
+    FastAPI's validation error, whose detail is a list. Documenting ErrorResponse too
+    would describe a body the route can never return."""
+    assert _documented_422("post", "/api/organizations/{org_id}/projects") == {"HTTPValidationError"}
+    org = await _org(wire_db_session)
+    client = client_as(monkeypatch, username="root", role="admin")
+
+    malformed = client.post(f"/api/organizations/{org.id}/projects", json={})
+    assert malformed.status_code == 422 and isinstance(malformed.json()["detail"], list)
+
+
+async def test_patch_documents_and_returns_both_422_shapes(monkeypatch, wire_db_session):
+    """PATCH raises its own 422 for clearing the name (detail is a string) and gets
+    FastAPI's for a malformed body (detail is a list), so it documents both."""
     assert _documented_422("patch", "/api/projects/{project_id}") == {"ErrorResponse", "HTTPValidationError"}
     org = await _org(wire_db_session)
     project = await make_project(wire_db_session, org)
@@ -319,7 +332,7 @@ async def test_post_and_patch_document_both_422_shapes(monkeypatch, wire_db_sess
 
     own = client.patch(f"/api/projects/{project.id}", json={"name": None})
     assert own.status_code == 422 and isinstance(own.json()["detail"], str)
-    malformed = client.post(f"/api/organizations/{org.id}/projects", json={})
+    malformed = client.patch(f"/api/projects/{project.id}", json={"deeplynx_project_id": 0})
     assert malformed.status_code == 422 and isinstance(malformed.json()["detail"], list)
 
 

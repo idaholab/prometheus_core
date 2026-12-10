@@ -1033,8 +1033,9 @@ project's organization is stored on its row, so the server checks that organizat
 itself rather than trusting one sent in the path.
 
 **Authentication, roles and errors** are as for [organizations](#organizations): the
-session cookie, reads for members and platform admins, writes for the `admin` role, and
-either `422` shape on `POST` and `PATCH`.
+session cookie, reads for members and platform admins, and writes for the `admin` role.
+`POST` raises no `422` of its own, so its `422` is always FastAPI's validation error;
+`PATCH` can answer either shape.
 
 **Who sees a project.** Until project role grants exist (PPLT-538), a project is visible
 to every active member of its organization and to platform admins. A project the caller
