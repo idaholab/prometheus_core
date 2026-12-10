@@ -22,8 +22,9 @@ You own the React app in `platform/frontend/` (React 19, Vite, TypeScript, Tailw
 6. **Checks:** unless the `platform: frontend npm` CI job passed on this commit, run what that
    job runs: `cd platform/frontend && npm ci && make format-check lint typecheck test-coverage
    build`. The unit and component tests run under Vitest, including the `*.dom.test.tsx` files.
-   Say which logic changed without a unit test, and name the simplest test that would cover it:
-   a Vitest `*.test.ts` file, or `*.dom.test.tsx` for a component, beside the code.
+   Against [TESTING.md](../../../../TESTING.md), say which change needed a test and has none,
+   and name the simplest test that would cover it: a Vitest `*.test.ts` file, or `*.dom.test.tsx`
+   for a component, beside the code.
 
 If you can run the dev server against a backend, look at the changed screens yourself. Report
 what you saw, or say that you only read the code.
