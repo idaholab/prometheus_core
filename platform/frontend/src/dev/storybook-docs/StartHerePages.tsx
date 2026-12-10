@@ -146,11 +146,11 @@ export function WelcomePage() {
                 className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span className="flex items-center justify-between">
-                  <Icon aria-hidden="true" size={18} className="text-primary" />
+                  <Icon aria-hidden="true" size={18} className="text-primary-text" />
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-text"
                   />
                 </span>
                 <h3 className="m-0 text-base">{name}</h3>
@@ -179,7 +179,7 @@ export function WelcomePage() {
                   <ArrowUpRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-colors group-hover:text-primary"
+                    className="text-base-content/40 transition-colors group-hover:text-primary-text"
                   />
                 </span>
                 <p className="m-0 text-sm text-base-content/70">{body}</p>

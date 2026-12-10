@@ -152,7 +152,7 @@ export function LayoutWorkflowBuilder({
           <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
             <button
               type="button"
-              className="cursor-pointer whitespace-nowrap rounded font-mono text-xs text-primary hover:underline"
+              className="cursor-pointer whitespace-nowrap rounded font-mono text-xs text-primary-text hover:underline"
               onClick={() => setTab("history")}
             >
               {version}

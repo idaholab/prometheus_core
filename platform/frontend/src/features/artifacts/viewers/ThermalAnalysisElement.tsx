@@ -172,7 +172,9 @@ export function ThermalAnalysisElement({ element }: ViewerProps) {
       <div className="card-body p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-primary">Thermal Analysis</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-primary-text">
+              Thermal Analysis
+            </div>
             <div className="text-lg font-bold">{String(analysis.material_id ?? name)}</div>
             {description ? <div className="mt-1 text-sm text-base-content/70">{description}</div> : null}
           </div>

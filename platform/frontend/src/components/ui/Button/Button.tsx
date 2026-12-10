@@ -144,7 +144,7 @@ function ButtonView(props: ButtonProps) {
   const ghostState =
     iconOnly && variant === "ghost"
       ? active
-        ? "bg-primary/15 text-primary"
+        ? "bg-primary/15 text-primary-text"
         : props.muted === false
           ? ""
           : "text-base-content/60 hover:text-base-content"

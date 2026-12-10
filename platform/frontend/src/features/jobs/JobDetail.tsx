@@ -58,9 +58,9 @@ export interface JobDetailPaths {
 
 /** The strip's icon per tone; a running job's spins. */
 const STRIP_ICON: Record<StatusStripTone, ReactNode> = {
-  neutral: <LoaderCircle size={16} className="text-primary motion-safe:animate-spin" />,
-  success: <CircleCheck size={16} className="text-success" />,
-  warning: <ShieldAlert size={16} className="text-warning" />,
+  neutral: <LoaderCircle size={16} className="text-primary-text motion-safe:animate-spin" />,
+  success: <CircleCheck size={16} className="text-success-text" />,
+  warning: <ShieldAlert size={16} className="text-warning-text" />,
   error: <CircleX size={16} className="text-error" />,
 };
 
@@ -155,7 +155,7 @@ export function JobDetail({
               <Meta label="Workflow">
                 <Link
                   to={paths.workflows}
-                  className="text-xs leading-4 font-medium text-primary hover:underline"
+                  className="text-xs leading-4 font-medium text-primary-text hover:underline"
                 >
                   {detail.source.name}
                 </Link>
@@ -164,7 +164,7 @@ export function JobDetail({
               <Meta label="From chat">
                 <Link
                   to={paths.conversation}
-                  className="text-xs leading-4 font-medium text-primary hover:underline"
+                  className="text-xs leading-4 font-medium text-primary-text hover:underline"
                 >
                   {detail.source.name}
                 </Link>

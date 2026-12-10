@@ -26,9 +26,9 @@ export interface QueueCounter {
 }
 
 const TONE_CLASSES: Record<QueueCounterTone, string> = {
-  primary: "text-primary",
+  primary: "text-primary-text",
   error: "text-error",
-  info: "text-info",
+  info: "text-info-text",
   neutral: "text-base-content",
 };
 

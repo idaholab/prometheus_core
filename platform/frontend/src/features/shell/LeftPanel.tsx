@@ -84,7 +84,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
     >
       {/* Brand */}
       <div className={`flex items-center gap-2.5 p-3 ${collapsed ? "justify-center" : ""}`}>
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-primary/15 text-primary">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-primary/15 text-primary-text">
           <Atom size={18} />
         </div>
         {!collapsed && (
@@ -95,7 +95,9 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
         )}
       </div>
       {!collapsed && (
-        <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary">Accelerate Nuclear Deployment</p>
+        <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary-text">
+          Accelerate Nuclear Deployment
+        </p>
       )}
 
       {/* Collapse toggle */}

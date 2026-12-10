@@ -45,8 +45,12 @@ export interface WorkflowVersionDetail {
  * to read on the light theme's base, so there it stays base-content.
  */
 const CHANGE_MARKERS = {
-  added: { glyph: "+", label: "Added", className: "border-success/40 bg-success/15 dark:text-success" },
-  changed: { glyph: "~", label: "Changed", className: "border-warning/40 bg-warning/20 dark:text-warning" },
+  added: { glyph: "+", label: "Added", className: "border-success/40 bg-success/15 dark:text-success-text" },
+  changed: {
+    glyph: "~",
+    label: "Changed",
+    className: "border-warning/40 bg-warning/20 dark:text-warning-text",
+  },
 } as const;
 
 interface VersionDetailProps {
@@ -108,7 +112,7 @@ export function VersionDetail({ detail }: VersionDetailProps) {
             Invalidated by this change
           </SectionLabel>
           <p className="m-0 flex min-w-0 items-start gap-2.5 rounded-lg border border-error/50 bg-error/10 px-4 py-3 text-xs text-error">
-            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning" />
+            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning-text" />
             <span className="min-w-0 wrap-break-word text-xs">{invalidated}</span>
           </p>
         </section>

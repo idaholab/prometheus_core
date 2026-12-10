@@ -257,7 +257,7 @@ test("icon-only buttons are squares, or circles with shape=circle", () => {
 });
 
 // Behavior: a ghost icon button (the rail style) is muted until hovered,
-// shows primary only when active, and stays at full strength with
+// shows primary text only when active, and stays at full strength with
 // muted={false}, as the header bell does.
 test("a ghost icon button is muted until hovered, primary when active, full with muted=false", async () => {
   render(
@@ -270,7 +270,7 @@ test("a ghost icon button is muted until hovered, primary when active, full with
 
   expect(style("Muted").color).toBe(token("base-content", 60));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Active").color).toBe(token("primary"));
+  expect(style("Active").color).toBe(token("primary-text"));
   expect(style("Active").backgroundColor).toBe(token("primary", 15));
   expect(style("Unmuted").color).toBe(token("base-content"));
 

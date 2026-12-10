@@ -37,7 +37,7 @@ export function AgentCard({ agent }: { agent: Agent }) {
     <article className="card h-full border border-base-300 bg-base-200">
       <div className="card-body gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="rounded-md border border-base-300 bg-base-300/40 p-2 text-primary">
+          <span className="rounded-md border border-base-300 bg-base-300/40 p-2 text-primary-text">
             <Icon size={18} aria-hidden="true" />
           </span>
           <StatusPill {...STATUS_PILL[agent.status]} />
@@ -53,10 +53,10 @@ export function AgentCard({ agent }: { agent: Agent }) {
         <div className="divider my-0" />
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs text-base-content/50">{formatVersion(agent.version)}</span>
-          <span className="text-xs text-primary">AVG: {formatRunTime(agent.avgRunSeconds)}</span>
+          <span className="text-xs text-primary-text">AVG: {formatRunTime(agent.avgRunSeconds)}</span>
         </div>
         <div className="flex items-center justify-between rounded bg-base-300/50 px-3 py-1.5 text-xs">
-          <span className="flex items-center gap-1 text-success">
+          <span className="flex items-center gap-1 text-success-text">
             <ArrowUp size={12} aria-hidden="true" />
             {formatUptime(agent.uptimePercent)}
           </span>

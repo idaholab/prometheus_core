@@ -62,7 +62,7 @@ function ToolStep({ item }: { item: ToolItem }) {
   return (
     <div className="flex gap-2 justify-start">
       <div className="w-6 h-6 shrink-0 flex items-center justify-center">
-        <Wrench size={13} className={isDone ? "text-base-content/30" : "text-primary animate-pulse"} />
+        <Wrench size={13} className={isDone ? "text-base-content/30" : "text-primary-text animate-pulse"} />
       </div>
       <div className="flex flex-col gap-0.5 max-w-xl">
         <button
@@ -675,7 +675,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
       <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {resuming ? (
           <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4" role="status">
-            <span className="loading loading-spinner w-16 h-16 text-primary" />
+            <span className="loading loading-spinner w-16 h-16 text-primary-text" />
             <p className="text-lg text-base-content/70">Loading conversation&hellip;</p>
           </div>
         ) : !hasMessages && approvalEntries.length === 0 ? (
@@ -852,7 +852,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             </div>
             {showDropTarget && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl">
-                <span className="text-sm font-medium text-primary">Drop files to attach</span>
+                <span className="text-sm font-medium text-primary-text">Drop files to attach</span>
               </div>
             )}
           </div>

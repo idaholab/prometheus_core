@@ -92,7 +92,7 @@ const Mono = ({ children }: { children: ReactNode }) => (
 function Note({ note }: { note: TokenNote | undefined }) {
   const shown = note ?? MISSING_NOTE;
   return (
-    <span className={`grid gap-0.5 ${note ? "" : "text-warning"}`}>
+    <span className={`grid gap-0.5 ${note ? "" : "text-warning-text"}`}>
       <span className="text-sm">{shown.use}</span>
       {shown.detail ? <span className="text-xs text-base-content/60">{shown.detail}</span> : null}
     </span>
@@ -148,7 +148,7 @@ function Swatch({
         <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
         {/* Skipped when index.css already writes the hex */}
         {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
-        <span className={`break-all ${value ? "" : "text-warning"}`}>
+        <span className={`break-all ${value ? "" : "text-warning-text"}`}>
           <Mono>{value ?? "not set in this theme"}</Mono>
         </span>
       </span>
@@ -519,7 +519,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                         {THEMES.map((theme) => {
                           const value = tokenValue(tokens, theme, name);
                           return (
-                            <span key={theme} className={value ? "" : "text-warning"}>
+                            <span key={theme} className={value ? "" : "text-warning-text"}>
                               <span className="text-[10px] tracking-wide text-base-content/70 uppercase">
                                 {theme}{" "}
                               </span>

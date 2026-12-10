@@ -141,7 +141,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
         {conversation.pending && (
           <Loader2
             size={12}
-            className="shrink-0 animate-spin text-primary"
+            className="shrink-0 animate-spin text-primary-text"
             aria-label="Response in progress"
           />
         )}

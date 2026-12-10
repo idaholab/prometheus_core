@@ -55,7 +55,7 @@ describe("json_viewer_shows_inline_and_fetched_json", () => {
     renderJsonViewer({ data: { a: 1, b: [true, null] }, url: CONTENT_URL });
 
     expect(screen.getByText("7 lines")).toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
 
@@ -76,7 +76,7 @@ describe("json_viewer_shows_inline_and_fetched_json", () => {
     respond('{"a":1,"b":[true,null]}');
     expect(await screen.findByText("7 lines")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, { credentials: "include" });
@@ -152,7 +152,7 @@ describe("json_viewer_keeps_collapse_and_height", () => {
     fireEvent.click(header());
     expect(header()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("7")).toBeInTheDocument();
-    expect(screen.getByText('"a"')).toHaveClass("text-primary");
+    expect(screen.getByText('"a"')).toHaveClass("text-primary-text");
     expect(body()).toHaveStyle({ maxHeight: "120px" });
   });
 
@@ -178,7 +178,7 @@ describe("json_viewer_keeps_collapse_and_height", () => {
     expect(screen.getByText("5 lines")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
     expect(screen.getAllByText(`"${long}",`, { normalizer: (t) => t.trim() })).toHaveLength(2);
-    expect(container.querySelector(".text-primary, .text-success, .text-info")).toBeNull();
+    expect(container.querySelector(".text-primary-text, .text-success-text, .text-info-text")).toBeNull();
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
   });
