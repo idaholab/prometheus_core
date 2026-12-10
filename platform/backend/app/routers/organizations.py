@@ -48,10 +48,11 @@ from datetime import datetime
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, Path, status
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_responses import ADMIN_RESPONSES, AUTH_RESPONSES, Responses, error, unprocessable
+from app.api_types import DeepLynxId, Name
 from app.db import get_db_session
 from app.db.models import Organization, OrganizationUser, User as UserRow
 from app.openapi import SESSION_COOKIE, TAG_ORGANIZATIONS
@@ -65,13 +66,6 @@ router = APIRouter(
     dependencies=[Depends(SESSION_COOKIE)],
 )
 
-# Leading and trailing spaces are dropped before the length check, so "   " is rejected
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-# A DeepLynx id: DeepLynx ids are int64 and start at 1, and the column is BIGINT. Without
-# the bound, a larger value passes validation and fails in Postgres as a 500. The server
-# checks the bound exactly; FastAPI writes the maximum to openapi.json as a float, so the
-# schema also says format int64, which client generators read as a 64-bit integer.
-DeepLynxId = Annotated[int, Field(ge=1, le=2**63 - 1, json_schema_extra={"format": "int64"})]
 OrgId = Annotated[uuid.UUID, Path(description="The organization's id.")]
 UserId = Annotated[uuid.UUID, Path(description="The member's user id.")]
 
