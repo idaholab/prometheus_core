@@ -110,6 +110,7 @@ existing frontend has tests.
 - **Keep unit and component tests hermetic.** No network, no real credentials,
   and no reliance on test order or the wall clock. They must pass without a
   `.env` file.
+- **Fake the server, not the code under test.** A frontend unit or component test never calls the real backend. Outside `lib/api` it doesn't import `api` either: lint fails that, test files included. It mocks `@/lib/api/client` with `vi.mock`, or feeds RTK Query's store, as the frontend README's "Server data" describes. Assert on what the user sees, not on which client method was called, so the test still passes when a screen moves from the client to RTK Query.
 - **Find elements the way a user does.** Frontend tests query by role and
   accessible name, not by class or test id, so they also check that screen
   readers can find the element.
