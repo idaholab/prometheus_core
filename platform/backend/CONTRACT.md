@@ -888,7 +888,7 @@ The platform's tenants and their members (`app/routers/organizations.py`, with t
 and queries in `app/services/rbac.py`). Unlike the sections above, these request and
 response models are defined in the router, not in `app/contract.py`; the generated
 `openapi/openapi.json` is their machine definition. The frontend doesn't call these
-routes yet (the admin UI that will is PPLT-39).
+routes yet. The admin UI that will call them is tracked as PPLT-39.
 
 **Authentication.** These routes use the session cookie. A request without a valid
 session answers `401`.
@@ -1023,8 +1023,8 @@ organization uses the provider.
 Workspaces inside an organization (`app/routers/projects.py`, with the rules and queries
 in `app/services/rbac.py`). As for organizations, these models are defined in the router,
 not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
-definition. The frontend doesn't call these routes yet (the admin UI that will is
-PPLT-39).
+definition. The frontend doesn't call these routes yet. The admin UI that will call them is
+tracked as PPLT-39.
 
 **Paths.** The collection is nested under its organization, because a project is created
 in and listed by one: `/api/organizations/{org_id}/projects`. A single project is reached
