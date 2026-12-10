@@ -55,7 +55,8 @@ const meta = {
   title: "UI/Drawer",
   component: Drawer,
   render: (args) => <WithToggle {...args} />,
-  parameters: { layout: "fullscreen" },
+  // A shared component's stories fail the build on an accessibility problem
+  parameters: { layout: "fullscreen", a11y: { test: "error" } },
   args: {
     id: "story-nav",
     label: "Navigation",
