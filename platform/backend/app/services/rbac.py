@@ -213,10 +213,14 @@ def _is_foreign_key_violation(exc: IntegrityError) -> bool:
 
 
 async def _write_or_conflict(
-    db: AsyncSession, detail: str, constraint: tuple[str, str], apply: Callable[[], None]
+    db: AsyncSession, conflicts: dict[tuple[str, str], str], apply: Callable[[], None]
 ) -> None:
-    """Run *apply* and flush, inside a SAVEPOINT; a violation of *constraint* (its name
-    and, for SQLite, its columns) becomes :class:`Conflict`.
+    """Run *apply* and flush, inside a SAVEPOINT; a violation of one of *conflicts*
+    becomes :class:`Conflict` with that constraint's message.
+
+    *conflicts* maps each constraint the write can race on, as (name on Postgres, columns
+    as SQLite reports them), to the message for its 409. A write with two unique
+    constraints, such as a project's name and its DeepLynx id, lists both.
 
     *apply* makes the change: ``db.add(row)`` for a new row, or setting attributes for an
     update. It must run inside the SAVEPOINT. ``begin_nested()`` first flushes whatever
@@ -234,8 +238,9 @@ async def _write_or_conflict(
             apply()
             await db.flush()
     except IntegrityError as exc:
-        if _violates(exc, *constraint):
-            raise Conflict(detail) from None
+        for constraint, detail in conflicts.items():
+            if _violates(exc, *constraint):
+                raise Conflict(detail) from None
         raise
 
 
@@ -265,7 +270,7 @@ async def create_organization(
         metadata_=metadata,
         deeplynx_organization_id=deeplynx_organization_id,
     )
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, lambda: db.add(org))
+    await _write_or_conflict(db, {_DEEPLYNX_ORG_UNIQUE: DEEPLYNX_ORG_TAKEN}, lambda: db.add(org))
     await db.refresh(org)
     return org
 
@@ -289,7 +294,7 @@ async def update_organization(db: AsyncSession, org_id: uuid.UUID, changes: dict
         for field, value in changes.items():
             setattr(org, "metadata_" if field == "metadata" else field, value)
 
-    await _write_or_conflict(db, DEEPLYNX_ORG_TAKEN, _DEEPLYNX_ORG_UNIQUE, _apply)
+    await _write_or_conflict(db, {_DEEPLYNX_ORG_UNIQUE: DEEPLYNX_ORG_TAKEN}, _apply)
     await db.refresh(org)
     return org
 
@@ -319,7 +324,7 @@ async def add_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) ->
     if await is_member(db, org_id, user_id):
         raise Conflict(ALREADY_MEMBER)
     membership = OrganizationUser(user_id=user_id, organization_id=org_id)
-    await _write_or_conflict(db, ALREADY_MEMBER, _MEMBERSHIP_PK, lambda: db.add(membership))
+    await _write_or_conflict(db, {_MEMBERSHIP_PK: ALREADY_MEMBER}, lambda: db.add(membership))
     await db.refresh(membership)
     return membership, user
 
