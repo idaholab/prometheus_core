@@ -34,10 +34,11 @@
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
-  /* The brand indigo, for decorative accents (an icon beside its label, a
-     logo mark). Not for text or icons that carry meaning: use primary-text. */
-  --color-accent: #4f46e5;
-  --color-accent-content: oklch(100% 0 0);
+  /* Decorative accents (an icon beside its label, a logo mark), not text or
+     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     an alias, so a theme can give accents their own color in one place. */
+  --color-accent: var(--color-primary);
+  --color-accent-content: var(--color-primary-content);
   --color-neutral: oklch(30% 0.01 265);
   --color-neutral-content: oklch(84% 0.007 265);
   /* Cyan, matching the dark theme's hue; darker so it holds up on the light base. */
@@ -54,7 +55,7 @@
      its own soft fill (4.5:1), it's the same value; otherwise darker. */
   --color-primary-text: #4f46e5;
   --color-secondary-text: #006d9e;
-  --color-accent-text: #4f46e5;
+  --color-accent-text: var(--color-primary-text);
   --color-neutral-text: oklch(30% 0.01 265);
   --color-info-text: #006984;
   --color-success-text: #137336;
@@ -87,10 +88,11 @@
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
-  /* The brand indigo, for decorative accents (an icon beside its label, a
-     logo mark). Not for text or icons that carry meaning: use primary-text. */
-  --color-accent: #4f46e5;
-  --color-accent-content: oklch(100% 0 0);
+  /* Decorative accents (an icon beside its label, a logo mark), not text or
+     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     an alias, so a theme can give accents their own color in one place. */
+  --color-accent: var(--color-primary);
+  --color-accent-content: var(--color-primary-content);
   --color-neutral: oklch(30% 0.01 265);
   --color-neutral-content: oklch(84% 0.007 265);
   /* Cyan (#22d3ee), the frames' colour for informational states. */
@@ -109,7 +111,7 @@
      lighter; the indigo itself stays for fills and accents. */
   --color-primary-text: #818cf8;
   --color-secondary-text: oklch(0.7438 0.1464 233.28);
-  --color-accent-text: #818cf8;
+  --color-accent-text: var(--color-primary-text);
   --color-neutral-text: oklch(84% 0.007 265);
   --color-info-text: oklch(78.9% 0.154 211.5);
   --color-success-text: oklch(70% 0.2 145);

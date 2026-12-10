@@ -54,7 +54,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-accent": {
     use: "Decorative accents: an icon beside its label, the logo mark.",
     detail:
-      "The brand indigo, the same as primary. Not for text or an icon that means something on its own; use primary-text.",
+      "An alias of primary (the brand indigo), so a theme can give accents their own color in one place. Not for text or an icon that means something on its own; use primary-text.",
   },
   "--color-neutral": {
     use: "Dark, quiet fills: the neutral button and badge.",
