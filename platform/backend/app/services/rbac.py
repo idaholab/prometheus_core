@@ -28,9 +28,10 @@ its HTTP status, and the handler that ``app.main`` registers for :class:`RbacErr
 turns any of them into a ``{"detail": ...}`` response, so routers just call these
 functions and let the errors propagate.
 
-Visibility rules also live here (:func:`visible_organization`, :func:`member_scope`),
-not in the routers: platform admins see everything, other users see only the
-organizations they belong to, and anything hidden is reported as not found.
+Visibility rules also live here (:func:`visible_organization`, :func:`visible_project`,
+:func:`member_scope`), not in the routers: platform admins see everything, other users
+see only the organizations they belong to and those organizations' projects, and
+anything hidden is reported as not found.
 """
 
 from __future__ import annotations
