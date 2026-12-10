@@ -128,6 +128,24 @@ test("from lg the sidebar's collapsed choice is saved, and a reload starts colla
   expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-16");
 });
 
+test("from lg, with localStorage blocked, the sidebar starts expanded and still collapses for the page", async () => {
+  const user = userEvent.setup();
+  const blocked = () => {
+    throw new DOMException("blocked", "SecurityError");
+  };
+  const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  try {
+    open();
+    expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-64");
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-16");
+  } finally {
+    getItem.mockRestore();
+    setItem.mockRestore();
+  }
+});
+
 test.each([
   ["a phone", 375],
   ["a tablet", 768],

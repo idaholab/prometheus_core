@@ -438,3 +438,22 @@ describe("tabs and the collapsed rail", () => {
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
 });
+
+test("as a drawer below lg, an X closes the panel in place of the collapse toggle", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  mocks.state = stateWith([]);
+  render(
+    <StatusPanel
+      collapsed={false}
+      onCollapse={onCollapse}
+      onExpand={onExpand}
+      onViewerOpenChange={onViewerOpenChange}
+      onClose={onClose}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Collapse status panel" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Close status panel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onCollapse).not.toHaveBeenCalled();
+});

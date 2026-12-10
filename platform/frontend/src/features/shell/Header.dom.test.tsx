@@ -31,6 +31,7 @@ vi.stubGlobal("matchMedia", (query: string) => {
 const { Header } = await import("./Header");
 const { setThemeChoice } = await import("@/lib/useTheme");
 const { setCurrentUser } = await import("@/features/auth");
+const { usePageHeader } = await import("./store/pageHeader");
 
 const renderHeader = () => render(<Header title="Chat" onLogout={() => {}} />);
 const picker = () => screen.getByRole("group", { name: "Theme" });
@@ -94,4 +95,31 @@ test.each([
   expect(names).toHaveLength(1);
   const account = screen.getByRole("button", { name: "Account: e2e-admin" });
   expect(account.contains(names[0])).toBe(where === "button");
+});
+
+/** A page under a nav section, as the Workflow Builder is under Workflows. */
+function BuilderPage() {
+  usePageHeader({ trail: ["Workflow Builder"] });
+  return null;
+}
+
+test("a page's trail follows the section crumb, and only the last crumb is current", () => {
+  render(
+    <>
+      <Header title="Workflows" onLogout={() => {}} />
+      <BuilderPage />
+    </>,
+  );
+  const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+  expect(crumbs.getByText("Workflows")).not.toHaveAttribute("aria-current");
+  expect(crumbs.getByText("Workflow Builder")).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("heading", { level: 1, name: "Workflow Builder" })).toBeInTheDocument();
+  expect(document.title).toBe("Workflow Builder · Prometheus");
+});
+
+test("the tab shows the page title and the app name, or the app name alone with no title", () => {
+  const { rerender } = render(<Header title="Approval Queue" onLogout={() => {}} />);
+  expect(document.title).toBe("Approval Queue · Prometheus");
+  rerender(<Header title="" onLogout={() => {}} />);
+  expect(document.title).toBe("Prometheus");
 });
