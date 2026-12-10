@@ -405,3 +405,45 @@ async def test_a_raced_update_keeps_earlier_writes_in_the_same_request(monkeypat
     await db.commit()
     names = sorted((await db.scalars(select(Project.name))).all())
     assert names == ["A", "After", "B", "Kept"]
+
+
+# --------------------------------------------------------------------------- #
+# CONTRACT.md examples match the wire
+# --------------------------------------------------------------------------- #
+
+
+def test_contract_timestamps_use_the_suffix_the_routes_send():
+    """The routes serialize datetimes with Pydantic, which writes a UTC datetime as
+    "...Z", not isoformat()'s "+00:00". A client matching a documented example exactly
+    would fail on the real payload, so every timestamp in the organization and project
+    examples must end the way the models write one.
+
+    The suffix comes from serializing an aware UTC datetime, which is what Postgres
+    returns for these DateTime(timezone=True) columns. The SQLite test engine drops the
+    zone, so a timestamp read back from it would have no suffix and prove nothing."""
+    import re
+    import uuid
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from app.routers.organizations import MemberOut, OrganizationOut
+    from app.routers.projects import ProjectOut
+
+    utc = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    written = {
+        ProjectOut(id=uuid.uuid4(), organization_id=uuid.uuid4(), name="x", created_at=utc).model_dump(mode="json")[
+            "created_at"
+        ],
+        OrganizationOut(id=uuid.uuid4(), name="x", oidc_provider_id=uuid.uuid4(), created_at=utc).model_dump(
+            mode="json"
+        )["created_at"],
+        MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc).model_dump(mode="json")["joined_at"],
+    }
+    assert all(value.endswith("Z") for value in written), written
+
+    contract = (Path(__file__).resolve().parent.parent / "CONTRACT.md").read_text(encoding="utf-8")
+    sections = contract[contract.index("## Organizations") : contract.index("## Workflows")]
+    documented = re.findall(r'"(?:created_at|joined_at)": "([^"]+)"', sections)
+    assert len(documented) == 3, documented
+    for value in documented:
+        assert value.endswith("Z"), f"{value} doesn't end in Z, as the models write it"

@@ -928,7 +928,7 @@ organization.
       "oidc_provider_id": "6f1c1a8e-3f6d-4c1e-9a55-2b7f0c9d4e21",
       "metadata": { "site": "Example Site" },
       "deeplynx_organization_id": 7,
-      "created_at": "2026-12-04T17:02:11.204518+00:00"
+      "created_at": "2026-12-04T17:02:11.204518Z"
     }
   ]
 }
@@ -981,7 +981,7 @@ The organization's members, sorted by username. Open to members and platform adm
       "username": "alice",
       "display_name": "Alice",
       "email": "alice@example.com",
-      "joined_at": "2026-12-04T17:05:42.118930+00:00"
+      "joined_at": "2026-12-04T17:05:42.118930Z"
     }
   ]
 }
@@ -1066,7 +1066,7 @@ platform admins; an organization the caller can't see answers `404`.
       "description": "Main design work",
       "metadata": { "phase": "concept" },
       "deeplynx_project_id": 11,
-      "created_at": "2026-12-10T17:12:03.552190+00:00"
+      "created_at": "2026-12-10T17:12:03.552190Z"
     }
   ]
 }
