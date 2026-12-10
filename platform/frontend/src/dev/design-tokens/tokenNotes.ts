@@ -104,10 +104,6 @@ export const SHAPE_NOTES: Record<string, TokenNote> = {
   "--noise": {
     use: "Whether DaisyUI adds a grain texture to buttons, badges and alerts. 0 is off.",
   },
-  "--input-color": {
-    use: "Text color inside inputs, selects and textareas.",
-    detail: "Set in the light theme only; dark uses the library's default, which is also base-content.",
-  },
 };
 
 /** The Tailwind text sizes, and what the app uses each for. */

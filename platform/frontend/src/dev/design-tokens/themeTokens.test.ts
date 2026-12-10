@@ -52,8 +52,7 @@ test("index_css_defines_light_and_dark_with_the_same_tokens", () => {
   const { themes } = parseThemeTokens(INDEX_CSS);
   assert.deepEqual(Object.keys(themes).sort(), ["dark", "light"]);
 
-  const names = (theme: string) =>
-    themes[theme].map((token) => token.name).filter((n) => n !== "--input-color");
+  const names = (theme: string) => themes[theme].map((token) => token.name);
   assert.deepEqual(names("light"), names("dark"), "add a token to both themes, or the page shows a gap");
 });
 

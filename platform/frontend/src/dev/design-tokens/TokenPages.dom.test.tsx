@@ -50,71 +50,85 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const column = (theme: string) => screen.getByRole("region", { name: `${theme} theme` });
+/** A color token's row: its name, its note, and its light and dark values. */
+const colorRow = (name: string) => screen.getByRole("group", { name });
+const themeValue = (row: HTMLElement, theme: string) =>
+  within(row).getByRole("group", { name: new RegExp(`^${theme}: `) });
 
-test("color page shows each color in both themes and folds -content into its base", () => {
+test("color page shows each color once, with its light and dark values side by side", () => {
   render(<ColorTokens tokens={TOKENS} />);
 
-  const light = within(column("light"));
-  expect(light.getByRole("list", { name: "Surfaces and text" })).toBeInTheDocument();
-  expect(light.getByText("#fff", { selector: "code" })).toBeInTheDocument();
-  expect(light.getByText("text on it: primary-content")).toBeInTheDocument();
-  expect(light.getByText(/^The main action and the selected state/)).toBeInTheDocument();
-  expect(light.queryByText("primary-content", { selector: "code" })).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Surfaces and text" })).toBeInTheDocument();
+  const base = colorRow("base-100");
+  expect(within(themeValue(base, "light")).getByText("#fff")).toBeInTheDocument();
+  expect(within(themeValue(base, "dark")).getByText("#000")).toBeInTheDocument();
 
-  const dark = within(column("dark"));
-  expect(dark.getByText("#000")).toBeInTheDocument();
-  expect(dark.getByText("only-light")).toBeInTheDocument();
-  expect(dark.getByText("not set in this theme")).toBeInTheDocument();
+  // primary-content is folded into primary's row, not a row of its own
+  const primary = colorRow("primary");
+  expect(within(primary).getByText("+ primary-content")).toBeInTheDocument();
+  expect(within(primary).getByText(/^The main action and the selected state/)).toBeInTheDocument();
+  expect(screen.queryByText("primary-content")).not.toBeInTheDocument();
+  // Each theme's swatch is scoped to that theme, so its var() resolves there
+  expect(
+    within(primary)
+      .getAllByText("Aa")
+      .map((aa) => aa.closest("[data-theme]")?.getAttribute("data-theme")),
+  ).toEqual(["light", "dark"]);
+
+  expect(
+    within(themeValue(colorRow("only-light"), "dark")).getByText("not set in this theme"),
+  ).toBeInTheDocument();
 });
 
-test("type page shows every heading level and text size in both themes", () => {
+test("type page shows the fonts, every heading level and every text size", () => {
   render(<TypeTokens />);
 
-  for (const theme of ["light", "dark"]) {
-    const col = within(column(theme));
-    expect(col.getAllByRole("presentation")).toHaveLength(6);
-    for (const label of ["h1", "h6", "body", "text-xs", "text-2xl"]) {
+  expect(screen.getAllByRole("presentation")).toHaveLength(6);
+  const lists = { Headings: ["h1", "h6"], "Text sizes": ["body", "text-xs", "text-2xl"] };
+  for (const [list, labels] of Object.entries(lists)) {
+    for (const label of labels) {
       // "<label> · <measured size>", as two text nodes in one <code>
       const named = (_: string, el: Element | null) =>
         el?.tagName === "CODE" && (el.textContent ?? "").split(" · ")[0] === label;
-      expect(col.getByText(named)).toBeInTheDocument();
+      expect(within(screen.getByRole("list", { name: list })).getByText(named)).toBeInTheDocument();
     }
   }
+  expect(screen.getByText("Mono (font-mono)")).toBeInTheDocument();
 });
 
-test("spacing page explains each shape token, and flags a token with no note", () => {
+test("spacing page explains each shape token with both themes' values, and flags a missing one", () => {
   render(<SpacingTokens tokens={TOKENS} />);
 
-  const light = within(column("light"));
-  expect(light.getByRole("list", { name: "Spacing steps" }).children).toHaveLength(12);
-  expect(light.getAllByText("most used")).toHaveLength(4);
-  expect(light.getByRole("button", { name: "Button" })).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Spacing steps" }).children).toHaveLength(12);
+  expect(screen.getAllByText("Most used")).toHaveLength(4);
+  expect(screen.getByRole("button", { name: "Button" })).toBeInTheDocument();
   // The sample controls are one named group, so a screen reader announces what they are
-  expect(light.getByRole("group", { name: "Shape tokens in use" })).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Shape tokens in use" })).toBeInTheDocument();
 
-  const shapes = within(light.getByRole("list", { name: "Shape tokens" }));
+  const shapes = within(screen.getByRole("list", { name: "Shape tokens" }));
   expect(shapes.getByText(/^Corner radius of containers/)).toBeInTheDocument();
   expect(shapes.getByText(/^Border width of DaisyUI components/)).toBeInTheDocument();
   expect(shapes.getByText(/^Base unit for fields/)).toBeInTheDocument();
   expect(shapes.getByText(/^Base unit for small controls/)).toBeInTheDocument();
   expect(shapes.getByText(/^Whether DaisyUI adds its shading/)).toBeInTheDocument();
 
-  expect(within(column("dark")).getAllByText("not set in this theme")).toHaveLength(4);
+  // radius-box is set in both themes; the dark theme sets none of the other four
+  expect(shapes.getAllByText("1rem")).toHaveLength(2);
+  expect(shapes.getAllByText("not set in this theme")).toHaveLength(4);
 });
 
 test("a token with no note says where to add one", () => {
   const tokens = parseThemeTokens(`@plugin "daisyui/theme" { name: "light"; --color-made-up: red; }`);
   render(<ColorTokens tokens={tokens} />);
-  expect(within(column("light")).getByText(/^No note yet/)).toBeInTheDocument();
+  expect(within(colorRow("made-up")).getByText(/^No note yet/)).toBeInTheDocument();
 });
 
 test("type page names the fonts it measured, falling back when it can't", () => {
   render(<TypeTokens />);
-  // jsdom computes no font family, so the intro uses its fallback words
-  expect(screen.getByText("the heading font")).toBeInTheDocument();
-  expect(screen.getByText("the body font")).toBeInTheDocument();
-  expect(within(column("light")).getByText("JOB-4829 · v1.4 · S3_BUCKET")).toBeInTheDocument();
+  // jsdom computes no font family, so the page uses its fallback words
+  expect(screen.getAllByText("the heading font").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("the body font").length).toBeGreaterThan(0);
+  expect(screen.getByText("JOB-4829 · v1.4 · S3_BUCKET")).toBeInTheDocument();
 });
 
 /** The real getComputedStyle, with some properties made to read as given. */
@@ -150,13 +164,10 @@ test("color page shows each color's rendered hex, unless index.css already write
   stubCanvas([0x4f, 0x46, 0xe5]);
   render(<ColorTokens tokens={TOKENS} />);
 
-  const light = within(column("light"));
   // base-100 is written #fff, so its rendered #4f46e5 differs and is shown
-  const base = light.getByText("base-100").parentElement!;
-  expect(within(base).getByText("#4f46e5")).toBeInTheDocument();
+  expect(within(themeValue(colorRow("base-100"), "light")).getByText("#4f46e5")).toBeInTheDocument();
   // primary is written #4f46e5 and renders the same, so it's shown once, not twice
-  const primary = light.getByText("primary").parentElement!;
-  expect(within(primary).getAllByText("#4f46e5")).toHaveLength(1);
+  expect(within(themeValue(colorRow("primary"), "light")).getAllByText("#4f46e5")).toHaveLength(1);
 });
 
 test("measures again once the web fonts have loaded", async () => {
@@ -171,11 +182,11 @@ test("measures again once the web fonts have loaded", async () => {
   render(<TypeTokens />);
   const labelled = (text: string) => (_: string, el: Element | null) =>
     el?.tagName === "CODE" && el.textContent === text;
-  expect(within(column("light")).getByText(labelled("body · 12px"))).toBeInTheDocument();
+  expect(screen.getByText(labelled("body · 12px"))).toBeInTheDocument();
 
   size = "14px";
   await act(async () => fontsLoaded());
-  expect(within(column("light")).getByText(labelled("body · 14px"))).toBeInTheDocument();
+  expect(screen.getByText(labelled("body · 14px"))).toBeInTheDocument();
 
   delete (document as { fonts?: unknown }).fonts;
 });
