@@ -35,7 +35,7 @@ for (const theme of THEMES) {
     expect(badge("17").backgroundColor).toBe(token("primary", 20));
     expect(badge("17").color).toBe(token("base-content"));
     expect(badge("1").backgroundColor).toBe(token("base-300"));
-    expect(badge("1").color).toBe(token("base-content", 70));
+    expect(badge("1").color).toBe(token("content-muted"));
   });
 }
 

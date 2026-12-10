@@ -61,7 +61,7 @@ for (const theme of THEMES) {
     expect(px(title.fontSize)).toBe(18);
     expect(Number(title.fontWeight)).toBe(700);
     expect(px(getComputedStyle(screen.getByText("Jobs show up here.")).fontSize)).toBe(13);
-    expect(getComputedStyle(screen.getByText("Jobs show up here.")).color).toBe(token("base-content", 70));
+    expect(getComputedStyle(screen.getByText("Jobs show up here.")).color).toBe(token("content-muted"));
   });
 }
 

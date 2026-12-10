@@ -129,7 +129,7 @@ for (const theme of THEMES) {
 test("a subtle button is faint until hovered", async () => {
   render(<Button label="Request Revision" outline subtle />);
   expect(style("Request Revision").borderColor).toBe(token("base-content", 15));
-  expect(style("Request Revision").color).toBe(token("base-content", 70));
+  expect(style("Request Revision").color).toBe(token("content-muted"));
 
   await userEvent.hover(screen.getByRole("button", { name: "Request Revision" }));
   expect(style("Request Revision").borderColor).toBe(token("base-content", 30));
@@ -268,7 +268,7 @@ test("a ghost icon button is muted until hovered, primary when active, full with
     </>,
   );
 
-  expect(style("Muted").color).toBe(token("base-content", 60));
+  expect(style("Muted").color).toBe(token("content-subtle"));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
   expect(style("Active").color).toBe(token("primary-text"));
   expect(style("Active").backgroundColor).toBe(token("primary", 15));
