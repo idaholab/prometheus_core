@@ -13,7 +13,7 @@
 /* SaveBar as a user meets it: when it shows, what it says, what its buttons
  * do in each state, and what screen readers hear. How it looks and where it
  * sits are in SaveBar.browser.test.tsx. */
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { SAVED_DURATION_MS, SaveBar } from "./SaveBar.tsx";
@@ -258,4 +258,72 @@ test("discarding the changes hides the bar without saying Changes saved", () => 
 
   expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+// A page whose save call settles before its data refetches (RTK Query: the
+// mutation's isLoading goes false first) renders `idle` with the old fields
+// in between, then clears them.
+const settlesFirst = (changedFields: string[], status: "idle" | "saving" | "failed") => (
+  <>
+    <input aria-label="Org name" />
+    <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+  </>
+);
+
+// Behavior: between the save call settling and the fields clearing, the bar
+// stays busy (no Save to press again, no "Unsaved changes" announced), and
+// once they clear it says "Changes saved" as usual.
+test("a save that settles before the fields clear stays busy, then says Changes saved", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "idle"));
+    screen.getByRole("button", { name: "Save" }).focus();
+    rerender(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard changes" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Saving changes");
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveFocus();
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: an edit while waiting for the fields to clear is a new change,
+// so Save comes back and the bar doesn't later claim it was saved.
+test("an edit while the save settles brings Save back", () => {
+  const { rerender } = render(settlesFirst(["Org name"], "saving"));
+  rerender(settlesFirst(["Org name"], "idle"));
+  fireEvent.input(screen.getByRole("textbox", { name: "Org name" }));
+
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+});
+
+// Behavior: a different set of changed fields while the save settles is a
+// new change too.
+test("other changed fields while the save settles bring Save back", () => {
+  const { rerender } = render(settlesFirst(["Org name"], "saving"));
+  rerender(settlesFirst(["Org name"], "idle"));
+  rerender(settlesFirst(["Org name", "Org logo"], "idle"));
+
+  expect(screen.getByText("Unsaved changes · Org name, Org logo")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
+// Behavior: a save that fails ends it, and later clearing the fields (a
+// discard) hides the bar without saying "Changes saved".
+test("a failed save ends it, so a later discard doesn't say Changes saved", () => {
+  const { rerender } = render(settlesFirst(["Org name"], "saving"));
+  rerender(settlesFirst(["Org name"], "failed"));
+  rerender(settlesFirst(["Org name"], "idle"));
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+  rerender(settlesFirst([], "idle"));
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });

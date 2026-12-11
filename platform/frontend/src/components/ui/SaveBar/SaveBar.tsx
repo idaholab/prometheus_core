@@ -28,7 +28,9 @@ export interface SaveBarProps {
   /**
    * `saving` while the save is in flight, `failed` if it didn't go through.
    * A save that went through needs no status: clear `changedFields` and the
-   * bar says "Changes saved" for a moment before it hides.
+   * bar says "Changes saved" for a moment before it hides. `status` may go
+   * back to `idle` before the fields clear (a mutation that finishes before
+   * the refetch); the bar stays busy until they do.
    */
   status?: SaveBarStatus;
   /** Layout only (margins). */
@@ -79,28 +81,61 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * changes and offers Try again, and focus that was in the bar moves to it.
  * A save that went through (`changedFields` cleared after `saving`) shows
  * "Changes saved", without buttons, for SAVED_DURATION_MS, then the bar hides
- * and focus that was in it goes back to where it was before the bar.
+ * and focus that was in it goes back to where it was before the bar. A save
+ * stays in flight from `saving` until the fields clear, even if `status` is
+ * `idle` in between, and the bar stays busy for it. A failed save, an edit
+ * anywhere on the page or a different set of changed fields ends it, since
+ * that's a new change.
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
  * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
  */
-export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", className = "" }: SaveBarProps) {
+export function SaveBar({
+  changedFields,
+  onDiscard,
+  onSave,
+  status: given = "idle",
+  className = "",
+}: SaveBarProps) {
   const dirty = changedFields.length > 0;
-  const failed = status === "failed";
-  const saving = status === "saving";
+  const fields = changedFields.join("\n");
   const bar = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLSpanElement>(null);
 
-  // A save went through when the changes clear while saving. The bar stays
-  // for a moment to say so, rather than vanishing with focus in it. Set while
-  // rendering, so the bar never unmounts in between.
+  // A save is in flight from `saving` until the changes clear. A page whose
+  // save call settles before its data refetches renders `idle` with the old
+  // fields in between, and that's still the same save. Set while rendering,
+  // so the bar never unmounts in between.
+  const [pending, setPending] = useState(given === "saving");
+  // A save went through when the changes clear while it's in flight. The bar
+  // stays for a moment to say so, rather than vanishing with focus in it.
   const [saved, setSaved] = useState(false);
-  const [last, setLast] = useState({ status, dirty });
-  if (last.status !== status || last.dirty !== dirty) {
-    setLast({ status, dirty });
-    if (last.status === "saving" && last.dirty && !dirty) setSaved(true);
-    else if (dirty) setSaved(false);
+  const [last, setLast] = useState({ status: given, fields });
+  if (last.status !== given || last.fields !== fields) {
+    setLast({ status: given, fields });
+    const inFlight =
+      given === "saving" || (given === "idle" && pending && (!dirty || fields === last.fields));
+    if (inFlight && !dirty && last.fields !== "") {
+      setPending(false);
+      setSaved(true);
+    } else {
+      setPending(inFlight);
+      if (dirty) setSaved(false);
+    }
   }
+  // While in flight the bar reads as saving, whatever the page passes
+  const status = pending && given === "idle" ? "saving" : given;
+  const failed = status === "failed";
+  const saving = status === "saving";
+
+  // An edit while waiting for the fields to clear is a new change, so the
+  // save is no longer in flight and Save comes back
+  useEffect(() => {
+    if (!pending || given !== "idle") return;
+    const edited = () => setPending(false);
+    document.addEventListener("input", edited);
+    return () => document.removeEventListener("input", edited);
+  }, [pending, given]);
 
   // The last thing focused outside the bar, to go back to once it hides
   const returnTo = useRef<HTMLElement | null>(null);
