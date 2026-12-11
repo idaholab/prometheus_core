@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { themeTextColors } from "./contrast";
+import { brandTextColors, themeTextColors } from "./contrast";
 import type { ThemeColors, ThemeMode, ThemePreset, ThemePreviewJob } from "./themeTypes";
 
 const MODES: SegmentedChoiceOption<ThemeMode>[] = [
@@ -36,10 +36,14 @@ const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-
  * the shared Button, ListCard and StepBar inside it paint in them. These are
  * the project's data, not app styling. Text on each color is black or white,
  * whichever reads better, as "Text on it is set for you" says, and the three
- * surfaces share one, as base-content is shared in the app (contrast.ts).
+ * surfaces share one, as base-content is shared in the app. Primary and
+ * Secondary as text (links, the selected card's title) are worked out from
+ * the brand colors so they read on Page and Panels, as the app's -text
+ * colors do (contrast.ts).
  */
-function previewStyle(colors: ThemeColors): CSSProperties {
+function previewStyle(colors: ThemeColors, mode: ThemeMode): CSSProperties {
   const text = themeTextColors(colors);
+  const brandText = brandTextColors(colors, mode);
   return {
     "--color-base-100": colors.page,
     "--color-base-200": colors.panels,
@@ -47,12 +51,12 @@ function previewStyle(colors: ThemeColors): CSSProperties {
     "--color-base-content": text.page,
     "--color-primary": colors.primary,
     "--color-primary-content": text.primary,
-    "--color-primary-text": colors.primary,
-    "--color-primary-mark": colors.primary,
+    "--color-primary-text": brandText.primary,
+    "--color-primary-mark": brandText.primary,
     "--color-secondary": colors.secondary,
     "--color-secondary-content": text.secondary,
-    "--color-secondary-text": colors.secondary,
-    "--color-secondary-mark": colors.secondary,
+    "--color-secondary-text": brandText.secondary,
+    "--color-secondary-mark": brandText.secondary,
     "--color-accent": colors.accent,
     "--color-accent-content": text.accent,
   } as CSSProperties;
@@ -228,7 +232,7 @@ export function ThemeCard({
             inert
             data-theme={mode}
             data-testid="theme-preview"
-            style={previewStyle(colors)}
+            style={previewStyle(colors, mode)}
             className="flex flex-col gap-3 rounded-lg border border-base-300 bg-base-100 p-4 sm:flex-row sm:items-center"
           >
             <div className="min-w-0 flex-1">

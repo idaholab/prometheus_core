@@ -17,6 +17,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { brandTextColors } from "./contrast.ts";
 import { ThemeCard, type ThemeCardProps } from "./ThemeCard.tsx";
 import {
   PLACEHOLDER_PREVIEW_JOB,
@@ -116,6 +117,12 @@ test("the preview is a labeled image in the project's colors", () => {
   expect(stage.style.getPropertyValue("--color-secondary-content")).toBe("#000000");
   expect(stage.style.getPropertyValue("--color-accent")).toBe("#164E63");
   expect(stage.style.getPropertyValue("--color-accent-content")).toBe("#FFFFFF");
+  // Primary and Secondary as text are worked out to read on Page and Panels
+  const brandText = brandTextColors(PLACEHOLDER_PROJECT_THEME.dark, "dark");
+  expect(stage.style.getPropertyValue("--color-primary-text")).toBe(brandText.primary);
+  expect(stage.style.getPropertyValue("--color-primary-mark")).toBe(brandText.primary);
+  expect(stage.style.getPropertyValue("--color-secondary-text")).toBe(brandText.secondary);
+  expect(stage.style.getPropertyValue("--color-secondary-mark")).toBe(brandText.secondary);
 
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.id)).toBeInTheDocument();
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.title)).toBeInTheDocument();
