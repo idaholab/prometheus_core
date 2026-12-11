@@ -95,7 +95,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
     detail: "info at 15%.",
   },
   "--color-line-info": {
-    use: "A soft border in info: a info notice, or a hover in the tone.",
+    use: "A soft border in info: an info notice, or a hover in the tone.",
     detail:
       "info at 50%. A border that means something on its own, such as a selected card's, uses info-mark.",
   },
@@ -137,7 +137,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
     detail: "error at 15%.",
   },
   "--color-line-error": {
-    use: "A soft border in error: a error notice, or a hover in the tone.",
+    use: "A soft border in error: an error notice, or a hover in the tone.",
     detail:
       "error at 50%. A border that means something on its own, such as a selected card's, uses error-mark.",
   },
