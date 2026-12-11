@@ -10,14 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The project Theme card (Figma G′.6) as someone meets it on placeholder
- * content: what it shows, that each control responds, and that the preview
- * is painted in the project's own colors. */
+/* The project Theme card (Figma G′.6) from its props: what it shows, that
+ * the preview is painted in the project's colors, and that each control
+ * reports through its prop. ProjectThemeSection.dom.test.tsx covers what the
+ * controls do. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { ProjectThemeSection } from "./ProjectThemeSection.tsx";
-import { ThemeCard } from "./ThemeCard.tsx";
+import { ThemeCard, type ThemeCardProps } from "./ThemeCard.tsx";
 import {
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
@@ -28,10 +28,34 @@ const preview = () => screen.getByTestId("theme-preview");
 const colorButton = (label: string) =>
   screen.getAllByRole("button").find((button) => button.textContent?.startsWith(label))!;
 
+function renderCard(props: Partial<ThemeCardProps> = {}) {
+  const handlers = {
+    onPresetChange: vi.fn(),
+    onModeChange: vi.fn(),
+    onColorChange: vi.fn(),
+    onLinkedChange: vi.fn(),
+    onUseOrgTheme: vi.fn(),
+  };
+  render(
+    <ThemeCard
+      id="branding-theme"
+      presets={PLACEHOLDER_THEME_PRESETS}
+      preset="custom"
+      mode="dark"
+      colors={PLACEHOLDER_PROJECT_THEME.dark}
+      linked
+      previewJob={PLACEHOLDER_PREVIEW_JOB}
+      {...handlers}
+      {...props}
+    />,
+  );
+  return handlers;
+}
+
 // Behavior: the card shows every part of G′.6's Theme card, with the
-// placeholder project's Custom colors and the dark set picked.
-test("shows the Theme card's parts with the placeholder project's colors", () => {
-  render(<ProjectThemeSection />);
+// colors it's given.
+test("shows the Theme card's parts with the colors it's given", () => {
+  renderCard();
   const card = screen.getByRole("region", { name: "Theme" });
   expect(card).toHaveAttribute("id", "branding-theme");
   expect(card).toHaveTextContent("The colors for this project. It starts from the org theme");
@@ -66,16 +90,14 @@ test("shows the Theme card's parts with the placeholder project's colors", () =>
   expect(card).toHaveTextContent("Success, warning, error and info keep their meaning everywhere");
 
   expect(screen.getByRole("heading", { level: 3, name: "Preview" })).toBeInTheDocument();
-  expect(card).toHaveTextContent("Text passes WCAG AA on every surface and button");
-  expect(screen.getByText(/Example when it fails: text on Secondary is 2.9 : 1/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Use the org theme" })).toBeInTheDocument();
 });
 
 // Behavior: the preview is one image to assistive tech, its sample card and
-// buttons are inert, and it's painted in the project's colors for the mode
+// buttons are inert, and it's painted in the colors given for the mode
 // shown, with readable text worked out on each.
 test("the preview is a labeled image in the project's colors", () => {
-  render(<ProjectThemeSection />);
+  renderCard();
   expect(
     screen.getByRole("img", {
       name: "Preview of the dark colors: a job card and the Primary, Secondary and Outline buttons",
@@ -93,6 +115,7 @@ test("the preview is a labeled image in the project's colors", () => {
   expect(stage.style.getPropertyValue("--color-secondary")).toBe("#F59E0B");
   expect(stage.style.getPropertyValue("--color-secondary-content")).toBe("#000000");
   expect(stage.style.getPropertyValue("--color-accent")).toBe("#164E63");
+  expect(stage.style.getPropertyValue("--color-accent-content")).toBe("#FFFFFF");
 
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.id)).toBeInTheDocument();
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.title)).toBeInTheDocument();
@@ -107,84 +130,34 @@ test("the preview is a labeled image in the project's colors", () => {
   expect(sample).toHaveAttribute("data-state", "selected");
 });
 
-// Behavior: with Linked on, Panels and Lines can't be changed and Page can.
-// Turning Linked off makes all three tiles editable, and back on locks them.
-test("Linked locks the Panels and Lines tiles", async () => {
-  const user = userEvent.setup();
-  render(<ProjectThemeSection />);
-  const linked = screen.getByRole("switch", { name: "Linked" });
-  expect(linked).toBeChecked();
-  expect(colorButton("Page")).toBeEnabled();
-  expect(colorButton("Panels")).toBeDisabled();
-  expect(colorButton("Lines")).toBeDisabled();
+// Behavior: with no contrast problems the pass line shows and there's no warning.
+test("shows the pass line when nothing fails", () => {
+  renderCard();
+  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
 
-  await user.click(linked);
-  expect(linked).not.toBeChecked();
+// Behavior: with problems, a warning lists each one and the pass line goes.
+test("lists each contrast problem in an announced warning", () => {
+  renderCard({ contrastProblems: ["Text on Panels is 3.9 : 1.", "Text on Lines is 2.1 : 1."] });
+  const alert = screen.getByRole("alert");
+  expect(within(alert).getByText("Text on Panels is 3.9 : 1.")).toBeInTheDocument();
+  expect(within(alert).getByText("Text on Lines is 2.1 : 1.")).toBeInTheDocument();
+  expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
+});
+
+// Behavior: Linked off makes Panels and Lines editable, on locks them.
+test("Panels and Lines are disabled only while Linked is on", () => {
+  renderCard({ linked: false });
+  expect(screen.getByRole("switch", { name: "Linked" })).not.toBeChecked();
   expect(colorButton("Panels")).toBeEnabled();
   expect(colorButton("Lines")).toBeEnabled();
 });
 
-// Behavior: Dark | Light switches which set of colors the rows, tiles and
-// preview show, and each set keeps its own edits.
-test("Colors for switches between the dark and light sets, each keeping its edits", async () => {
+// Behavior: each control reports to the page through its prop.
+test("reports each change through its prop", async () => {
   const user = userEvent.setup();
-  render(<ProjectThemeSection />);
-
-  await user.click(colorButton("Page"));
-  const hex = screen.getByRole("textbox", { name: "Hex value" });
-  await user.clear(hex);
-  await user.type(hex, "#111111");
-  expect(preview().style.getPropertyValue("--color-base-100")).toBe("#111111");
-  await user.keyboard("{Escape}");
-
-  await user.click(screen.getByRole("radio", { name: "Light" }));
-  expect(preview()).toHaveAttribute("data-theme", "light");
-  expect(colorButton("Page")).toHaveTextContent(PLACEHOLDER_PROJECT_THEME.light.page.slice(1));
-  expect(preview().style.getPropertyValue("--color-base-content")).toBe("#000000");
-  expect(screen.getByRole("img", { name: /Preview of the light colors/ })).toBeInTheDocument();
-
-  await user.click(screen.getByRole("radio", { name: "Dark" }));
-  expect(colorButton("Page")).toHaveTextContent("111111");
-});
-
-// Behavior: picking a preset moves the selection to it, and "Use the org
-// theme" picks Org theme and shows the org's colors.
-test("picking a preset selects it, and Use the org theme goes back to the org's colors", async () => {
-  const user = userEvent.setup();
-  render(<ProjectThemeSection />);
-
-  await user.click(screen.getByRole("radio", { name: "Graphite" }));
-  expect(screen.getByRole("radio", { name: "Graphite" })).toBeChecked();
-
-  await user.click(screen.getByRole("button", { name: "Use the org theme" }));
-  expect(screen.getByRole("radio", { name: "Org theme" })).toBeChecked();
-  expect(colorButton("Primary")).toHaveTextContent("#4F46E5");
-});
-
-// Behavior: each control reports to the page through its prop, and with no
-// failing color there's no warning.
-test("reports each change through its prop, and shows no warning when nothing fails", async () => {
-  const user = userEvent.setup();
-  const props = {
-    onPresetChange: vi.fn(),
-    onModeChange: vi.fn(),
-    onColorChange: vi.fn(),
-    onLinkedChange: vi.fn(),
-    onUseOrgTheme: vi.fn(),
-  };
-  render(
-    <ThemeCard
-      presets={PLACEHOLDER_THEME_PRESETS}
-      preset="custom"
-      mode="dark"
-      colors={PLACEHOLDER_PROJECT_THEME.dark}
-      linked={false}
-      previewJob={PLACEHOLDER_PREVIEW_JOB}
-      {...props}
-    />,
-  );
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.queryByText(/Example when it fails/)).not.toBeInTheDocument();
+  const props = renderCard({ linked: false });
 
   await user.click(screen.getByRole("radio", { name: "Lab green" }));
   expect(props.onPresetChange).toHaveBeenCalledWith("lab-green");

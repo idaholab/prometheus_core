@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { readableTextOn } from "./contrast";
+import { themeTextColors } from "./contrast";
 import type { ThemeColors, ThemeMode, ThemePreset, ThemePreviewJob } from "./themeTypes";
 
 const MODES: SegmentedChoiceOption<ThemeMode>[] = [
@@ -35,24 +35,26 @@ const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-
  * The project's colors as the app's theme variables, set on the preview so
  * the shared Button, ListCard and StepBar inside it paint in them. These are
  * the project's data, not app styling. Text on each color is black or white,
- * whichever reads better, as "Text on it is set for you" says.
+ * whichever reads better, as "Text on it is set for you" says, and the three
+ * surfaces share one, as base-content is shared in the app (contrast.ts).
  */
 function previewStyle(colors: ThemeColors): CSSProperties {
+  const text = themeTextColors(colors);
   return {
     "--color-base-100": colors.page,
     "--color-base-200": colors.panels,
     "--color-base-300": colors.lines,
-    "--color-base-content": readableTextOn(colors.page),
+    "--color-base-content": text.page,
     "--color-primary": colors.primary,
-    "--color-primary-content": readableTextOn(colors.primary),
+    "--color-primary-content": text.primary,
     "--color-primary-text": colors.primary,
     "--color-primary-mark": colors.primary,
     "--color-secondary": colors.secondary,
-    "--color-secondary-content": readableTextOn(colors.secondary),
+    "--color-secondary-content": text.secondary,
     "--color-secondary-text": colors.secondary,
     "--color-secondary-mark": colors.secondary,
     "--color-accent": colors.accent,
-    "--color-accent-content": readableTextOn(colors.accent),
+    "--color-accent-content": text.accent,
   } as CSSProperties;
 }
 
@@ -75,8 +77,11 @@ export interface ThemeCardProps {
   onLinkedChange: (linked: boolean) => void;
   /** The sample job in the preview. */
   previewJob: ThemePreviewJob;
-  /** The warning when text on a color fails WCAG AA. Leave out when nothing fails. */
-  contrastFailure?: string;
+  /**
+   * One line per text-on-color pair that fails WCAG AA, naming the color and
+   * the ratio. Empty or left out when everything passes.
+   */
+  contrastProblems?: string[];
   onUseOrgTheme: () => void;
 }
 
@@ -98,7 +103,7 @@ export function ThemeCard({
   linked,
   onLinkedChange,
   previewJob,
-  contrastFailure,
+  contrastProblems = [],
   onUseOrgTheme,
 }: ThemeCardProps) {
   const titleId = useId();
@@ -238,14 +243,20 @@ export function ThemeCard({
             </div>
           </div>
         </div>
-        <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
-          <Check size={14} aria-hidden="true" className="shrink-0 text-success-text" />
-          Text passes WCAG AA on every surface and button
-        </p>
-        {contrastFailure && (
-          <Alert tone="warning" announce={false}>
-            {contrastFailure}
+        {/* It appears after an edit, so it's announced (Alert's default for a warning) */}
+        {contrastProblems.length > 0 ? (
+          <Alert tone="warning">
+            {contrastProblems.map((problem) => (
+              <p key={problem} className="m-0">
+                {problem}
+              </p>
+            ))}
           </Alert>
+        ) : (
+          <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
+            <Check size={14} aria-hidden="true" className="shrink-0 text-success-text" />
+            Text passes WCAG AA on every surface and button
+          </p>
         )}
       </div>
 

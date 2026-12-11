@@ -1,0 +1,308 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* Project settings' Theme card with its controls working (PPLT-622): presets
+ * fill the colors, each set keeps its own edits, Linked works out Panels and
+ * Lines, the preview follows the edits, the contrast check names what fails
+ * and blocks Save, "Use the org theme" goes back to the org's colors, and the
+ * save bar's Discard and Save work, with a leave guard. ThemeCard.dom.test.tsx
+ * covers what the card shows from its props. */
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { linkedBase } from "./linkedBase.ts";
+import { ProjectThemeSection } from "./ProjectThemeSection.tsx";
+import { resetSavedProjectTheme, savedProjectTheme } from "./projectThemeSession.ts";
+import {
+  PLACEHOLDER_ORG_THEME,
+  PLACEHOLDER_PRESET_COLORS,
+  PLACEHOLDER_PROJECT_THEME,
+} from "./themePlaceholders.ts";
+
+type User = ReturnType<typeof userEvent.setup>;
+
+function renderSection() {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/project-settings/branding",
+        element: (
+          <>
+            <Link to="/jobs">Jobs</Link>
+            <ProjectThemeSection />
+          </>
+        ),
+      },
+      { path: "/jobs", element: <p>Jobs page</p> },
+    ],
+    { initialEntries: ["/project-settings/branding"] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+const preview = () => screen.getByTestId("theme-preview");
+const colorButton = (label: string) =>
+  screen.getAllByRole("button").find((button) => button.textContent?.startsWith(label))!;
+const saveBar = () => screen.queryByTestId("save-bar");
+const alert = () => screen.queryByRole("alert");
+
+/** Types a hex into a color field and closes it. */
+async function setColor(user: User, label: string, hex: string) {
+  await user.click(colorButton(label));
+  const field = screen.getByRole("textbox", { name: "Hex value" });
+  await user.clear(field);
+  await user.type(field, hex);
+  await user.keyboard("{Escape}");
+}
+
+beforeEach(() => document.documentElement.setAttribute("data-theme", "dark"));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetSavedProjectTheme();
+  document.documentElement.removeAttribute("data-theme");
+});
+
+// Behavior: it opens on the saved theme (G′.6's Custom project), passing,
+// with nothing unsaved, and no control for the status colors.
+test("opens on the saved theme with nothing unsaved and the status colors fixed", () => {
+  renderSection();
+  expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
+  expect(colorButton("Primary")).toHaveTextContent("#0E7490");
+  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  expect(alert()).not.toBeInTheDocument();
+  expect(saveBar()).not.toBeInTheDocument();
+  for (const status of ["Success", "Warning", "Error", "Info"])
+    expect(screen.queryByRole("button", { name: new RegExp(status) })).not.toBeInTheDocument();
+});
+
+// Behavior: picking a preset fills every color of both sets, and editing
+// any color then switches the preset to Custom.
+test("a preset fills every color, and editing one switches to Custom", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  const graphite = PLACEHOLDER_PRESET_COLORS.graphite;
+
+  await user.click(screen.getByRole("radio", { name: "Graphite" }));
+  expect(screen.getByRole("radio", { name: "Graphite" })).toBeChecked();
+  expect(colorButton("Primary")).toHaveTextContent(graphite.dark.primary);
+  expect(colorButton("Secondary")).toHaveTextContent(graphite.dark.secondary);
+  expect(colorButton("Accent")).toHaveTextContent(graphite.dark.accent);
+  expect(colorButton("Page")).toHaveTextContent(graphite.dark.page.slice(1));
+  expect(colorButton("Panels")).toHaveTextContent(graphite.dark.panels.slice(1));
+  expect(colorButton("Lines")).toHaveTextContent(graphite.dark.lines.slice(1));
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  expect(colorButton("Page")).toHaveTextContent(graphite.light.page.slice(1));
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors), Theme (light colors)");
+
+  await setColor(user, "Accent", "#334155");
+  expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
+  expect(colorButton("Accent")).toHaveTextContent("#334155");
+  // Every preset passes the contrast check
+  for (const name of ["Org theme", "Lab green"]) {
+    await user.click(screen.getByRole("radio", { name }));
+    expect(alert()).not.toBeInTheDocument();
+  }
+  // Custom keeps the colors shown
+  await user.click(screen.getByRole("radio", { name: "Custom" }));
+  expect(colorButton("Primary")).toHaveTextContent(PLACEHOLDER_PRESET_COLORS["lab-green"].light.primary);
+});
+
+// Behavior: Dark and Light each keep their own colors, switching keeps the
+// unsaved edits of both, and the preview shows the set being edited.
+test("each set keeps its own edits, and the preview follows the set being edited", async () => {
+  const user = userEvent.setup();
+  renderSection();
+
+  await setColor(user, "Primary", "#1D4ED8");
+  expect(preview().style.getPropertyValue("--color-primary")).toBe("#1D4ED8");
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors)");
+
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  expect(preview()).toHaveAttribute("data-theme", "light");
+  expect(colorButton("Primary")).toHaveTextContent(PLACEHOLDER_PROJECT_THEME.light.primary);
+  expect(preview().style.getPropertyValue("--color-base-content")).toBe("#000000");
+  await setColor(user, "Primary", "#0F766E");
+  expect(preview().style.getPropertyValue("--color-primary")).toBe("#0F766E");
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors), Theme (light colors)");
+
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+  expect(colorButton("Primary")).toHaveTextContent("#1D4ED8");
+  expect(preview().style.getPropertyValue("--color-primary")).toBe("#1D4ED8");
+
+  // Undoing the edit by hand drops that set from the save bar
+  await setColor(user, "Primary", PLACEHOLDER_PROJECT_THEME.dark.primary);
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (light colors)");
+  expect(saveBar()).not.toHaveTextContent("dark colors");
+});
+
+// Behavior: with Linked on, a new Page works out Panels and Lines, whose
+// tiles are disabled. Off, all three can be set, and turning it back on
+// works them out from Page again.
+test("Linked works out Panels and Lines from Page, and off lets all three be set", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  const linked = screen.getByRole("switch", { name: "Linked" });
+  expect(linked).toBeChecked();
+  expect(colorButton("Panels")).toBeDisabled();
+  expect(colorButton("Lines")).toBeDisabled();
+
+  await setColor(user, "Page", "#0F172A");
+  const stepped = linkedBase("#0F172A", "dark");
+  expect(colorButton("Panels")).toHaveTextContent(stepped.panels.slice(1));
+  expect(colorButton("Lines")).toHaveTextContent(stepped.lines.slice(1));
+  expect(preview().style.getPropertyValue("--color-base-200")).toBe(stepped.panels);
+  expect(preview().style.getPropertyValue("--color-base-300")).toBe(stepped.lines);
+
+  await user.click(linked);
+  expect(linked).not.toBeChecked();
+  expect(colorButton("Panels")).toBeEnabled();
+  expect(colorButton("Lines")).toBeEnabled();
+  await setColor(user, "Panels", "#1E293B");
+  await setColor(user, "Page", "#111827");
+  // Off, Page doesn't move the others
+  expect(colorButton("Panels")).toHaveTextContent("1E293B");
+
+  // Linked is per set: Light's is still on
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  expect(screen.getByRole("switch", { name: "Linked" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  const relinked = linkedBase("#111827", "dark");
+  expect(colorButton("Panels")).toHaveTextContent(relinked.panels.slice(1));
+  expect(colorButton("Lines")).toHaveTextContent(relinked.lines.slice(1));
+  expect(colorButton("Panels")).toBeDisabled();
+});
+
+// Behavior: turning Linked on with colors the rule wouldn't give changes
+// them, so it's a Custom theme. Off and on again with matching colors keeps
+// the preset.
+test("turning Linked on keeps the preset only if the colors already follow the rule", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("radio", { name: "Graphite" }));
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  expect(screen.getByRole("radio", { name: "Graphite" })).toBeChecked();
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  expect(screen.getByRole("radio", { name: "Graphite" })).toBeChecked();
+
+  // G′.6's own Panels and Lines aren't exactly the rule's
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
+  expect(colorButton("Panels")).toHaveTextContent(
+    linkedBase(PLACEHOLDER_PROJECT_THEME.dark.page, "dark").panels.slice(1),
+  );
+});
+
+// Behavior: text that fails AA names the color and its ratio in an
+// announced warning, and Save does nothing until it passes.
+test("a failing color is named with its ratio, and Save is blocked until it passes", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+
+  expect(alert()).toHaveTextContent(
+    "Text on Panels is 3.9 : 1, below the 4.5 : 1 AA minimum. Pick a darker Panels to save.",
+  );
+  expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
+  expect(preview().style.getPropertyValue("--color-base-content")).toBe("#FFFFFF");
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(saveBar()).toBeInTheDocument();
+  expect(savedProjectTheme().colors.dark.panels).toBe(PLACEHOLDER_PROJECT_THEME.dark.panels);
+
+  // A failure in the other set says which set it's in
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  expect(alert()).toHaveTextContent("In the dark colors, text on Panels is 3.9 : 1");
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+
+  await setColor(user, "Panels", "#1E293B");
+  expect(alert()).not.toBeInTheDocument();
+  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(saveBar()).not.toBeInTheDocument();
+  expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
+});
+
+// Behavior: "Use the org theme" goes back to the org's colors in both sets.
+test("Use the org theme goes back to the org's colors", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("button", { name: "Use the org theme" }));
+  expect(screen.getByRole("radio", { name: "Org theme" })).toBeChecked();
+  expect(colorButton("Primary")).toHaveTextContent(PLACEHOLDER_ORG_THEME.dark.primary);
+  expect(colorButton("Page")).toHaveTextContent(PLACEHOLDER_ORG_THEME.dark.page.slice(1));
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  expect(colorButton("Secondary")).toHaveTextContent(PLACEHOLDER_ORG_THEME.light.secondary);
+});
+
+// Behavior: Discard puts back the saved theme, and Save keeps the draft for
+// the session, so the card opens on it next time.
+test("Discard puts the saved theme back, and Save keeps it for the session", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  await setColor(user, "Accent", "#0F766E");
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(saveBar()).not.toBeInTheDocument();
+  expect(colorButton("Accent")).toHaveTextContent(PLACEHOLDER_PROJECT_THEME.light.accent);
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+  expect(colorButton("Primary")).toHaveTextContent(PLACEHOLDER_PROJECT_THEME.dark.primary);
+
+  await user.click(screen.getByRole("radio", { name: "Lab green" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(saveBar()).not.toBeInTheDocument();
+  expect(savedProjectTheme().preset).toBe("lab-green");
+  expect(savedProjectTheme().colors).toEqual(PLACEHOLDER_PRESET_COLORS["lab-green"]);
+  // Saving doesn't recolor the app or change the person's own theme
+  expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+});
+
+// Behavior: the card opens on the set the person sees (their own Light or
+// Dark choice), and picking a set to edit doesn't change that choice.
+test("opens on the person's own theme and never changes it", async () => {
+  const user = userEvent.setup();
+  document.documentElement.setAttribute("data-theme", "light");
+  renderSection();
+  expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
+  expect(preview()).toHaveAttribute("data-theme", "light");
+  await user.click(screen.getByRole("radio", { name: "Dark" }));
+  expect(document.documentElement).toHaveAttribute("data-theme", "light");
+});
+
+// Behavior: leaving with unsaved changes asks first, and staying stays.
+// With nothing unsaved, leaving doesn't ask.
+test("asks before leaving with unsaved changes", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const router = renderSection();
+
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  expect(router.state.location.pathname).toBe("/project-settings/branding");
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+  expect(await screen.findByText("Jobs page")).toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(within(document.body).queryByTestId("save-bar")).not.toBeInTheDocument();
+});
