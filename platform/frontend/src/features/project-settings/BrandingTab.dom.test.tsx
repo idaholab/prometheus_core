@@ -18,6 +18,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Branding } from "@/features/shell";
+import {
+  PLACEHOLDER_PREVIEW_JOB,
+  PLACEHOLDER_PROJECT_THEME,
+  PLACEHOLDER_THEME_PRESETS,
+} from "./branding/themePlaceholders";
 import { BrandingTab } from "./BrandingTab";
 
 const BRANDING: Branding = {
@@ -27,6 +32,22 @@ const BRANDING: Branding = {
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
+};
+
+/** The Theme card's props: the placeholder project theme, passing. */
+const THEME = {
+  presets: PLACEHOLDER_THEME_PRESETS,
+  preset: "custom",
+  mode: "dark" as const,
+  colors: PLACEHOLDER_PROJECT_THEME.dark,
+  linked: true,
+  previewJob: PLACEHOLDER_PREVIEW_JOB,
+  contrastProblems: [],
+  onPresetChange: () => {},
+  onModeChange: () => {},
+  onColorChange: () => {},
+  onLinkedChange: () => {},
+  onUseOrgTheme: () => {},
 };
 
 beforeEach(() => {
@@ -46,6 +67,7 @@ function renderTab(branding: Partial<Branding> = {}, changedFields: string[] = [
     <BrandingTab
       branding={{ ...BRANDING, ...branding }}
       errors={{}}
+      theme={THEME}
       changedFields={changedFields}
       {...handlers}
     />,
@@ -137,8 +159,7 @@ test("a chosen logo and Use the org logo reach the page", async () => {
   expect(onUseOrgLogo).toHaveBeenCalledOnce();
 });
 
-// Behavior: On this page lists Name, Logo and Theme, each linking to its card,
-// and the Theme card holds its place until PPLT-619 fills it.
+// Behavior: On this page lists Name, Logo and Theme, each linking to its card.
 test("On this page lists Name, Logo and Theme and links to each card", () => {
   renderTab();
   const links = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link");

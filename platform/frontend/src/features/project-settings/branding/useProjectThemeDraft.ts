@@ -11,7 +11,6 @@
 // SPDX-License-Identifier: MIT
 
 import { useReducer } from "react";
-import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import { useTheme } from "@/lib/useTheme";
 import { contrastFailureMessage, contrastFailures, themeContrastPairs } from "./contrast";
 import { saveProjectTheme, savedProjectTheme } from "./projectThemeSession";
@@ -28,8 +27,8 @@ function initialState(mode: ThemeMode): ThemeDraftState {
  * The edit state of Project settings' Theme card (themeDraft.ts has the
  * rules), plus what's worked out from it: the save bar's entries and the
  * contrast check's messages. Both sets are checked, the one on screen first,
- * and Save does nothing while anything fails. While anything is unsaved,
- * leaving the page asks first.
+ * and Save does nothing while anything fails. It doesn't guard leaving:
+ * the Branding tab holds two drafts and guards once for both.
  *
  * The card opens on the set the person is looking at (their own System,
  * Light or Dark choice) and never changes that choice: Dark | Light here
@@ -41,7 +40,6 @@ export function useProjectThemeDraft() {
   const { draft, mode } = state;
 
   const changedFields = changedThemeFields(state);
-  useLeaveGuard(changedFields.length > 0);
 
   // The set on screen first, then the other, which says which set it's in
   const ordered = [mode, ...THEME_MODES.filter((other) => other !== mode)];

@@ -18,6 +18,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { Branding } from "@/features/shell";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
+import {
+  PLACEHOLDER_PREVIEW_JOB,
+  PLACEHOLDER_PROJECT_THEME,
+  PLACEHOLDER_THEME_PRESETS,
+} from "./branding/themePlaceholders";
 import { BrandingTab } from "./BrandingTab";
 import {
   EMPTY_NAME_ERROR,
@@ -32,6 +37,22 @@ const BRANDING: Branding = {
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
+};
+
+/** The Theme card's props: the placeholder project theme, passing. */
+const THEME = {
+  presets: PLACEHOLDER_THEME_PRESETS,
+  preset: "custom",
+  mode: "dark" as const,
+  colors: PLACEHOLDER_PROJECT_THEME.dark,
+  linked: true,
+  previewJob: PLACEHOLDER_PREVIEW_JOB,
+  contrastProblems: [],
+  onPresetChange: () => {},
+  onModeChange: () => {},
+  onColorChange: () => {},
+  onLinkedChange: () => {},
+  onUseOrgTheme: () => {},
 };
 
 const HANDLERS = {
@@ -56,7 +77,7 @@ const colorOf = (element: Element) => getComputedStyle(element).color;
 function renderTab(errors: ProjectBrandingErrors = {}) {
   render(
     <div className="bg-base-100">
-      <BrandingTab branding={BRANDING} errors={errors} changedFields={[]} {...HANDLERS} />
+      <BrandingTab branding={BRANDING} errors={errors} theme={THEME} changedFields={[]} {...HANDLERS} />
     </div>,
   );
 }

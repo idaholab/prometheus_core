@@ -10,26 +10,44 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Project settings' Theme card with its controls working (PPLT-622): presets
- * fill the colors, each set keeps its own edits, Linked works out Panels and
+/* Project settings › Branding & customization's Theme card with its controls
+ * working (PPLT-622), on the tab with the Name and Logo cards: presets fill
+ * the colors, each set keeps its own edits, Linked works out Panels and
  * Lines, the preview follows the edits, the contrast check names what fails
- * and blocks Save, "Use the org theme" goes back to the org's colors, and the
- * save bar's Discard and Save work, with a leave guard. ThemeCard.dom.test.tsx
- * covers what the card shows from its props. */
+ * and blocks Save, and "Use the org theme" goes back to the org's colors. The
+ * tab has one save bar and one leave guard for both drafts, and Save is all
+ * or nothing. ThemeCard.dom.test.tsx covers what the card shows from its
+ * props, and ProjectBrandingTab.dom.test.tsx the Name and Logo cards. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { linkedBase } from "./linkedBase.ts";
-import { ProjectThemeSection } from "./ProjectThemeSection.tsx";
-import { resetSavedProjectTheme, savedProjectTheme } from "./projectThemeSession.ts";
+import { setBranding, useBranding } from "@/features/shell";
+import { linkedBase } from "./branding/linkedBase.ts";
+import { resetSavedProjectTheme, savedProjectTheme } from "./branding/projectThemeSession.ts";
 import {
   PLACEHOLDER_ORG_THEME,
   PLACEHOLDER_PRESET_COLORS,
   PLACEHOLDER_PROJECT_THEME,
-} from "./themePlaceholders.ts";
+} from "./branding/themePlaceholders.ts";
+import { ProjectBrandingTab } from "./ProjectBrandingTab.tsx";
+import { EMPTY_NAME_ERROR } from "./useProjectBrandingDraft.ts";
 
 type User = ReturnType<typeof userEvent.setup>;
+
+const PLACEHOLDER_BRANDING = {
+  projectName: "Reactor Design",
+  projectShortName: "RD",
+  projectTagline: "Core and plant design, microreactor",
+  projectLogoUrl: null,
+  orgName: "INL",
+  orgLogoUrl: null,
+};
+
+/** The saved project name, as the sidebar would show it. */
+function SavedName() {
+  return <p data-testid="saved-name">{useBranding().projectName}</p>;
+}
 
 function renderSection() {
   const router = createMemoryRouter(
@@ -39,7 +57,8 @@ function renderSection() {
         element: (
           <>
             <Link to="/jobs">Jobs</Link>
-            <ProjectThemeSection />
+            <SavedName />
+            <ProjectBrandingTab />
           </>
         ),
       },
@@ -53,9 +72,13 @@ function renderSection() {
 
 const preview = () => screen.getByTestId("theme-preview");
 const colorButton = (label: string) =>
-  screen.getAllByRole("button").find((button) => button.textContent?.startsWith(label))!;
+  within(themeCard())
+    .getAllByRole("button")
+    .find((button) => button.textContent?.startsWith(label))!;
 const saveBar = () => screen.queryByTestId("save-bar");
-const alert = () => screen.queryByRole("alert");
+/** The Theme card: the tab also has the Name and Logo cards. */
+const themeCard = () => screen.getByRole("region", { name: "Theme" });
+const alert = () => within(themeCard()).queryByRole("alert");
 
 /** Types a hex into a color field and closes it. */
 async function setColor(user: User, label: string, hex: string) {
@@ -66,11 +89,17 @@ async function setColor(user: User, label: string, hex: string) {
   await user.keyboard("{Escape}");
 }
 
-beforeEach(() => document.documentElement.setAttribute("data-theme", "dark"));
+beforeEach(() => {
+  document.documentElement.setAttribute("data-theme", "dark");
+  // OnThisPage reads it when a link is clicked; jsdom has none
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   resetSavedProjectTheme();
+  setBranding(PLACEHOLDER_BRANDING);
   document.documentElement.removeAttribute("data-theme");
 });
 
@@ -84,7 +113,7 @@ test("opens on the saved theme with nothing unsaved and the status colors fixed"
   expect(alert()).not.toBeInTheDocument();
   expect(saveBar()).not.toBeInTheDocument();
   for (const status of ["Success", "Warning", "Error", "Info"])
-    expect(screen.queryByRole("button", { name: new RegExp(status) })).not.toBeInTheDocument();
+    expect(within(themeCard()).queryByRole("button", { name: new RegExp(status) })).not.toBeInTheDocument();
 });
 
 // Behavior: picking a preset fills every color of both sets, and editing
@@ -288,9 +317,69 @@ test("opens on the person's own theme and never changes it", async () => {
   expect(document.documentElement).toHaveAttribute("data-theme", "light");
 });
 
+// Behavior: the tab's one save bar lists the Name card's and the Theme
+// card's changes together, and Discard puts both back.
+test("one save bar lists the name and theme changes, and Discard puts both back", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.type(screen.getByRole("textbox", { name: "Tagline" }), "!");
+  await setColor(user, "Primary", "#1D4ED8");
+
+  expect(screen.getAllByTestId("save-bar")).toHaveLength(1);
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Tagline, Theme (dark colors)");
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(saveBar()).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Tagline" })).toHaveValue(PLACEHOLDER_BRANDING.projectTagline);
+  expect(colorButton("Primary")).toHaveTextContent(PLACEHOLDER_PROJECT_THEME.dark.primary);
+});
+
+// Behavior: Save is all or nothing. A wrong name keeps the theme unsaved
+// too, and a failing theme color keeps the name unsaved, so the bar never
+// half-clears. Once both pass, one Save keeps both.
+test("Save keeps neither draft while either is wrong, and both once they pass", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  const name = screen.getByRole("textbox", { name: "Project name" });
+
+  await user.clear(name);
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText(EMPTY_NAME_ERROR)).toBeInTheDocument();
+  expect(savedProjectTheme().colors.dark.primary).toBe(PLACEHOLDER_PROJECT_THEME.dark.primary);
+  expect(saveBar()).toHaveTextContent("Project name, Theme (dark colors)");
+
+  await user.type(name, "Core Physics");
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByTestId("saved-name")).toHaveTextContent("Reactor Design");
+  expect(savedProjectTheme().colors.dark.primary).toBe(PLACEHOLDER_PROJECT_THEME.dark.primary);
+
+  await setColor(user, "Panels", "#1E293B");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(saveBar()).not.toBeInTheDocument();
+  expect(screen.getByTestId("saved-name")).toHaveTextContent("Core Physics");
+  expect(savedProjectTheme().colors.dark.primary).toBe("#1D4ED8");
+});
+
+// Behavior: with changes on both cards, leaving asks once, not twice and
+// not never (two guards on one page would switch each other off).
+test("asks once before leaving with name and theme changes", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const router = renderSection();
+
+  await user.type(screen.getByRole("textbox", { name: "Tagline" }), "!");
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  expect(router.state.location.pathname).toBe("/project-settings/branding");
+});
+
 // Behavior: leaving with unsaved changes asks first, and staying stays.
 // With nothing unsaved, leaving doesn't ask.
-test("asks before leaving with unsaved changes", async () => {
+test("asks before leaving with unsaved theme changes", async () => {
   const user = userEvent.setup();
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const router = renderSection();
