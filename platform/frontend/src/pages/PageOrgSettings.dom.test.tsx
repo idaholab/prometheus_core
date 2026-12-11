@@ -124,18 +124,36 @@ test.each([
 });
 
 // Behavior: a tab without a screen yet says so, rather than showing nothing.
-test.each(["Groups", "Agents & policies", "Branding & customization", "Email (SMTP)"])(
-  "%s says it isn't built yet",
-  async (name) => {
-    const user = userEvent.setup();
-    open("/org-settings/members");
+test.each(["Groups", "Agents & policies", "Email (SMTP)"])("%s says it isn't built yet", async (name) => {
+  const user = userEvent.setup();
+  open("/org-settings/members");
 
-    await user.click(tab(name));
+  await user.click(tab(name));
 
-    expect(within(panel()).getByText("Not built yet")).toBeInTheDocument();
-    expect(within(panel()).getByText(/This tab doesn't have a screen yet\./)).toBeInTheDocument();
-  },
-);
+  expect(within(panel()).getByText("Not built yet")).toBeInTheDocument();
+  expect(within(panel()).getByText(/This tab doesn't have a screen yet\./)).toBeInTheDocument();
+});
+
+// Behavior: Branding & customization shows its three cards (Figma F′.4) with
+// placeholder content. The controls don't change anything yet, so typing in
+// the name leaves it as it was and no save bar shows (Org settings 3/3,
+// PPLT-618, wires them up).
+test("Branding & customization shows its cards, and its controls don't change anything yet", async () => {
+  const user = userEvent.setup();
+  open("/org-settings/members");
+
+  await user.click(tab("Branding & customization"));
+
+  for (const name of ["Org name", "Org logo", "Default theme"]) {
+    expect(within(panel()).getByRole("region", { name })).toBeInTheDocument();
+  }
+  const name = within(panel()).getByRole("textbox", { name: "Name" });
+  expect(name).toHaveValue("INL Nuclear Energy");
+
+  await user.type(name, "!");
+  expect(name).toHaveValue("INL Nuclear Energy");
+  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+});
 
 // Behavior: the page is never labeled "Admin" or "App settings"; those names
 // are gone (settings live at the org and project levels only).
