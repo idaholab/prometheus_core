@@ -20,15 +20,17 @@
  * letters or digits gives "?".
  */
 export function initials(name: string): string {
+  // Each word as its letters by code point, so a letter outside the Basic
+  // Multilingual Plane stays whole, and combining marks stay with their letter
   const words = name
     .split("@")[0]
     .split(/[\s._-]+/)
-    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
-    .filter(Boolean);
+    .map((word) => Array.from(word.replace(/[^\p{L}\p{M}\p{N}]/gu, "")))
+    .filter((letters) => letters.length > 0);
   if (words.length === 0) return "?";
   if (words.length === 1) {
-    const [word] = words;
-    return (word.length <= 3 ? word : word[0]).toUpperCase();
+    const [letters] = words;
+    return (letters.length <= 3 ? letters.join("") : letters[0]).toUpperCase();
   }
   return (words[0][0] + words[1][0]).toUpperCase();
 }

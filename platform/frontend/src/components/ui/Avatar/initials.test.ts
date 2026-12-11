@@ -29,3 +29,12 @@ test.each([
 ])("the initials of %j are %s", (name, expected) => {
   expect(initials(name)).toBe(expected);
 });
+
+// Behavior: a letter outside the Basic Multilingual Plane stays one whole
+// letter, not half of one, and a vowel written as a combining mark stays.
+test.each([
+  ["\u{20000}\u{20001} Lab", "\u{20000}L"],
+  ["\u0930\u093E\u092E", "\u0930\u093E\u092E"],
+])("the initials of %j keep whole letters and their marks", (name, expected) => {
+  expect(initials(name)).toBe(expected);
+});
