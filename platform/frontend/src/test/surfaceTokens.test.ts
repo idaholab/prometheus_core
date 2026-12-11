@@ -74,8 +74,8 @@ const DRAG_GHOST = "opacity-70";
 const SYNTAX_COLORS = "color-mix(";
 /** The mesh colorbar's gradient, built from a color map preset's data. */
 const COLORBAR_STOP = "rgb(${Math.round(r * 255)";
-/** The sign-in page's grid lines: decorative and dark-only. Awaiting Adam's call (exempt vs fill-hover). */
-const SIGN_IN_GRID = "rgba(255,255,255,0.02)";
+/** The sign-in page's grid lines: a decorative background grid at 2%, kept in the base-content family. Adam's call, 2026-12-10. */
+const SIGN_IN_GRID = "color-mix(";
 
 const ALLOWED: Record<string, string[]> = {
   "components/ui/SplitButton/SplitButton.tsx": [DISABLED_MENU_OPTION],
