@@ -34,6 +34,11 @@ function renderDrop(onFile = vi.fn()) {
   return onFile;
 }
 
+/** A drag's data while a file is held: its types include "Files". */
+const holding = (...types: string[]) => ({
+  dataTransfer: { files: [], types: types.length ? types : ["Files"] },
+});
+
 const upload = () => screen.getByRole("button", { name: "Upload" });
 const input = () => screen.getByTestId<HTMLInputElement>("file-drop-input");
 const zone = () => upload().closest("[data-state]")!;
@@ -89,23 +94,35 @@ test("Tab reaches Upload, and Enter or Space opens the picker", async () => {
 test("dragging over shows the drag-over state, and a dropped file reaches the caller", () => {
   const onFile = renderDrop();
 
-  fireEvent.dragEnter(zone(), { dataTransfer: { files: [] } });
+  fireEvent.dragEnter(zone(), holding());
   expect(zone()).toHaveAttribute("data-state", "dragging");
   // Over the text inside: an enter on it, then a leave from the zone
-  fireEvent.dragEnter(upload(), { dataTransfer: { files: [] } });
+  fireEvent.dragEnter(upload(), holding());
   fireEvent.dragLeave(zone());
   expect(zone()).toHaveAttribute("data-state", "dragging");
   fireEvent.dragLeave(upload());
   expect(zone()).toHaveAttribute("data-state", "idle");
   // A stray leave never counts below zero
   fireEvent.dragLeave(zone());
-  fireEvent.dragEnter(zone(), { dataTransfer: { files: [] } });
+  fireEvent.dragEnter(zone(), holding());
   expect(zone()).toHaveAttribute("data-state", "dragging");
 
-  fireEvent.dragOver(zone(), { dataTransfer: { files: [] } });
+  fireEvent.dragOver(zone(), holding());
   fireEvent.drop(zone(), { dataTransfer: { files: [svg()] } });
   expect(zone()).toHaveAttribute("data-state", "idle");
   expect(onFile).toHaveBeenCalledWith(expect.objectContaining({ name: "logo.svg" }));
+});
+
+// Behavior: dragging text or a link over the area isn't a file drag: it
+// shows no drag-over state and isn't taken as a drop.
+test("dragging text or a link shows no drag-over state", () => {
+  renderDrop();
+
+  const enter = fireEvent.dragEnter(zone(), holding("text/plain", "text/uri-list"));
+  expect(zone()).toHaveAttribute("data-state", "idle");
+  expect(enter).toBe(true);
+  expect(fireEvent.dragOver(zone(), holding("text/plain"))).toBe(true);
+  expect(fireEvent.dragOver(zone(), holding())).toBe(false);
 });
 
 // Behavior: a file of another type, dropped or chosen, isn't handed on: an

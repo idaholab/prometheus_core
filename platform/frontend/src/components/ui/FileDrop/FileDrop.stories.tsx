@@ -55,7 +55,7 @@ export const Empty: Story = {};
 /** While a file is held over it: a primary border and tint show the drop will land here. */
 export const DragOver: Story = {
   play: async ({ canvasElement }) => {
-    drag(canvasElement, "dragenter");
+    drag(canvasElement, "dragenter", new File([""], "logo.svg", { type: "image/svg+xml" }));
     // So the story fails if the drag didn't reach it, rather than checking the empty state
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-state]")).toHaveAttribute("data-state", "dragging"),

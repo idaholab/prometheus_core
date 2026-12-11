@@ -87,7 +87,7 @@ for (const theme of THEMES) {
     setTheme(theme);
     renderDrop();
 
-    drag("dragenter");
+    drag("dragenter", new File([""], "logo.svg", { type: "image/svg+xml" }));
     expect(style(zone()).borderTopColor).toBe(token("primary-mark"));
     expect(style(zone()).backgroundColor).toBe(token("tint-primary"));
     for (const surface of ["base-100", "base-200"]) {

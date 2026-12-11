@@ -73,13 +73,19 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
     onFile(file);
   };
 
+  // Only a drag carrying files counts; dragged text or a link isn't a drop here
+  const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
   // Without preventDefault the browser opens the file instead of dropping it here
   const onDragEnter = (event: DragEvent) => {
+    if (!holdsFiles(event)) return;
     event.preventDefault();
     setDragDepth((depth) => depth + 1);
   };
 
-  const onDragOver = (event: DragEvent) => event.preventDefault();
+  const onDragOver = (event: DragEvent) => {
+    if (holdsFiles(event)) event.preventDefault();
+  };
 
   const onDragLeave = () => setDragDepth((depth) => Math.max(0, depth - 1));
 
