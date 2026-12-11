@@ -12,6 +12,7 @@
 
 import { useId } from "react";
 import { SectionLabel } from "@/components/ui/SectionLabel";
+import { Toggle } from "@/components/ui/Toggle";
 import type { InspectorField } from "./NodeInspector";
 import { SKILL_TONE_DOT_CLASSES, type SkillTone } from "@/features/workflows/skillTone";
 
@@ -95,7 +96,7 @@ export function TweakStepInspector({ step }: { step: TweakedStep | null }) {
             <label htmlFor={skipId} className="text-xs text-base-content">
               Skip this step for this run
             </label>
-            <input id={skipId} type="checkbox" className="toggle toggle-sm toggle-primary" />
+            <Toggle id={skipId} />
           </div>
         </>
       ) : (
