@@ -75,6 +75,12 @@ export function ColorField({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
+  // Close if it turns disabled while open (e.g. Linked switched on), so the
+  // panel can't edit a color that's now set for you
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
   // Focus the hex field when the panel opens, so typing starts right away
   useEffect(() => {
     if (open) hexRef.current!.focus();

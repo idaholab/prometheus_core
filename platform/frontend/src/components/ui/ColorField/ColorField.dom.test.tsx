@@ -225,3 +225,20 @@ test("closes when focus moves out of it", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
 });
+
+// Behavior: turning disabled while the panel is open closes it, and it
+// stays closed when enabled again.
+test("closes when it turns disabled while open", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<ColorField label="Primary" value="#0E7490" onChange={() => {}} />);
+
+  await user.click(trigger());
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+  rerender(<ColorField label="Primary" value="#0E7490" onChange={() => {}} disabled />);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trigger()).toHaveAttribute("aria-expanded", "false");
+
+  rerender(<ColorField label="Primary" value="#0E7490" onChange={() => {}} />);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
