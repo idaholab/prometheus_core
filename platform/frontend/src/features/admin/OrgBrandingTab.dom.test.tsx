@@ -22,7 +22,6 @@ import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setBranding, useBranding } from "@/features/shell";
 import { OrgBrandingTab } from "./OrgBrandingTab";
-import { resetSavedOrgBranding } from "./orgBrandingSession";
 
 /** What the sidebar header reads from the branding store. */
 function SidebarBrand() {
@@ -65,7 +64,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetSavedOrgBranding();
   setBranding({ orgName: "INL", orgLogoUrl: null });
 });
 
