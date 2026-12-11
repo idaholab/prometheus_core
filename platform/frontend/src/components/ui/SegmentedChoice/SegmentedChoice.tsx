@@ -47,12 +47,12 @@ const CLASSES = {
   chips: {
     group: "flex flex-wrap gap-2",
     option:
-      "h-[31px] gap-2 rounded-field border px-2.5 has-checked:border-primary-mark has-checked:bg-primary/10 has-checked:font-semibold not-has-checked:border-base-300 not-has-checked:bg-base-100 not-has-checked:hover:bg-base-content/5",
+      "h-[31px] gap-2 rounded-field border px-2.5 has-checked:border-primary-mark has-checked:bg-tint-primary has-checked:font-semibold not-has-checked:border-base-300 not-has-checked:bg-base-100 not-has-checked:hover:bg-fill-hover",
   },
   segmented: {
-    group: "inline-flex gap-0.5 rounded-field border border-base-content/10 bg-base-300 p-[3px]",
+    group: "inline-flex gap-0.5 rounded-field border border-line bg-base-300 p-[3px]",
     option:
-      "h-7 rounded-md border px-2.5 has-checked:border-base-content/12 has-checked:bg-base-100 has-checked:font-semibold not-has-checked:border-transparent not-has-checked:text-base-content/70 not-has-checked:hover:text-base-content",
+      "h-7 rounded-md border px-2.5 has-checked:border-line has-checked:bg-base-100 has-checked:font-semibold not-has-checked:border-transparent not-has-checked:text-content-muted not-has-checked:hover:text-base-content",
   },
 } as const;
 

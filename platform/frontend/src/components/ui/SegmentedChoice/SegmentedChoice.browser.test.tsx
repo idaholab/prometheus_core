@@ -50,7 +50,7 @@ for (const theme of THEMES) {
     const other = style("Custom…");
 
     expect(selected.borderColor).toBe(token("primary-mark"));
-    expect(selected.backgroundColor).toBe(token("primary", 10));
+    expect(selected.backgroundColor).toBe(token("tint-primary"));
     expect(selected.color).toBe(token("base-content"));
     expect(Number(selected.fontWeight)).toBe(600);
 
@@ -80,7 +80,7 @@ for (const theme of THEMES) {
 
     expect(track.backgroundColor).toBe(token("base-300"));
     expect(selected.backgroundColor).toBe(token("base-100"));
-    expect(selected.borderColor).toBe(token("base-content", 12));
+    expect(selected.borderColor).toBe(token("line"));
     expect(Number(selected.fontWeight)).toBe(600);
     expect(contrastRatio(selected.color, token("base-100"))).toBeGreaterThanOrEqual(4.5);
 
