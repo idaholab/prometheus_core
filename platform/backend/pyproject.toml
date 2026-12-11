@@ -10,10 +10,10 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
     "pydantic-settings>=2.16.3",
     "redis>=8.2.0",
-    "httpx>=0.27.0",
+    "httpx>=0.29.0",
     # Shields the A2A relay's cleanup from a client disconnect (app/routers/agent_registry.py).
     # Starlette already depends on it; pinned because the backend imports it directly.
-    "anyio>=4.14.2",
+    "anyio>=4.16.0",
     "pyjwt>=2.15.1",
     "pyyaml>=6.0.4",
     # Exodus/STL → VTP conversion for the MeshViewer (app/services/mesh/*). Headless
