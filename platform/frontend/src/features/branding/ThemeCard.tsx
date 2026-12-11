@@ -313,15 +313,14 @@ export function ThemeCard({ id, onUseOrgTheme, ...editor }: ThemeCardProps) {
         </p>
       </div>
       <ThemeEditor {...editor} />
-      <div>
-        <button
-          type="button"
-          onClick={onUseOrgTheme}
-          className="link link-primary text-xs leading-4 font-medium no-underline hover:underline"
-        >
-          Use the org theme
-        </button>
-      </div>
+      {/* A quiet per-item action, so a small ghost Button (settings-page pattern) */}
+      <Button
+        label="Use the org theme"
+        variant="ghost"
+        size="xs"
+        onClick={onUseOrgTheme}
+        className="self-start"
+      />
     </section>
   );
 }
