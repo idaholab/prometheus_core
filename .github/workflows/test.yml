@@ -783,11 +783,21 @@ jobs:
       # the light and dark themes (PPLT-510). Uses the browser installed above.
       # Most stories' problems are warnings and pass. The job fails when a story
       # set to a11y test "error" has a problem, when a story crashes, or when
-      # the checks aren't running at all
+      # the checks aren't running at all. It also fails when Vite found a
+      # package late and reloaded mid-run. That run can still pass, but the
+      # next one fails at random with "Failed to import test file". The fix is
+      # in the frontend README (optimizeDeps)
       - name: Story accessibility checks
         id: story-checks
         if: ${{ !cancelled() }}
-        run: make test-storybook
+        run: |
+          set -o pipefail
+          make test-storybook 2>&1 | tee "$RUNNER_TEMP/story-tests.log"
+          if grep -q "optimized dependencies changed" "$RUNNER_TEMP/story-tests.log"; then
+            grep "dependencies optimized:" "$RUNNER_TEMP/story-tests.log" || true
+            echo "::error::Vite reloaded the stories mid-run. Add the packages above to optimizeDeps.include in platform/frontend/.storybook/main.ts (see the frontend README)."
+            exit 1
+          fi
       # List the stories' accessibility warnings on the run's summary page, and
       # say so when there are none or the checks didn't finish, so a clean run
       # and a broken one don't look the same
@@ -798,7 +808,7 @@ jobs:
         run: |
           if [ "$OUTCOME" != "success" ]; then
             echo "### Story accessibility checks failed" >> "$GITHUB_STEP_SUMMARY"
-            echo "A story set to fail has an accessibility problem, a story crashed, or the checks couldn't start; see the \"Story accessibility checks\" step log." >> "$GITHUB_STEP_SUMMARY"
+            echo "A story set to fail has an accessibility problem, a story crashed, Vite reloaded mid-run, or the checks couldn't start; see the \"Story accessibility checks\" step log." >> "$GITHUB_STEP_SUMMARY"
           elif [ -s test-results/a11y-warnings.md ]; then
             cat test-results/a11y-warnings.md >> "$GITHUB_STEP_SUMMARY"
           else
