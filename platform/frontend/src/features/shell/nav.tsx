@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { ReactNode } from "react";
-import { Cpu, Database, GitBranch, Home, ShieldCheck, Shield, Terminal, Users } from "lucide-react";
+import { Cpu, Database, GitBranch, Home, Settings, ShieldCheck, Shield, Terminal, Users } from "lucide-react";
 
 /**
  * Primary navigation model for the app shell's left sidebar (Figma nav list).
@@ -26,6 +26,7 @@ export type NavId =
   | "project-management"
   | "data-management"
   | "jobs-console"
+  | "project-settings"
   | "admin";
 
 export interface NavItem {
@@ -44,9 +45,17 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "jobs-console", label: "Jobs Console", icon: <Terminal size={18} /> },
 ];
 
+/** Pinned to the bottom of the sidebar, above Admin (Figma G′.6). Shown to
+ * every signed-in user for now. */
+export const PROJECT_SETTINGS_NAV_ITEM: NavItem = {
+  id: "project-settings",
+  label: "Project settings",
+  icon: <Settings size={18} />,
+};
+
 /** Role-gated, pinned to the bottom of the sidebar. Not in the Figma nav list. */
 export const ADMIN_NAV_ITEM: NavItem = { id: "admin", label: "Admin", icon: <Shield size={18} /> };
 
 export function navLabel(id: NavId): string {
-  return [...NAV_ITEMS, ADMIN_NAV_ITEM].find((n) => n.id === id)?.label ?? "";
+  return [...NAV_ITEMS, PROJECT_SETTINGS_NAV_ITEM, ADMIN_NAV_ITEM].find((n) => n.id === id)?.label ?? "";
 }

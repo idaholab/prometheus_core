@@ -27,6 +27,7 @@ import { PageJobsConsole } from "@/pages/PageJobsConsole";
 import { PageLogin } from "@/pages/PageLogin";
 import { PageNotFound } from "@/pages/PageNotFound";
 import { PageProjectManagement } from "@/pages/PageProjectManagement";
+import { PageProjectSettings } from "@/pages/PageProjectSettings";
 import { PageSetup } from "@/pages/PageSetup";
 import { PageWorkflows } from "@/pages/PageWorkflows";
 import { guestOnly, requireAdmin, requireUser, setupOnly } from "./guards";
@@ -64,6 +65,8 @@ export const routes: RouteObject[] = [
           { path: child(PATHS.projectManagement), element: <PageProjectManagement /> },
           { path: child(PATHS.dataManagement), element: <PageDataManagement /> },
           { path: child(PATHS.jobsConsole), element: <PageJobsConsole /> },
+          // The tab is in the URL; /project-settings alone opens the first one.
+          { path: `${child(PATHS.projectSettings)}/:tab?`, element: <PageProjectSettings /> },
           { path: child(PATHS.admin), loader: adminLoader, element: <PageAdmin /> },
           { path: "*", element: <PageNotFound /> },
         ],

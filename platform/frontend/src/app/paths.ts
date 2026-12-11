@@ -28,6 +28,7 @@ export const PATHS = {
   projectManagement: "/project-management",
   dataManagement: "/data-management",
   jobsConsole: "/jobs-console",
+  projectSettings: "/project-settings",
   admin: "/admin",
 } as const;
 
@@ -40,8 +41,14 @@ export const NAV_PATHS: Record<NavId, string> = {
   "project-management": PATHS.projectManagement,
   "data-management": PATHS.dataManagement,
   "jobs-console": PATHS.jobsConsole,
+  "project-settings": PATHS.projectSettings,
   admin: PATHS.admin,
 };
+
+/** The URL of one Project settings tab, e.g. /project-settings/branding. */
+export function projectSettingsPath(tab: string): string {
+  return `${PATHS.projectSettings}/${tab}`;
+}
 
 /** The sidebar destination a URL belongs to, or null for one outside the nav
  * (e.g. a not-found URL). A nested URL such as /workflows/builder belongs to

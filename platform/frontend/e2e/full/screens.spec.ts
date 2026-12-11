@@ -90,6 +90,13 @@ const SCREENS: Screen[] = [
     content: (main) => main.getByRole("region", { name: "Jobs", exact: true }),
   },
   {
+    link: "Project settings",
+    // The page puts its first tab in the URL
+    path: "/project-settings/members",
+    title: "Project settings",
+    content: (main) => main.getByRole("tablist", { name: "Project settings" }),
+  },
+  {
     link: "Admin",
     path: "/admin",
     title: "Admin",
