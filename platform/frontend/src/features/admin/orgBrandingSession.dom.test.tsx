@@ -33,7 +33,13 @@ test("an unknown preset or misshapen colors are ignored", () => {
   const before = savedOrgCustomTheme();
   restoreOrgBranding({ values: { preset: "neon", customTheme: { preset: 1 } }, logos: {} });
   restoreOrgBranding(undefined);
-
   expect(savedOrgBranding(orgBranding).preset).toBe("prometheus");
+  // The right shape, but a color that isn't "#RRGGBB"
+  const notHex = {
+    ...before,
+    colors: { ...before.colors, dark: { ...before.colors.dark, primary: "red;}" } },
+  };
+  restoreOrgBranding({ values: { preset: "lab-green", customTheme: notHex }, logos: {} });
+
   expect(savedOrgCustomTheme()).toBe(before);
 });

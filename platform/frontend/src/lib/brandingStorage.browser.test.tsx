@@ -160,6 +160,15 @@ test("a stored entry with the wrong shape is ignored", async () => {
   const before = savedProjectTheme();
   await storeBranding("projectTheme", { values: { theme: { preset: 3 } }, logos: {} });
   await storeBranding("shell", { values: { projectName: 7 }, logos: {} });
+  await restoreSavedBranding();
+  expect(savedProjectTheme()).toBe(before);
+
+  // The right shape, but a color that isn't "#RRGGBB"
+  const notHex = {
+    ...before,
+    colors: { ...before.colors, light: { ...before.colors.light, page: "url(x)" } },
+  };
+  await storeBranding("projectTheme", { values: { theme: notHex }, logos: {} });
 
   await restoreSavedBranding();
 
