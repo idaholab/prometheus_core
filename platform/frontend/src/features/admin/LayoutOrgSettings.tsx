@@ -90,7 +90,7 @@ export function LayoutOrgSettings({ tab, showPlatform, onTabChange }: LayoutOrgS
         // A "Not built yet" panel has nothing to focus, so the panel itself
         // takes focus (WAI-ARIA tabs), as Project settings does
         tabIndex={built ? undefined : 0}
-        className="flex flex-1 overflow-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
+        className="flex flex-1 overflow-hidden outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
       >
         {built ? panel() : <NotBuiltYet icon={panel.icon} hint={panel.hint} />}
       </div>
