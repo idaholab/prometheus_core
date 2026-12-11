@@ -30,7 +30,7 @@ import {
   PLACEHOLDER_PRESET_COLORS,
   PLACEHOLDER_PROJECT_THEME,
 } from "./branding/themePlaceholders.ts";
-import { ProjectBrandingTab } from "./ProjectBrandingTab.tsx";
+import { ProjectBrandingTab, THEME_SAVE_PROBLEM } from "./ProjectBrandingTab.tsx";
 import { EMPTY_NAME_ERROR } from "./useProjectBrandingDraft.ts";
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -268,6 +268,34 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).not.toBeInTheDocument();
   expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
+});
+
+// Behavior: a Save turned away only by contrast moves focus to the Theme
+// card's warning, which can be off screen, and the save bar says to fix the
+// Theme colors. Once the colors pass, the bar lists the changes again. With a
+// wrong name too, focus goes to the name first, the top of the page.
+test("a Save turned away on contrast moves focus to the warning and the bar says why", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+  expect(saveBar()).not.toHaveTextContent(THEME_SAVE_PROBLEM);
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(alert()!.parentElement).toHaveFocus();
+  expect(saveBar()).toHaveTextContent(THEME_SAVE_PROBLEM);
+  expect(screen.getByRole("status")).toHaveTextContent(THEME_SAVE_PROBLEM);
+
+  await setColor(user, "Panels", "#1E293B");
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors)");
+
+  await setColor(user, "Panels", "#808080");
+  await user.clear(screen.getByRole("textbox", { name: "Project name" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByRole("textbox", { name: "Project name" })).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(saveBar()).not.toBeInTheDocument();
 });
 
 // Behavior: "Reset to preset" beside the warning puts back colors that pass,
