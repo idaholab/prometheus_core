@@ -212,10 +212,10 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
   return (
     <div
       ref={viewerContainerRef}
-      className="mesh-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200/40 flex flex-col"
+      className="mesh-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200 flex flex-col"
       style={isFullscreen ? undefined : undefined}
     >
-      <div className="flex items-center justify-between px-4 py-2 border-b border-base-300 bg-base-200/40">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-base-300 bg-fill-hover">
         <div className="flex items-center gap-2 text-sm font-medium text-base-content">
           <span>{title}</span>
           <span className="badge badge-sm badge-primary badge-outline">{datasetId}</span>
@@ -244,13 +244,13 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
 
       {error ? (
         <div className="p-4">
-          <div className="text-sm text-error-text bg-error/10 border border-error/30 rounded px-3 py-2">
+          <div className="text-sm text-error-text bg-tint-error border border-line-error rounded px-3 py-2">
             {error}
           </div>
         </div>
       ) : (
         <div
-          className="relative w-full bg-base-300/40"
+          className="relative w-full bg-base-300"
           style={{ height: isFullscreen ? undefined : height, flex: isFullscreen ? 1 : undefined }}
         >
           <MeshViewer ref={meshRef} allowPicking={allowPicking} onPick={setPickedInfo} />
@@ -277,7 +277,7 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
           )}
 
           {pickedInfo && (
-            <div className="absolute bottom-3 left-3 flex items-center gap-3 bg-base-100/90 backdrop-blur border border-base-300 rounded-lg px-3 py-2 text-xs">
+            <div className="absolute bottom-3 left-3 flex items-center gap-3 bg-overlay backdrop-blur border border-base-300 rounded-lg px-3 py-2 text-xs">
               <span>
                 <span className="text-content-subtle mr-1">Cell</span>
                 <span className="font-mono text-primary-text">{pickedInfo.cellId}</span>
