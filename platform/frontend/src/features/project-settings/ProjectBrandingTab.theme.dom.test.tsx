@@ -265,7 +265,7 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   expect(alert()).not.toBeInTheDocument();
   expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(saveBar()).not.toBeInTheDocument();
+  expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
 });
 
@@ -345,7 +345,7 @@ test("Discard puts the saved theme back, and Save keeps it for the session", asy
 
   await user.click(screen.getByRole("radio", { name: "Lab green" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(saveBar()).not.toBeInTheDocument();
+  expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedProjectTheme().preset).toBe("lab-green");
   expect(savedProjectTheme().colors).toEqual(PLACEHOLDER_PRESET_COLORS["lab-green"]);
   // Saving doesn't recolor the app or change the person's own theme
@@ -405,7 +405,7 @@ test("Save keeps neither draft while either is wrong, and both once they pass", 
 
   await setColor(user, "Panels", "#1E293B");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(saveBar()).not.toBeInTheDocument();
+  expect(saveBar()).toHaveTextContent("Changes saved");
   expect(screen.getByTestId("saved-name")).toHaveTextContent("Core Physics");
   expect(savedProjectTheme().colors.dark.primary).toBe("#1D4ED8");
 });
