@@ -15,7 +15,7 @@
  * Avatar.dom.test.tsx covers what shows. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { contrastRatio, cssColor, setTheme, THEMES, token } from "@/test/browserColors";
+import { contrastRatio, layered, setTheme, THEMES, token } from "@/test/browserColors";
 import { Avatar, type AvatarSize } from "./Avatar.tsx";
 
 const px = (value: string) => Number.parseFloat(value);
@@ -68,7 +68,7 @@ test("a logo fills the mark", () => {
 });
 
 for (const theme of THEMES) {
-  // Behavior: initials sit on a faint indigo tint with a faint border (Figma
+  // Behavior: initials sit on the primary tint with the default line (Figma
   // tint/accent-indigo-a100 and tint/base-content-a120) in the ordinary text
   // color, which passes 4.5:1 on every surface the mark sits on.
   test(`the initials are on a faint tint and pass contrast (${theme} theme)`, () => {
@@ -76,12 +76,12 @@ for (const theme of THEMES) {
     render(<Avatar name="Research & Development" />);
     const mark = getComputedStyle(screen.getByRole("img"));
 
-    expect(mark.backgroundColor).toBe(token("primary", 10));
-    expect(mark.borderTopColor).toBe(token("base-content", 12));
+    expect(mark.backgroundColor).toBe(token("tint-primary"));
+    expect(mark.borderTopColor).toBe(token("line"));
     expect(mark.color).toBe(token("base-content"));
     for (const surface of ["base-100", "base-200", "base-300"]) {
-      // The 10% tint painted over the surface, as the page shows it
-      const tinted = cssColor(`color-mix(in srgb, var(--color-primary) 10%, var(--color-${surface}))`);
+      // The tint painted over the surface, as the page shows it
+      const tinted = layered(token(surface), token("tint-primary"));
       expect(contrastRatio(mark.color, tinted), surface).toBeGreaterThanOrEqual(4.5);
     }
   });

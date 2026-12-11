@@ -78,11 +78,11 @@ export function Avatar({
     );
   }
 
-  // Figma: tint/accent-indigo-a100 fill, tint/base-content-a120 border, base-content text
+  // Figma: tint/accent-indigo-a100 fill (tint-primary), tint/base-content-a120 border (line), base-content text
   return (
     <span
       {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name })}
-      className={`${box} border border-base-content/12 bg-primary/10 font-semibold text-base-content select-none`}
+      className={`${box} border border-line bg-tint-primary font-semibold text-base-content select-none`}
     >
       {initials(name)}
     </span>
