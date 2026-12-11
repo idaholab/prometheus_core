@@ -149,15 +149,17 @@ test("Branding & customization shows its cards, and switching tabs with an unsav
     expect(within(panel()).getByRole("region", { name })).toBeInTheDocument();
   }
   const name = within(panel()).getByRole("textbox", { name: "Name" });
-  expect(name).toHaveValue("INL");
+  expect(name).toHaveValue("Demo Lab");
 
   await user.type(name, "!");
-  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Org name");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent(
+    "Unsaved changes · Org name",
+  );
 
   await user.click(tab("Groups"));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   expect(router.state.location.pathname).toBe("/org-settings/branding");
-  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("INL!");
+  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("Demo Lab!");
   confirm.mockRestore();
 });
 

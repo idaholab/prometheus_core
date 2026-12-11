@@ -87,17 +87,17 @@ test("saving the org name updates the sidebar header", async ({ page }) => {
   await page.route("/api/admin/users", (route) => route.fulfill({ json: [] satisfies AdminUser[] }));
   await openSignedIn(page, "/org-settings/branding", { ...USER, role: "admin" });
   const sidebar = page.getByRole("complementary");
-  await expect(sidebar.getByText("INL", { exact: true })).toBeVisible();
+  await expect(sidebar.getByText("Demo Lab", { exact: true })).toBeVisible();
 
   const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
-  await panel.getByRole("textbox", { name: "Name" }).fill("Idaho National Laboratory");
+  await panel.getByRole("textbox", { name: "Name" }).fill("Sample Research Lab");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  await expect(sidebar.getByText("Idaho National Laboratory", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("save-bar")).toBeHidden();
+  await expect(sidebar.getByText("Sample Research Lab", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
 
   failOnLeavePrompt(page);
   await page.getByRole("link", { name: "Approval Queue", exact: true }).click();
   await expect(page).toHaveURL("/approval-queue");
-  await expect(sidebar.getByText("Idaho National Laboratory", { exact: true })).toBeVisible();
+  await expect(sidebar.getByText("Sample Research Lab", { exact: true })).toBeVisible();
 });
