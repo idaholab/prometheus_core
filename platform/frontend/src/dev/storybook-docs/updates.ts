@@ -31,7 +31,7 @@ export const UPDATES: Update[] = [
     title: "Unselected chip borders",
     ticket: "PPLT-613",
     summary:
-      "Unselected chips in FilterChips and SegmentedChoice have a line-strong border, as other control outlines do, instead of base-300, which disappeared on a base-300 surface in the light theme. The selected chip keeps its primary-mark border and tint.",
+      "Unselected chips in FilterChips have a line-strong border, as other control outlines and the new SegmentedChoice's chips do, instead of base-300, which disappeared on a base-300 surface in the light theme. The selected chip keeps its primary-mark border and tint.",
     action: "Nothing.",
   },
   {
