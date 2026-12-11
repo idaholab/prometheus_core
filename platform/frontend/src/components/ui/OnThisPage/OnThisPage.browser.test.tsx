@@ -62,23 +62,17 @@ const currentLabel = () =>
     .getAllByRole("link")
     .find((a) => a.hasAttribute("aria-current"))?.textContent;
 
-/** Scrolls the panel and waits for the scroll event to reach the list. */
-async function scrollPanel(panel: HTMLElement, top: number) {
-  panel.scrollTop = top;
-  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-}
-
 // Behavior: the highlight follows the panel's scroll, and at the bottom the
 // short last section is current, though its top never reaches the top quarter.
 test("the highlight follows a real scroll, down to the short last section", async () => {
   const panel = renderPage();
   expect(currentLabel()).toBe("Org name");
 
-  await scrollPanel(panel, 700);
-  expect(currentLabel()).toBe("Org logo");
+  panel.scrollTop = 700;
+  await expect.poll(() => currentLabel()).toBe("Org logo");
 
-  await scrollPanel(panel, panel.scrollHeight);
-  expect(currentLabel()).toBe("Default theme");
+  panel.scrollTop = panel.scrollHeight;
+  await expect.poll(() => currentLabel()).toBe("Default theme");
 });
 
 // Behavior: clicking a section scrolls the panel to it, focuses its heading,
