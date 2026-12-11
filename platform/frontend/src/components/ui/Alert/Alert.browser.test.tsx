@@ -23,17 +23,19 @@ const TONES: AlertTone[] = ["info", "success", "warning", "error"];
 /** The page surfaces an alert sits on. */
 const SURFACES = ["base-100", "base-200", "base-300"];
 
-/** The alert's own background: the tone's 12% tint mixed over base-100. */
+/** What the page paints under the text: the tone's 12% tint on the solid
+ * base-100 layer. */
 const tint = (tone: AlertTone) =>
   cssColor(`color-mix(in oklab, var(--color-${tone}) 12%, var(--color-base-100))`);
 
-/** The box of the alert a piece of text is in. */
-const boxOf = (text: string) => screen.getByText(text).closest(".rounded-lg") as HTMLElement;
+/** The tinted box of the alert a piece of text is in, and the solid layer under it. */
+const boxOf = (text: string) => screen.getByText(text).closest(".border") as HTMLElement;
+const layerOf = (text: string) => boxOf(text).parentElement!;
 
 for (const theme of THEMES) {
-  // Behavior: each tone has a faint tint and border of its color, its icon in
-  // the tone's -mark and its title in the tone's -text; the message stays in
-  // the muted body color.
+  // Behavior: each tone has a faint tint and border of its color on a solid
+  // base-100 layer, its icon in the tone's -mark and its title in the tone's
+  // -text; the message stays in the body color.
   test(`each tone paints its own colors (${theme} theme)`, () => {
     setTheme(theme);
     render(
@@ -49,19 +51,18 @@ for (const theme of THEMES) {
     for (const tone of TONES) {
       const box = boxOf(`Title ${tone}`);
       const style = getComputedStyle(box);
-      expect(style.backgroundColor, tone).toBe(tint(tone));
+      expect(style.backgroundColor, tone).toBe(token(tone, 12));
       expect(style.borderTopColor, tone).toBe(token(tone, 50));
+      expect(getComputedStyle(layerOf(`Title ${tone}`)).backgroundColor, tone).toBe(token("base-100"));
       expect(getComputedStyle(box.querySelector("svg")!).color, tone).toBe(token(`${tone}-mark`));
       expect(getComputedStyle(screen.getByText(`Title ${tone}`)).color, tone).toBe(token(`${tone}-text`));
-      expect(getComputedStyle(screen.getByText(`Message ${tone}`)).color, tone).toBe(
-        token("base-content", 70),
-      );
+      expect(getComputedStyle(screen.getByText(`Message ${tone}`)).color, tone).toBe(token("base-content"));
     }
   });
 
-  // Behavior: on its own background the title passes 4.5:1, the icon 3:1 and
-  // the muted message 4.5:1 (WCAG 2.1 AA). The background is opaque, so the
-  // page surface under it doesn't change that.
+  // Behavior: on its tint the title and message pass 4.5:1 and the icon 3:1
+  // (WCAG 2.1 AA). The layer under the tint is solid base-100, so the page
+  // surface under the alert doesn't change that.
   test(`the text passes contrast on any surface (${theme} theme)`, () => {
     setTheme(theme);
     render(
@@ -74,13 +75,13 @@ for (const theme of THEMES) {
       </>,
     );
     for (const surface of SURFACES) {
-      expect(getComputedStyle(boxOf(`On ${surface}`)).backgroundColor, surface).toBe(tint("info"));
+      expect(getComputedStyle(layerOf(`On ${surface}`)).backgroundColor, surface).toBe(token("base-100"));
     }
     for (const tone of TONES) {
       const back = tint(tone);
       expect(contrastRatio(token(`${tone}-text`), back), tone).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(token(`${tone}-mark`), back), tone).toBeGreaterThanOrEqual(3);
-      expect(contrastRatio(token("base-content", 70), back), tone).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(token("base-content"), back), tone).toBeGreaterThanOrEqual(4.5);
     }
   });
 }

@@ -22,32 +22,17 @@ import { Button } from "@/components/ui/Button";
  */
 export type AlertTone = "info" | "success" | "warning" | "error";
 
-/** The tone's 12% tint mixed over base-100, so the box is opaque and reads
- * the same on any page surface (a see-through tint over light base-300 drops
- * the title below 4.5:1). A decorative border in the tone, the icon in its
- * -mark (3:1) and the title in its -text (4.5:1): the icon and title already
- * say which tone it is. */
+/** A faint tint and border of the tone, the icon in its -mark (3:1) and the
+ * title in its -text (4.5:1). The border is decorative: the icon and title
+ * already say which tone it is. The tint sits on a solid base-100 layer, so
+ * it reads the same on any page surface (straight over light base-300 it
+ * drops the title below 4.5:1). The tint and border opacities are Figma's
+ * and wait on named tint and border tokens. */
 const TONE_CLASSES: Record<AlertTone, { box: string; icon: string; title: string }> = {
-  info: {
-    box: "border-info/50 bg-[color-mix(in_oklab,var(--color-info)_12%,var(--color-base-100))]",
-    icon: "text-info-mark",
-    title: "text-info-text",
-  },
-  success: {
-    box: "border-success/50 bg-[color-mix(in_oklab,var(--color-success)_12%,var(--color-base-100))]",
-    icon: "text-success-mark",
-    title: "text-success-text",
-  },
-  warning: {
-    box: "border-warning/50 bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-base-100))]",
-    icon: "text-warning-mark",
-    title: "text-warning-text",
-  },
-  error: {
-    box: "border-error/50 bg-[color-mix(in_oklab,var(--color-error)_12%,var(--color-base-100))]",
-    icon: "text-error-mark",
-    title: "text-error-text",
-  },
+  info: { box: "border-info/50 bg-info/12", icon: "text-info-mark", title: "text-info-text" },
+  success: { box: "border-success/50 bg-success/12", icon: "text-success-mark", title: "text-success-text" },
+  warning: { box: "border-warning/50 bg-warning/12", icon: "text-warning-mark", title: "text-warning-text" },
+  error: { box: "border-error/50 bg-error/12", icon: "text-error-mark", title: "text-error-text" },
 };
 
 /** Each tone has its own icon, so color is never the only signal. */
@@ -100,37 +85,36 @@ export function Alert({
   const classes = TONE_CLASSES[tone];
   const Icon = TONE_ICONS[tone];
   return (
-    <div
-      role={announce ? "alert" : undefined}
-      className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px] leading-[17px] ${classes.box} ${className}`}
-    >
-      <Icon size={16} aria-hidden="true" className={`shrink-0 ${classes.icon}`} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
-        {title && <p className={`m-0 font-semibold ${classes.title}`}>{title}</p>}
-        {children !== undefined && (
-          <div className={title ? "text-base-content/70" : "text-base-content"}>{children}</div>
+    <div role={announce ? "alert" : undefined} className={`rounded-lg bg-base-100 ${className}`}>
+      <div
+        className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px] leading-[17px] ${classes.box}`}
+      >
+        <Icon size={16} aria-hidden="true" className={`shrink-0 ${classes.icon}`} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
+          {title && <p className={`m-0 font-semibold ${classes.title}`}>{title}</p>}
+          {children !== undefined && <div className="text-base-content">{children}</div>}
+        </div>
+        {action && (
+          <Button
+            label={action.label}
+            onClick={action.onClick}
+            size="sm"
+            outline
+            className="-my-1.5 shrink-0"
+          />
+        )}
+        {onDismiss && (
+          <Button
+            icon={<X />}
+            ariaLabel="Dismiss"
+            onClick={onDismiss}
+            variant="ghost"
+            size="xs"
+            tooltipPlacement="left"
+            className="-my-1"
+          />
         )}
       </div>
-      {action && (
-        <Button
-          label={action.label}
-          onClick={action.onClick}
-          size="sm"
-          outline
-          className="-my-1.5 shrink-0"
-        />
-      )}
-      {onDismiss && (
-        <Button
-          icon={<X />}
-          ariaLabel="Dismiss"
-          onClick={onDismiss}
-          variant="ghost"
-          size="xs"
-          tooltipPlacement="left"
-          className="-my-1"
-        />
-      )}
     </div>
   );
 }
