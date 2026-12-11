@@ -26,6 +26,7 @@ test.each([
   ["thermal_lab-2", "TL"],
   ["  ", "?"],
   ["&", "?"],
+  ["\u0301", "?"],
 ])("the initials of %j are %s", (name, expected) => {
   expect(initials(name)).toBe(expected);
 });

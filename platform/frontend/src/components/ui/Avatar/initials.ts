@@ -26,7 +26,8 @@ export function initials(name: string): string {
     .split("@")[0]
     .split(/[\s._-]+/)
     .map((word) => Array.from(word.replace(/[^\p{L}\p{M}\p{N}]/gu, "")))
-    .filter((letters) => letters.length > 0);
+    // A word of marks alone has no letter to show
+    .filter((letters) => letters.some((c) => /[\p{L}\p{N}]/u.test(c)));
   if (words.length === 0) return "?";
   if (words.length === 1) {
     const [letters] = words;
