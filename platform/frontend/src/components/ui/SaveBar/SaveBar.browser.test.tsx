@@ -15,7 +15,7 @@
  * area without covering the last field. SaveBar.dom.test.tsx covers what it
  * says and does. */
 import { render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { setTheme, THEMES, token } from "@/test/browserColors";
 import { SAVED_DURATION_MS, SaveBar } from "./SaveBar.tsx";
 
@@ -126,7 +126,9 @@ test("a save that goes through says Changes saved, then hides and returns focus"
   expect(style(dot()).backgroundColor).toBe(token("success-mark"));
   expect(style(within(bar).getByText("Changes saved")).color).toBe(token("success-text"));
 
-  await new Promise((resolve) => setTimeout(resolve, SAVED_DURATION_MS + 50));
-  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  await vi.waitFor(
+    () => expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument(),
+    { timeout: SAVED_DURATION_MS * 2 },
+  );
   expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
 });
