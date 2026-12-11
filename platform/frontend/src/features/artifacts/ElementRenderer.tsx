@@ -43,7 +43,7 @@ class ViewerErrorBoundary extends Component<{ children: React.ReactNode }, { cra
   render() {
     if (this.state.crashed) {
       return (
-        <div className="flex items-center gap-2 text-sm text-error-text bg-error/10 rounded px-3 py-2 my-1">
+        <div className="flex items-center gap-2 text-sm text-error-text bg-tint-error rounded px-3 py-2 my-1">
           <AlertCircle size={14} />
           <span>Viewer crashed.</span>
         </div>
