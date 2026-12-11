@@ -28,20 +28,20 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "ColorField",
+    ticket: "PPLT-612",
+    summary:
+      "A new shared component for setting a color: a swatch with its label and hex value, as a row or a tile. Clicking it opens the browser's color picker and a hex field. A valid hex applies as it's typed, and an invalid one shows an error and isn't applied. It can be disabled, for a color worked out from another one.",
+    action: "Use it instead of a color input of your own.",
+  },
+  {
+    date: null,
     title: "Alert",
     ticket: "PPLT-584",
     summary:
       "A new shared component: an inline message that stays on the page, in info, success, warning and error, each with its own icon (error is a circled X, so it doesn't look like Dismiss). It takes a title, a message, an optional action button and an optional Dismiss. A message of null, false or an empty string draws no empty row. Errors and warnings are announced to screen readers when they appear. The app's own alerts now use it instead of DaisyUI's alert class.",
     action:
       "Use Alert instead of DaisyUI's alert class for a message on the page. A floating message is still ErrorToast. Pass announce={false} for an error that's on the page from the start.",
-  },
-  {
-    date: null,
-    title: "ColorField",
-    ticket: "PPLT-612",
-    summary:
-      "A new shared component for setting a color: a swatch with its label and hex value, as a row or a tile. Clicking it opens the browser's color picker and a hex field. A valid hex applies as it's typed, and an invalid one shows an error and isn't applied. It can be disabled, for a color worked out from another one.",
-    action: "Use it instead of a color input of your own.",
   },
   {
     date: null,
