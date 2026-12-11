@@ -70,14 +70,14 @@ function UploadLineRow({ line }: { line: UploadLine }) {
   if (!artifact) {
     const border =
       line.status === "not_saved"
-        ? "border-error/40"
+        ? "border-line-error"
         : line.status === "unknown"
-          ? "border-warning/40"
+          ? "border-line-warning"
           : "border-base-300";
     return <div className={`${ROW} ${border}`}>{body}</div>;
   }
 
-  const interactive = `${ROW} border-base-300 transition-colors hover:border-primary/40 hover:bg-base-300`;
+  const interactive = `${ROW} border-base-300 transition-colors hover:border-line-primary hover:bg-base-300`;
   if (canOpenInPanel(artifact)) {
     return (
       <button

@@ -597,7 +597,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             <div className="w-6 h-6 shrink-0 flex items-center justify-center">
               <AlertCircle size={14} className="text-error-text" />
             </div>
-            <div className="flex-1 text-sm text-error-text bg-error/10 rounded px-3 py-2">{item.text}</div>
+            <div className="flex-1 text-sm text-error-text bg-tint-error rounded px-3 py-2">{item.text}</div>
           </div>
         );
 
@@ -751,9 +751,9 @@ export function Chat({ scrollContainerRef }: ChatProps) {
             onChange={handleFilesSelected}
           />
           <div
-            className={`relative rounded-3xl border shadow-sm focus-within:shadow-md transition-all ${
+            className={`relative rounded-3xl border shadow-raised transition-all ${
               showDropTarget
-                ? "border-primary-mark bg-primary/10"
+                ? "border-primary-mark bg-tint-primary"
                 : "border-base-300 bg-base-200 focus-within:border-primary-mark"
             }`}
             role="group"
@@ -781,7 +781,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                   <div
                     key={a.localId}
                     className={`flex items-center gap-2 rounded-full pl-2 pr-1 py-1 text-xs ${
-                      a.error ? "bg-error/10 text-error" : "bg-base-300 text-base-content"
+                      a.error ? "bg-tint-error text-error" : "bg-base-300 text-base-content"
                     }`}
                     title={a.error ?? `${a.file.name} (${formatBytes(a.file.size)})`}
                   >
