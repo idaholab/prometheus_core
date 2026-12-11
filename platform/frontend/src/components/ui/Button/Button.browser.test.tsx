@@ -120,7 +120,7 @@ for (const theme of THEMES) {
 
     await userEvent.hover(screen.getByRole("button", { name: "Outline" }));
     expect(style("Outline").borderColor).toBe(token("base-content"));
-    expect(style("Outline").backgroundColor).toBe(token("base-content", 8));
+    expect(style("Outline").backgroundColor).toBe(token("fill-hover"));
   });
 }
 
@@ -128,13 +128,13 @@ for (const theme of THEMES) {
 // dimmed label that brighten on hover, so it doesn't compete with the page.
 test("a subtle button is faint until hovered", async () => {
   render(<Button label="Request Revision" outline subtle />);
-  expect(style("Request Revision").borderColor).toBe(token("base-content", 15));
+  expect(style("Request Revision").borderColor).toBe(token("line"));
   expect(style("Request Revision").color).toBe(token("content-muted"));
 
   await userEvent.hover(screen.getByRole("button", { name: "Request Revision" }));
-  expect(style("Request Revision").borderColor).toBe(token("base-content", 30));
+  expect(style("Request Revision").borderColor).toBe(token("line-strong"));
   expect(style("Request Revision").color).toBe(token("base-content"));
-  expect(style("Request Revision").backgroundColor).toBe(token("base-content", 8));
+  expect(style("Request Revision").backgroundColor).toBe(token("fill-hover"));
 });
 
 // Behavior: subtle only changes a neutral outline button; with a variant the
@@ -271,7 +271,7 @@ test("a ghost icon button is muted until hovered, primary when active, full with
   expect(style("Muted").color).toBe(token("content-subtle"));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
   expect(style("Active").color).toBe(token("primary-text"));
-  expect(style("Active").backgroundColor).toBe(token("primary", 15));
+  expect(style("Active").backgroundColor).toBe(token("tint-primary-strong"));
   expect(style("Unmuted").color).toBe(token("base-content"));
 
   await userEvent.hover(screen.getByRole("button", { name: "Muted" }));

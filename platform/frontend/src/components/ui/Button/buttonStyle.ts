@@ -87,12 +87,12 @@ export function buttonClassName(
     // match, which on the dark theme turns a neutral outline button into a
     // dark block with no outline. Keep the border and use a faint tint of the
     // text color instead. Utilities outrank DaisyUI's layer.
-    outline && !variant && !subtle && "hover:border-base-content hover:bg-base-content/8",
+    outline && !variant && !subtle && "hover:border-base-content hover:bg-fill-hover",
     // Same faint border as cards and Tag, brightening on hover
     outline &&
       subtle &&
       !variant &&
-      "border-base-content/15 text-content-muted hover:border-base-content/30 hover:bg-base-content/8 hover:text-base-content",
+      "border-line text-content-muted hover:border-line-strong hover:bg-fill-hover hover:text-base-content",
     wide && "btn-block",
     state ?? (active && "btn-active"),
   ]
