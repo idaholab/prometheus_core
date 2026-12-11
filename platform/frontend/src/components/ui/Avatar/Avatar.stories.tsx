@@ -46,6 +46,35 @@ export const Logo: Story = { args: { src: PLACEHOLDER_LOGO } };
 /** A logo that fails to load falls back to the initials. */
 export const BrokenImage: Story = { args: { name: "Research & Development", src: "/no-such-logo.png" } };
 
+/** An org or project with no logo, using the default atom mark instead of initials. */
+export const Mark: Story = { args: { name: "Research & Development", fallback: "mark" } };
+
+/** The atom mark in both themes side by side, on each theme's sidebar surface, at every size. */
+export const MarkBothThemes: Story = {
+  args: { name: "Research & Development", fallback: "mark" },
+  render: (args) => (
+    <div className="flex gap-4">
+      {(["light", "dark"] as const).map((theme) => (
+        <div
+          key={theme}
+          data-theme={theme}
+          className="flex items-center gap-3 rounded-lg bg-base-200 p-4 text-xs text-base-content"
+        >
+          <span className="capitalize">{theme}</span>
+          {SIZES.map((size) => (
+            <Avatar key={size} {...args} size={size} />
+          ))}
+        </div>
+      ))}
+    </div>
+  ),
+};
+
+/** A logo that fails to load, with the mark fallback: the atom mark shows. */
+export const BrokenImageMark: Story = {
+  args: { name: "Research & Development", src: "/no-such-logo.png", fallback: "mark" },
+};
+
 /** A person, in the user menu: round, with their initials. */
 export const Person: Story = { args: { name: "Elena Voss", shape: "round" } };
 
@@ -80,6 +109,10 @@ function Grid({ shape }: { shape: AvatarShape }) {
       <span className="text-content-muted">Logo</span>
       {SIZES.map((size) => (
         <Avatar key={size} name={name} shape={shape} size={size} src={PLACEHOLDER_LOGO} />
+      ))}
+      <span className="text-content-muted">Mark</span>
+      {SIZES.map((size) => (
+        <Avatar key={size} name={name} shape={shape} size={size} fallback="mark" />
       ))}
     </div>
   );

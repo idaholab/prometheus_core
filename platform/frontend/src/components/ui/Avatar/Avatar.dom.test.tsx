@@ -57,3 +57,36 @@ test.each([
   expect(screen.queryByLabelText("Thermal Lab")).not.toBeInTheDocument();
   expect(container.firstElementChild).toBeInTheDocument();
 });
+
+// Behavior: with the mark fallback and no logo, it shows the atom mark, not
+// initials, and is still named by the whole name. The atom itself is hidden.
+test("with the mark fallback and no logo, it shows the atom, named by the whole name", () => {
+  render(<Avatar name="Research & Development" fallback="mark" />);
+
+  const mark = screen.getByRole("img", { name: "Research & Development" });
+  expect(mark).toHaveTextContent(/^$/);
+  const atom = mark.querySelector("svg");
+  expect(atom).toHaveClass("lucide-atom");
+  expect(atom).toHaveAttribute("aria-hidden", "true");
+});
+
+// Behavior: with the mark fallback, a logo shows when there's one, and the
+// mark takes over when it fails to load.
+test("with the mark fallback, a logo that fails to load gives way to the mark", () => {
+  render(<Avatar name="Thermal Lab" src="/missing.png" fallback="mark" />);
+  expect(screen.getByRole("img", { name: "Thermal Lab" }).tagName).toBe("IMG");
+
+  fireEvent.error(screen.getByRole("img"));
+
+  const mark = screen.getByRole("img", { name: "Thermal Lab" });
+  expect(mark.tagName).toBe("SPAN");
+  expect(mark.querySelector("svg")).toHaveClass("lucide-atom");
+});
+
+// Behavior: a decorative mark fallback is hidden from screen readers too.
+test("a decorative mark fallback is hidden from screen readers", () => {
+  const { container } = render(<Avatar name="Thermal Lab" fallback="mark" decorative />);
+
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+});

@@ -86,3 +86,33 @@ for (const theme of THEMES) {
     }
   });
 }
+
+/** The atom's size at each avatar size: 18 in 32, as the sidebar's default mark draws it. */
+const MARK_ICON: Record<AvatarSize, number> = { 28: 16, 32: 18, 36: 20, 48: 26 };
+
+// Behavior: the mark fallback keeps each size's box and corners, with the
+// atom scaled to it.
+test.each(SIZES)("a %ipx mark keeps its size and corners", (size) => {
+  render(<Avatar name="INL" size={size} fallback="mark" />);
+  const mark = screen.getByRole("img", { name: "INL" });
+  const style = getComputedStyle(mark);
+
+  expect(px(style.width)).toBe(size);
+  expect(px(style.height)).toBe(size);
+  expect(px(style.borderTopLeftRadius)).toBe(FIGMA[size].radius);
+  expect(mark.querySelector("svg")).toHaveAttribute("width", String(MARK_ICON[size]));
+});
+
+for (const theme of THEMES) {
+  // Behavior: the mark is drawn as the sidebar's default mark: the atom in
+  // accent on the strong primary tint, with a primary border.
+  test(`the mark is the accent atom on the strong primary tint (${theme} theme)`, () => {
+    setTheme(theme);
+    render(<Avatar name="Research & Development" fallback="mark" />);
+    const mark = getComputedStyle(screen.getByRole("img"));
+
+    expect(mark.backgroundColor).toBe(token("tint-primary-strong"));
+    expect(mark.borderTopColor).toBe(token("primary"));
+    expect(mark.color).toBe(token("accent"));
+  });
+}
