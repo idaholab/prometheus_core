@@ -14,9 +14,9 @@ import { Fragment, type ReactNode } from "react";
 import { OnThisPage } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
 import type { Branding } from "@/features/shell";
+import { ThemeCard, type ThemeCardProps } from "@/features/branding";
 import { LogoCard } from "./LogoCard";
 import { NameCard } from "./NameCard";
-import { ThemeCard, type ThemeCardProps } from "./branding/ThemeCard";
 import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
 
 /** What the Branding & customization tab shows, all from the page. */

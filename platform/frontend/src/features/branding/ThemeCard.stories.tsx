@@ -34,7 +34,7 @@ function ThemeCardWithDraft() {
 }
 
 const meta = {
-  title: "Features/Project settings/Theme card",
+  title: "Features/Branding/Theme card",
   component: ThemeCardWithDraft,
   parameters: { a11y: { test: "error" } },
   decorators: [

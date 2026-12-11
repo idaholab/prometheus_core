@@ -12,10 +12,13 @@
 
 import { useEffect, useState } from "react";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
+import {
+  PLACEHOLDER_PREVIEW_JOB,
+  PLACEHOLDER_THEME_PRESETS,
+  THEME_CONTRAST_WARNING_ID,
+  useProjectThemeDraft,
+} from "@/features/branding";
 import { BrandingTab } from "./BrandingTab";
-import { THEME_CONTRAST_WARNING_ID } from "./branding/ThemeCard";
-import { PLACEHOLDER_PREVIEW_JOB, PLACEHOLDER_THEME_PRESETS } from "./branding/themePlaceholders";
-import { useProjectThemeDraft } from "./branding/useProjectThemeDraft";
 import { useProjectBrandingDraft } from "./useProjectBrandingDraft";
 
 /** What the save bar says after a Save turned away because a theme color fails contrast. */

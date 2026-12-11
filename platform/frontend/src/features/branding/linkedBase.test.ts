@@ -30,7 +30,7 @@ const lightness = (hex: string) => hexToOklch(hex)[0];
 // Behavior: the steps are the app's own, read from index.css, so the rule
 // keeps the app's relationship between base-100, base-200 and base-300.
 test("the steps match index.css's base-100 to base-200 and base-300 in both themes", () => {
-  const css = readFileSync(new URL("../../../index.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../index.css", import.meta.url), "utf8");
   const tokens = parseThemeTokens(css);
   const percent = (theme: string, name: string) =>
     Number.parseFloat(/oklch\(([\d.]+)%/.exec(tokenValue(tokens, theme, name)!)![1]) / 100;

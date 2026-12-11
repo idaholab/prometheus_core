@@ -22,7 +22,7 @@ import {
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
   PLACEHOLDER_THEME_PRESETS,
-} from "./branding/themePlaceholders";
+} from "@/features/branding";
 import { BrandingTab } from "./BrandingTab";
 
 const BRANDING: Branding = {

@@ -16,27 +16,36 @@ import { contrastFailureMessage, contrastFailures, themeContrastPairs } from "./
 import { saveProjectTheme, savedProjectTheme } from "./projectThemeSession";
 import { changedThemeFields, THEME_MODES, themeDraftReducer, type ThemeDraftState } from "./themeDraft";
 import { PLACEHOLDER_ORG_THEME, PLACEHOLDER_PRESET_COLORS } from "./themePlaceholders";
-import type { ThemeColors, ThemeMode } from "./themeTypes";
+import type { ProjectTheme, ThemeColors, ThemeMode } from "./themeTypes";
 
-function initialState(mode: ThemeMode): ThemeDraftState {
-  const saved = savedProjectTheme();
-  return { saved, draft: saved, mode };
+/** Where a theme comes from and goes to, and the colors its presets fill in. */
+export interface ThemeDraftSource {
+  /** The saved theme, read once when the editor opens. */
+  load: () => ProjectTheme;
+  /** Keeps a theme that passed the contrast check. */
+  save: (theme: ProjectTheme) => void;
+  /** The colors each preset fills in, by its value. A preset without colors (Custom) keeps the ones shown. */
+  presetColors: Record<string, Record<ThemeMode, ThemeColors>>;
 }
 
 /**
- * The edit state of Project settings' Theme card (themeDraft.ts has the
+ * The edit state of a theme in the color editor (themeDraft.ts has the
  * rules), plus what's worked out from it: the save bar's entries and the
  * contrast check's messages. Both sets are checked, the one on screen first,
- * and Save does nothing while anything fails. It doesn't guard leaving:
- * the Branding tab holds two drafts and guards once for both.
+ * and Save does nothing while anything fails. It doesn't guard leaving: the
+ * tab that holds it guards once for all its drafts.
  *
- * The card opens on the set the person is looking at (their own System,
+ * The editor opens on the set the person is looking at (their own System,
  * Light or Dark choice) and never changes that choice: Dark | Light here
- * only picks which set to edit.
+ * only picks which set to edit. Project settings' Theme card and Org
+ * settings' Custom… default both use it, each with its own source.
  */
-export function useProjectThemeDraft() {
+export function useThemeDraft({ load, save, presetColors }: ThemeDraftSource) {
   const [appTheme] = useTheme();
-  const [state, dispatch] = useReducer(themeDraftReducer, appTheme, initialState);
+  const [state, dispatch] = useReducer(themeDraftReducer, appTheme, (mode: ThemeMode): ThemeDraftState => {
+    const saved = load();
+    return { saved, draft: saved, mode };
+  });
   const { draft, mode } = state;
 
   const changedFields = changedThemeFields(state);
@@ -56,18 +65,34 @@ export function useProjectThemeDraft() {
     linked: draft.linked[mode],
     changedFields,
     contrastProblems,
-    onPresetChange: (preset: string) =>
-      dispatch({ type: "preset", preset, colors: PLACEHOLDER_PRESET_COLORS[preset] }),
+    onPresetChange: (preset: string) => dispatch({ type: "preset", preset, colors: presetColors[preset] }),
     onModeChange: (next: ThemeMode) => dispatch({ type: "mode", mode: next }),
     onColorChange: (key: keyof ThemeColors, value: string) => dispatch({ type: "color", key, value }),
     onLinkedChange: (linked: boolean) => dispatch({ type: "linked", linked }),
-    onUseOrgTheme: () => dispatch({ type: "preset", preset: "org", colors: PLACEHOLDER_ORG_THEME }),
+    /** Picks a preset with the given colors, for a shortcut such as "Use the org theme". */
+    onPickPreset: (preset: string, colors: Record<ThemeMode, ThemeColors>) =>
+      dispatch({ type: "preset", preset, colors }),
     onResetToPreset: () => dispatch({ type: "reset" }),
     onDiscard: () => dispatch({ type: "discard" }),
     onSave: () => {
       if (contrastProblems.length > 0) return;
-      saveProjectTheme(draft);
+      save(draft);
       dispatch({ type: "saved" });
     },
   };
+}
+
+const PROJECT_SOURCE: ThemeDraftSource = {
+  load: savedProjectTheme,
+  save: saveProjectTheme,
+  presetColors: PLACEHOLDER_PRESET_COLORS,
+};
+
+/**
+ * Project settings' Theme card: useThemeDraft over the project's saved theme,
+ * plus "Use the org theme", the Org theme preset with the org's colors.
+ */
+export function useProjectThemeDraft() {
+  const { onPickPreset, ...draft } = useThemeDraft(PROJECT_SOURCE);
+  return { ...draft, onUseOrgTheme: () => onPickPreset("org", PLACEHOLDER_ORG_THEME) };
 }
