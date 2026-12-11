@@ -43,13 +43,7 @@ beforeEach(() => {
 
 test("logging out forgets chat's conversation and the user, leaves, then drops the cache", async () => {
   await endSession("logout", () => void calls.push("leave"));
-  expect(calls).toEqual([
-    "chat.clear",
-    "setCurrentUser(null)",
-    "leave",
-    "dispatch(api/resetApiState)",
-    "resetSessionState",
-  ]);
+  expect(calls).toEqual(["chat.clear", "setCurrentUser(null)", "leave", "dispatch(api/resetApiState)"]);
 });
 
 test("a lost session keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
@@ -59,7 +53,6 @@ test("a lost session keeps chat's conversation for after sign-in, and drops the 
     "setCurrentUser(null)",
     "leave",
     "dispatch(api/resetApiState)",
-    "resetSessionState",
   ]);
 });
 
@@ -68,5 +61,5 @@ test("drops the cache only once the navigation has finished", async () => {
     await Promise.resolve();
     calls.push("left");
   });
-  expect(calls.slice(-3)).toEqual(["left", "dispatch(api/resetApiState)", "resetSessionState"]);
+  expect(calls.slice(-2)).toEqual(["left", "dispatch(api/resetApiState)"]);
 });

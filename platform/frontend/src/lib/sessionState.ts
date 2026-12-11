@@ -12,12 +12,11 @@
 
 /* Client-side state that stands in for server data until its API lands, such
  * as what the branding settings tabs last saved. Each module that keeps such
- * state registers how to put it back, and everything registered is reset in
- * one place: when a session ends (app/endSession.ts), so the next person in
- * this tab never sees the last one's saves, and after every test (the shared
- * setup in src/test), so no test leaks into the next. When a module's API
- * lands, its data moves to RTK Query, whose cache endSession already drops,
- * and its registration goes. */
+ * state registers how to put it back, and everything registered is reset
+ * after every test (the shared setup in src/test), so no test leaks into the
+ * next. Signing out doesn't reset it: branding belongs to the org and
+ * project, not to whoever signed in. When a module's API lands, its data
+ * moves to RTK Query and its registration goes. */
 
 const resets = new Set<() => void>();
 

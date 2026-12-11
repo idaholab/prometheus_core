@@ -75,11 +75,10 @@ test("unmounting puts the previous tab title back", () => {
   expect(document.title).toBe("Prometheus");
 });
 
-// Behavior: when the session ends, the header goes back to the placeholder
-// branding, so the next person in this tab doesn't see the last one's saved
-// name. (The shared test setup resets the session after each test too, which
-// is why this file needs no reset of its own.)
-test("ending the session puts the header back to the placeholder branding", () => {
+// Behavior: the shared reset between tests puts the header back to the
+// placeholder branding, so one test's saved name never shows in the next and
+// this file needs no reset of its own.
+test("the reset between tests puts the header back to the placeholder branding", () => {
   render(<BrandHeader collapsed={false} />);
   act(() => setBranding({ projectName: "Core Physics" }));
   expect(screen.getByRole("heading", { level: 2, name: "Core Physics" })).toBeVisible();
