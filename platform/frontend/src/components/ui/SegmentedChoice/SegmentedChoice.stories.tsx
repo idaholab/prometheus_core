@@ -12,9 +12,10 @@
 
 /* Pick one option from a short row: the theme presets with their color dots
  * and the Dark | Light switch on the branding settings (Figma F′.4, G′.6).
- * Each story holds its own selection, so clicking and the arrow keys work. */
+ * The selection lives in the story's args, so clicking, the arrow keys and the
+ * Controls panel stay in step. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { useArgs } from "storybook/preview-api";
 import { SegmentedChoice, type SegmentedChoiceOption } from "./SegmentedChoice";
 
 /* The swatches are each preset's own colors, content rather than app styling.
@@ -42,8 +43,8 @@ const meta = {
   parameters: { a11y: { test: "error" } },
   args: { options: PRESETS, value: "prometheus", label: "Preset", onChange: () => {} },
   render: function Render(args) {
-    const [value, setValue] = useState(args.value);
-    return <SegmentedChoice {...args} value={value} onChange={setValue} />;
+    const [, updateArgs] = useArgs();
+    return <SegmentedChoice {...args} onChange={(value) => updateArgs({ value })} />;
   },
 } satisfies Meta<typeof SegmentedChoice>;
 
