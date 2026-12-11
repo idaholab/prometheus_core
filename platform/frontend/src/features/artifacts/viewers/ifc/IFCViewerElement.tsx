@@ -228,7 +228,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   if (!fileUrl) {
     return (
-      <div className="text-sm text-error-text bg-error/10 rounded px-3 py-2 my-2">
+      <div className="text-sm text-error-text bg-tint-error rounded px-3 py-2 my-2">
         No IFC file URL was provided to the viewer.
       </div>
     );
@@ -238,7 +238,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   return (
     <div
-      className="ifc-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200/40"
+      className="ifc-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200"
       style={{ height }}
     >
       {showViewer && (
