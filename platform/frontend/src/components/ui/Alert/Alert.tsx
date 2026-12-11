@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Check, Info, TriangleAlert, X } from "lucide-react";
+import { Check, CircleX, Info, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 
@@ -43,12 +43,13 @@ const TONE_CLASSES: Record<AlertTone, { box: string; icon: string; title: string
   error: { box: "border-line-error bg-tint-error", icon: "text-error-mark", title: "text-error-text" },
 };
 
-/** Each tone has its own icon, so color is never the only signal. */
+/** Each tone has its own icon, so color is never the only signal. Error is
+ * the circled X, so it doesn't look like the plain X of the Dismiss button. */
 const TONE_ICONS: Record<AlertTone, typeof Info> = {
   info: Info,
   success: Check,
   warning: TriangleAlert,
-  error: X,
+  error: CircleX,
 };
 
 export interface AlertAction {
