@@ -28,7 +28,7 @@ export function StatCard({ label, value, detail }: StatCardProps) {
   return (
     <article
       aria-label={label}
-      className="flex min-w-0 flex-col gap-1 rounded-lg border border-base-content/10 bg-base-content/5 px-4 py-3"
+      className="flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-fill-hover px-4 py-3"
     >
       <h4 className="m-0 font-mono text-[9px] font-normal uppercase leading-3 tracking-[0.04em] text-content-subtle">
         {label}

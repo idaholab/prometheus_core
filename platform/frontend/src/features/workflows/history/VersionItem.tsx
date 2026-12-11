@@ -39,18 +39,18 @@ export function VersionItem({ version: item, selected = false }: VersionItemProp
     <article
       aria-label={version}
       aria-current={selected || undefined}
-      className={`flex min-w-0 gap-3 rounded-lg px-3 py-2.5 ${selected ? "bg-primary/10" : ""}`}
+      className={`flex min-w-0 gap-3 rounded-lg px-3 py-2.5 ${selected ? "bg-tint-primary" : ""}`}
     >
       <span
         aria-hidden="true"
-        className={`mt-1.5 size-1.5 shrink-0 rounded-full ${selected ? "bg-primary-mark" : "bg-base-content/60"}`}
+        className={`mt-1.5 size-1.5 shrink-0 rounded-full ${selected ? "bg-primary-mark" : "bg-content-subtle"}`}
       />
       {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <h3 className="m-0 font-mono text-[13px] font-normal text-base-content">{version}</h3>
           {latest && (
-            <span className="shrink-0 rounded bg-success/25 px-1.5 py-px font-mono text-[9px] uppercase leading-3 tracking-[0.04em] text-base-content">
+            <span className="shrink-0 rounded bg-tint-success-strong px-1.5 py-px font-mono text-[9px] uppercase leading-3 tracking-[0.04em] text-base-content">
               Latest
             </span>
           )}

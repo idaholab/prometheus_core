@@ -32,10 +32,10 @@ interface WorkflowHistoryProps {
 export function WorkflowHistory({ versions, selectedId, detail }: WorkflowHistoryProps) {
   return (
     <div className="flex min-w-0 flex-1 flex-col p-6 lg:min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col rounded-xl border border-base-content/10 lg:flex-row lg:overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col rounded-xl border border-line lg:flex-row lg:overflow-hidden">
         <section
           aria-label="Version history"
-          className="flex min-w-0 flex-col gap-3 p-5 lg:w-75 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-base-content/10"
+          className="flex min-w-0 flex-col gap-3 p-5 lg:w-75 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-line"
         >
           <SectionLabel variant="panel">Version history</SectionLabel>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -49,7 +49,7 @@ export function WorkflowHistory({ versions, selectedId, detail }: WorkflowHistor
 
         <section
           aria-label="Version details"
-          className="flex min-h-48 min-w-0 flex-1 flex-col border-t border-base-content/10 p-6 lg:overflow-y-auto lg:border-t-0"
+          className="flex min-h-48 min-w-0 flex-1 flex-col border-t border-line p-6 lg:overflow-y-auto lg:border-t-0"
         >
           {detail && <VersionDetail detail={detail} />}
         </section>
