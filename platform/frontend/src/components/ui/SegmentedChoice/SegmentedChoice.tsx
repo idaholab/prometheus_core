@@ -22,6 +22,11 @@ export interface SegmentedChoiceOption<T extends string = string> {
    * skip the dots.
    */
   swatches?: readonly string[];
+  /**
+   * Shown but can't be picked yet, e.g. a choice whose editor isn't built.
+   * Say why in a note beside the group. The arrow keys skip it.
+   */
+  disabled?: boolean;
 }
 
 export type SegmentedChoiceVariant = "chips" | "segmented";
@@ -81,13 +86,14 @@ export function SegmentedChoice<T extends string>({
       {options.map((option) => (
         <label
           key={option.value}
-          className={`flex shrink-0 cursor-pointer items-center whitespace-nowrap text-[13px] font-medium leading-[17px] text-base-content transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-mark ${classes.option}`}
+          className={`flex shrink-0 cursor-pointer items-center has-disabled:cursor-not-allowed has-disabled:text-neutral-text whitespace-nowrap text-[13px] font-medium leading-[17px] text-base-content transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-mark ${classes.option}`}
         >
           <input
             type="radio"
             name={name}
             value={option.value}
             checked={option.value === value}
+            disabled={option.disabled}
             onChange={() => onChange(option.value)}
             className="sr-only"
           />

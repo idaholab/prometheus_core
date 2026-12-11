@@ -126,6 +126,29 @@ for (const variant of ["chips", "segmented"] as const) {
   });
 }
 
+// Behavior: a disabled option is shown and named but can't be picked by
+// click, and the arrow keys skip over it.
+test("a disabled option can't be picked, and the arrow keys skip it", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(
+    <SegmentedChoice
+      options={[PRESETS[0], { ...PRESETS[2], disabled: true }, PRESETS[1]]}
+      value="prometheus"
+      onChange={onChange}
+      label="Preset"
+    />,
+  );
+
+  expect(radio("Custom…")).toBeDisabled();
+  await user.click(screen.getByText("Custom…"));
+  expect(onChange).not.toHaveBeenCalled();
+
+  radio("Prometheus (default)").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(onChange).toHaveBeenLastCalledWith("graphite");
+});
+
 // Behavior: two groups on one page keep separate selections.
 test("two groups on a page don't share a selection", async () => {
   const user = userEvent.setup();
