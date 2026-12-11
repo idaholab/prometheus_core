@@ -16,7 +16,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { SAVED_DURATION_MS, SaveBar } from "./SaveBar.tsx";
+import { SAVED_DURATION_MS, SaveBar, SETTLE_TIMEOUT_MS } from "./SaveBar.tsx";
 
 const noop = () => {};
 
@@ -289,6 +289,30 @@ test("a save that settles before the fields clear stays busy, then says Changes 
     rerender(settlesFirst([], "idle"));
     expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
     expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a save that reports idle but whose fields never clear (the
+// refetch failed, or the server stored a different value) doesn't leave the
+// bar busy: after SETTLE_TIMEOUT_MS Save and Discard changes come back, and
+// it doesn't claim the changes were saved.
+test("a save whose fields never clear gives Save back after a short wait", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "idle"));
+    rerender(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS - 1));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Discard changes" })).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    expect(screen.queryByText("Changes saved")).not.toBeInTheDocument();
   } finally {
     vi.useRealTimers();
   }

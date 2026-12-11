@@ -30,7 +30,10 @@ export interface SaveBarProps {
    * A save that went through needs no status: clear `changedFields` and the
    * bar says "Changes saved" for a moment before it hides. `status` may go
    * back to `idle` before the fields clear (a mutation that finishes before
-   * the refetch); the bar stays busy until they do.
+   * the refetch); the bar stays busy until they do, for up to
+   * `SETTLE_TIMEOUT_MS`. If they still haven't cleared by then (the refetch
+   * failed, or the server stored a different value), Save and Discard changes
+   * come back so the user can try again or discard.
    */
   status?: SaveBarStatus;
   /** Layout only (margins). */
@@ -41,6 +44,9 @@ const FAILED_MESSAGE = "Couldn't save. Your changes are still here.";
 const SAVED_MESSAGE = "Changes saved";
 /** How long "Changes saved" shows before the bar hides. */
 export const SAVED_DURATION_MS = 1500;
+/** How long a save that reported `idle` waits for its changed fields to clear
+ * before Save comes back. A refetch normally lands well inside this. */
+export const SETTLE_TIMEOUT_MS = 3000;
 
 /** Focuses an element, and says whether it took focus (a hidden one can't). */
 function tryFocus(element: HTMLElement) {
@@ -130,11 +136,17 @@ export function SaveBar({
 
   // An edit while waiting for the fields to clear is a new change, so the
   // save is no longer in flight and Save comes back
+  // So does waiting too long: fields that never clear (a refetch that failed,
+  // or a value the server stored differently) mustn't leave the bar busy.
   useEffect(() => {
     if (!pending || given !== "idle") return;
     const edited = () => setPending(false);
     document.addEventListener("input", edited);
-    return () => document.removeEventListener("input", edited);
+    const timeout = setTimeout(edited, SETTLE_TIMEOUT_MS);
+    return () => {
+      document.removeEventListener("input", edited);
+      clearTimeout(timeout);
+    };
   }, [pending, given]);
 
   // The last thing focused outside the bar, to go back to once it hides
