@@ -80,6 +80,15 @@ export const UPDATES: Update[] = [
   },
   {
     date: null,
+    title: "SaveBar",
+    ticket: "PPLT-588",
+    summary:
+      'A new shared component: the one save bar a settings page has, docked to the bottom of the content area. It shows "Unsaved changes" and the changed fields with Discard changes and Save, a busy Save while saving, and Try again with the changes kept if the save fails. useUnsavedChangesGuard, beside it, asks before the user leaves the page or reloads with unsaved changes.',
+    action:
+      "On a settings page, use SaveBar and useUnsavedChangesGuard instead of a Save button per card or a Cancel button. Actions on one item, such as deleting a row, stay with that item.",
+  },
+  {
+    date: null,
     title: "Named borders, fills, tints and shadows",
     ticket: "PPLT-629",
     summary:

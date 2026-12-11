@@ -86,6 +86,12 @@ Notes:
 - **Unknown URLs** show `PageNotFound` inside the shell, and a route that throws shows `PageError`.
 - **Production:** nginx serves `index.html` for any path that isn't a file (`nginx/default.conf.template`), so a reload or deep link reaches the router.
 
+### Settings pages: saving and leaving
+
+A settings page has one save bar, `SaveBar` from `@/components/ui/SaveBar`, not a Save button per card, and no Cancel. Put it last in the page's scrolling content area: it sticks to the bottom of that area and takes up its own space, so it never covers the last field. Pass it the labels of the fields that changed since the last save (`changedFields`), and it shows only while there are any. Set `status` to `"saving"` while the save is in flight and `"failed"` if it didn't go through; a failed save keeps the changes and Save becomes Try again. Actions on one item, such as deleting a row or sending a test email, stay with that item and don't go through the bar.
+
+Call `useUnsavedChangesGuard(changedFields.length > 0)` in the same page. While there are unsaved changes, a link or Back to another page asks first (React Router's `useBlocker`), and a reload or closing the tab gets the browser's own prompt. A jump within the page, such as an "On this page" link, doesn't ask. It asks through `confirmLeave` in `components/ui/SaveBar/confirmLeave.ts`, which uses the browser's `window.confirm` until the shared ConfirmDialog (PPLT-579) replaces it there.
+
 
 ## Server data
 
