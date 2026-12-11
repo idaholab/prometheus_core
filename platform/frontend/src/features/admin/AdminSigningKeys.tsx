@@ -13,6 +13,7 @@
 import { useState } from "react";
 import { Check, Copy, Plus } from "lucide-react";
 import type { SigningKey } from "@/lib/api/types";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
 import {
@@ -120,16 +121,10 @@ export function AdminSigningKeys() {
         />
       </div>
 
-      {actionError && (
-        <div role="alert" className="alert alert-error text-xs">
-          {actionError}
-        </div>
-      )}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
 
       {loadError ? (
-        <div role="alert" className="alert alert-error text-xs">
-          {loadError}
-        </div>
+        <Alert tone="error">{loadError}</Alert>
       ) : keys === null ? (
         <div className="text-sm text-content-subtle">Loading...</div>
       ) : (

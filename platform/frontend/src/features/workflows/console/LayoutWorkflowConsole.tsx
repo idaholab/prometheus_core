@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Plus, Workflow } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
@@ -73,11 +74,7 @@ export function LayoutWorkflowConsole({
             Loading workflow templates...
           </p>
         )}
-        {status === "unavailable" && (
-          <div role="alert" className="alert alert-warning">
-            The workflow library is unavailable.
-          </div>
-        )}
+        {status === "unavailable" && <Alert tone="warning">The workflow library is unavailable.</Alert>}
         {status === "empty" && (
           <EmptyState
             icon={<Workflow size={24} />}
@@ -85,11 +82,7 @@ export function LayoutWorkflowConsole({
             hint="Workflow templates will display here"
           />
         )}
-        {status === "error" && (
-          <div role="alert" className="alert alert-error">
-            The workflow templates are unavailable.
-          </div>
-        )}
+        {status === "error" && <Alert tone="error">The workflow templates are unavailable.</Alert>}
         {status === "ready" && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {templates.map((template) => (
@@ -112,11 +105,7 @@ export function LayoutWorkflowConsole({
               Loading the workflow plan...
             </p>
           )}
-          {planStatus === "error" && (
-            <div role="alert" className="alert alert-error">
-              The workflow plan is unavailable.
-            </div>
-          )}
+          {planStatus === "error" && <Alert tone="error">The workflow plan is unavailable.</Alert>}
           {planStatus === "ready" && plan && (
             <WorkflowPlanner key={selectedId} plan={plan} onModifyPlan={onModifyPlan} />
           )}
