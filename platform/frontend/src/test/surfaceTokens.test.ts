@@ -89,17 +89,39 @@ const COLORBAR_STOP = "rgb(${Math.round(r * 255)";
 /** The sign-in page's grid lines: a decorative background grid at 2%, kept in the base-content family. Adam's call, 2026-12-10. */
 const SIGN_IN_GRID = "color-mix(";
 
-const ALLOWED: Record<string, string[]> = {
-  "components/ui/SplitButton/SplitButton.tsx": [DISABLED_MENU_OPTION],
-  "features/artifacts/viewers/ifc/ViewerOverlayPanels.tsx": [HIDDEN_ITEM, ...DISABLED_CONTROL],
-  "features/workflows/builder/SkillLibrary.tsx": [LOCKED_LIBRARY],
-  "features/chat/Chat.tsx": SCROLL_BUTTON_FADE,
-  "components/ui/Markdown/Markdown.tsx": COPY_BUTTON_FADE,
-  "features/workflows/graph/WorkflowGraphNodes.tsx": [DRAG_GHOST],
-  "features/artifacts/viewers/code.css": [SYNTAX_COLORS],
-  "features/artifacts/viewers/mesh/MeshViewerControls.tsx": [COLORBAR_STOP],
-  "layouts/LayoutAuth.tsx": [SIGN_IN_GRID],
+/**
+ * Each file's exemptions, with how many times each is used there. The count
+ * keeps an exemption to the uses it was made for: a new `color-mix(` in
+ * LayoutAuth.tsx, or a new `opacity-50` in the IFC viewer, fails like
+ * anywhere else, and so does one that's gone.
+ */
+const ALLOWED: Record<string, Record<string, number>> = {
+  "components/ui/SplitButton/SplitButton.tsx": { [DISABLED_MENU_OPTION]: 1 },
+  "features/artifacts/viewers/ifc/ViewerOverlayPanels.tsx": {
+    [HIDDEN_ITEM]: 1,
+    [DISABLED_CONTROL[0]]: 4,
+    [DISABLED_CONTROL[1]]: 1,
+  },
+  "features/workflows/builder/SkillLibrary.tsx": { [LOCKED_LIBRARY]: 1 },
+  "features/chat/Chat.tsx": { [SCROLL_BUTTON_FADE[0]]: 1, [SCROLL_BUTTON_FADE[1]]: 1 },
+  "components/ui/Markdown/Markdown.tsx": { [COPY_BUTTON_FADE[0]]: 1, [COPY_BUTTON_FADE[1]]: 1 },
+  "features/workflows/graph/WorkflowGraphNodes.tsx": { [DRAG_GHOST]: 1 },
+  // One per syntax color that's blended
+  "features/artifacts/viewers/code.css": { [SYNTAX_COLORS]: 4 },
+  "features/artifacts/viewers/mesh/MeshViewerControls.tsx": { [COLORBAR_STOP]: 1 },
+  // The grid's two gradients, one per direction
+  "layouts/LayoutAuth.tsx": { [SIGN_IN_GRID]: 2 },
 };
+
+/** How many times each match appears in a list of "kind: match" hits. */
+function countMatches(hits: string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const hit of hits) {
+    const match = hit.slice(hit.indexOf(": ") + 2);
+    counts[match] = (counts[match] ?? 0) + 1;
+  }
+  return counts;
+}
 
 /** Block comments and whole-line // comments, which can name a class without using it. */
 const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
@@ -123,11 +145,18 @@ function sourceFiles(dir: string): string[] {
 }
 
 test("app_code_uses_named_surface_tokens_not_transparency", () => {
-  const found = sourceFiles(SRC_DIR).flatMap((file) =>
-    rawTransparency(readFileSync(join(SRC_DIR, file), "utf8"))
-      .filter((hit) => !ALLOWED[file]?.includes(hit.slice(hit.indexOf(": ") + 2)))
-      .map((hit) => `${file}: ${hit}`),
-  );
+  const found = sourceFiles(SRC_DIR).flatMap((file) => {
+    const hits = rawTransparency(readFileSync(join(SRC_DIR, file), "utf8"));
+    const allowed = ALLOWED[file] ?? {};
+    // A match is allowed only if this file has an exemption for it and uses it exactly that many times
+    const counts = countMatches(hits);
+    return hits
+      .filter((hit) => {
+        const match = hit.slice(hit.indexOf(": ") + 2);
+        return allowed[match] === undefined || counts[match] !== allowed[match];
+      })
+      .map((hit) => `${file}: ${hit}`);
+  });
   assert.deepEqual(
     found,
     [],
@@ -135,14 +164,14 @@ test("app_code_uses_named_surface_tokens_not_transparency", () => {
   );
 });
 
-test("every_exemption_is_still_in_use", () => {
-  const unused = Object.entries(ALLOWED).flatMap(([file, allowed]) => {
-    const hits = rawTransparency(readFileSync(join(SRC_DIR, file), "utf8")).map((hit) =>
-      hit.slice(hit.indexOf(": ") + 2),
-    );
-    return allowed.filter((cls) => !hits.includes(cls)).map((cls) => `${file}: ${cls}`);
+test("every_exemption_is_used_as_many_times_as_it_says", () => {
+  const wrong = Object.entries(ALLOWED).flatMap(([file, allowed]) => {
+    const counts = countMatches(rawTransparency(readFileSync(join(SRC_DIR, file), "utf8")));
+    return Object.entries(allowed)
+      .filter(([match, times]) => (counts[match] ?? 0) !== times)
+      .map(([match, times]) => `${file}: ${match} is allowed ${times}, used ${counts[match] ?? 0}`);
   });
-  assert.deepEqual(unused, [], "remove these exemptions from surfaceTokens.test.ts");
+  assert.deepEqual(wrong, [], "update the counts in surfaceTokens.test.ts, or remove the exemption");
 });
 
 // The patterns catch what they should, so an empty result above means
