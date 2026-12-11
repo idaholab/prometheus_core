@@ -93,11 +93,12 @@ The frontend keeps one cache for server data: [RTK Query](https://redux-toolkit.
 
 That bridge from the stream to the cache doesn't exist yet. Today the stream's only subscriber is `features/chat/store/chat.ts`, which feeds its own store and the approval store. Chat's history, config and session data move to RTK Query in PPLT-529, and approval requests (`features/user-approval`) in PPLT-530.
 
-Three kinds of state are exceptions. The client owns them, so they keep their own stores:
+Four kinds of state are exceptions. The client owns them, so they keep their own stores:
 
 - **The running turn:** its progress and result, from the POST reply or `turn_done` (`backend/CONTRACT.md`, "Delivery"), in `features/chat/store/chat.ts`. Its `GET /api/chat/turns/{turn_id}` is a recovery read, not the source of the turn.
 - **The signed-in session:** `app/session.ts` and `features/auth`. It decides routing before any screen loads, so it reads `GET /api/auth/me` itself.
 - **UI state,** such as the page header.
+- **Branding, until it has an API:** `features/shell/store/branding.ts` holds the project's name, short name, tagline and logo, and the org's name and logo. The sidebar header, the collapsed rail and the browser tab all read it, and the settings pages will change it with `setBranding`. It starts with placeholder content. The logo is the project's, then the org's, then the default mark, and one that fails to load falls through to the next. The tab shows the short name (or the project name without one) while the app shell is open. `index.html`'s title, "Prometheus", shows before the app loads and on the sign-in screens. When the branding API lands, the data moves to RTK Query and this store goes.
 
 `npm run lint` enforces the rule in `src/features`, `src/pages`, `src/layouts` and `src/app`, test files included. There, `@/lib/api/client` may be imported only for `ApiError` and the three helpers that load no server data: `artifactContentUrl`, `loginUrl` and `logout`. A test there that needs the client mocks the module with `vi.mock("@/lib/api/client", ...)` instead of importing `api`. Each file that still imports `api` is listed in `eslint.config.js` with the `api` methods it may call and its reason, so a new call in that file fails lint too. The change that moves a call to RTK Query deletes that method, and the file's entry once it has none left.
 
