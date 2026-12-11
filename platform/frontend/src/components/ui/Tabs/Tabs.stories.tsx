@@ -52,6 +52,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** Tabs on a faint full-width rule, the selected one underlined, for a page's sections (Figma E.1). */
 export const Underline: Story = {
   args: {
     label: "Checkpoint details",
@@ -63,6 +64,7 @@ export const Underline: Story = {
   },
 };
 
+/** No rule, the selected tab filled, for a toolbar such as the Builder's Canvas and History (PPLT-409 D.2a). */
 export const Pill: Story = { args: { ...Underline.args, variant: "pill" } };
 
 /** A count beside each label (Figma J.1). */
