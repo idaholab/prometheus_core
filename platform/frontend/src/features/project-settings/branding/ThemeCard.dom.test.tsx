@@ -18,7 +18,13 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { brandTextColors } from "./contrast.ts";
-import { ACCENT_HELP, SECONDARY_HELP, ThemeCard, type ThemeCardProps } from "./ThemeCard.tsx";
+import {
+  ACCENT_HELP,
+  SECONDARY_HELP,
+  THEME_APPLIES_NOTE,
+  ThemeCard,
+  type ThemeCardProps,
+} from "./ThemeCard.tsx";
 import {
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
@@ -143,6 +149,13 @@ test("Secondary and Accent have help text, like Primary", () => {
   renderCard();
   expect(screen.getByText(SECONDARY_HELP)).toBeInTheDocument();
   expect(screen.getByText(ACCENT_HELP)).toBeInTheDocument();
+});
+
+// Behavior: the card says a saved theme shows once the server stores it, so
+// a Save that doesn't recolor the app isn't a surprise.
+test("says when a saved theme applies", () => {
+  renderCard();
+  expect(screen.getByText(THEME_APPLIES_NOTE)).toBeInTheDocument();
 });
 
 // Behavior: with no contrast problems the pass line shows and there's no warning.

@@ -32,6 +32,10 @@ const MODES: SegmentedChoiceOption<ThemeMode>[] = [
 export const SECONDARY_HELP = "Second buttons and highlights. Text on it is set for you.";
 export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
 
+/** Says when a saved theme shows: the preview is all that changes until the server keeps it. */
+export const THEME_APPLIES_NOTE =
+  "Saved colors show across this project once the server stores them. Until then, the preview shows how they look.";
+
 /** The four status tones, in Figma's order. Their -mark colors pass 3:1 on the card. */
 const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-info-mark"];
 
@@ -272,6 +276,8 @@ export function ThemeCard({
           </p>
         )}
       </div>
+
+      <p className="m-0 text-xs leading-4 text-content-subtle">{THEME_APPLIES_NOTE}</p>
 
       <div>
         <button
