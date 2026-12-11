@@ -23,7 +23,10 @@
  *   and turning Linked on works them out from the Page shown. Panels and
  *   Lines can't be set while it's on. Colors that came in some other way (a
  *   preset, the saved theme) are kept as they are until Page changes.
- * - "Use the org theme" is the Org theme preset: the org's colors, exactly. */
+ * - "Use the org theme" is the Org theme preset: the org's colors, exactly.
+ * - "Reset to preset" puts back the colors of the last preset picked, or the
+ *   saved theme's colors and Linked switches when none was picked yet, so a
+ *   failing edit always has a way back to colors that pass. */
 import { followsLinkedRule, withLinkedBase } from "./linkedBase";
 import type { ProjectTheme, ThemeColors, ThemeMode } from "./themeTypes";
 
@@ -34,6 +37,8 @@ export interface ThemeDraftState {
   draft: ProjectTheme;
   /** The set shown and edited. */
   mode: ThemeMode;
+  /** The last preset picked, with its colors: what "Reset to preset" goes back to. */
+  base?: { preset: string; colors: Record<ThemeMode, ThemeColors> };
 }
 
 export type ThemeDraftAction =
@@ -41,6 +46,7 @@ export type ThemeDraftAction =
   | { type: "mode"; mode: ThemeMode }
   | { type: "color"; key: keyof ThemeColors; value: string }
   | { type: "linked"; linked: boolean }
+  | { type: "reset" }
   | { type: "discard" }
   | { type: "saved" };
 
@@ -60,6 +66,14 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
       return {
         ...state,
         draft: { ...draft, preset: action.preset, colors: action.colors ?? draft.colors },
+        base: action.colors ? { preset: action.preset, colors: action.colors } : state.base,
+      };
+    case "reset":
+      return {
+        ...state,
+        draft: state.base
+          ? { ...draft, preset: state.base.preset, colors: state.base.colors }
+          : { ...draft, preset: state.saved.preset, colors: state.saved.colors, linked: state.saved.linked },
       };
     case "mode":
       return { ...state, mode: action.mode };

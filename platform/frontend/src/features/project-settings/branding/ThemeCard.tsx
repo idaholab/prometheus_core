@@ -86,6 +86,8 @@ export interface ThemeCardProps {
    * the ratio. Empty or left out when everything passes.
    */
   contrastProblems?: string[];
+  /** "Reset to preset" beside the contrast warning: back to colors that pass. */
+  onResetToPreset: () => void;
   onUseOrgTheme: () => void;
 }
 
@@ -108,6 +110,7 @@ export function ThemeCard({
   onLinkedChange,
   previewJob,
   contrastProblems = [],
+  onResetToPreset,
   onUseOrgTheme,
 }: ThemeCardProps) {
   const titleId = useId();
@@ -249,7 +252,7 @@ export function ThemeCard({
         </div>
         {/* It appears after an edit, so it's announced (Alert's default for a warning) */}
         {contrastProblems.length > 0 ? (
-          <Alert tone="warning">
+          <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
             {contrastProblems.map((problem) => (
               <p key={problem} className="m-0">
                 {problem}

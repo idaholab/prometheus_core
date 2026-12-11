@@ -87,3 +87,24 @@ test("saved and discard move between the draft and the saved theme", () => {
   expect(kept.saved).toBe(edited.draft);
   expect(changedThemeFields(kept)).toEqual([]);
 });
+
+// Behavior: "Reset to preset" goes back to the last preset picked, with its
+// colors, or to the saved theme when no preset was picked yet.
+test("Reset to preset goes back to the last preset picked, or to the saved theme", () => {
+  const edited = themeDraftReducer(start, { type: "color", key: "panels", value: "#808080" });
+  const unlinked = themeDraftReducer(edited, { type: "linked", linked: false });
+  const reset = themeDraftReducer(unlinked, { type: "reset" });
+  expect(reset.draft).toEqual(saved);
+
+  const graphite = themeDraftReducer(start, {
+    type: "preset",
+    preset: "graphite",
+    colors: PLACEHOLDER_PRESET_COLORS.graphite,
+  });
+  // Custom keeps the colors and doesn't change what Reset goes back to
+  const custom = themeDraftReducer(graphite, { type: "preset", preset: "custom" });
+  const changed = themeDraftReducer(custom, { type: "color", key: "accent", value: "#FFFFFF" });
+  const back = themeDraftReducer(changed, { type: "reset" });
+  expect(back.draft.preset).toBe("graphite");
+  expect(back.draft.colors).toBe(PLACEHOLDER_PRESET_COLORS.graphite);
+});

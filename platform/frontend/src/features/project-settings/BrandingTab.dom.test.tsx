@@ -47,6 +47,7 @@ const THEME = {
   onModeChange: () => {},
   onColorChange: () => {},
   onLinkedChange: () => {},
+  onResetToPreset: () => {},
   onUseOrgTheme: () => {},
 };
 

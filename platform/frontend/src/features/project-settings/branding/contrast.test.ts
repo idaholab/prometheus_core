@@ -93,7 +93,7 @@ test("the surfaces share one text color and each brand color has its own", () =>
 });
 
 // Behavior: G′.6's failure example. White text on a Secondary of #E07B00 is
-// 2.9 : 1, and the Alert says so in G′.6's words.
+// 2.9 : 1. The Alert says so in plain words first, then the ratio.
 test("G′.6's example: text on Secondary at 2.9 : 1 fails and is named", () => {
   const failures = contrastFailures([
     { name: "Text on Primary", color: "primary", fix: "darker", text: "#FFFFFF", background: "#0E7490" },
@@ -103,7 +103,7 @@ test("G′.6's example: text on Secondary at 2.9 : 1 fails and is named", () => 
   expect(failures[0]).toMatchObject({ name: "Text on Secondary", text: "#FFFFFF", background: "#E07B00" });
   expect(failures[0].ratio).toBeCloseTo(3.0, 1);
   expect(contrastFailureMessage(failures[0])).toBe(
-    "Text on Secondary is 2.9 : 1, below the 4.5 : 1 AA minimum. Pick a darker Secondary to save.",
+    "Text on Secondary is hard to read. Pick a darker Secondary to save. (Contrast 2.9 : 1, needs 4.5 : 1.)",
   );
 });
 
@@ -114,7 +114,7 @@ test("the message asks for lighter behind black text and names the other set", (
     { name: "Text on Lines", color: "lines", fix: "lighter", text: "#000000", background: "#5A5A5A" },
   ]);
   expect(contrastFailureMessage(failure, "light")).toBe(
-    "In the light colors, text on Lines is 3.0 : 1, below the 4.5 : 1 AA minimum. Pick a lighter Lines to save.",
+    "In the light colors, text on Lines is hard to read. Pick a lighter Lines to save. (Contrast 3.0 : 1, needs 4.5 : 1.)",
   );
 });
 
@@ -194,7 +194,7 @@ test("a surface no brand text can read on fails and asks for a darker surface", 
   expect(failures.map((failure) => failure.name)).toContain("Primary as text on Page");
   const failure = failures.find((f) => f.name === "Primary as text on Page")!;
   expect(contrastFailureMessage(failure)).toMatch(
-    /^Primary as text on Page is .* Pick a darker Page to save\.$/,
+    /^Primary as text on Page is hard to read\. Pick a darker Page to save\. \(Contrast .* : 1, needs 4\.5 : 1\.\)$/,
   );
   // The lightest of that hue, which still doesn't read
   const text = brandTextColors(colors, "dark").primary;

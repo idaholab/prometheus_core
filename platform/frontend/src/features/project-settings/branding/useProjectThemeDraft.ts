@@ -62,6 +62,7 @@ export function useProjectThemeDraft() {
     onColorChange: (key: keyof ThemeColors, value: string) => dispatch({ type: "color", key, value }),
     onLinkedChange: (linked: boolean) => dispatch({ type: "linked", linked }),
     onUseOrgTheme: () => dispatch({ type: "preset", preset: "org", colors: PLACEHOLDER_ORG_THEME }),
+    onResetToPreset: () => dispatch({ type: "reset" }),
     onDiscard: () => dispatch({ type: "discard" }),
     onSave: () => {
       if (contrastProblems.length > 0) return;
