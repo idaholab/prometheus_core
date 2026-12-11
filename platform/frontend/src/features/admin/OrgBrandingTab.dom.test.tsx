@@ -69,14 +69,14 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.removeAttribute("data-theme");
-  setBranding({ orgName: "INL", orgLogoUrl: null });
+  setBranding({ orgName: "Demo Lab", orgLogoUrl: null });
 });
 
 const card = (name: string) => screen.getByRole("region", { name });
 const nameField = () => within(card("Org name")).getByRole("textbox", { name: "Name" });
 const logo = () => within(card("Org logo")).getByRole("img");
 const preset = (name: string) => within(card("Default theme")).getByRole("radio", { name });
-const saveBar = () => screen.queryByTestId("save-bar");
+const saveBar = () => screen.queryByRole("region", { name: "Save changes" });
 /** Types a hex into one of the editor's color fields and closes it. */
 async function setColor(user: ReturnType<typeof userEvent.setup>, label: string, hex: string) {
   const button = within(card("Default theme"))
@@ -95,14 +95,14 @@ const svg = (name = "logo.svg") => new File(["<svg/>"], name, { type: "image/svg
 // saving any field never makes the sidebar jump to a different name.
 test("starts from the sidebar's org name and logo, and saving another field keeps them", async () => {
   const user = userEvent.setup();
-  setBranding({ orgName: "Idaho Lab", orgLogoUrl: "/org.svg" });
+  setBranding({ orgName: "Sample Works", orgLogoUrl: "/org.svg" });
   renderTab();
-  expect(nameField()).toHaveValue("Idaho Lab");
+  expect(nameField()).toHaveValue("Sample Works");
   expect(logo()).toHaveAttribute("src", "/org.svg");
 
   await user.click(preset("Graphite"));
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Idaho Lab | /org.svg");
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Sample Works | /org.svg");
 });
 
 // Behavior: editing the name, choosing a logo and picking a preset each add
@@ -118,7 +118,7 @@ test("each edit adds just its own field to the save bar", async () => {
   await user.type(nameField(), "!");
   expect(saveBar()).toHaveTextContent("Unsaved changes · Org name, Default theme");
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   expect(saveBar()).toHaveTextContent("Unsaved changes · Org name, Org logo, Default theme");
 });
 
@@ -145,7 +145,7 @@ test("Use the Prometheus logo after choosing one undoes the logo change", async 
   const user = userEvent.setup();
   renderTab();
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("button", { name: "Use the Prometheus logo" }));
 
   expect(logo()).toHaveAccessibleName("Prometheus logo");
@@ -160,12 +160,12 @@ test("Discard changes puts everything back", async () => {
   renderTab();
 
   await user.clear(nameField());
-  await user.type(nameField(), "Idaho Lab");
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.type(nameField(), "Sample Works");
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(preset("Graphite"));
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
 
-  expect(nameField()).toHaveValue("INL");
+  expect(nameField()).toHaveValue("Demo Lab");
   expect(logo()).toHaveAccessibleName("Prometheus logo");
   expect(preset("Prometheus (default)")).toBeChecked();
   expect(revoked).toEqual(["blob:logo-1"]);
@@ -179,11 +179,11 @@ test("a chosen SVG or PNG previews in the logo box", async () => {
   renderTab();
   expect(logo()).toHaveAccessibleName("Prometheus logo");
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   expect(logo()).toHaveAttribute("src", "blob:logo-1");
 
   await user.upload(
-    screen.getByTestId("file-drop-input"),
+    screen.getByLabelText("Choose a file"),
     new File(["png"], "logo.png", { type: "image/png" }),
   );
   expect(logo()).toHaveAttribute("src", "blob:logo-2");
@@ -196,7 +196,7 @@ test("a file that isn't an SVG or PNG doesn't change the logo", async () => {
   renderTab();
 
   await user.upload(
-    screen.getByTestId("file-drop-input"),
+    screen.getByLabelText("Choose a file"),
     new File(["jpg"], "logo.jpg", { type: "image/jpeg" }),
   );
 
@@ -214,35 +214,35 @@ test("Save keeps the changes for the session and the page shows them", async () 
   const { unmount } = renderTab();
 
   await user.clear(nameField());
-  await user.type(nameField(), "  Idaho Lab  ");
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.type(nameField(), "  Sample Works  ");
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(preset("Graphite"));
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   // Saved trimmed, with the bar gone and the preview kept, as it's shown now
-  expect(nameField()).toHaveValue("Idaho Lab");
+  expect(nameField()).toHaveValue("Sample Works");
   expect(logo()).toHaveAttribute("src", "blob:logo-1");
   expect(preset("Graphite")).toBeChecked();
   expect(saveBar()).toBeNull();
-  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Idaho Lab | blob:logo-1");
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Sample Works | blob:logo-1");
 
   // The saved logo stays in the sidebar after the tab closes
   unmount();
   expect(revoked).toEqual([]);
 
   renderTab();
-  expect(nameField()).toHaveValue("Idaho Lab");
+  expect(nameField()).toHaveValue("Sample Works");
   expect(logo()).toHaveAttribute("src", "blob:logo-1");
   expect(preset("Graphite")).toBeChecked();
 
   // Replacing the saved logo and saving frees the old one; back to the default saves no logo
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(revoked).toEqual(["blob:logo-1"]);
   await user.click(screen.getByRole("button", { name: "Use the Prometheus logo" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(revoked).toEqual(["blob:logo-1", "blob:logo-2"]);
-  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Idaho Lab | default");
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Sample Works | default");
 });
 
 // Behavior: an empty (or blank) name blocks Save with an inline error tied to
@@ -259,18 +259,18 @@ test("an empty org name blocks saving with an inline error", async () => {
   expect(nameField()).toHaveAccessibleDescription("Enter the org's name.");
   expect(within(card("Org name")).getByRole("alert")).toHaveTextContent("Enter the org's name.");
   expect(saveBar()).toHaveTextContent("Unsaved changes · Org name");
-  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("INL | default");
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Demo Lab | default");
 
   // Still blank: the error stays
   await user.type(nameField(), " ");
   expect(nameField()).toHaveAttribute("aria-invalid", "true");
 
-  await user.type(nameField(), "Idaho Lab");
+  await user.type(nameField(), "Sample Works");
   expect(nameField()).not.toHaveAttribute("aria-invalid");
   expect(within(card("Org name")).queryByRole("alert")).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(nameField()).toHaveValue("Idaho Lab");
+  expect(nameField()).toHaveValue("Sample Works");
   expect(saveBar()).toBeNull();
 });
 
@@ -284,7 +284,7 @@ test("Discard changes clears the name error", async () => {
   expect(nameField()).toHaveAttribute("aria-invalid", "true");
 
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
-  expect(nameField()).toHaveValue("INL");
+  expect(nameField()).toHaveValue("Demo Lab");
   expect(nameField()).not.toHaveAttribute("aria-invalid");
 });
 
@@ -345,7 +345,7 @@ test("a failing Custom… color or an empty name blocks the whole save", async (
   expect(warning.parentElement).toHaveFocus();
   expect(warning).toHaveTextContent("Text on Panels is hard to read.");
   expect(saveBar()).toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
-  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("INL |");
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Demo Lab |");
 
   await user.clear(nameField());
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -372,7 +372,7 @@ test("leaving the page with unsaved changes asks first", async () => {
   await user.click(screen.getByRole("link", { name: "Jobs" }));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   expect(router.state.location.pathname).toBe("/org-settings/branding");
-  expect(nameField()).toHaveValue("INL!");
+  expect(nameField()).toHaveValue("Demo Lab!");
 
   // Undone by hand, nothing is unsaved, so leaving doesn't ask
   await user.type(nameField(), "{Backspace}");
@@ -386,7 +386,7 @@ test("closing the tab frees an unsaved logo preview", async () => {
   const user = userEvent.setup();
   const { unmount } = renderTab();
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   unmount();
   expect(revoked).toEqual(["blob:logo-1"]);
 });
@@ -395,7 +395,7 @@ test("closing the tab frees an unsaved logo preview", async () => {
 // logo", before React renders) leave no preview unfreed.
 test("a drop and Use the Prometheus logo in one batch free the dropped preview", () => {
   renderTab();
-  const input = screen.getByTestId("file-drop-input");
+  const input = screen.getByLabelText("Choose a file");
   const useDefault = screen.getByRole("button", { name: "Use the Prometheus logo" });
 
   act(() => {

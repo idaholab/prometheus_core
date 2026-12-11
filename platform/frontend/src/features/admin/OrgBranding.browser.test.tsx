@@ -21,7 +21,7 @@ import { PLACEHOLDER_PREVIEW_JOB, PLACEHOLDER_PROJECT_THEME, THEME_APPLIES_NOTE 
 import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
 
 /** The placeholder content with the branding store's placeholder org name. */
-const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "INL" };
+const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "Demo Lab" };
 
 const noop = () => {};
 const colorOf = (element: Element) => getComputedStyle(element).color;

@@ -20,7 +20,7 @@ import { OrgBranding, type OrgBrandingProps } from "./OrgBranding";
 import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
 
 /** The placeholder content with the branding store's placeholder org name. */
-const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "INL" };
+const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "Demo Lab" };
 
 function renderBranding(props: Partial<OrgBrandingProps> = {}) {
   const handlers = {
@@ -60,9 +60,9 @@ test("the Name field shows the org name and reports an edit", () => {
   const { onNameChange } = renderBranding();
   const name = within(card("Org name")).getByRole("textbox", { name: "Name" });
 
-  expect(name).toHaveValue("INL");
-  fireEvent.change(name, { target: { value: "INL Labs" } });
-  expect(onNameChange).toHaveBeenCalledWith("INL Labs");
+  expect(name).toHaveValue("Demo Lab");
+  fireEvent.change(name, { target: { value: "Demo Lab West" } });
+  expect(onNameChange).toHaveBeenCalledWith("Demo Lab West");
 });
 
 // Behavior: the logo card shows the current logo (the Prometheus logo without
@@ -78,7 +78,7 @@ test("the logo card shows the current logo, the upload area and the default logo
   );
 
   const file = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
-  await user.upload(screen.getByTestId("file-drop-input"), file);
+  await user.upload(screen.getByLabelText("Choose a file"), file);
   expect(onLogoFile).toHaveBeenCalledWith(file);
 
   await user.click(within(logo).getByRole("button", { name: "Use the Prometheus logo" }));
@@ -88,7 +88,7 @@ test("the logo card shows the current logo, the upload area and the default logo
 // Behavior: with a logo of its own, the org's logo shows instead of initials.
 test("shows the org's own logo when it has one", () => {
   renderBranding({ content: { ...CONTENT, logoUrl: "/logo.png" } });
-  expect(within(card("Org logo")).getByRole("img", { name: "INL" })).toHaveAttribute("src", "/logo.png");
+  expect(within(card("Org logo")).getByRole("img", { name: "Demo Lab" })).toHaveAttribute("src", "/logo.png");
 });
 
 // Behavior: the preset row lists the four presets with the org's one picked,
@@ -145,7 +145,7 @@ test("On this page lists and links to each card", () => {
 // (PPLT-618) gives it changes.
 test("the save bar is hidden while nothing has changed", () => {
   renderBranding();
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });
 
 // Behavior: once a field has changed, the save bar shows that field's name
@@ -154,7 +154,9 @@ test("the save bar shows the changed field and reports Discard changes and Save"
   const user = userEvent.setup();
   const { onDiscard, onSave } = renderBranding({ changedFields: ["Org logo"] });
 
-  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Org logo");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent(
+    "Unsaved changes · Org logo",
+  );
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(onDiscard).toHaveBeenCalledOnce();
