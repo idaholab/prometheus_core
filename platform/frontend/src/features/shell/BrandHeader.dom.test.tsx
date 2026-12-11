@@ -13,7 +13,7 @@
 /* The sidebar header and browser tab show the project's branding (PPLT-621):
  * name, org and tagline, from the one branding store the settings pages
  * write to. BrandHeader.browser.test.tsx covers the logo and how the rail
- * hides the name. */
+ * hides the name from sight. */
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { BrandHeader } from "./BrandHeader";
@@ -39,14 +39,12 @@ test("the expanded header shows the placeholder project, org and tagline", () =>
   expect(document.title).toBe("RD");
 });
 
-// Behavior: on the collapsed rail only the logo shows; the name stays for
-// screen readers and the tagline goes.
-test("the collapsed rail shows the logo and keeps the name for screen readers", () => {
+// Behavior: on the collapsed rail the name stays for screen readers and the
+// tagline goes. The browser test checks the name is visually hidden.
+test("the collapsed rail keeps the name for screen readers", () => {
   render(<BrandHeader collapsed />);
 
-  expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" }).parentElement).toHaveClass(
-    "sr-only",
-  );
+  expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeInTheDocument();
   expect(screen.queryByText("Core and plant design, microreactor")).not.toBeInTheDocument();
 });
 

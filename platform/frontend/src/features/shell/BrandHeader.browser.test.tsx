@@ -13,7 +13,7 @@
 /* The sidebar header in a real browser, with the app's CSS: its small org
  * label and tagline pass WCAG AA on the sidebar in both themes, and the logo
  * falls back from project to org to the default mark, also when one fails to
- * load. The logo is decorative (alt=""), so these find it by test id.
+ * load, and the collapsed rail hides the name from sight. The logo is decorative (alt=""), so these find it by test id.
  * BrandHeader.dom.test.tsx covers the text and the tab title. */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
@@ -69,10 +69,28 @@ test("the placeholder branding shows the default mark", () => {
   expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
 });
 
-// Behavior: on the collapsed rail, the logo still shows.
-test("the collapsed rail shows the logo", () => {
+// Behavior: on the collapsed rail, the logo still shows and the name is
+// clipped to nothing, so it's hidden from sight but still read out.
+test("the collapsed rail shows the logo and hides the name from sight", () => {
   render(<BrandHeader collapsed />);
   expect(screen.getByTestId("brand-default-mark")).toBeVisible();
+
+  const nameBlock = getComputedStyle(
+    screen.getByRole("heading", { level: 2, name: "Reactor Design" }).parentElement!,
+  );
+  expect(nameBlock.position).toBe("absolute");
+  expect(nameBlock.width).toBe("1px");
+  expect(nameBlock.height).toBe("1px");
+  expect(nameBlock.overflow).toBe("hidden");
+  expect(nameBlock.clipPath).toBe("inset(50%)");
+});
+
+// Behavior: in the expanded header, the name is laid out in full.
+test("the expanded header shows the name", () => {
+  render(<BrandHeader collapsed={false} />);
+  const name = screen.getByRole("heading", { level: 2, name: "Reactor Design" });
+  expect(getComputedStyle(name.parentElement!).position).not.toBe("absolute");
+  expect(name.getBoundingClientRect().width).toBeGreaterThan(1);
 });
 
 // Behavior: a project with its own logo shows it; without one, the org logo;
