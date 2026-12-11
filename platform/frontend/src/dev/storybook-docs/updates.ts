@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Named borders, fills, tints and shadows",
+    ticket: "PPLT-629",
+    summary:
+      "Borders, fills, tone tints and shadows have named tokens: line and line-strong, fill-hover and fill-selected, a tint and tint-strong per tone, a soft line per tone, overlay, and the shadows raised, overlay and dock. Every screen uses them, so a few levels moved a little: selected chips are 15%, status strip borders 50%, the menu border 10%, and viewer cards are solid.",
+    action:
+      "Use border-line, bg-fill-hover, bg-tint-<tone>, shadow-overlay and the rest instead of an opacity, opacity-N, color-mix or a Tailwind shadow size. If none fits, add a token to index.css in its own change.",
+  },
+  {
+    date: null,
     title: "Gray text levels",
     ticket: "PPLT-607",
     summary:
