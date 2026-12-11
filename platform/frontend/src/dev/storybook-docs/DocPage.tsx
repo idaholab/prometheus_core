@@ -69,7 +69,7 @@ export function Panel({ label, children }: { label?: string; children: ReactNode
   return (
     <ul
       aria-label={label}
-      className="m-0 list-none rounded-box border border-base-content/10 p-0 [&>li:not(:first-child)]:border-t [&>li]:border-base-content/10"
+      className="m-0 list-none rounded-box border border-line p-0 [&>li:not(:first-child)]:border-t [&>li]:border-line"
     >
       {children}
     </ul>

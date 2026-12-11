@@ -145,7 +145,7 @@ export function WelcomePage() {
               <a
                 href={storyHref(storyId)}
                 target="_top"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+                className="group grid content-start gap-2 rounded-box border border-line p-4 text-base-content no-underline transition-colors hover:border-line-primary hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between">
                   <Icon aria-hidden="true" size={18} className="text-accent" />
@@ -171,7 +171,7 @@ export function WelcomePage() {
                 href={href}
                 target="_blank"
                 rel="noreferrer"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+                className="group grid content-start gap-2 rounded-box border border-line p-4 text-base-content no-underline transition-colors hover:border-line-primary hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-baseline gap-2">
@@ -193,12 +193,9 @@ export function WelcomePage() {
       </DocSection>
 
       <DocSection title="Following Prometheus">
-        <ol className="m-0 grid list-none gap-0 rounded-box border border-base-content/10 p-0">
+        <ol className="m-0 grid list-none gap-0 rounded-box border border-line p-0">
           {RULES.map(({ rule, why }, i) => (
-            <li
-              key={rule}
-              className="flex gap-4 border-base-content/10 px-4 py-3 [&:not(:first-child)]:border-t"
-            >
+            <li key={rule} className="flex gap-4 border-line px-4 py-3 [&:not(:first-child)]:border-t">
               <span aria-hidden="true" className="w-4 shrink-0 font-mono text-sm text-content-subtle">
                 {i + 1}
               </span>
@@ -225,7 +222,7 @@ export function WelcomePage() {
 
 function UpdateEntry({ update }: { update: Update }) {
   return (
-    <li className="grid gap-3 border-base-content/10 p-5 sm:grid-cols-[8rem_1fr] [&:not(:first-child)]:border-t">
+    <li className="grid gap-3 border-line p-5 sm:grid-cols-[8rem_1fr] [&:not(:first-child)]:border-t">
       <div className="flex items-start sm:pt-0.5">
         {update.date === null ? (
           <StatusPill label={formatUpdateDate(null)} tone="info" />
@@ -256,7 +253,7 @@ export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
       title="Updates"
       lead="What changed in the shared components, design tokens and patterns, newest first, and what you need to change in your own app or viewer."
     >
-      <ol className="m-0 list-none rounded-box border border-base-content/10 p-0" aria-label="Updates">
+      <ol className="m-0 list-none rounded-box border border-line p-0" aria-label="Updates">
         {updates.map((update) => (
           <UpdateEntry key={`${update.ticket}-${update.title}`} update={update} />
         ))}
