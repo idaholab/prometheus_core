@@ -82,7 +82,7 @@ for (const theme of THEMES) {
   test(`row labels are light enough to read on the menu (${theme} theme)`, async () => {
     setTheme(theme);
     await openAtStripEnd("info");
-    expect(getComputedStyle(screen.getByText("Waiting")).color).toBe(token("base-content", 60));
+    expect(getComputedStyle(screen.getByText("Waiting")).color).toBe(token("content-subtle"));
   });
 }
 
