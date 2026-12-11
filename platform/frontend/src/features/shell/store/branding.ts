@@ -34,13 +34,13 @@ export interface Branding {
   orgLogoUrl: string | null;
 }
 
-/** Placeholder content, from Figma G′.6, until branding loads from the backend. */
+/** Placeholder content, laid out as Figma G′.6 with a made-up org, until branding loads from the backend. */
 export const PLACEHOLDER_BRANDING: Branding = {
   projectName: "Reactor Design",
   projectShortName: "RD",
   projectTagline: "Core and plant design, microreactor",
   projectLogoUrl: null,
-  orgName: "INL",
+  orgName: "Demo Lab",
   orgLogoUrl: null,
 };
 

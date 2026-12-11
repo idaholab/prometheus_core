@@ -45,7 +45,7 @@ for (const theme of THEMES) {
       </div>,
     );
 
-    expect(contrastRatio(colorOf("INL"), token("base-200"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(colorOf("Demo Lab"), token("base-200"))).toBeGreaterThanOrEqual(4.5);
     expect(
       contrastRatio(colorOf("Core and plant design, microreactor"), token("base-200")),
     ).toBeGreaterThanOrEqual(4.5);

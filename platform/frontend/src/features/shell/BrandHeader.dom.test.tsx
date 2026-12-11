@@ -33,7 +33,7 @@ test("the expanded header shows the placeholder project, org and tagline", () =>
   render(<BrandHeader collapsed={false} />);
 
   expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeVisible();
-  expect(screen.getByText("INL")).toBeInTheDocument();
+  expect(screen.getByText("Demo Lab")).toBeInTheDocument();
   expect(screen.getByText("Core and plant design, microreactor")).toBeInTheDocument();
   expect(screen.queryByText(/Prometheus/)).not.toBeInTheDocument();
   expect(document.title).toBe("RD");
@@ -58,12 +58,12 @@ test("the header and tab follow setBranding", () => {
       projectName: "Safety Analysis",
       projectShortName: "SA",
       projectTagline: "",
-      orgName: "ORNL",
+      orgName: "Example Lab",
     }),
   );
 
   expect(screen.getByRole("heading", { level: 2, name: "Safety Analysis" })).toBeInTheDocument();
-  expect(screen.getByText("ORNL")).toBeInTheDocument();
+  expect(screen.getByText("Example Lab")).toBeInTheDocument();
   expect(screen.queryByText("Core and plant design, microreactor")).not.toBeInTheDocument();
   expect(document.title).toBe("SA");
 });
