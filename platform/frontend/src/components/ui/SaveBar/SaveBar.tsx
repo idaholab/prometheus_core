@@ -39,6 +39,12 @@ export interface SaveBarProps {
    * "Changes saved".
    */
   status?: SaveBarStatus;
+  /**
+   * Why the last Save was turned away, e.g. "Fix the Theme colors to save."
+   * Shown in place of the changed fields, in the error color, and announced.
+   * Leave it out once the reason is fixed. A failed save's message wins.
+   */
+  problem?: string;
   /** Layout only (margins). */
   className?: string;
 }
@@ -97,6 +103,7 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * bottom of that area and takes up its own space, so it never covers the last
  * field. It shows only while `changedFields` has any. A failed save keeps the
  * changes and offers Try again, and focus that was in the bar moves to it.
+ * A Save the page turned away (a field is wrong) can say why with `problem`.
  * A save that went through (`changedFields` cleared after `saving`, or by
  * `onSave` itself) shows
  * "Changes saved", without buttons, for SAVED_DURATION_MS, then the bar hides
@@ -118,6 +125,7 @@ export function SaveBar({
   onDiscard,
   onSave,
   status: given = "idle",
+  problem,
   className = "",
 }: SaveBarProps) {
   const dirty = changedFields.length > 0;
@@ -241,11 +249,16 @@ export function SaveBar({
     }
   }, [status]);
 
+  // A save that failed, or a Save turned away: either way the bar says why in
+  // the error color. A save in flight or just saved wins over a problem, as
+  // there's nothing to fix then.
+  const message = failed ? FAILED_MESSAGE : status === "idle" ? problem : undefined;
+
   return (
     <>
       {/* Always in the page, so screen readers announce its text when the bar appears */}
       <p role="status" className="sr-only">
-        {saved ? SAVED_MESSAGE : dirty ? ANNOUNCEMENT[status] : ""}
+        {saved ? SAVED_MESSAGE : dirty ? (message ?? ANNOUNCEMENT[status]) : ""}
       </p>
       {(dirty || saved) && (
         <div
@@ -259,23 +272,19 @@ export function SaveBar({
           <span
             aria-hidden
             className={`size-2 shrink-0 rounded-full ${
-              saved ? "bg-success-mark" : failed ? "bg-error-mark" : "bg-warning-mark"
+              saved ? "bg-success-mark" : message ? "bg-error-mark" : "bg-warning-mark"
             }`}
           />
           <p
             className={`m-0 min-w-0 flex-1 text-[13px] leading-[17px] ${
               saved
                 ? "font-medium text-success-text"
-                : failed
+                : message
                   ? "text-error-text"
                   : "font-medium text-base-content"
             }`}
           >
-            {saved
-              ? SAVED_MESSAGE
-              : failed
-                ? FAILED_MESSAGE
-                : `Unsaved changes · ${changedFields.join(", ")}`}
+            {saved ? SAVED_MESSAGE : (message ?? `Unsaved changes · ${changedFields.join(", ")}`)}
           </p>
           {/* No buttons once saved, so nothing can be pressed twice */}
           {!saved && (

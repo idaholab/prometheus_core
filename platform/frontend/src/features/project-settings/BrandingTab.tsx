@@ -35,6 +35,8 @@ export interface BrandingTabProps {
   theme: Omit<ThemeCardProps, "id">;
   /** The save bar's: the labels of the fields changed since the last save, on every card. Empty hides it. */
   changedFields: string[];
+  /** Why the last Save was turned away, for the save bar. */
+  saveProblem?: string;
   onDiscard: () => void;
   onSave: () => void;
 }
@@ -71,7 +73,7 @@ const BRANDING_SECTIONS: BrandingSection[] = [
  * ProjectBrandingTab holds the edit state and passes it in.
  */
 export function BrandingTab(props: BrandingTabProps) {
-  const { changedFields, onDiscard, onSave } = props;
+  const { changedFields, saveProblem, onDiscard, onSave } = props;
   return (
     <>
       <div className="flex flex-1 items-start gap-10 p-6">
@@ -82,7 +84,7 @@ export function BrandingTab(props: BrandingTabProps) {
         </div>
         <OnThisPage sections={BRANDING_SECTIONS} className="sticky top-6" />
       </div>
-      <SaveBar changedFields={changedFields} onDiscard={onDiscard} onSave={onSave} />
+      <SaveBar changedFields={changedFields} problem={saveProblem} onDiscard={onDiscard} onSave={onSave} />
     </>
   );
 }

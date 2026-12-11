@@ -28,6 +28,9 @@ const MODES: SegmentedChoiceOption<ThemeMode>[] = [
   { value: "light", label: "Light" },
 ];
 
+/** The contrast warning's id, so a turned-away Save can move focus to it. */
+export const THEME_CONTRAST_WARNING_ID = "branding-theme-contrast";
+
 /* Help under Secondary and Accent. G′.6 only has Primary's, so these follow its pattern. */
 export const SECONDARY_HELP = "Second buttons and highlights. Text on it is set for you.";
 export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
@@ -262,13 +265,20 @@ export function ThemeCard({
         </div>
         {/* It appears after an edit, so it's announced (Alert's default for a warning) */}
         {contrastProblems.length > 0 ? (
-          <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
-            {contrastProblems.map((problem) => (
-              <p key={problem} className="m-0">
-                {problem}
-              </p>
-            ))}
-          </Alert>
+          // Focusable from script only, so a turned-away Save can land on it
+          <div
+            id={THEME_CONTRAST_WARNING_ID}
+            tabIndex={-1}
+            className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+          >
+            <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
+              {contrastProblems.map((problem) => (
+                <p key={problem} className="m-0">
+                  {problem}
+                </p>
+              ))}
+            </Alert>
+          </div>
         ) : (
           <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
             <Check size={14} aria-hidden="true" className="shrink-0 text-success-text" />

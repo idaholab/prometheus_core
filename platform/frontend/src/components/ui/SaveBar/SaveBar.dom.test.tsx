@@ -541,3 +541,65 @@ test("a failed save ends it, so a later discard doesn't say Changes saved", () =
   rerender(settlesFirst([], "idle"));
   expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });
+
+// Behavior: a Save the page turned away says why, in place of the changed
+// fields, and the reason is announced. A failed save's message wins over it.
+test("a turned-away Save says why and announces it", () => {
+  const { rerender } = render(
+    <SaveBar
+      changedFields={["Theme (dark colors)"]}
+      onDiscard={noop}
+      onSave={noop}
+      problem="Fix the Theme colors to save."
+    />,
+  );
+  const bar = screen.getByRole("region", { name: "Save changes" });
+  expect(bar).toHaveTextContent("Fix the Theme colors to save.");
+  expect(bar).not.toHaveTextContent("Unsaved changes");
+  expect(screen.getByRole("status")).toHaveTextContent("Fix the Theme colors to save.");
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+  rerender(
+    <SaveBar
+      changedFields={["Theme (dark colors)"]}
+      onDiscard={noop}
+      onSave={noop}
+      problem="Fix the Theme colors to save."
+      status="failed"
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Couldn't save. Your changes are still here.");
+  expect(screen.getByRole("region", { name: "Save changes" })).not.toHaveTextContent("Fix the Theme colors");
+});
+
+// Behavior: a save that went through says "Changes saved" even if the page
+// still passes a problem, since there's nothing left to fix.
+test("Changes saved wins over a problem", () => {
+  const { rerender } = render(
+    <SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />,
+  );
+  rerender(<SaveBar changedFields={[]} onDiscard={noop} onSave={noop} problem="Fix the Org name to save." />);
+
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+  expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+});
+
+// Behavior: a save still in flight after the call settles shows Saving…, not
+// a problem the page passes meanwhile.
+test("a save in flight wins over a problem", () => {
+  const { rerender } = render(
+    <SaveBar changedFields={["Org name"]} onDiscard={noop} onSave={noop} status="saving" />,
+  );
+  rerender(
+    <SaveBar
+      changedFields={["Org name"]}
+      onDiscard={noop}
+      onSave={noop}
+      problem="Fix the Org name to save."
+    />,
+  );
+
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Saving changes");
+  expect(screen.getByRole("region", { name: "Save changes" })).not.toHaveTextContent("Fix the Org name");
+});
