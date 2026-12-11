@@ -33,36 +33,28 @@ function NotBuiltYet({ icon, hint }: { icon: ReactNode; hint: string }) {
   );
 }
 
-const PANELS: Record<OrgSettingsTab, () => ReactNode> = {
+/** A built tab's screen, or what an unbuilt tab will hold. */
+type Panel = (() => ReactNode) | { icon: ReactNode; hint: string };
+
+const PANELS: Record<OrgSettingsTab, Panel> = {
   // Members & roles shows the existing users list until that tab is designed
   members: () => <AdminUsers />,
-  groups: () => (
-    <NotBuiltYet
-      icon={<UsersRound size={24} />}
-      hint="Groups of org members, to give people access together."
-    />
-  ),
-  agents: () => (
-    <NotBuiltYet
-      icon={<Bot size={24} />}
-      hint="Which agents the org's projects can use, and what they're allowed to do."
-    />
-  ),
+  groups: { icon: <UsersRound size={24} />, hint: "Groups of org members, to give people access together." },
+  agents: {
+    icon: <Bot size={24} />,
+    hint: "Which agents the org's projects can use, and what they're allowed to do.",
+  },
   // Filled by Org settings 2/3 (PPLT-616)
-  branding: () => (
-    <NotBuiltYet
-      icon={<Palette size={24} />}
-      hint="The org's name and logo, and the default theme its projects start with."
-    />
-  ),
+  branding: {
+    icon: <Palette size={24} />,
+    hint: "The org's name and logo, and the default theme its projects start with.",
+  },
   "identity-providers": () => <AdminOidcProviders />,
   "signing-keys": () => <AdminSigningKeys />,
-  email: () => (
-    <NotBuiltYet
-      icon={<Mail size={24} />}
-      hint="The mail server the platform sends sign-in and notification emails through."
-    />
-  ),
+  email: {
+    icon: <Mail size={24} />,
+    hint: "The mail server the platform sends sign-in and notification emails through.",
+  },
 };
 
 interface LayoutOrgSettingsProps {
@@ -79,6 +71,8 @@ interface LayoutOrgSettingsProps {
 export function LayoutOrgSettings({ tab, showPlatform, onTabChange }: LayoutOrgSettingsProps) {
   const tabs = orgSettingsTabs(showPlatform);
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
+  const panel = PANELS[current.id];
+  const built = typeof panel === "function";
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <Tabs
@@ -89,8 +83,16 @@ export function LayoutOrgSettings({ tab, showPlatform, onTabChange }: LayoutOrgS
         panelId={PANEL_ID}
         className="px-6 pt-2"
       />
-      <div id={PANEL_ID} role="tabpanel" aria-label={current.label} className="flex flex-1 overflow-hidden">
-        {PANELS[current.id]()}
+      <div
+        id={PANEL_ID}
+        role="tabpanel"
+        aria-label={current.label}
+        // A "Not built yet" panel has nothing to focus, so the panel itself
+        // takes focus (WAI-ARIA tabs), as Project settings does
+        tabIndex={built ? undefined : 0}
+        className="flex flex-1 overflow-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
+      >
+        {built ? panel() : <NotBuiltYet icon={panel.icon} hint={panel.hint} />}
       </div>
     </div>
   );
