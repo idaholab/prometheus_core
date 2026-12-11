@@ -54,7 +54,7 @@ function Field({ field }: { field: InspectorField }) {
 function FieldGroup({ label, fields }: { label: string; fields: InspectorField[] }) {
   return (
     <section className="flex flex-col gap-3">
-      <SectionLabel variant="panel" as="h3" className="text-content-muted">
+      <SectionLabel variant="panel" as="h3">
         {label}
       </SectionLabel>
       {fields.map((field) => (
