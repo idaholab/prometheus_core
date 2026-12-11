@@ -12,7 +12,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { type Branding, setBranding, useBranding } from "@/features/shell";
-import { useLeaveGuard } from "@/lib/useLeaveGuard";
 
 /** What Project settings › Branding & customization edits: the project's part of the branding. */
 export type ProjectBrandingValues = Pick<
@@ -79,8 +78,8 @@ const isObjectUrl = (url: string | null): url is string => !!url?.startsWith("bl
  * values are the branding store's, the draft is what the fields show, and the
  * changed fields come from comparing the two, so undoing an edit by hand
  * drops it from the save bar. Save writes the draft to the branding store, so
- * the sidebar header and the browser tab show it. While anything is unsaved,
- * leaving the page asks first.
+ * the sidebar header and the browser tab show it. It doesn't guard leaving:
+ * the tab holds this and the Theme card's draft and guards once for both.
  *
  * Errors show once a Save is turned away, and follow the typing from then on
  * until the save goes through or the changes are discarded. A turned-away
@@ -106,7 +105,7 @@ export function useProjectBrandingDraft() {
   const [focusRequest, setFocusRequest] = useState<{ field: keyof ProjectBrandingErrors }>();
 
   const changedFields = FIELDS.filter(([key]) => draft[key] !== saved[key]).map(([, label]) => label);
-  useLeaveGuard(changedFields.length > 0);
+  const valid = Object.keys(validate(draft)).length === 0;
 
   // The object URLs this hook may free: the saved logo it started with, and every file chosen here
   const owned = useRef<Set<string> | null>(null);
@@ -151,6 +150,8 @@ export function useProjectBrandingDraft() {
     /** The draft over the rest of the branding: what the preview and the Logo card show. */
     branding: { ...branding, ...draft },
     changedFields,
+    /** Whether Save would go through: the name and short name pass. */
+    valid,
     errors: showErrors ? validate(draft) : {},
     onChange: (field: ProjectBrandingTextField, value: string) =>
       setDraft((current) => ({ ...current, [field]: value })),

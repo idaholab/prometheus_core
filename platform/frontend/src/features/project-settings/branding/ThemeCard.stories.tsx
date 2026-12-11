@@ -11,17 +11,31 @@
 // SPDX-License-Identifier: MIT
 
 /* Project settings' Theme card (Figma G′.6) working on placeholder content,
- * for review in both themes until it's placed on the Branding tab
- * (PPLT-617). A feature component, so it isn't listed under UI. The card
- * opens on the set the toolbar's theme shows. */
+ * on its own so its states can be reviewed in both themes. On the app's
+ * Branding tab it shares the tab's save bar. A feature component, so it
+ * isn't listed under UI. The card opens on the set the toolbar's theme
+ * shows. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
-import { ProjectThemeSection } from "./ProjectThemeSection";
 import { resetSavedProjectTheme } from "./projectThemeSession";
+import { ThemeCard } from "./ThemeCard";
+import { PLACEHOLDER_PREVIEW_JOB, PLACEHOLDER_THEME_PRESETS } from "./themePlaceholders";
+import { useProjectThemeDraft } from "./useProjectThemeDraft";
+
+/** The card with its draft hook, as the Branding tab wires it, minus the tab's save bar. */
+function ThemeCardWithDraft() {
+  return (
+    <ThemeCard
+      presets={PLACEHOLDER_THEME_PRESETS}
+      previewJob={PLACEHOLDER_PREVIEW_JOB}
+      {...useProjectThemeDraft()}
+    />
+  );
+}
 
 const meta = {
   title: "Features/Project settings/Theme card",
-  component: ProjectThemeSection,
+  component: ThemeCardWithDraft,
   parameters: { a11y: { test: "error" } },
   decorators: [
     (Story, { globals }) => {
@@ -38,7 +52,7 @@ const meta = {
       );
     },
   ],
-} satisfies Meta<typeof ProjectThemeSection>;
+} satisfies Meta<typeof ThemeCardWithDraft>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -59,7 +73,7 @@ async function setColor(canvas: Canvas, label: string, hex: string) {
 /** As G′.6 draws it: the Custom preset, Linked on, and every text passing. */
 export const Default: Story = {};
 
-/** Linked off with its own Panels, so all three tiles can be set, and the save bar lists the set. */
+/** Linked off with its own Panels, so all three tiles can be set. */
 export const LinkedOff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
