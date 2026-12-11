@@ -44,7 +44,7 @@ test("is 36 × 20 with a 16px thumb and a 13px label 8px away", () => {
 for (const theme of THEMES) {
   // Behavior: on is a primary-mark track with a base-100 thumb, off a neutral
   // track with a neutral-content thumb, and a disabled one keeps its thumb
-  // filled. The label is the ordinary text color.
+  // filled, whether it's on or off. The label is the ordinary text color.
   test(`on, off and disabled paint their colors (${theme} theme)`, () => {
     setTheme(theme);
     render(
@@ -52,6 +52,7 @@ for (const theme of THEMES) {
         <Toggle label="On" defaultChecked />
         <Toggle label="Off" />
         <Toggle label="Disabled" disabled />
+        <Toggle label="Disabled on" disabled defaultChecked />
       </>,
     );
 
@@ -61,6 +62,7 @@ for (const theme of THEMES) {
     expect(track("Off").backgroundColor).toBe(token("neutral"));
     expect(thumb("Off").backgroundColor).toBe(token("neutral-content"));
     expect(thumb("Disabled").backgroundColor).toBe(token("neutral-content"));
+    expect(thumb("Disabled on").backgroundColor).toBe(token("base-100"));
     expect(getComputedStyle(screen.getByText("On")).color).toBe(token("base-content"));
   });
 
