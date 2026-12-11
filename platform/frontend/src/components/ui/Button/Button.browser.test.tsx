@@ -93,9 +93,9 @@ for (const theme of THEMES) {
 
     expect(style("Outline").backgroundColor).toBe(TRANSPARENT);
     expect(style("Outline").borderColor).toBe(token("primary"));
-    expect(style("Outline").color).toBe(token("primary-text"));
+    expect(style("Outline").color).toBe(token("primary-ink"));
 
-    expect(style("Soft").color).toBe(token("primary-text"));
+    expect(style("Soft").color).toBe(token("primary-ink"));
     expect(style("Soft").backgroundColor).not.toBe(token("primary"));
     expect(style("Soft").backgroundColor).not.toBe(TRANSPARENT);
   });
@@ -105,7 +105,7 @@ for (const theme of THEMES) {
 // since the indigo itself is too dark to read on the dark page.
 test("dark theme primary text is lighter than the primary fill", () => {
   setTheme("dark");
-  expect(token("primary-text")).not.toBe(token("primary"));
+  expect(token("primary-ink")).not.toBe(token("primary"));
 });
 
 for (const theme of THEMES) {
@@ -270,7 +270,7 @@ test("a ghost icon button is muted until hovered, primary when active, full with
 
   expect(style("Muted").color).toBe(token("content-subtle"));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Active").color).toBe(token("primary-text"));
+  expect(style("Active").color).toBe(token("primary-ink"));
   expect(style("Active").backgroundColor).toBe(token("tint-primary-strong"));
   expect(style("Unmuted").color).toBe(token("base-content"));
 

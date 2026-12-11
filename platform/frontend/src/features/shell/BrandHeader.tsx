@@ -72,7 +72,7 @@ export function BrandHeader({ collapsed }: { collapsed: boolean }) {
       </div>
       {!collapsed && branding.projectTagline.trim() && (
         // Indented to start under the name, as in Figma (12px padding + 32px logo + 10px gap).
-        <p className="m-0 truncate pr-3 pb-1 pl-[54px] text-[10px] font-medium text-primary-text">
+        <p className="m-0 truncate pr-3 pb-1 pl-[54px] text-[10px] font-medium text-primary-ink">
           {branding.projectTagline}
         </p>
       )}

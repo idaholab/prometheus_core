@@ -30,7 +30,7 @@ export function RoleCard({ name, memberCount, permissions }: Props) {
           <h3 className="m-0 font-semibold text-base-content">{name}</h3>
           <Count count={memberCount} noun="member" />
         </div>
-        <ul className="m-0 list-disc space-y-1 pl-5 text-xs leading-snug text-content-muted marker:text-primary-text">
+        <ul className="m-0 list-disc space-y-1 pl-5 text-xs leading-snug text-content-muted marker:text-primary-ink">
           {permissions.map((permission) => (
             <li key={permission}>{permission}</li>
           ))}
@@ -38,7 +38,7 @@ export function RoleCard({ name, memberCount, permissions }: Props) {
         <div className="card-actions mt-auto">
           <button
             type="button"
-            className="btn btn-link btn-xs px-0 uppercase text-primary-text no-underline"
+            className="btn btn-link btn-xs px-0 uppercase text-primary-ink no-underline"
             aria-label={`Edit ${name} permissions`}
           >
             Edit permissions <span aria-hidden="true">→</span>

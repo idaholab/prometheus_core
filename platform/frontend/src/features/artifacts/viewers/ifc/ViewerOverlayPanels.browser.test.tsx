@@ -12,7 +12,7 @@
 
 /* The IFC viewer's visibility panel in a real browser, with the app's CSS:
  * the color of a pipe run's tri-state eye. The icon is the only thing that
- * says whether a run is all, partly or not shown, so it uses the -text colors
+ * says whether a run is all, partly or not shown, so it uses the -ink colors
  * that read in both themes. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -59,8 +59,8 @@ for (const theme of THEMES) {
       />,
     );
 
-    expect(getComputedStyle(eye("Run 1")).color).toBe(token("primary-text"));
-    expect(getComputedStyle(eye("Run 2")).color).toBe(token("warning-text"));
+    expect(getComputedStyle(eye("Run 1")).color).toBe(token("primary-ink"));
+    expect(getComputedStyle(eye("Run 2")).color).toBe(token("warning-ink"));
     expect(getComputedStyle(eye("Run 3")).color).toBe(token("base-content", 40));
   });
 }

@@ -65,7 +65,7 @@ for (const theme of THEMES) {
     expect(px(box.paddingLeft)).toBe(14);
     expect(px(box.paddingTop)).toBe(10);
 
-    expect(style(upload()).color).toBe(token("primary-text"));
+    expect(style(upload()).color).toBe(token("primary-ink"));
     expect(Number(style(upload()).fontWeight)).toBe(600);
     expect(px(style(upload()).fontSize)).toBe(13);
     const line = screen.getByText("or drop an SVG or PNG");
@@ -107,7 +107,7 @@ for (const theme of THEMES) {
     drag("drop", new File([""], "photo.jpg", { type: "image/jpeg" }));
     const error = screen.getByText("photo.jpg can't be used. Choose SVG or PNG.");
     expect(style(zone()).borderTopColor).toBe(token("error-mark"));
-    expect(style(error).color).toBe(token("error-text"));
+    expect(style(error).color).toBe(token("error-ink"));
     expect(px(style(error).fontSize)).toBe(12);
     for (const surface of ["base-100", "base-200"]) {
       expect(contrastRatio(style(error).color, token(surface)), surface).toBeGreaterThanOrEqual(4.5);

@@ -21,10 +21,10 @@ import { useArtifactText } from "./useArtifactText";
 const MAX_HIGHLIGHT_CHARS = 1_000_000;
 
 const TOKEN_CLASS: Record<JsonToken["type"], string> = {
-  key: "text-primary-text",
-  string: "text-success-text",
-  number: "text-info-text",
-  boolean: "text-warning-text",
+  key: "text-primary-ink",
+  string: "text-success-ink",
+  number: "text-info-ink",
+  boolean: "text-warning-ink",
   null: "text-content-subtle italic",
   punct: "text-content-subtle",
   space: "",
@@ -93,7 +93,7 @@ export function JSONViewer({ element }: ViewerProps) {
             className="btn btn-ghost btn-xs gap-1"
             aria-label="Copy JSON"
           >
-            {copied ? <Check size={14} className="text-success-text" /> : <Copy size={14} />}
+            {copied ? <Check size={14} className="text-success-ink" /> : <Copy size={14} />}
             {copied ? "Copied" : "Copy"}
           </button>
         )}

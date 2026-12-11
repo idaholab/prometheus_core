@@ -48,12 +48,12 @@ const CHANGE_MARKERS = {
   added: {
     glyph: "+",
     label: "Added",
-    className: "border-line-success bg-tint-success-strong dark:text-success-text",
+    className: "border-line-success bg-tint-success-strong dark:text-success-ink",
   },
   changed: {
     glyph: "~",
     label: "Changed",
-    className: "border-line-warning bg-tint-warning-strong dark:text-warning-text",
+    className: "border-line-warning bg-tint-warning-strong dark:text-warning-ink",
   },
 } as const;
 
@@ -115,8 +115,8 @@ export function VersionDetail({ detail }: VersionDetailProps) {
           <SectionLabel variant="panel" as="h3">
             Invalidated by this change
           </SectionLabel>
-          <p className="m-0 flex min-w-0 items-start gap-2.5 rounded-lg border border-line-error bg-tint-error px-4 py-3 text-xs text-error-text">
-            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning-text" />
+          <p className="m-0 flex min-w-0 items-start gap-2.5 rounded-lg border border-line-error bg-tint-error px-4 py-3 text-xs text-error-ink">
+            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning-ink" />
             <span className="min-w-0 wrap-break-word text-xs">{invalidated}</span>
           </p>
         </section>

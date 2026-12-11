@@ -41,7 +41,7 @@ function Node({
         <>
           <span className={chip}>
             <File aria-hidden="true" size={12} />
-            <span className={`text-[11px] ${node.fromJob ? "text-primary-text" : ""}`}>{node.name}</span>
+            <span className={`text-[11px] ${node.fromJob ? "text-primary-ink" : ""}`}>{node.name}</span>
           </span>
           {node.fromJob && (
             <span className={`${chip} font-mono`}>
