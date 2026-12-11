@@ -132,3 +132,59 @@ test("a save that goes through says Changes saved, then hides and returns focus"
   );
   expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
 });
+
+// Behavior: in a real browser, with the app's layout (page title in the
+// header, outside <main>, and the Home pane hidden by class inside it), when
+// the field that had focus is gone, focus goes to the page title, not to an
+// h1 in the hidden pane or the top of the page.
+test("after a save, focus goes to the header's page title if the field is gone", async () => {
+  const page = (changedFields: string[], status: "idle" | "saving" = "idle", field = true) => (
+    <>
+      <header>
+        <h1>Branding &amp; customization</h1>
+      </header>
+      <main>
+        <div className="hidden">
+          <h1>A heading in a chat reply</h1>
+        </div>
+        {field && <input aria-label="Org name" />}
+        <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+      </main>
+    </>
+  );
+  const { rerender } = render(page(["Org name"]));
+  screen.getByRole("textbox", { name: "Org name" }).focus();
+  screen.getByRole("button", { name: "Save" }).focus();
+  rerender(page(["Org name"], "saving"));
+  rerender(page([], "idle", false));
+
+  await vi.waitFor(
+    () => expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument(),
+    { timeout: SAVED_DURATION_MS * 2 },
+  );
+  expect(screen.getByRole("heading", { name: "Branding & customization" })).toHaveFocus();
+});
+
+// Behavior: an h1 that can't take focus, such as one in a pane hidden by
+// class, is skipped even when it comes first in the page.
+test("after a save, focus skips an h1 that can't take focus", async () => {
+  const page = (changedFields: string[], status: "idle" | "saving" = "idle") => (
+    <>
+      <div className="hidden">
+        <h1>A heading in a chat reply</h1>
+      </div>
+      <h1>Branding &amp; customization</h1>
+      <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+    </>
+  );
+  const { rerender } = render(page(["Org name"]));
+  screen.getByRole("button", { name: "Save" }).focus();
+  rerender(page(["Org name"], "saving"));
+  rerender(page([]));
+
+  await vi.waitFor(
+    () => expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument(),
+    { timeout: SAVED_DURATION_MS * 2 },
+  );
+  expect(screen.getByRole("heading", { name: "Branding & customization" })).toHaveFocus();
+});

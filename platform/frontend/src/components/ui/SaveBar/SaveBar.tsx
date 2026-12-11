@@ -40,18 +40,27 @@ const SAVED_MESSAGE = "Changes saved";
 /** How long "Changes saved" shows before the bar hides. */
 export const SAVED_DURATION_MS = 1500;
 
+/** Focuses an element, and says whether it took focus (a hidden one can't). */
+function tryFocus(element: HTMLElement) {
+  element.focus();
+  return document.activeElement === element;
+}
+
 /**
  * Where focus goes when the bar hides after a save: back to what had it
- * before the bar (the last field edited, say), or if that's gone, to the
- * page's main heading.
+ * before the bar (the last field edited, say). If that's gone or can't take
+ * focus, it goes to the page title, the first h1 that can take focus, which
+ * in the app is the header's. An h1 in a hidden pane, such as a chat heading
+ * in the Home pane kept mounted behind other pages, can't take focus, so
+ * it's skipped.
  */
 function returnFocus(to: HTMLElement | null) {
-  if (to?.isConnected) return to.focus();
-  const heading = document.querySelector<HTMLElement>("main h1");
-  if (!heading) return;
-  // Focusable from script only, so the heading doesn't become a tab stop
-  heading.tabIndex = -1;
-  heading.focus();
+  if (to?.isConnected && tryFocus(to)) return;
+  for (const heading of document.querySelectorAll<HTMLElement>("h1")) {
+    // Focusable from script only, so the heading doesn't become a tab stop
+    heading.tabIndex = -1;
+    if (tryFocus(heading)) return;
+  }
 }
 
 /** What the status region reads out, so the bar is announced when it appears. */

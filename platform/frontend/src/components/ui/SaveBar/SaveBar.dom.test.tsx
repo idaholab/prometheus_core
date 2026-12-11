@@ -136,12 +136,22 @@ test("a bar that appears already failed leaves focus alone", () => {
 });
 
 // A save that went through: the page clears changedFields after `saving`
+// Laid out like LayoutApp: the page title is in the header, outside <main>,
+// and <main> also holds the Home pane, hidden, which can have its own h1 (a
+// chat reply's Markdown heading).
 const savedPage = (changedFields: string[], status: "idle" | "saving", field = true) => (
-  <main>
-    <h1>Branding &amp; customization</h1>
-    {field && <input aria-label="Org name" />}
-    <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
-  </main>
+  <>
+    <header>
+      <h1>Branding &amp; customization</h1>
+    </header>
+    <main>
+      <div hidden>
+        <h1>A heading in a chat reply</h1>
+      </div>
+      {field && <input aria-label="Org name" />}
+      <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+    </main>
+  </>
 );
 
 /** Edits Org name, presses Save, and has the save go through. */
@@ -178,7 +188,8 @@ test("a save that goes through says Changes saved, then hides and returns focus"
 });
 
 // Behavior: if the field that had focus is gone by the time the bar hides,
-// focus goes to the page's heading instead of the top of the page.
+// focus goes to the page title in the header instead of the top of the page,
+// skipping an h1 in the hidden Home pane.
 test("after a save, focus goes to the page heading if the field is gone", () => {
   vi.useFakeTimers();
   try {
@@ -214,11 +225,12 @@ test("after a save, focus the user moved elsewhere stays there", () => {
   vi.useFakeTimers();
   try {
     saveFromField();
-    screen.getByRole("heading").setAttribute("tabindex", "-1");
-    screen.getByRole("heading").focus();
+    const title = screen.getByRole("heading", { name: "Branding & customization" });
+    title.setAttribute("tabindex", "-1");
+    title.focus();
 
     act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
-    expect(screen.getByRole("heading")).toHaveFocus();
+    expect(title).toHaveFocus();
   } finally {
     vi.useRealTimers();
   }
