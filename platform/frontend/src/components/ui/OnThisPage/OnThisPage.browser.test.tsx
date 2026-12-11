@@ -39,7 +39,7 @@ afterEach(async () => {
  * does: two tall sections and a short last one, with the list beside them. */
 function renderPage() {
   render(
-    <div data-testid="panel" className="h-[500px] overflow-y-auto bg-base-100">
+    <div role="region" aria-label="Settings content" className="h-[500px] overflow-y-auto bg-base-100">
       <div className="flex gap-10 p-6">
         <div className="flex w-180 flex-col gap-5">
           {SECTIONS.map((section, i) => (
@@ -52,7 +52,7 @@ function renderPage() {
       </div>
     </div>,
   );
-  return screen.getByTestId("panel");
+  return screen.getByRole("region", { name: "Settings content" });
 }
 
 const list = () => screen.getByRole("navigation", { name: "On this page" });
