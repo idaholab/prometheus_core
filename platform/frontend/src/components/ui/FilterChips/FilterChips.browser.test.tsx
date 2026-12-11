@@ -15,7 +15,7 @@
  * FilterChips.dom.test.tsx covers names, pressed state and clicks. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { setTheme, THEMES, token } from "@/test/browserColors";
+import { layered, setTheme, THEMES, token } from "@/test/browserColors";
 import { FilterChips } from "./FilterChips.tsx";
 
 const CHIPS = [
@@ -26,7 +26,7 @@ const CHIPS = [
 
 for (const theme of THEMES) {
   // Behavior: the selected chip has a primary-mark border (3:1 in both themes), a primary tint and bold
-  // text; the others have a plain border, no fill and normal weight. Its text
+  // text; the others have a line-strong border, no fill and normal weight. Its text
   // stays the ordinary text color, so it reads in both themes.
   test(`the selected chip stands out (${theme} theme)`, () => {
     setTheme(theme);
@@ -39,7 +39,11 @@ for (const theme of THEMES) {
     expect(selected.color).toBe(token("base-content"));
     expect(Number(selected.fontWeight)).toBe(700);
 
-    expect(other.borderColor).toBe(token("base-300"));
+    // The strong line, as SegmentedChoice's unselected chips and other control
+    // outlines use, so the chip's edge still shows on a base-300 surface
+    expect(other.borderColor).toBe(token("line-strong"));
+    expect(layered(token("base-300"), other.borderColor)).not.toBe(layered(token("base-300")));
+    expect(other.borderColor).not.toBe(selected.borderColor);
     expect(other.backgroundColor).toBe("rgba(0, 0, 0, 0)");
     expect(Number(other.fontWeight)).toBeLessThan(700);
   });
