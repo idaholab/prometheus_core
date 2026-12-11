@@ -19,6 +19,7 @@ import { restoreSavedBranding } from "@/app/restoreBranding";
 import { savedProjectTheme } from "@/features/branding";
 import { restoreBranding, setBranding } from "@/features/shell";
 import {
+  closeBrandingStorage,
   loadStoredBranding,
   logoBlob,
   matchesShape,
@@ -37,8 +38,11 @@ const svg = (fill: string) =>
   );
 
 afterEach(async () => {
-  await replaceStoredBranding({});
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  // Opens the database afresh, in case a test made opening fail
+  await closeBrandingStorage();
+  await replaceStoredBranding({});
 });
 
 // Behavior: an entry, logos included, comes back as it was stored.
@@ -140,4 +144,47 @@ test("a logo that can't be read is left out", async () => {
   expect(await logoBlob("blob:http://localhost/gone")).toBeUndefined();
   vi.spyOn(window, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
   expect(await logoBlob("/missing.svg")).toBeUndefined();
+});
+
+// Behavior: when a read fails (storage blocked partway), loading gives back
+// nothing rather than throwing, so the app keeps its placeholder content.
+test("a failing read loads nothing instead of throwing", async () => {
+  await storeBranding("shell", { values: { projectName: "Kept" }, logos: {} });
+  vi.spyOn(IDBObjectStore.prototype, "getAll").mockImplementation(() => {
+    throw new DOMException("blocked", "InvalidStateError");
+  });
+
+  expect(await loadStoredBranding()).toEqual({});
+});
+
+// Behavior: where the database can't be opened (blocked storage, a private
+// window that refuses it), every call quietly does nothing: loading gives
+// back nothing, and saving and replacing don't throw.
+test("a database that won't open makes every call a quiet no-op", async () => {
+  await closeBrandingStorage();
+  vi.spyOn(indexedDB, "open").mockImplementation(() => {
+    throw new DOMException("blocked", "SecurityError");
+  });
+
+  expect(await loadStoredBranding()).toEqual({});
+  await expect(storeBranding("shell", { values: {}, logos: {} })).resolves.toBeUndefined();
+  await expect(replaceStoredBranding({})).resolves.toBeUndefined();
+});
+
+// Behavior: a request the browser fails (here a write of something
+// IndexedDB can't store) is a quiet no-op too, and later writes still land.
+test("a write the browser rejects is dropped, and later writes still land", async () => {
+  await storeBranding("shell", { values: { notStorable: () => {} }, logos: {} });
+  await storeBranding("shell", { values: { projectName: "After" }, logos: {} });
+
+  expect((await loadStoredBranding()).shell?.values.projectName).toBe("After");
+});
+
+// Behavior: with no IndexedDB at all, the same.
+test("no IndexedDB at all makes every call a quiet no-op", async () => {
+  await closeBrandingStorage();
+  vi.stubGlobal("indexedDB", undefined);
+
+  expect(await loadStoredBranding()).toEqual({});
+  await expect(storeBranding("shell", { values: {}, logos: {} })).resolves.toBeUndefined();
 });
