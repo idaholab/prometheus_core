@@ -13,7 +13,10 @@
 /* The line, fill and tint tokens in a real browser, with the app's CSS: each
  * is the level index.css says, and text laid on a tint still reads (WCAG 2.1
  * AA, 4.5:1) on every surface it sits on, in both themes. */
+import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { ListCard } from "@/components/ui/ListCard";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { contrastRatio, cssColor, layered, setTheme, THEMES, token } from "./browserColors";
 
 const TONES = ["primary", "info", "success", "warning", "error"];
@@ -124,6 +127,32 @@ for (const theme of THEMES) {
       expect(style.boxShadow.endsWith(value), name).toBe(true);
       remove();
     }
+  });
+
+  // Behavior: shared components draw their borders and fills from the
+  // tokens, so a wrong mapping in a migration (a 20% border moved to the 10%
+  // line, say) fails here and not only in a screenshot.
+  test(`ListCard and StatusPill draw from the tokens (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <>
+        <ListCard title="Neutral" onSelect={() => {}} />
+        <ListCard title="Selected" selected onSelect={() => {}} />
+        <ListCard title="Warning" tone="warning" onSelect={() => {}} />
+        <StatusPill label="Done" tone="success" />
+        <StatusPill label="Idle" tone="neutral" />
+      </>,
+    );
+    const card = (name: string) => getComputedStyle(screen.getByRole("button", { name: new RegExp(name) }));
+    expect(card("Neutral").borderTopColor).toBe(token("line"));
+    expect(card("Selected").backgroundColor).toBe(token("tint-primary"));
+    expect(card("Warning").backgroundColor).toBe(token("tint-warning"));
+    expect(getComputedStyle(screen.getByText("Done").closest("span[class*='bg-']")!).backgroundColor).toBe(
+      token("tint-success"),
+    );
+    expect(getComputedStyle(screen.getByText("Idle").closest("span[class*='bg-']")!).backgroundColor).toBe(
+      token("fill-selected"),
+    );
   });
 }
 
