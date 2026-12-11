@@ -130,6 +130,21 @@ test("a file of another type gets an inline error, and an allowed one clears it"
   expect(zone()).toHaveAttribute("data-state", "idle");
 });
 
+// Behavior: turning the same file away twice puts a new message in the live
+// region, so it's announced again rather than left as unchanged text.
+test("the same file turned away twice is announced again", () => {
+  renderDrop();
+
+  fireEvent.drop(zone(), { dataTransfer: { files: [jpg()] } });
+  const first = screen.getByText("photo.jpg can't be used. Choose SVG or PNG.");
+  fireEvent.drop(zone(), { dataTransfer: { files: [jpg()] } });
+  const second = screen.getByText("photo.jpg can't be used. Choose SVG or PNG.");
+
+  expect(second).not.toBe(first);
+  expect(first).not.toBeInTheDocument();
+  expect(screen.getByRole("alert")).toContainElement(second);
+});
+
 // Behavior: a drop with no file in it (text, or a cancelled picker) does nothing.
 test("a drop or pick with no file does nothing", () => {
   const onFile = renderDrop();

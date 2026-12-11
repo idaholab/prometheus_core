@@ -54,6 +54,8 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
   const [dragDepth, setDragDepth] = useState(0);
   const dragging = dragDepth > 0;
   const [rejected, setRejected] = useState<string | null>(null);
+  // Counts rejections, so the same message twice is a new node and is announced again
+  const [rejections, setRejections] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const labelId = `${id}-label`;
@@ -64,6 +66,7 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
     if (!file) return;
     if (!isAccepted(file, accept)) {
       setRejected(`${file.name} can't be used. Choose ${typeList(accept) || "another file"}.`);
+      setRejections((count) => count + 1);
       return;
     }
     setRejected(null);
@@ -136,7 +139,11 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
       {/* Always in the page, empty until a file is turned away, so screen
           readers announce the message as it appears. Empty, it takes no room */}
       <p id={errorId} role="alert" className="m-0 text-xs text-error-text">
-        {rejected && <span className="mt-1.5 block text-xs leading-4">{rejected}</span>}
+        {rejected && (
+          <span key={rejections} className="mt-1.5 block text-xs leading-4">
+            {rejected}
+          </span>
+        )}
       </p>
     </div>
   );
