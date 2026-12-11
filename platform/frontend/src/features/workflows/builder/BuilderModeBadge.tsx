@@ -17,9 +17,9 @@ import { BUILDER_MODES, type BuilderMode } from "@/features/workflows/builderMod
 
 /** The badge's tone. Text stays base-content so it passes AA on the tint in both themes. */
 const TONE_CLASSES = {
-  info: { badge: "border-info/60 bg-info/10 hover:border-info hover:bg-info/20", dot: "bg-info-mark" },
+  info: { badge: "border-line-info bg-tint-info hover:border-info hover:bg-tint-info-strong", dot: "bg-info-mark" },
   warning: {
-    badge: "border-warning/60 bg-warning/10 hover:border-warning hover:bg-warning/20",
+    badge: "border-line-warning bg-tint-warning hover:border-warning hover:bg-tint-warning-strong",
     dot: "bg-warning-mark",
   },
 } as const;
@@ -151,7 +151,7 @@ export function BuilderModeBadge({ mode, workflowName, onChange }: BuilderModeBa
                     // DaisyUI lays menu items out in columns; grid-flow-row puts the description under the label
                     "grid grid-flow-row grid-cols-[1fr_auto] items-start gap-x-2 gap-y-0",
                     "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-base-content",
-                    "hover:bg-primary/15 hover:text-base-content focus-visible:bg-primary/15 focus-visible:text-base-content",
+                    "hover:bg-tint-primary-strong hover:text-base-content focus-visible:bg-tint-primary-strong focus-visible:text-base-content",
                   ].join(" ")}
                 >
                   {copy.option}
