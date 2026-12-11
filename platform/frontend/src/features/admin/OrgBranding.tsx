@@ -30,9 +30,9 @@ const [NAME, LOGO, THEME] = ORG_BRANDING_SECTIONS;
 /** The logo types the upload area takes. */
 const LOGO_TYPES = [".svg", ".png", "image/svg+xml", "image/png"];
 
-/* Help and note text. A solid token until the muted and subtle text tokens
- * (PPLT-629) land. */
-const HELP = "m-0 text-xs leading-4 text-neutral-text";
+/* A card's help text under its title, and the smaller hint under a field. */
+const HELP = "m-0 text-xs leading-4 text-content-muted";
+const HINT = "m-0 text-xs leading-4 text-content-subtle";
 
 /* Field labels: sentence case, Body/Small-Medium (12 medium). Until the
  * shared Field (PPLT-578) is built. */
@@ -53,7 +53,7 @@ function Section({
     <section
       id={section.id}
       aria-labelledby={titleId}
-      className="flex scroll-mt-6 flex-col gap-4 rounded-xl border border-base-300 bg-base-200 p-5"
+      className="flex scroll-mt-6 flex-col gap-4 rounded-xl border border-line bg-base-200 p-5"
     >
       <div className="flex flex-col gap-1">
         <h2 id={titleId} className="m-0 text-base leading-5 font-semibold text-base-content">
@@ -159,7 +159,7 @@ export function OrgBranding({
                 onChange={onPresetChange}
               />
             </div>
-            <p className={HELP}>Custom… opens the same color editor as a project, for the org default.</p>
+            <p className={HINT}>Custom… opens the same color editor as a project, for the org default.</p>
           </Section>
         </div>
         <OnThisPage sections={ORG_BRANDING_SECTIONS} className="sticky top-6" />
