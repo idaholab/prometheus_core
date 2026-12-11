@@ -11,10 +11,11 @@
 // SPDX-License-Identifier: MIT
 
 import { Fragment, type ReactNode } from "react";
+import { Alert } from "@/components/ui/Alert";
 import { OnThisPage } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
 import type { Branding } from "@/features/shell";
-import { ThemeCard, type ThemeCardProps } from "@/features/branding";
+import { BRANDING_NOT_STORED_NOTE, ThemeCard, type ThemeCardProps } from "@/features/branding";
 import { LogoCard } from "./LogoCard";
 import { NameCard } from "./NameCard";
 import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
@@ -78,6 +79,9 @@ export function BrandingTab(props: BrandingTabProps) {
     <>
       <div className="flex flex-1 items-start gap-10 p-6">
         <div className="flex w-full max-w-180 min-w-0 flex-col gap-5">
+          <Alert tone="info" announce={false}>
+            {BRANDING_NOT_STORED_NOTE}
+          </Alert>
           {BRANDING_SECTIONS.map((section) => (
             <Fragment key={section.id}>{section.render({ ...props, id: section.id })}</Fragment>
           ))}

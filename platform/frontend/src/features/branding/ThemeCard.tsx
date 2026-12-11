@@ -38,6 +38,13 @@ export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
 /** Says what the preview is for: until the server keeps a theme, the preview is all that changes. */
 export const THEME_APPLIES_NOTE = "The preview shows how saved colors will look across this project.";
 
+/**
+ * Tops both Branding tabs until the branding API (PPLT-623..628) stores
+ * saves, so a demo doesn't promise more than it keeps.
+ */
+export const BRANDING_NOT_STORED_NOTE =
+  "Saved branding lasts until the page reloads. It is kept for good once the server can store it.";
+
 /** The four status tones, in Figma's order. Their -mark colors pass 3:1 on the card. */
 const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-info-mark"];
 
