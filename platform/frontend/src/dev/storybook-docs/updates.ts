@@ -28,14 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "FileDrop",
-    ticket: "PPLT-611",
-    summary:
-      'A new shared component: a dashed area that takes one file, by clicking "Upload" or dropping a file on it, as in the Logo section of Org and Project settings. It takes the allowed types and a hint line, turns away other types with an inline error, and hands the file to you. It doesn\'t upload or check size.',
-    action: "Use it instead of a file input of your own for a click-or-drop upload.",
-  },
-  {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -68,6 +60,14 @@ export const UPDATES: Update[] = [
       "Each color has a -text version for text on the page, such as text-primary-text, that passes contrast on every surface in both themes. Outline and soft buttons and every screen use it: in dark, primary as text is a lighter indigo, and in light, status text is darker. Status dots, step bars and progress bars use each color's -mark, which passes 3:1 in both themes, and the Color page shows the -text and -mark hex for each theme. Accent is now an alias of primary, the brand indigo, for decorative icons. Button's stories now fail the build on an accessibility problem.",
     action:
       "For a color as text on the page (a link, a label, an outline) or an icon that means something on its own, use its -text class instead of text-primary or text-success. A decorative icon beside its label uses text-accent. Fills and their -content text don't change.",
+  },
+  {
+    date: null,
+    title: "FileDrop",
+    ticket: "PPLT-611",
+    summary:
+      'A new shared component: a dashed area that takes one file, by clicking "Upload" or dropping a file on it, as in the Logo section of Org and Project settings. It takes the allowed types and a hint line, turns away other types with an inline error, and hands the file to you. It doesn\'t upload or check size.',
+    action: "Use it instead of a file input of your own for a click-or-drop upload.",
   },
   {
     date: null,
