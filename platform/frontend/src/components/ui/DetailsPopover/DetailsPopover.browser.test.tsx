@@ -58,7 +58,7 @@ test("opens 6px under the link, right-aligned, 380px wide", async () => {
 });
 
 for (const theme of THEMES) {
-  // Behavior: it has the menu surface (a 12% border and a shadow, 12px
+  // Behavior: it has the menu surface (the line border and a shadow, 12px
   // corners), and the error's message sits in the darkest block, so it reads
   // as raw output.
   test(`has the menu surface, and the error block is darkest (${theme} theme)`, async () => {
@@ -67,7 +67,7 @@ for (const theme of THEMES) {
     const style = getComputedStyle(dialog);
     const block = getComputedStyle(screen.getByText("Solver diverged."));
 
-    expect(style.borderTopColor).toBe(token("base-content", 12));
+    expect(style.borderTopColor).toBe(token("line"));
     expect(style.boxShadow).not.toBe("none");
     expect(px(style.borderTopLeftRadius)).toBe(12);
     expect(block.backgroundColor).toBe(token("base-300"));
@@ -82,7 +82,7 @@ for (const theme of THEMES) {
   test(`row labels are light enough to read on the menu (${theme} theme)`, async () => {
     setTheme(theme);
     await openAtStripEnd("info");
-    expect(getComputedStyle(screen.getByText("Waiting")).color).toBe(token("base-content", 60));
+    expect(getComputedStyle(screen.getByText("Waiting")).color).toBe(token("content-subtle"));
   });
 }
 

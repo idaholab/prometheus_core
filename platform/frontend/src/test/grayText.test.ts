@@ -20,22 +20,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
+import { INACTIVE_GRAY_TEXT } from "./inactiveStates";
 
 const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
 const RAW_GRAY = /(?<![\w/-])(?:[a-z-]+:)*text-base-content\/\d+/g;
 
-// Inactive states, with the reason in the code beside each
-const ALLOWED: Record<string, string[]> = {
-  // A focused disabled menu option
-  "components/ui/SplitButton/SplitButton.tsx": ["focus-visible:text-base-content/20"],
-  // A hidden item, faded and struck through (HIDDEN)
-  "features/artifacts/viewers/ifc/ViewerOverlayPanels.tsx": ["text-base-content/40"],
-};
+// Inactive states, named in inactiveStates.ts with the reason for each
+const ALLOWED: Record<string, string[]> = Object.fromEntries(
+  Object.entries(INACTIVE_GRAY_TEXT).map(([file, cls]) => [file, [cls]]),
+);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
+    // src/test holds the guards and their helpers, which name the classes they look for
+    if (entry.isDirectory()) return relative(SRC_DIR, path) === "test" ? [] : sourceFiles(path);
     return /\.(ts|tsx)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
       ? [relative(SRC_DIR, path)]
       : [];

@@ -52,6 +52,23 @@ function rgba(color: string): [number, number, number, number] {
   return [r, g, b, a / 255];
 }
 
+/**
+ * Colors painted one over another, bottom first, as the opaque color the
+ * page shows: `layered(token("base-300"), token("tint-warning"))` is the
+ * warning tint on base-300. For text on a tint, compare against this.
+ */
+export function layered(...colors: string[]): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  for (const color of colors) {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+  }
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /** WCAG relative luminance of an opaque sRGB color. */
 function luminance([r, g, b]: number[]): number {
   const linear = (c: number) => {

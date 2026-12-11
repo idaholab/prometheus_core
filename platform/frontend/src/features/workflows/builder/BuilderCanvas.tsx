@@ -32,9 +32,8 @@ interface BuilderCanvasProps {
   locked?: boolean;
 }
 
-/** D.2's canvas dot grid, from the theme's text colour so it shows in both themes. */
-const CANVAS_DOTS =
-  "radial-gradient(circle, color-mix(in oklab, var(--color-base-content) 15%, transparent) 1px, transparent 1px)";
+/** D.2's canvas dot grid, in the strong line color so it shows in both themes. */
+const CANVAS_DOTS = "radial-gradient(circle, var(--color-line-strong) 1px, transparent 1px)";
 
 /**
  * What an empty canvas shows (Figma D.3): a dashed drop area with an "or"
@@ -44,13 +43,13 @@ const CANVAS_DOTS =
 function EmptyCanvasPrompt() {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-22 pb-10">
-      <div className="flex w-60 flex-col items-center gap-1 rounded-md border border-dashed border-base-content/40 px-4 py-2">
+      <div className="flex w-60 flex-col items-center gap-1 rounded-md border border-dashed border-line-strong px-4 py-2">
         <p className="m-0 text-xs text-base-content">Drag a skill here to begin</p>
         <p className="m-0 font-mono text-[9px] text-content-subtle">or</p>
       </div>
       <button
         type="button"
-        className="flex h-25 w-36.5 items-center justify-center rounded-md border border-base-content/15 bg-base-100 text-xs text-base-content transition-colors hover:bg-base-200"
+        className="flex h-25 w-36.5 items-center justify-center rounded-md border border-line bg-base-100 text-xs text-base-content transition-colors hover:bg-base-200"
       >
         Start from template
       </button>
@@ -107,7 +106,7 @@ export function BuilderCanvas({ nodes, wires, error, locked = false }: BuilderCa
       <div
         role="group"
         aria-label="Zoom"
-        className="absolute top-4 left-4 flex items-center gap-0.5 rounded-md border border-base-content/10 bg-base-200 p-0.5"
+        className="absolute top-4 left-4 flex items-center gap-0.5 rounded-md border border-line bg-base-200 p-0.5"
       >
         <Button variant="ghost" size="xs" icon={<Minus />} ariaLabel="Zoom out" tooltipPlacement="bottom" />
         <span className="min-w-9 text-center font-mono text-[10px] text-content-muted">100%</span>

@@ -35,8 +35,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
  * `maxHeight` is set. Cells don't wrap: a table too wide for its container
  * scrolls sideways inside the card instead of squashing its columns. */
 const TH_CLASSES =
-  "sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-base-content/10 bg-base-100 px-5 text-[10px] font-medium uppercase tracking-[0.06em] text-content-subtle";
-const TR_CLASSES = "border-b border-base-content/10 last:border-b-0 hover:bg-base-content/[0.03]";
+  "sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-line bg-base-100 px-5 text-[10px] font-medium uppercase tracking-[0.06em] text-content-subtle";
+const TR_CLASSES = "border-b border-line last:border-b-0 hover:bg-fill-hover";
 const TD_CLASSES = "h-12 whitespace-nowrap px-5 text-[13px] text-content-muted";
 
 export type CellValue = string | number | null | undefined;
@@ -160,7 +160,7 @@ export function DataTable<T extends RowData>({
   return (
     // min-w-0 lets the card shrink inside a flex or grid parent, so a wide table
     // scrolls here rather than widening the page.
-    <div className="w-full min-w-0 overflow-hidden rounded-lg border border-base-content/10 bg-base-100">
+    <div className="w-full min-w-0 overflow-hidden rounded-lg border border-line bg-base-100">
       <div className="overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
         <table className="w-full border-collapse text-left" aria-label={label}>
           <thead>
@@ -183,12 +183,24 @@ export function DataTable<T extends RowData>({
                           onClick={header.column.getToggleSortingHandler()}
                         >
                           {col.header}
+                          {/* The sorted column's arrow is full strength, so the active sort stands out
+                              from the unsorted columns' subtle double arrow */}
                           {sorted === "asc" ? (
-                            <ArrowUp size={10} aria-hidden />
+                            <ArrowUp
+                              size={10}
+                              aria-hidden
+                              data-testid="sort-icon"
+                              className="text-base-content"
+                            />
                           ) : sorted === "desc" ? (
-                            <ArrowDown size={10} aria-hidden />
+                            <ArrowDown
+                              size={10}
+                              aria-hidden
+                              data-testid="sort-icon"
+                              className="text-base-content"
+                            />
                           ) : (
-                            <ArrowUpDown size={10} className="opacity-40" aria-hidden />
+                            <ArrowUpDown size={10} aria-hidden data-testid="sort-icon" />
                           )}
                         </button>
                       ) : (

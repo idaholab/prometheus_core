@@ -136,7 +136,7 @@ export function ApprovalToasts({
           <div
             key={interaction.id}
             role="alert"
-            className="w-80 space-y-2 rounded-xl border border-warning/50 bg-base-200 p-3 text-sm shadow-lg"
+            className="w-80 space-y-2 rounded-xl border border-line-warning bg-base-200 p-3 text-sm shadow-overlay"
           >
             <p className="flex items-center gap-2 font-medium">
               <PauseCircle size={16} className="text-warning-text" aria-hidden />

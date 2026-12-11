@@ -242,7 +242,7 @@ export function SplitButton({
                       ? // DaisyUI's menu focus style brightens the text and adds a
                         // fill, which made a focused disabled option look enabled
                         "focus-visible:bg-transparent focus-visible:text-base-content/20"
-                      : "hover:bg-primary/15 hover:text-base-content focus-visible:bg-primary/15 focus-visible:text-base-content",
+                      : "hover:bg-tint-primary-strong hover:text-base-content focus-visible:bg-tint-primary-strong focus-visible:text-base-content",
                   ]
                     .filter(Boolean)
                     .join(" ")}

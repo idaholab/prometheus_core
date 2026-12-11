@@ -16,6 +16,7 @@
  * DataTable.dom.test.tsx covers sorting, search and filters. */
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { setTheme, THEMES, token } from "@/test/browserColors";
 import { DataTable, type DataTableColumn } from "./DataTable.tsx";
 
 type Row = { id: string; name: string; count: number };
@@ -122,3 +123,21 @@ test("a right-aligned column lines its header and cells up on the right", () => 
   expect(leftGap(nameHeader, textOf(nameHeader))).toBeCloseTo(padding, 0);
   expect(leftGap(nameCell, textOf(nameCell))).toBeCloseTo(padding, 0);
 });
+
+for (const theme of THEMES) {
+  // Behavior: the sorted column's arrow paints in full-strength text and the
+  // unsorted columns' arrows stay subtle, so the active sort stands out.
+  test(`the sorted column's arrow stands out from the unsorted ones (${theme} theme)`, async () => {
+    setTheme(theme);
+    const columns = [NAME, COUNT].map((col) => ({ ...col, sortable: true }));
+    render(<DataTable data={ROWS} columns={columns} rowId={(r) => r.id} label="Sorted" />);
+    const header = (name: string) => screen.getByRole("columnheader", { name });
+    const arrowColor = (name: string) =>
+      getComputedStyle(within(header(name)).getByTestId("sort-icon")).color;
+
+    expect(arrowColor("Name")).toBe(token("content-subtle"));
+    within(header("Name")).getByRole("button", { name: "Name" }).click();
+    await expect.poll(() => arrowColor("Name")).toBe(token("base-content"));
+    expect(arrowColor("Count")).toBe(token("content-subtle"));
+  });
+}

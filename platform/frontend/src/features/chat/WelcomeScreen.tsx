@@ -63,7 +63,7 @@ export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }
       </div>
 
       <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-10">
-        <div className="rounded-full border border-primary bg-primary/10 p-3">
+        <div className="rounded-full border border-primary bg-tint-primary p-3">
           <Atom size={28} className="text-accent" />
         </div>
         <div className="max-w-md space-y-2 text-center">

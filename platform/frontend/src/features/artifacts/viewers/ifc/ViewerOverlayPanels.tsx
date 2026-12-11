@@ -289,7 +289,7 @@ const ViewerOverlayPanels: React.FC<Props> = ({
   );
 
   const controlsLegend = (
-    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-base-100/80 backdrop-blur text-xs text-content-subtle whitespace-nowrap">
+    <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-overlay backdrop-blur text-xs text-content-subtle whitespace-nowrap">
       Left-drag: Rotate &middot; Right-drag: Pan &middot; Scroll: Zoom
     </div>
   );
@@ -363,7 +363,7 @@ const FloatingPanel: React.FC<FloatingPanelProps> = ({ title, icon, side, open, 
       <button
         type="button"
         aria-label={`Open ${title.toLowerCase()} panel`}
-        className={`absolute top-2 ${posClass} z-20 flex items-center justify-center w-9 h-9 bg-base-100/95 backdrop-blur rounded-md shadow-lg border border-base-300 hover:bg-base-200 transition-colors`}
+        className={`absolute top-2 ${posClass} z-20 flex items-center justify-center w-9 h-9 bg-overlay backdrop-blur rounded-md shadow-overlay border border-base-300 hover:bg-base-200 transition-colors`}
         onClick={onToggleOpen}
       >
         {icon}
@@ -373,7 +373,7 @@ const FloatingPanel: React.FC<FloatingPanelProps> = ({ title, icon, side, open, 
 
   return (
     <div
-      className={`absolute top-2 ${posClass} z-20 w-64 max-h-[calc(100%-1rem)] flex flex-col bg-base-100/95 backdrop-blur rounded-md shadow-lg border border-base-300 overflow-hidden`}
+      className={`absolute top-2 ${posClass} z-20 w-64 max-h-[calc(100%-1rem)] flex flex-col bg-overlay backdrop-blur rounded-md shadow-overlay border border-base-300 overflow-hidden`}
     >
       <button
         type="button"

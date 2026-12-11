@@ -696,8 +696,18 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install browser
         run: npx playwright install --with-deps --only-shell chromium
+      # Also fails when Vite found a package late and reloaded mid-run. That
+      # run can still pass, but the next one fails at random with "Failed to
+      # import test file". The fix is in the frontend README (optimizeDeps)
       - name: Tests
-        run: make test-coverage
+        run: |
+          set -o pipefail
+          make test-coverage 2>&1 | tee "$RUNNER_TEMP/frontend-tests.log"
+          if grep -q "optimized dependencies changed" "$RUNNER_TEMP/frontend-tests.log"; then
+            grep "dependencies optimized:" "$RUNNER_TEMP/frontend-tests.log" || true
+            echo "::error::Vite reloaded mid-run. Add the packages above to optimizeDeps.include in platform/frontend/vite.config.ts (see the frontend README)."
+            exit 1
+          fi
       # The shared coverage action reads Python's coverage report, so the
       # frontend's summary, path prefix and upload are done here instead
       - name: Coverage summary

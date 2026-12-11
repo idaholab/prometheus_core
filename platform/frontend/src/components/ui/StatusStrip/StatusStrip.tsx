@@ -23,10 +23,10 @@ export type StatusStripTone = "neutral" | "success" | "warning" | "error";
 
 /** Fill and border per tone: a faint tint with a stronger border of the tone. */
 const TONE_CLASSES: Record<StatusStripTone, string> = {
-  neutral: "border-base-content/10 bg-base-200",
-  success: "border-success/35 bg-success/8",
-  warning: "border-warning/45 bg-warning/8",
-  error: "border-error/40 bg-error/8",
+  neutral: "border-line bg-base-200",
+  success: "border-line-success bg-tint-success",
+  warning: "border-line-warning bg-tint-warning",
+  error: "border-line-error bg-tint-error",
 };
 
 interface StatusStripProps {

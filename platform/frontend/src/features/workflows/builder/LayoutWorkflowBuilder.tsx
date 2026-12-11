@@ -74,8 +74,8 @@ const COMMIT_ACTIONS: Record<BuilderMode, string[]> = {
 
 /** The mode strip's tone, matching the badge. */
 const STRIP_CLASSES = {
-  info: { strip: "border-info/40 bg-info/10", dot: "bg-info-mark" },
-  warning: { strip: "border-warning/40 bg-warning/10", dot: "bg-warning-mark" },
+  info: { strip: "border-line-info bg-tint-info", dot: "bg-info-mark" },
+  warning: { strip: "border-line-warning bg-tint-warning", dot: "bg-warning-mark" },
 } as const;
 
 function modeMessage(mode: BuilderMode, name: string, version: string, nextVersion: string): string {
@@ -140,13 +140,13 @@ export function LayoutWorkflowBuilder({
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto lg:overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-base-content/10 bg-base-200 px-6 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line bg-base-200 px-6 py-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-1">
             <SectionLabel variant="panel">Workflow name</SectionLabel>
             <p className="m-0 text-sm font-semibold text-base-content">{name}</p>
           </div>
-          <div aria-hidden="true" className="hidden h-7 w-px bg-base-content/10 sm:block" />
+          <div aria-hidden="true" className="hidden h-7 w-px bg-line sm:block" />
           <BuilderModeBadge mode={mode} workflowName={name} onChange={changeMode} />
           {/* The version link and tabs wrap together, so their divider never ends a row. */}
           <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
@@ -164,7 +164,7 @@ export function LayoutWorkflowBuilder({
                 </>
               )}
             </button>
-            <div aria-hidden="true" className="hidden h-7 w-px bg-base-content/10 sm:block" />
+            <div aria-hidden="true" className="hidden h-7 w-px bg-line sm:block" />
             <Tabs
               tabs={BUILDER_TABS}
               selected={tab}
@@ -212,7 +212,7 @@ export function LayoutWorkflowBuilder({
           <div className="grid flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-[200px_minmax(0,1fr)_240px] xl:grid-cols-[240px_minmax(0,1fr)_280px]">
             <aside
               aria-label="Skill library"
-              className="border-b border-base-content/10 bg-base-200 p-4 lg:overflow-y-auto lg:border-r lg:border-b-0"
+              className="border-b border-line bg-base-200 p-4 lg:overflow-y-auto lg:border-r lg:border-b-0"
             >
               <SkillLibrary groups={skillGroups} locked={locked} />
             </aside>
@@ -223,7 +223,7 @@ export function LayoutWorkflowBuilder({
 
             <aside
               aria-label="Node inspector"
-              className="border-t border-base-content/10 bg-base-200 p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+              className="border-t border-line bg-base-200 p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l"
             >
               {locked ? <TweakStepInspector step={tweaked} /> : <NodeInspector node={inspected} />}
             </aside>

@@ -261,7 +261,7 @@ export function JobDetail({
           ) : (
             // One tab on its own would be a control that does nothing, so a job
             // with only Steps shows it as Figma's selected tab, over the rule.
-            <div className="border-b border-base-content/10">
+            <div className="border-b border-line">
               <h3 className="m-0 inline-block border-b-2 border-primary-mark px-0.5 pt-0.5 pb-2.5 text-[13px] font-semibold text-base-content">
                 Steps
               </h3>

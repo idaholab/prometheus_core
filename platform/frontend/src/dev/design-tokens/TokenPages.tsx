@@ -117,6 +117,9 @@ const SURFACES = [
   "--color-content-subtle",
 ];
 
+/** The see-through lines, fills and tints, shown in their own group. */
+const isLineOrFill = (name: string) => /^--color-(line|fill-|tint-|overlay)/.test(name);
+
 /** One theme's value of a color: its swatch, scoped to that theme, with its
  * -content text on it when it has one, and its -text color as text and its
  * -mark color as a dot on the page when it has them; its value as index.css
@@ -144,7 +147,7 @@ function Swatch({
       <span
         data-theme={theme}
         style={APP_FONT}
-        className="flex h-14 items-center justify-center rounded-field border border-base-content/25 bg-base-100"
+        className="flex h-14 items-center justify-center rounded-field border border-line-strong bg-base-100"
       >
         <span
           ref={swatch}
@@ -243,7 +246,11 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const rows = colors.filter((name) => !isPairOf(colors, name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
-    { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
+    { title: "Lines, fills and tints", names: rows.filter(isLineOrFill) },
+    {
+      title: "Brand and status",
+      names: rows.filter((name) => !SURFACES.includes(name) && !isLineOrFill(name)),
+    },
   ];
   return (
     <DocPage
@@ -268,8 +275,8 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
         </Rule>
         <Rule title="Surfaces stack">
           The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Text is
-          base-content, content-muted for body text, or content-subtle for labels and hints; never an opacity
-          of your own.
+          base-content, content-muted for body text, or content-subtle for labels and hints. Borders, fills
+          and tints are line, fill-hover, fill-selected or a tone's tint. Never an opacity of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
           As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
@@ -300,7 +307,7 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
 /** One short rule for reading a page, as a card. */
 function Rule({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <li className="grid content-start gap-1 rounded-box border border-base-content/10 bg-base-200/50 p-4">
+    <li className="grid content-start gap-1 rounded-box border border-line bg-base-200 p-4">
       <span className="text-sm font-semibold">{title}</span>
       <span className="text-sm text-content-muted">{children}</span>
     </li>
@@ -360,7 +367,7 @@ function FontCard({
   mono?: boolean;
 }) {
   return (
-    <li className="grid content-start gap-3 rounded-box border border-base-content/10 p-5">
+    <li className="grid content-start gap-3 rounded-box border border-line p-5">
       <span className={`text-4xl leading-none ${mono ? "font-mono" : ""}`} aria-hidden>
         {sample}
       </span>
@@ -524,7 +531,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
         </DocSection>
         <div className="grid content-start gap-10">
           <DocSection title="In use">
-            <div className="rounded-box border border-base-content/10 p-5">
+            <div className="rounded-box border border-line p-5">
               <ShapeExamples />
             </div>
           </DocSection>
@@ -541,10 +548,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                   <li key={name} className="flex items-start gap-4 p-4">
                     <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden>
                       {sample ? (
-                        <span
-                          className="block border-base-content/40 bg-base-200"
-                          style={sample.style(name)}
-                        />
+                        <span className="block border-line-strong bg-base-200" style={sample.style(name)} />
                       ) : null}
                     </span>
                     <span className="grid min-w-0 gap-1.5">

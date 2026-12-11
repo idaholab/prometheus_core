@@ -45,7 +45,7 @@ function StepRow({ step, number, last }: { step: JobStep; number: number; last: 
     <li className="flex gap-3">
       <span className="flex flex-col items-center gap-1 self-stretch">
         <StepIcon state={step.state} />
-        {!last && <span aria-hidden="true" className="w-0.5 flex-1 bg-base-content/10" />}
+        {!last && <span aria-hidden="true" className="w-0.5 flex-1 bg-line" />}
       </span>
       <span className={`flex min-w-0 flex-1 flex-col gap-1 ${last ? "" : "pb-4"}`}>
         <span className="flex items-start justify-between gap-3">

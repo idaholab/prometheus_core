@@ -35,7 +35,7 @@ for (const theme of THEMES) {
     const other = getComputedStyle(screen.getByRole("button", { name: "All" }));
 
     expect(selected.borderColor).toBe(token("primary-mark"));
-    expect(selected.backgroundColor).toBe(token("primary", 20));
+    expect(selected.backgroundColor).toBe(token("tint-primary-strong"));
     expect(selected.color).toBe(token("base-content"));
     expect(Number(selected.fontWeight)).toBe(700);
 

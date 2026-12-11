@@ -41,7 +41,7 @@ export function CancelJobDialog({ open, jobId, title, onKeep, onConfirm }: Cance
 
   return (
     <dialog ref={ref} className="modal" aria-labelledby={titleId} aria-describedby={bodyId} onCancel={onKeep}>
-      <div className="modal-box max-w-md border border-base-content/10 bg-base-200">
+      <div className="modal-box max-w-md border border-line bg-base-200">
         <h2 id={titleId} className="m-0 text-base font-semibold">
           Cancel {jobId}?
         </h2>

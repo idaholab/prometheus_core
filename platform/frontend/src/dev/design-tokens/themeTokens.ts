@@ -13,7 +13,8 @@
 /* Reads the theme tokens out of index.css, so the Storybook token pages list
  * whatever the CSS defines: a token added or renamed there shows up on the page
  * with no edit here. Each `@plugin "daisyui/theme" { name: "..."; --x: ...; }`
- * block is one theme. */
+ * block is one theme. Tokens written once for every theme, in the
+ * `:root, [data-theme] { ... }` block, are added to each theme after its own. */
 
 export interface ThemeToken {
   /** The CSS variable, with its leading dashes: `--color-primary`. */
@@ -31,14 +32,19 @@ const THEME_BLOCK = /@plugin\s+"daisyui\/theme"\s*\{([^}]*)\}/g;
 const THEME_NAME = /(?:^|[;\s])name:\s*"([^"]+)"/;
 const TOKEN = /(--[\w-]+)\s*:\s*([^;]+);/g;
 const COMMENT = /\/\*[\s\S]*?\*\//g;
+const SHARED_BLOCK = /:root,\s*\[data-theme\]\s*\{([^}]*)\}/;
 
 export function parseThemeTokens(css: string): ThemeTokens {
   const themes: Record<string, ThemeToken[]> = {};
-  for (const block of css.replace(COMMENT, "").matchAll(THEME_BLOCK)) {
+  const plain = css.replace(COMMENT, "");
+  const tokensIn = (body: string) =>
+    [...body.matchAll(TOKEN)].map((m) => ({ name: m[1], value: m[2].trim() }));
+  const shared = tokensIn(SHARED_BLOCK.exec(plain)?.[1] ?? "");
+  for (const block of plain.matchAll(THEME_BLOCK)) {
     const body = block[1];
     const name = THEME_NAME.exec(body)?.[1];
     if (!name) continue;
-    themes[name] = [...body.matchAll(TOKEN)].map((m) => ({ name: m[1], value: m[2].trim() }));
+    themes[name] = [...tokensIn(body), ...shared];
   }
   return { themes };
 }

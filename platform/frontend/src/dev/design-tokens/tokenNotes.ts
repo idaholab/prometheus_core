@@ -39,7 +39,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-base-content": {
     use: "Text and icons on any base surface.",
     detail:
-      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, not an opacity of your own. Thin borders use 10%.",
+      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, and for a border use line, never an opacity of your own.",
   },
   "--color-content-muted": {
     use: "Body and secondary text: descriptions, card summaries, helper text.",
@@ -49,6 +49,97 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
     use: "The lightest text: labels, timestamps, hints, captions.",
     detail:
       "base-content at 60%, the lowest that passes 4.5:1 on base-100, base-200, base-300 and a menu in both themes. Lighter only for disabled text, or a hidden item shown struck through.",
+  },
+  "--color-line": {
+    use: "The default border or divider: cards, tables, tabs, tags.",
+    detail:
+      "base-content at 10%, so it reads on every surface. Figma tint/base-content-a100. Use border-line, never border-base-content/N.",
+  },
+  "--color-line-strong": {
+    use: "A hovered or emphasized border: a hovered card or outline button, a dashed drop area.",
+    detail: "base-content at 20%. Figma tint/base-content-a200.",
+  },
+  "--color-fill-hover": {
+    use: "The faintest fill: a hovered row or tab, an inset panel, a card's header strip.",
+    detail: "base-content at 5%. Figma tint/base-content-a050.",
+  },
+  "--color-fill-selected": {
+    use: "A neutral selected or counted state: a selected pill tab, a neutral status pill, a count, a hovered menu item.",
+    detail: "base-content at 10%. Gray text passes 4.5:1 on it over every surface.",
+  },
+  "--color-overlay": {
+    use: "A frosted control over a 3D view or canvas, and a drag preview.",
+    detail: "base-100 at 90%, usually with backdrop-blur.",
+  },
+  "--color-tint-primary": {
+    use: "The primary tint: the fill behind a selected card or version, a drop target, an icon tile.",
+    detail:
+      "primary at 10%. Gray text passes on it over every surface. primary-text passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-primary-strong": {
+    use: "A selected or hovered control in primary: an active nav item, a selected chip or tab count, an active icon button.",
+    detail: "primary at 15%.",
+  },
+  "--color-line-primary": {
+    use: "A soft border in primary: a primary notice, or a hover in the tone.",
+    detail:
+      "primary at 50%. A border that means something on its own, such as a selected card's, uses primary-mark.",
+  },
+  "--color-tint-info": {
+    use: "The info tint: the fill behind an informational notice or pill.",
+    detail:
+      "info at 10%. Gray text passes on it over every surface. info-text passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-info-strong": {
+    use: "A selected or hovered control in info: a hovered info card or badge, a stronger info marker.",
+    detail: "info at 15%.",
+  },
+  "--color-line-info": {
+    use: "A soft border in info: an info notice, or a hover in the tone.",
+    detail:
+      "info at 50%. A border that means something on its own, such as a selected card's, uses info-mark.",
+  },
+  "--color-tint-success": {
+    use: "The success tint: the fill behind a passed or done state.",
+    detail:
+      "success at 10%. Gray text passes on it over every surface. success-text passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-success-strong": {
+    use: "A selected or hovered control in success: a hovered success card or badge, a stronger success marker.",
+    detail: "success at 15%.",
+  },
+  "--color-line-success": {
+    use: "A soft border in success: a success notice, or a hover in the tone.",
+    detail:
+      "success at 50%. A border that means something on its own, such as a selected card's, uses success-mark.",
+  },
+  "--color-tint-warning": {
+    use: "The warning tint: the fill behind a state that needs attention.",
+    detail:
+      "warning at 10%. Gray text passes on it over every surface. warning-text passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-warning-strong": {
+    use: "A selected or hovered control in warning: a hovered warning card or badge, a stronger warning marker.",
+    detail: "warning at 15%.",
+  },
+  "--color-line-warning": {
+    use: "A soft border in warning: a warning notice, or a hover in the tone.",
+    detail:
+      "warning at 50%. A border that means something on its own, such as a selected card's, uses warning-mark.",
+  },
+  "--color-tint-error": {
+    use: "The error tint: the fill behind a failed state or an error notice.",
+    detail:
+      "error at 10%. Gray text passes on it over every surface. error-text passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-error-strong": {
+    use: "A selected or hovered control in error: a hovered error card or badge, a stronger error marker.",
+    detail: "error at 15%.",
+  },
+  "--color-line-error": {
+    use: "A soft border in error: an error notice, or a hover in the tone.",
+    detail:
+      "error at 50%. A border that means something on its own, such as a selected card's, uses error-mark.",
   },
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",

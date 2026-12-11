@@ -84,8 +84,8 @@ export function ArtifactTextCard({
   const loaded = loadState === "idle" && text !== "";
 
   return (
-    <div className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200/40 max-w-3xl">
-      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-base-200/60">
+    <div className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200 max-w-3xl">
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-fill-hover">
         <p className="m-0 text-sm font-medium text-base-content truncate flex items-center gap-1.5">
           <Icon size={13} className="text-content-subtle shrink-0" />
           {name}

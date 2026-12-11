@@ -123,7 +123,7 @@ const MeshViewerControls: React.FC<Props> = ({
       <button
         type="button"
         aria-label="Open viewer controls"
-        className="absolute top-2 right-2 z-20 flex items-center justify-center w-9 h-9 bg-base-100/95 backdrop-blur rounded-md shadow-lg border border-base-300 hover:bg-base-200 transition-colors"
+        className="absolute top-2 right-2 z-20 flex items-center justify-center w-9 h-9 bg-overlay backdrop-blur rounded-md shadow-overlay border border-base-300 hover:bg-base-200 transition-colors"
         onClick={() => setOpen(true)}
       >
         <SlidersHorizontal size={14} />
@@ -132,7 +132,7 @@ const MeshViewerControls: React.FC<Props> = ({
   }
 
   return (
-    <div className="absolute top-2 right-2 z-20 w-72 max-h-[calc(100%-1rem)] flex flex-col bg-base-100/95 backdrop-blur rounded-md shadow-lg border border-base-300 overflow-hidden">
+    <div className="absolute top-2 right-2 z-20 w-72 max-h-[calc(100%-1rem)] flex flex-col bg-overlay backdrop-blur rounded-md shadow-overlay border border-base-300 overflow-hidden">
       <button
         type="button"
         aria-label="Collapse controls panel"

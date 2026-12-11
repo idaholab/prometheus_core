@@ -79,7 +79,7 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
   return (
     <div
       ref={placeholderRef}
-      className="my-2 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-base-300 bg-base-200/40 p-4 text-sm"
+      className="my-2 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-base-300 bg-base-200 p-4 text-sm"
       style={{ minHeight: height }}
       aria-busy={state.kind === "loading"}
     >

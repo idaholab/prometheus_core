@@ -37,11 +37,6 @@
   --color-base-200: oklch(96% 0.007 247.896);
   --color-base-300: oklch(92% 0.013 255.508);
   --color-base-content: oklch(5% 0.042 265.755);
-  /* Gray text levels: base-content made partly see-through. Muted for body
-     and secondary text; subtle for labels, timestamps and hints, the lightest
-     that still reads (4.5:1) on base-100, base-200, base-300 and a menu. */
-  --color-content-muted: color-mix(in oklab, var(--color-base-content) 70%, transparent);
-  --color-content-subtle: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   --color-primary: #4f46e5;
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
@@ -108,11 +103,6 @@
   --color-base-200: oklch(18.314% 0.037 265.754);
   --color-base-300: oklch(14.86% 0.034 265.754);
   --color-base-content: oklch(92.8% 0.007 265.754);
-  /* Gray text levels: base-content made partly see-through. Muted for body
-     and secondary text; subtle for labels, timestamps and hints, the lightest
-     that still reads (4.5:1) on base-100, base-200, base-300 and a menu. */
-  --color-content-muted: color-mix(in oklab, var(--color-base-content) 70%, transparent);
-  --color-content-subtle: color-mix(in oklab, var(--color-base-content) 60%, transparent);
   --color-primary: #4f46e5;
   --color-primary-content: oklch(100% 0 0);
   --color-secondary: oklch(0.7438 0.1464 233.28);
@@ -168,6 +158,54 @@
   --noise: 0;
 }
 
+/* Gray text levels, lines, fills, the overlay and tints: the same mix in
+   both themes, so they are written once. They sit on every element with a
+   data-theme (and the root) rather than in @theme, so each mix reads the
+   theme it is in, including a part of the page that sets its own. */
+:root,
+[data-theme] {
+  /* Gray text levels: base-content made partly see-through. Muted for body
+     and secondary text; subtle for labels, timestamps and hints, the lightest
+     that still reads (4.5:1) on base-100, base-200, base-300 and a menu. */
+  --color-content-muted: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  --color-content-subtle: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  /* Lines and neutral fills: base-content made partly see-through, so they
+     read on any surface. line (10%) is the default border or divider,
+     line-strong (20%) a hovered or emphasized one. fill-hover (5%) is the
+     faintest fill: a hovered row, an inset panel or a card's header.
+     fill-selected (10%) is a selected tab, a neutral pill or a count. */
+  --color-line: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  --color-line-strong: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  --color-fill-hover: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  --color-fill-selected: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  /* A frosted control over a 3D view or a drag preview: the page, a little
+     see-through. */
+  --color-overlay: color-mix(in oklab, var(--color-base-100) 90%, transparent);
+  /* Each tone's tint (10%), the fill behind a status pill, notice or
+     selected card. -strong (15%) is a selected or hovered control in the tone:
+     an active nav item, a selected chip, a hovered tinted card. line-<tone>
+     (50%) is a soft border in the tone, for a notice or a hover; a border
+     that carries meaning on its own uses the tone's -mark. Gray text reads on
+     every tint on every surface. A tone's -text reads on its tint over
+     base-100 and base-200, but not over the light theme's base-300: lay the
+     tint over base-100 there. */
+  --color-tint-primary: color-mix(in oklab, var(--color-primary) 10%, transparent);
+  --color-tint-info: color-mix(in oklab, var(--color-info) 10%, transparent);
+  --color-tint-success: color-mix(in oklab, var(--color-success) 10%, transparent);
+  --color-tint-warning: color-mix(in oklab, var(--color-warning) 10%, transparent);
+  --color-tint-error: color-mix(in oklab, var(--color-error) 10%, transparent);
+  --color-tint-primary-strong: color-mix(in oklab, var(--color-primary) 15%, transparent);
+  --color-tint-info-strong: color-mix(in oklab, var(--color-info) 15%, transparent);
+  --color-tint-success-strong: color-mix(in oklab, var(--color-success) 15%, transparent);
+  --color-tint-warning-strong: color-mix(in oklab, var(--color-warning) 15%, transparent);
+  --color-tint-error-strong: color-mix(in oklab, var(--color-error) 15%, transparent);
+  --color-line-primary: color-mix(in oklab, var(--color-primary) 50%, transparent);
+  --color-line-info: color-mix(in oklab, var(--color-info) 50%, transparent);
+  --color-line-success: color-mix(in oklab, var(--color-success) 50%, transparent);
+  --color-line-warning: color-mix(in oklab, var(--color-warning) 50%, transparent);
+  --color-line-error: color-mix(in oklab, var(--color-error) 50%, transparent);
+}
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 /* The app's fonts: Geist for all text, Geist Mono for machine text (IDs, code,
@@ -178,11 +216,19 @@
 @theme {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The app's shadows, the same in both themes. raised lifts a card or an
+     active segment a little; overlay floats a menu, popover, toast or panel
+     over the page; dock casts upward from a bar docked to the bottom, such
+     as a save bar. Use shadow-raised, shadow-overlay or shadow-dock, never
+     Tailwind's own sizes or a shadow of your own. */
+  --shadow-raised: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-overlay: 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);
+  --shadow-dock: 0 -6px 10px rgb(0 0 0 / 0.3);
 }
 
-/* The -text and -mark colors and gray text levels as Tailwind colors
-   (text-primary-text, bg-success-mark, text-content-subtle and so on), read
-   from the active theme. */
+/* The -text and -mark colors, gray text levels, lines, fills and tints as
+   Tailwind colors (text-primary-text, bg-success-mark, text-content-subtle,
+   border-line, bg-tint-warning and so on), read from the active theme. */
 @theme inline {
   --color-primary-text: var(--color-primary-text);
   --color-secondary-text: var(--color-secondary-text);
@@ -202,6 +248,26 @@
   --color-error-mark: var(--color-error-mark);
   --color-content-muted: var(--color-content-muted);
   --color-content-subtle: var(--color-content-subtle);
+  --color-line: var(--color-line);
+  --color-line-strong: var(--color-line-strong);
+  --color-fill-hover: var(--color-fill-hover);
+  --color-fill-selected: var(--color-fill-selected);
+  --color-overlay: var(--color-overlay);
+  --color-tint-primary: var(--color-tint-primary);
+  --color-tint-info: var(--color-tint-info);
+  --color-tint-success: var(--color-tint-success);
+  --color-tint-warning: var(--color-tint-warning);
+  --color-tint-error: var(--color-tint-error);
+  --color-tint-primary-strong: var(--color-tint-primary-strong);
+  --color-tint-info-strong: var(--color-tint-info-strong);
+  --color-tint-success-strong: var(--color-tint-success-strong);
+  --color-tint-warning-strong: var(--color-tint-warning-strong);
+  --color-tint-error-strong: var(--color-tint-error-strong);
+  --color-line-primary: var(--color-line-primary);
+  --color-line-info: var(--color-line-info);
+  --color-line-success: var(--color-line-success);
+  --color-line-warning: var(--color-line-warning);
+  --color-line-error: var(--color-line-error);
 }
 
 /* Outline and soft buttons show their tone as text at rest. DaisyUI reads that
@@ -556,38 +622,6 @@ canvas {
   margin: 0;
 }
 
-.table-of-contents {
-  position: sticky;
-  top: 20px;
-  padding: 16px;
-  background: #f9f9f9;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.table-of-contents ul {
-  list-style-type: none;
-  padding: 0;
-}
-
-.table-of-contents ul li {
-  margin-bottom: 8px;
-}
-
-.table-of-contents ul li a {
-  text-decoration: none;
-  color: #007bff;
-}
-
-.table-of-contents ul li a:hover {
-  text-decoration: underline;
-}
-
-.table-of-contents ul ul {
-  margin-left: 16px;
-}
-
 .diagram-container {
   width: 100%;
   height: 100%;
@@ -616,9 +650,7 @@ canvas {
  * cards in both themes. */
 @utility menu-panel {
   background-color: color-mix(in oklab, var(--color-base-content) 5%, var(--color-base-100));
-  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-box);
-  box-shadow:
-    0 10px 15px -3px rgb(0 0 0 / 0.4),
-    0 4px 6px -4px rgb(0 0 0 / 0.4);
+  box-shadow: var(--shadow-overlay);
 }

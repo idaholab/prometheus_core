@@ -73,7 +73,7 @@ export function JSONViewer({ element }: ViewerProps) {
 
   return (
     <div className="rounded-box border border-base-300 bg-base-200 overflow-hidden text-sm">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-base-300/40">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-base-300">
         <button
           type="button"
           onClick={() => setExpanded((e) => !e)}
@@ -120,7 +120,7 @@ export function JSONViewer({ element }: ViewerProps) {
       {expanded && ready && (
         <div className="overflow-y-auto overflow-x-hidden font-mono leading-relaxed" style={{ maxHeight }}>
           {lines.map((line, i) => (
-            <div key={i} className="flex items-start px-3 hover:bg-base-300/20">
+            <div key={i} className="flex items-start px-3 hover:bg-fill-hover">
               <span className="w-8 shrink-0 text-right pr-3 pt-px text-content-subtle select-none">
                 {i + 1}
               </span>

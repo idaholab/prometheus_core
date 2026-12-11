@@ -33,7 +33,7 @@ export function ArtifactPreview({ artifact }: ArtifactPreviewProps) {
     // viewport's: the panel is narrow at 1024px with the list beside it.
     <div className="@container flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-3">
-        <figure className="relative m-0 flex aspect-3/2 min-h-56 flex-col items-center justify-center gap-4 rounded-lg border border-base-content/10 bg-base-300 p-4 text-center">
+        <figure className="relative m-0 flex aspect-3/2 min-h-56 flex-col items-center justify-center gap-4 rounded-lg border border-line bg-base-300 p-4 text-center">
           <div role="toolbar" aria-label="Preview controls" className="absolute right-3 top-3 flex gap-2">
             <Button
               icon={<RotateCw />}
@@ -88,7 +88,7 @@ export function ArtifactPreview({ artifact }: ArtifactPreviewProps) {
 
       <section className="flex min-w-0 flex-col gap-3">
         <SectionLabel as="h3">Linked requirement</SectionLabel>
-        <blockquote className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-base-content/10 bg-base-200 px-3 py-3">
+        <blockquote className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-base-200 px-3 py-3">
           <span className="font-mono text-[11px] font-bold uppercase text-base-content">
             {requirement.id} ({requirement.version})
           </span>
