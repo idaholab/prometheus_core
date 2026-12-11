@@ -10,30 +10,31 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useSearchParams } from "react-router";
+import { Navigate, useNavigate, useParams } from "react-router";
+import { orgSettingsPath } from "@/app/paths";
 import { DEFAULT_ORG_SETTINGS_TAB, LayoutOrgSettings, orgSettingsTabFrom } from "@/features/admin";
 import { isPlatformAdmin, useCurrentUser } from "@/features/auth";
 
 /**
- * Org settings page: owns which tab is showing, kept in the URL as `?tab=` so
- * a reload or a shared link opens the same tab. The PLATFORM tabs show only
- * for a platform admin; a link to one of them opens Members & roles for
- * anyone else. The route's guard keeps everyone but admins out.
+ * Org settings page: owns which tab is showing, kept in the URL as the last
+ * segment (/org-settings/signing-keys) so a reload or a shared link opens the
+ * same tab. The bare path, an unknown tab, or a PLATFORM tab for someone who
+ * isn't a platform admin goes to Members & roles. The route's guard keeps
+ * everyone but admins out.
  */
 export function PageOrgSettings() {
-  const [params, setParams] = useSearchParams();
+  const { tab: param } = useParams();
+  const navigate = useNavigate();
   const showPlatform = isPlatformAdmin(useCurrentUser());
-  const tab = orgSettingsTabFrom(params.get("tab"), showPlatform);
+  const tab = orgSettingsTabFrom(param, showPlatform);
 
+  if (tab === null) return <Navigate to={orgSettingsPath(DEFAULT_ORG_SETTINGS_TAB)} replace />;
   return (
     <LayoutOrgSettings
       tab={tab}
       showPlatform={showPlatform}
-      // The default tab keeps the plain URL. Replace, not push, so Back leaves the page
-      // instead of stepping through every tab clicked.
-      onTabChange={(next) =>
-        setParams(next === DEFAULT_ORG_SETTINGS_TAB ? {} : { tab: next }, { replace: true })
-      }
+      // Replace, not push, so Back leaves the page instead of stepping through every tab clicked
+      onTabChange={(next) => navigate(orgSettingsPath(next), { replace: true })}
     />
   );
 }
