@@ -100,6 +100,7 @@ export function Alert({
             onClick={action.onClick}
             size="sm"
             outline
+            subtle
             className="-my-1.5 shrink-0"
           />
         )}
