@@ -116,11 +116,9 @@ export function ColorField({
 
   const tile = layout === "tile";
   // Disabled labels step back, still at 4.5:1
-  const labelColor = disabled ? "text-base-content/70" : "text-base-content";
+  const labelColor = disabled ? "text-content-muted" : "text-base-content";
   // Disabled reads as "set for you": a dashed, fainter outline, as in Figma
-  const outline = disabled
-    ? "border-dashed border-base-content/10"
-    : "border-base-content/20 hover:border-base-content/40 cursor-pointer";
+  const outline = disabled ? "border-dashed border-line" : "border-line-strong cursor-pointer";
 
   return (
     <div
@@ -144,26 +142,26 @@ export function ColorField({
         <span
           aria-hidden="true"
           data-testid="swatch"
-          className={`shrink-0 rounded border border-base-content/20 ${tile ? "h-7 w-full" : "size-6"}`}
+          className={`shrink-0 rounded border border-line-strong ${tile ? "h-7 w-full" : "size-6"}`}
           style={{ backgroundColor: display }}
         />
         {tile ? (
           <span className="flex w-full items-baseline justify-between gap-1 whitespace-nowrap">
             <span className={`text-xs leading-4 font-medium ${labelColor}`}>{label}</span>
             {/* The tile drops the "#" to fit, as in Figma */}
-            <span className="font-mono text-[11px] leading-3.5 text-base-content/60">{display.slice(1)}</span>
+            <span className="font-mono text-[11px] leading-3.5 text-content-subtle">{display.slice(1)}</span>
           </span>
         ) : (
           <>
             <span className={`min-w-0 flex-1 text-[13px] leading-[17px] font-medium ${labelColor}`}>
               {label}
             </span>
-            <span className="shrink-0 font-mono text-xs leading-4 text-base-content/70">{display}</span>
+            <span className="shrink-0 font-mono text-xs leading-4 text-content-muted">{display}</span>
           </>
         )}
       </button>
       {description && (
-        <p id={descriptionId} className="m-0 text-[11px] leading-3.5 text-base-content/60">
+        <p id={descriptionId} className="m-0 text-[11px] leading-3.5 text-content-subtle">
           {description}
         </p>
       )}
@@ -180,7 +178,7 @@ export function ColorField({
               aria-label={`Pick ${label}`}
               value={display.toLowerCase()}
               onChange={(event) => pick(event.target.value)}
-              className="h-8 w-10 shrink-0 cursor-pointer rounded-md border border-base-content/20 bg-base-100 p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+              className="h-8 w-10 shrink-0 cursor-pointer rounded-md border border-line-strong bg-base-100 p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <label htmlFor={hexId} className="text-xs leading-4 font-medium text-base-content">
