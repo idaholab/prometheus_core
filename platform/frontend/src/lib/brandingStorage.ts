@@ -41,8 +41,10 @@ export type StoredBranding = Partial<Record<string, StoredBrandingEntry>>;
 /** Rejects instead of throwing synchronously, and resolves with the request's result. */
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    // One handler for both outcomes: a request that finished has an error or a result
+    const settle = () => (request.error ? reject(request.error) : resolve(request.result));
+    request.onsuccess = settle;
+    request.onerror = settle;
   });
 }
 
