@@ -135,7 +135,7 @@ export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
     <nav aria-labelledby={titleId} className={`hidden w-50 shrink-0 flex-col gap-1 lg:flex ${className}`}>
       <p
         id={titleId}
-        className="m-0 text-[10px] leading-[13px] font-semibold tracking-[0.15em] text-base-content/70 uppercase"
+        className="m-0 text-[10px] leading-[13px] font-semibold tracking-[0.15em] text-content-muted uppercase"
       >
         On this page
       </p>
@@ -151,7 +151,7 @@ export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
                 className={`block border-l-2 py-1 pl-3 text-[13px] leading-[17px] no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark ${
                   current
                     ? "border-primary-mark font-semibold text-base-content"
-                    : "border-base-content/10 text-base-content/70 hover:text-base-content"
+                    : "border-line text-content-muted hover:text-base-content"
                 }`}
               >
                 {section.label}

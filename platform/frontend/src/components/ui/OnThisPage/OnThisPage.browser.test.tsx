@@ -142,10 +142,10 @@ for (const theme of THEMES) {
     expect(current.borderLeftColor).toBe(token("primary-mark"));
     expect(current.color).toBe(token("base-content"));
     expect(current.fontWeight).toBe("600");
-    expect(other.borderLeftColor).toBe(token("base-content", 10));
-    expect(other.color).toBe(token("base-content", 70));
+    expect(other.borderLeftColor).toBe(token("line"));
+    expect(other.color).toBe(token("content-muted"));
     expect(other.fontWeight).toBe("400");
-    expect(title.color).toBe(token("base-content", 70));
+    expect(title.color).toBe(token("content-muted"));
 
     for (const surface of ["base-100", "base-200"]) {
       expect(contrastRatio(other.color, token(surface))).toBeGreaterThanOrEqual(4.5);
