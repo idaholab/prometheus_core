@@ -35,7 +35,7 @@ export function LayoutAuth({ title, subtitle, onSubmit, children }: LayoutAuthPr
       {/* Background: radial glow + grid overlay */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_60%_50%,var(--color-tint-primary-strong),transparent_70%)]" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_80%,var(--color-tint-primary),transparent_60%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-size-[64px_64px]" />
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(color-mix(in_oklab,var(--color-base-content)_2%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_oklab,var(--color-base-content)_2%,transparent)_1px,transparent_1px)] bg-size-[64px_64px]" />
 
       <div className="relative mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-10 px-6 py-12 lg:grid-cols-2 lg:gap-16 lg:px-12">
         {/* Brand lockup */}
