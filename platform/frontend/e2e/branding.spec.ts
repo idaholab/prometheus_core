@@ -13,16 +13,17 @@
 /* Branding in a real browser, in the built app: what a settings page saves
  * reaches the sidebar header and the browser tab, which is the only effect a
  * user sees until the branding API lands. The cards' own behavior is in
- * their component tests (ProjectBrandingTab.dom.test.tsx). */
+ * their component tests (ProjectBrandingTab.dom.test.tsx,
+ * OrgBrandingTab.dom.test.tsx). */
 import type { Page } from "@playwright/test";
-import type { User } from "../src/lib/api/types";
+import type { AdminUser, User } from "../src/lib/api/types";
 import { expect, stubSignedInApp, test } from "./fixtures";
 
 const USER: User = { identifier: "someone", role: "user", provider: "local" };
 
-async function openSignedIn(page: Page, path: string) {
+async function openSignedIn(page: Page, path: string, user: User = USER) {
   await stubSignedInApp(page);
-  await page.route("/api/auth/me", (route) => route.fulfill({ json: USER }));
+  await page.route("/api/auth/me", (route) => route.fulfill({ json: user }));
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
@@ -70,4 +71,33 @@ test("saving the project name and short name updates the sidebar and the browser
   expect(prompts).toEqual([]);
   // Still saved for the session after leaving the page
   await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+});
+
+/**
+ * Behavior: saving the org's name shows it in the sidebar header, and leaving
+ * afterwards doesn't ask.
+ * - Given a signed-in admin on Org settings › Branding & customization,
+ * - when they change the org name and click Save,
+ * - then the sidebar header shows the new org name above the project name,
+ *   the save bar goes away,
+ * - and moving to another page doesn't ask about unsaved changes.
+ */
+test("saving the org name updates the sidebar header", async ({ page }) => {
+  // Org settings loads the users list as it opens
+  await page.route("/api/admin/users", (route) => route.fulfill({ json: [] satisfies AdminUser[] }));
+  await openSignedIn(page, "/org-settings/branding", { ...USER, role: "admin" });
+  const sidebar = page.getByRole("complementary");
+  await expect(sidebar.getByText("INL", { exact: true })).toBeVisible();
+
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+  await panel.getByRole("textbox", { name: "Name" }).fill("Idaho National Laboratory");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(sidebar.getByText("Idaho National Laboratory", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("save-bar")).toBeHidden();
+
+  failOnLeavePrompt(page);
+  await page.getByRole("link", { name: "Approval Queue", exact: true }).click();
+  await expect(page).toHaveURL("/approval-queue");
+  await expect(sidebar.getByText("Idaho National Laboratory", { exact: true })).toBeVisible();
 });
