@@ -71,6 +71,47 @@ export const PLACEHOLDER_PREVIEW_JOB: ThemePreviewJob = {
   segments: [{ state: "done" }, { state: "done" }, { state: "running" }, { state: "pending" }],
 };
 
-/** G′.6's example of the warning shown when a color fails contrast. */
-export const PLACEHOLDER_CONTRAST_FAILURE =
-  "Example when it fails: text on Secondary is 2.9 : 1, below the 4.5 : 1 AA minimum. Pick a darker Secondary to save.";
+/**
+ * The colors each preset fills in, by its value. Custom has none: picking it
+ * keeps the colors shown. Graphite's and Lab green's Panels and Lines are
+ * what the Linked rule works out from their Page (linkedBase.test.ts checks).
+ */
+export const PLACEHOLDER_PRESET_COLORS: Record<string, Record<ThemeMode, ThemeColors>> = {
+  org: PLACEHOLDER_ORG_THEME,
+  graphite: {
+    dark: {
+      primary: "#64748B",
+      secondary: "#94A3B8",
+      accent: "#1E293B",
+      page: "#111827",
+      panels: "#0C1221",
+      lines: "#050B19",
+    },
+    light: {
+      primary: "#64748B",
+      secondary: "#94A3B8",
+      accent: "#1E293B",
+      page: "#F9FAFB",
+      panels: "#F2F3F4",
+      lines: "#E5E6E7",
+    },
+  },
+  "lab-green": {
+    dark: {
+      primary: "#0F766E",
+      secondary: "#10B981",
+      accent: "#064E3B",
+      page: "#0A1512",
+      panels: "#05100D",
+      lines: "#020806",
+    },
+    light: {
+      primary: "#0F766E",
+      secondary: "#10B981",
+      accent: "#064E3B",
+      page: "#F4FBF8",
+      panels: "#EDF4F1",
+      lines: "#E0E7E4",
+    },
+  },
+};
