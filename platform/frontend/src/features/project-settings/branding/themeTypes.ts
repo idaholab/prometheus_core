@@ -41,3 +41,14 @@ export interface ThemePreviewJob {
   title: string;
   segments: JobSegment[];
 }
+
+/**
+ * A project's theme as Save keeps it: the preset it came from ("custom" once
+ * a color is edited), whether each set's Panels and Lines follow its Page
+ * (Linked), and each set's colors.
+ */
+export interface ProjectTheme {
+  preset: string;
+  linked: Record<ThemeMode, boolean>;
+  colors: Record<ThemeMode, ThemeColors>;
+}
