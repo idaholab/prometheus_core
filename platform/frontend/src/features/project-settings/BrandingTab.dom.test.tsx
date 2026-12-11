@@ -68,7 +68,7 @@ test("the Name card shows the three fields with their hints", () => {
   expect(within(name).getByRole("textbox", { name: "Project name" })).not.toHaveAttribute("aria-describedby");
   expect(within(name).getByRole("textbox", { name: "Short name" })).toHaveValue("RD");
   expect(within(name).getByRole("textbox", { name: "Short name" })).toHaveAccessibleDescription(
-    "Used where space is tight: the collapsed rail and the browser tab.",
+    "Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.",
   );
   expect(within(name).getByRole("textbox", { name: "Tagline" })).toHaveValue(
     "Core and plant design, microreactor",

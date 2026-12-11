@@ -66,7 +66,7 @@ const CARD_TEXT = [
   "Name",
   "Shown at the top of the sidebar and in the browser tab, inside this project.",
   "Project name",
-  "Used where space is tight: the collapsed rail and the browser tab.",
+  "Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.",
   "Preview",
   "Logo",
   "Use the org logo",

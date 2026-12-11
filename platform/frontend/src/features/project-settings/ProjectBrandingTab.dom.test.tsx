@@ -248,7 +248,7 @@ test("an empty project name or short name blocks saving with an inline error", a
   expect(field("Project name")).toHaveAccessibleDescription(EMPTY_NAME_ERROR);
   expect(field("Short name")).toHaveAttribute("aria-invalid", "true");
   expect(field("Short name")).toHaveAccessibleDescription(
-    `${EMPTY_SHORT_NAME_ERROR} Used where space is tight: the collapsed rail and the browser tab.`,
+    `${EMPTY_SHORT_NAME_ERROR} Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.`,
   );
 
   await user.type(field("Project name"), "Core Physics");

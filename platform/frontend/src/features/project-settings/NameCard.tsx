@@ -13,7 +13,11 @@
 import { BrandHeaderView, type Branding } from "@/features/shell";
 import { SettingsCard } from "./SettingsCard";
 import { TextField } from "./TextField";
-import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
+import {
+  SHORT_NAME_MAX,
+  type ProjectBrandingErrors,
+  type ProjectBrandingTextField,
+} from "./useProjectBrandingDraft";
 
 interface NameCardProps {
   id: string;
@@ -46,7 +50,7 @@ export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
         label="Short name"
         value={branding.projectShortName}
         onChange={(value) => onChange("projectShortName", value)}
-        hint="Used where space is tight: the collapsed rail and the browser tab."
+        hint={`Up to ${SHORT_NAME_MAX} characters. Used where space is tight: the collapsed rail and the browser tab.`}
         error={errors.projectShortName}
       />
       <TextField
