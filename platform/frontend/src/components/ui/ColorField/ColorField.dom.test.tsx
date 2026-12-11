@@ -201,3 +201,27 @@ test("an enabled tile opens its picker", async () => {
   await user.click(screen.getByRole("button", { name: "Page 0B1416" }));
   expect(screen.getByRole("dialog", { name: "Page color" })).toBeInTheDocument();
 });
+
+// Behavior: Tab past the hex field moves focus out, which closes the panel,
+// while Shift+Tab back to the trigger (inside the field) leaves it open.
+test("closes when focus moves out of it", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <ColorField label="Primary" value="#0E7490" onChange={() => {}} />
+      <button type="button">Next</button>
+    </>,
+  );
+
+  await user.click(trigger());
+  await user.tab({ shift: true });
+  await user.tab({ shift: true });
+  expect(trigger()).toHaveFocus();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+  await user.click(hexField());
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trigger()).toHaveAttribute("aria-expanded", "false");
+});

@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { parseHex } from "./parseHex";
 
 interface ColorFieldProps {
@@ -41,8 +41,8 @@ const ERROR_TEXT = "Enter six hex digits, like #0E7490.";
  * when the field is left or Enter is pressed, and isn't applied.
  *
  * The trigger is a button with aria-expanded; the panel is a labeled dialog
- * that isn't modal. It closes on Escape, a click outside, or the trigger
- * again; Escape puts focus back on the trigger.
+ * that isn't modal. It closes on Escape, a click outside, focus moving out
+ * (Tab), or the trigger again; Escape puts focus back on the trigger.
  */
 export function ColorField({
   label,
@@ -89,6 +89,13 @@ export function ColorField({
     setOpen(!open);
   };
 
+  // Close when focus moves out, e.g. Tab past the hex field. A null target
+  // (a click on plain panel space) stays open; outside clicks close above.
+  const onBlur = (event: FocusEvent) => {
+    const next = event.relatedTarget as Node | null;
+    if (open && next && !rootRef.current!.contains(next)) setOpen(false);
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !open) return;
     event.preventDefault();
@@ -125,6 +132,7 @@ export function ColorField({
       ref={rootRef}
       className={`relative flex min-w-0 flex-col gap-1 ${tile ? "flex-1" : "w-full"}`}
       onKeyDown={onKeyDown}
+      onBlur={onBlur}
     >
       <button
         ref={triggerRef}
