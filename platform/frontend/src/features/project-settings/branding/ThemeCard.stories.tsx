@@ -24,9 +24,13 @@ const meta = {
   component: ProjectThemeSection,
   parameters: { a11y: { test: "error" } },
   decorators: [
-    (Story) => {
+    (Story, { globals }) => {
       // Each story starts from the placeholder project, not an earlier story's Save
       resetSavedProjectTheme();
+      // The card opens on the person's theme, read on its first render. The
+      // app sets it before loading (index.html), but the toolbar's theme
+      // addon sets it only after the story renders, so set it first here.
+      document.documentElement.setAttribute("data-theme", globals.theme === "light" ? "light" : "dark");
       return (
         <div className="w-[720px] max-w-full">
           <Story />
@@ -70,6 +74,8 @@ export const ContrastFails: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("switch", { name: "Linked" }));
-    await setColor(canvas, "Panels", "#808080");
+    // Gray enough that the text Page, Panels and Lines share can't reach 4.5 : 1
+    const panels = document.documentElement.dataset.theme === "light" ? "#5A5A5A" : "#808080";
+    await setColor(canvas, "Panels", panels);
   },
 };
