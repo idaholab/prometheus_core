@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useId, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { Alert } from "@/components/ui/Alert";
 
 interface LayoutAuthProps {
   title: string;
@@ -87,9 +88,5 @@ export function AuthField({ label, ...inputProps }: AuthFieldProps) {
 /** Inline error banner; renders nothing when `message` is empty. */
 export function AuthError({ message }: { message: string }) {
   if (!message) return null;
-  return (
-    <div role="alert" className="alert alert-error text-xs">
-      {message}
-    </div>
-  );
+  return <Alert tone="error">{message}</Alert>;
 }
