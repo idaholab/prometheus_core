@@ -139,7 +139,7 @@ function ArtifactCardLink({
         event.preventDefault();
         onOpen();
       }}
-      className="card border border-base-300 bg-base-200 transition-colors hover:border-primary/40 hover:bg-base-300"
+      className="card border border-base-300 bg-base-200 transition-colors hover:border-line-primary hover:bg-base-300"
     >
       {children}
     </a>
@@ -214,7 +214,7 @@ function RailButton({
         size === 32 ? "size-8" : "size-10"
       } ${
         active
-          ? "bg-primary/15 text-primary-text"
+          ? "bg-tint-primary-strong text-primary-text"
           : "text-content-subtle hover:bg-base-300 hover:text-base-content"
       }`}
     >
