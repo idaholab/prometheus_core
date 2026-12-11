@@ -55,7 +55,7 @@ for (const theme of THEMES) {
     );
     const title = getComputedStyle(screen.getByText("No jobs yet"));
 
-    expect(iconBox().backgroundColor).toBe(token("primary", 12));
+    expect(iconBox().backgroundColor).toBe(token("tint-primary"));
     expect(iconBox().color).toBe(token("accent"));
     expect(px(iconBox().borderTopLeftRadius)).toBeGreaterThanOrEqual(px(iconBox().height) / 2);
     expect(px(title.fontSize)).toBe(18);
