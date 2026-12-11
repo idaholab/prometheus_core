@@ -100,11 +100,19 @@ export function modeChanged(a: ProjectTheme, b: ProjectTheme, mode: ThemeMode): 
 /** The save bar's entry for a set: "Theme (dark colors)". */
 export const themeFieldLabel = (mode: ThemeMode) => `Theme (${mode} colors)`;
 
+/** The save bar's entry for a changed preset. */
+export const THEME_PRESET_FIELD = "Theme preset";
+
 /**
- * The save bar's entries: one per set whose colors or Linked switch differ
- * from the saved theme. Comparing values, so undoing an edit by hand drops
- * it. The preset alone isn't an entry: it changes no color.
+ * The save bar's entries: "Theme preset" when the preset differs from the
+ * saved one (picking Custom, or a preset whose colors happen to match, still
+ * counts, so the choice isn't lost on revisit), then one per set whose colors
+ * or Linked switch differ. Comparing values, so undoing an edit by hand
+ * drops it.
  */
 export function changedThemeFields({ saved, draft }: ThemeDraftState): string[] {
-  return THEME_MODES.filter((mode) => modeChanged(saved, draft, mode)).map(themeFieldLabel);
+  return [
+    ...(saved.preset !== draft.preset ? [THEME_PRESET_FIELD] : []),
+    ...THEME_MODES.filter((mode) => modeChanged(saved, draft, mode)).map(themeFieldLabel),
+  ];
 }
