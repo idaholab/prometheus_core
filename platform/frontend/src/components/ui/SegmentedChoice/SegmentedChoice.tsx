@@ -47,7 +47,7 @@ const CLASSES = {
   chips: {
     group: "flex flex-wrap gap-2",
     option:
-      "h-[31px] gap-2 rounded-field border px-2.5 has-checked:border-primary-mark has-checked:bg-tint-primary-strong has-checked:font-semibold not-has-checked:border-base-300 not-has-checked:bg-base-100 not-has-checked:hover:bg-fill-hover",
+      "h-[31px] gap-2 rounded-field border px-2.5 has-checked:border-primary-mark has-checked:bg-tint-primary-strong has-checked:font-semibold not-has-checked:border-line-strong not-has-checked:bg-base-100 not-has-checked:hover:bg-fill-hover",
   },
   segmented: {
     group: "inline-flex gap-0.5 rounded-field border border-line bg-base-300 p-[3px]",

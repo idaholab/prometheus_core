@@ -41,8 +41,8 @@ beforeEach(() => setTheme("dark"));
 for (const theme of THEMES) {
   // Behavior: the selected chip has a primary-mark border (3:1 in both
   // themes), the strong primary tint (the level FilterChips and the Tabs
-  // badge use) and semibold text; the others keep a plain border on the
-  // panel color and medium text. Text stays the ordinary text color and
+  // badge use) and semibold text; the others keep a line-strong border on
+  // the panel color, which shows on every surface, and medium text. Text stays the ordinary text color and
   // passes 4.5:1 on the tint over every surface the chips can sit on.
   test(`the selected chip stands out (${theme} theme)`, () => {
     setTheme(theme);
@@ -60,7 +60,11 @@ for (const theme of THEMES) {
     }
     expect(Number(selected.fontWeight)).toBe(600);
 
-    expect(other.borderColor).toBe(token("base-300"));
+    // The strong line, as other control outlines use, so an unselected chip's
+    // edge still shows on a base-300 surface (its fill shows under its border)
+    expect(other.borderColor).toBe(token("line-strong"));
+    expect(layered(other.backgroundColor, other.borderColor)).not.toBe(layered(token("base-300")));
+    expect(other.borderColor).not.toBe(selected.borderColor);
     expect(other.backgroundColor).toBe(token("base-100"));
     expect(Number(other.fontWeight)).toBe(500);
     expect(contrastRatio(other.color, token("base-100"))).toBeGreaterThanOrEqual(4.5);
