@@ -93,7 +93,7 @@ The frontend keeps one cache for server data: [RTK Query](https://redux-toolkit.
 
 That bridge from the stream to the cache doesn't exist yet. Today the stream's only subscriber is `features/chat/store/chat.ts`, which feeds its own store and the approval store. Chat's history, config and session data move to RTK Query in PPLT-529, and approval requests (`features/user-approval`) in PPLT-530.
 
-Three kinds of state are exceptions. The client owns them, so they keep their own stores:
+Four kinds of state are exceptions. The client owns them, so they keep their own stores:
 
 - **The running turn:** its progress and result, from the POST reply or `turn_done` (`backend/CONTRACT.md`, "Delivery"), in `features/chat/store/chat.ts`. Its `GET /api/chat/turns/{turn_id}` is a recovery read, not the source of the turn.
 - **The signed-in session:** `app/session.ts` and `features/auth`. It decides routing before any screen loads, so it reads `GET /api/auth/me` itself.
