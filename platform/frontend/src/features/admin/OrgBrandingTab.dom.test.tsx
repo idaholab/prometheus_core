@@ -223,7 +223,7 @@ test("Save keeps the changes for the session and the page shows them", async () 
   expect(nameField()).toHaveValue("Sample Works");
   expect(logo()).toHaveAttribute("src", "blob:logo-1");
   expect(preset("Graphite")).toBeChecked();
-  expect(saveBar()).toBeNull();
+  expect(saveBar()).toHaveTextContent("Changes saved");
   expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Sample Works | blob:logo-1");
 
   // The saved logo stays in the sidebar after the tab closes
@@ -271,7 +271,7 @@ test("an empty org name blocks saving with an inline error", async () => {
 
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(nameField()).toHaveValue("Sample Works");
-  expect(saveBar()).toBeNull();
+  expect(saveBar()).toHaveTextContent("Changes saved");
 });
 
 // Behavior: Discard changes also clears the name error.
@@ -308,7 +308,7 @@ test("Custom… opens the color editor, and Save keeps the org's colors", async 
   expect(saveBar()).toHaveTextContent("Unsaved changes · Default theme, Default theme (dark colors)");
 
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(saveBar()).toBeNull();
+  expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedOrgCustomTheme().colors.dark.primary).toBe("#1D4ED8");
   expect(preset("Custom…")).toBeChecked();
 });
