@@ -83,7 +83,7 @@ const DRAG_GHOST = "opacity-70";
 const SYNTAX_COLORS = "color-mix(";
 /** The mesh colorbar's gradient, built from a color map preset's data. */
 const COLORBAR_STOP = "rgb(${Math.round(r * 255)";
-/** The sign-in page's grid lines: a decorative background grid at 2%, kept in the base-content family. Adam's call, 2026-12-10. */
+/** The sign-in page's grid lines: a decorative background grid at 2%, kept in the base-content family. Decoration in the app's own colors may be exempt (frontend README). */
 const SIGN_IN_GRID = "color-mix(";
 
 /**
