@@ -24,7 +24,7 @@ import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setBranding, useBranding } from "@/features/shell";
 import { linkedBase } from "./branding/linkedBase.ts";
-import { resetSavedProjectTheme, savedProjectTheme } from "./branding/projectThemeSession.ts";
+import { savedProjectTheme } from "./branding/projectThemeSession.ts";
 import {
   PLACEHOLDER_ORG_THEME,
   PLACEHOLDER_PRESET_COLORS,
@@ -98,7 +98,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  resetSavedProjectTheme();
   setBranding(PLACEHOLDER_BRANDING);
   document.documentElement.removeAttribute("data-theme");
 });
