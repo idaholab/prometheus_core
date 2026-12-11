@@ -35,6 +35,7 @@ function renderCard(props: Partial<ThemeCardProps> = {}) {
     onModeChange: vi.fn(),
     onColorChange: vi.fn(),
     onLinkedChange: vi.fn(),
+    onResetToPreset: vi.fn(),
     onUseOrgTheme: vi.fn(),
   };
   render(
@@ -151,6 +152,14 @@ test("lists each contrast problem in an announced warning", () => {
   expect(within(alert).getByText("Text on Panels is 3.9 : 1.")).toBeInTheDocument();
   expect(within(alert).getByText("Text on Lines is 2.1 : 1.")).toBeInTheDocument();
   expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
+});
+
+// Behavior: the warning offers "Reset to preset", a way back to colors that pass.
+test("the warning offers Reset to preset", async () => {
+  const user = userEvent.setup();
+  const props = renderCard({ contrastProblems: ["Text on Panels is hard to read."] });
+  await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Reset to preset" }));
+  expect(props.onResetToPreset).toHaveBeenCalled();
 });
 
 // Behavior: Linked off makes Panels and Lines editable, on locks them.

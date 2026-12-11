@@ -248,7 +248,7 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   await setColor(user, "Panels", "#808080");
 
   expect(alert()).toHaveTextContent(
-    "Text on Panels is 3.9 : 1, below the 4.5 : 1 AA minimum. Pick a darker Panels to save.",
+    "Text on Panels is hard to read. Pick a darker Panels to save. (Contrast 3.9 : 1, needs 4.5 : 1.)",
   );
   expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
   expect(preview().style.getPropertyValue("--color-base-content")).toBe("#FFFFFF");
@@ -259,7 +259,7 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
 
   // A failure in the other set says which set it's in
   await user.click(screen.getByRole("radio", { name: "Light" }));
-  expect(alert()).toHaveTextContent("In the dark colors, text on Panels is 3.9 : 1");
+  expect(alert()).toHaveTextContent("In the dark colors, text on Panels is hard to read.");
   await user.click(screen.getByRole("radio", { name: "Dark" }));
 
   await setColor(user, "Panels", "#1E293B");
@@ -268,6 +268,24 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).not.toBeInTheDocument();
   expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
+});
+
+// Behavior: "Reset to preset" beside the warning puts back colors that pass,
+// so a failing edit has a way out besides Discard changes.
+test("Reset to preset clears a contrast failure", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("radio", { name: "Lab green" }));
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+  expect(alert()).toBeInTheDocument();
+
+  await user.click(within(alert()!).getByRole("button", { name: "Reset to preset" }));
+  expect(alert()).not.toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "Lab green" })).toBeChecked();
+  expect(colorButton("Panels")).toHaveTextContent(
+    PLACEHOLDER_PRESET_COLORS["lab-green"].dark.panels.slice(1),
+  );
 });
 
 // Behavior: "Use the org theme" goes back to the org's colors in both sets.

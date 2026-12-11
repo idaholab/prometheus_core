@@ -197,14 +197,14 @@ export function formatRatio(ratio: number): string {
 }
 
 /**
- * What the Alert says about a failure, worded as G′.6's example: "Text on
- * Secondary is 2.9 : 1, below the 4.5 : 1 AA minimum. Pick a darker
- * Secondary to save." `mode` names the set when it isn't the one being
- * edited.
+ * What the Alert says about a failure, in plain words first and the ratio
+ * second: "Text on Secondary is hard to read. Pick a darker Secondary to
+ * save. (Contrast 2.9 : 1, needs 4.5 : 1.)" `mode` names the set when it
+ * isn't the one being edited, so a failure off screen still says where it is.
  */
 export function contrastFailureMessage(failure: ContrastFailure, mode?: ThemeMode): string {
   const subject = mode
     ? `In the ${mode} colors, ${failure.name.charAt(0).toLowerCase()}${failure.name.slice(1)}`
     : failure.name;
-  return `${subject} is ${formatRatio(failure.ratio)} : 1, below the ${AA_TEXT_RATIO} : 1 AA minimum. Pick a ${failure.fix} ${THEME_COLOR_NAMES[failure.color]} to save.`;
+  return `${subject} is hard to read. Pick a ${failure.fix} ${THEME_COLOR_NAMES[failure.color]} to save. (Contrast ${formatRatio(failure.ratio)} : 1, needs ${AA_TEXT_RATIO} : 1.)`;
 }
