@@ -57,7 +57,10 @@ function renderPage() {
 
 const list = () => screen.getByRole("navigation", { name: "On this page" });
 const link = (name: string) => within(list()).getByRole("link", { name });
-const currentLabel = () => list().querySelector("[aria-current]")?.textContent;
+const currentLabel = () =>
+  within(list())
+    .getAllByRole("link")
+    .find((a) => a.hasAttribute("aria-current"))?.textContent;
 
 /** Scrolls the panel and waits for the scroll event to reach the list. */
 async function scrollPanel(panel: HTMLElement, top: number) {
