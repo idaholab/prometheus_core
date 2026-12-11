@@ -36,6 +36,15 @@ export const UPDATES: Update[] = [
   },
   {
     date: null,
+    title: "SegmentedChoice",
+    ticket: "PPLT-613",
+    summary:
+      "A new shared component for picking one option from a short row. The chips look shows named choices, each with optional color dots, such as theme presets. The segmented look is a compact track for two or three short choices, such as Dark | Light. It's a radio group, so the arrow keys move the selection and screen readers announce it, and the selected option has an outline or raised fill plus bolder text, not just a color change.",
+    action:
+      "Use it for a single choice in a form or settings page. Use Tabs to switch panels and FilterChips to filter a list.",
+  },
+  {
+    date: null,
     title: "Named borders, fills, tints and shadows",
     ticket: "PPLT-629",
     summary:
