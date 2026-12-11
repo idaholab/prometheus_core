@@ -109,7 +109,7 @@ export function WorkflowGraph({ nodes, wires, fit = true, className = "" }: Work
     // credit (kept, as React Flow asks of commercial users) follow the theme.
     <div
       ref={boxRef}
-      className={`rounded-md border border-base-content/10 bg-base-300 [--xy-attribution-background-color:transparent] [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-primary)] [&_.react-flow\\_\\_attribution_a]:text-content-subtle ${className}`}
+      className={`rounded-md border border-line bg-base-300 [--xy-attribution-background-color:transparent] [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-primary)] [&_.react-flow\\_\\_attribution_a]:text-content-subtle ${className}`}
     >
       <ReactFlow
         nodes={nodes}

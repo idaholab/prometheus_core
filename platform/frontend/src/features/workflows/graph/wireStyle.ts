@@ -33,7 +33,7 @@ const DASHED_STYLE: CSSProperties = { strokeDasharray: "5 4" };
 const ORDER_STYLE: CSSProperties = {
   strokeDasharray: "2 4",
   strokeLinecap: "round",
-  stroke: "color-mix(in oklab, var(--color-primary) 55%, transparent)",
+  stroke: "var(--color-line-primary)",
 };
 
 /**
