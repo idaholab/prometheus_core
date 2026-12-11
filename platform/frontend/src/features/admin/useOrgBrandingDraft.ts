@@ -12,7 +12,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useBranding } from "@/features/shell";
-import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import type { OrgThemePreset } from "./orgBrandingPlaceholders";
 import { type OrgBrandingValues, saveOrgBranding, savedOrgBranding } from "./orgBrandingSession";
 
@@ -32,8 +31,8 @@ const isObjectUrl = (url: string | undefined): url is string => !!url?.startsWit
  * The edit state of Org settings › Branding & customization: the saved values,
  * the draft being edited, the fields that differ between them, and the name
  * error. The changed fields come from comparing the draft with the saved
- * values, so undoing an edit by hand drops it from the list. While anything
- * is unsaved, leaving the page asks first.
+ * values, so undoing an edit by hand drops it from the list. It doesn't
+ * guard leaving: OrgBrandingTab does, once for the tab.
  *
  * A chosen logo previews through an object URL. The hook keeps the ones it
  * knows (the saved logo, if it's one, and every file chosen here), and after
@@ -49,7 +48,6 @@ export function useOrgBrandingDraft() {
   const [nameError, setNameError] = useState<string>();
 
   const changedFields = FIELDS.filter(([key]) => draft[key] !== saved[key]).map(([, label]) => label);
-  useLeaveGuard(changedFields.length > 0);
 
   // The object URLs this hook may free: the saved logo it started with, and every file chosen here
   const owned = useRef<Set<string> | null>(null);
