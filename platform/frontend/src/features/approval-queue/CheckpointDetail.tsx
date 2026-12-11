@@ -63,7 +63,7 @@ export function CheckpointDetail({ checkpoint }: CheckpointDetailProps) {
             <dt className="uppercase text-content-subtle">Producing agent:</dt>
             <dd className="m-0 wrap-break-word font-medium text-base-content">{agent}</dd>
           </div>
-          <div className="flex min-w-0 gap-1.5 rounded bg-info/10 px-2.5 py-1 font-bold uppercase text-info-text">
+          <div className="flex min-w-0 gap-1.5 rounded bg-tint-info px-2.5 py-1 font-bold uppercase text-info-text">
             <dt>Confidence:</dt>
             <dd className="m-0">{confidence}</dd>
           </div>
@@ -82,7 +82,7 @@ export function CheckpointDetail({ checkpoint }: CheckpointDetailProps) {
           {tab === "artifact-preview" && artifact ? (
             <ArtifactPreview artifact={artifact} />
           ) : (
-            <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-base-content/10 bg-base-200 p-6 text-center text-sm text-content-subtle">
+            <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-line bg-base-200 p-6 text-center text-sm text-content-subtle">
               {tabLabel} coming soon
             </div>
           )}
@@ -97,7 +97,7 @@ export function CheckpointDetail({ checkpoint }: CheckpointDetailProps) {
           id={notesId}
           placeholder="Add review notes..."
           rows={3}
-          className="textarea w-full resize-y rounded-lg border-base-content/10 bg-base-200 text-sm"
+          className="textarea w-full resize-y rounded-lg border-line bg-base-200 text-sm"
         />
         {/* The review actions land with AQ-5. */}
         <div className="flex flex-wrap gap-2">
