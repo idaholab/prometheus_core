@@ -14,6 +14,8 @@
  * shape (Figma J.1). Tabs.dom.test.tsx covers names, selection and keys. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
+// The real keyboard (Playwright), so CSS :focus-visible applies.
+import { userEvent } from "vitest/browser";
 import { setTheme, THEMES, token } from "@/test/browserColors";
 import { Tabs } from "./Tabs.tsx";
 
@@ -57,4 +59,42 @@ test("the count is a 16px monospace pill that keeps the row height", () => {
   expect(screen.getByRole("tab", { name: "All 17" }).getBoundingClientRect().height).toBeLessThanOrEqual(
     without + 2,
   );
+});
+
+const px = (value: string) => Number.parseFloat(value);
+
+for (const variant of ["underline", "pill"] as const) {
+  for (const theme of THEMES) {
+    // Behavior: a tab reached with the keyboard shows the shared 2px
+    // primary-mark focus ring with rounded corners, set off the label, not the
+    // browser's default box tight on the text.
+    test(`keyboard focus shows the shared ring on a ${variant} tab (${theme} theme)`, async () => {
+      setTheme(theme);
+      render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" variant={variant} />);
+
+      await userEvent.keyboard("{Tab}");
+      const tab = screen.getByRole("tab", { name: "All 17" });
+      expect(document.activeElement).toBe(tab);
+      const s = getComputedStyle(tab);
+
+      expect(s.outlineStyle).toBe("solid");
+      expect(px(s.outlineWidth)).toBe(2);
+      expect(s.outlineColor).toBe(token("primary-mark"));
+      expect(px(s.outlineOffset)).toBeGreaterThanOrEqual(2);
+      expect(px(s.borderTopLeftRadius)).toBeGreaterThan(0);
+    });
+  }
+}
+
+// Behavior: the room made for the focus ring doesn't move the tabs. The first
+// tab still starts at the row's left edge and sits on the rule, as before the
+// ring was added.
+test("the focus ring's room doesn't shift the tabs", () => {
+  const { container } = render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" />);
+  const row = (container.firstElementChild as HTMLElement).getBoundingClientRect();
+  const first = screen.getByRole("tab", { name: "All 17" }).getBoundingClientRect();
+
+  expect(first.top).toBeCloseTo(row.top, 0);
+  expect(first.left).toBeCloseTo(row.left, 0);
+  expect(first.bottom).toBeCloseTo(row.bottom, 0);
 });

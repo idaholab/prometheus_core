@@ -28,6 +28,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Tabs focus ring",
+    ticket: "PPLT-615",
+    summary:
+      "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move.",
+    action: "Nothing.",
+  },
+  {
+    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
