@@ -161,6 +161,33 @@ test("an admin can open Admin, and its users list starts loading before the page
   expect(admin.prefetchAdminUsers).toHaveBeenCalledTimes(1);
 });
 
+test("every signed-in user sees Project settings in the sidebar, and it opens on its first tab", async () => {
+  const user = userEvent.setup();
+  setCurrentUser(USER);
+  const router = open("/");
+  await screen.findByText("Home page");
+  // Not an admin, so no Admin link, but Project settings is there
+  expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("link", { name: "Project settings" }));
+  expect(await screen.findByRole("tab", { name: "Members & roles" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(router.state.location.pathname).toBe("/project-settings/members");
+  expect(screen.getByRole("link", { name: "Project settings" })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
+});
+
+test("an admin sees Project settings just above Admin at the bottom of the sidebar", async () => {
+  setCurrentUser(ADMIN);
+  open("/");
+  await screen.findByText("Home page");
+  const settings = screen.getByRole("link", { name: "Project settings" });
+  const adminLink = screen.getByRole("link", { name: "Admin" });
+  expect(settings.nextElementSibling).toBe(adminLink);
+});
+
 test("an unknown URL shows Not Found inside the shell", async () => {
   setCurrentUser(USER);
   open("/no-such-page");
