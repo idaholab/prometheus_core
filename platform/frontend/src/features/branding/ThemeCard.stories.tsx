@@ -93,3 +93,30 @@ export const ContrastFails: Story = {
     await setColor(canvas, "Panels", panels);
   },
 };
+
+/** Warning unlocked: its field replaces the worked-out swatch, starting at the app's own Warning. */
+export const StatusUnlocked: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("switch", { name: "Set Warning myself" }));
+  },
+};
+
+/** An unlocked Warning that can't read on the page: the warning suggests a passing color of its hue. */
+export const StatusFails: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("switch", { name: "Set Warning myself" }));
+    const warning = document.documentElement.dataset.theme === "light" ? "#FFD966" : "#5A4300";
+    await setColor(canvas, "Warning", warning);
+  },
+};
+
+/** StatusFails after its suggestion is applied: every color passes again. */
+export const SuggestionApplied: Story = {
+  play: async (context) => {
+    await StatusFails.play!(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: /^Use #[0-9A-F]{6} for Warning$/ }));
+  },
+};
