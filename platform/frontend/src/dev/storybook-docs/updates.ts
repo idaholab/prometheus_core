@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Alert",
+    ticket: "PPLT-584",
+    summary:
+      "A new shared component: an inline message that stays on the page, in info, success, warning and error, each with its own icon. It takes a title, a message, an optional action button and an optional Dismiss. Errors and warnings are announced to screen readers when they appear. The app's own alerts now use it instead of DaisyUI's alert class.",
+    action:
+      "Use Alert instead of DaisyUI's alert class for a message on the page. A floating message is still ErrorToast. Pass announce={false} for an error that's on the page from the start.",
+  },
+  {
+    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
