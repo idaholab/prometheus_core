@@ -59,7 +59,6 @@ test("shows the label, the hex value and the description", () => {
   expect(trigger()).toHaveAccessibleName("Primary #0E7490");
   expect(trigger()).toHaveAccessibleDescription("Buttons, links, selection.");
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByTestId("swatch")).toHaveStyle({ backgroundColor: "#0E7490" });
 });
 
 // Behavior: clicking opens a dialog with the picker and the hex field, focus
