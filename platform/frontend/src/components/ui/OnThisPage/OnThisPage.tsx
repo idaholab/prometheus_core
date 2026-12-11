@@ -85,14 +85,17 @@ export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
   const ids = sections.map((section) => section.id).join(" ");
 
   useEffect(() => {
-    const targets = ids
-      .split(" ")
-      .map((id) => document.getElementById(id))
-      .filter((target) => target !== null);
-    if (targets.length === 0) return;
+    // New sections drop a pin left from the old ones
+    pinned.current = null;
 
     const update = () => {
-      if (pinned.current === null) setActive(sectionInView(targets));
+      if (pinned.current !== null) return;
+      // Looked up each time, so a section that renders later is tracked too
+      const targets = ids
+        .split(" ")
+        .map((id) => document.getElementById(id))
+        .filter((target) => target !== null);
+      if (targets.length > 0) setActive(sectionInView(targets));
     };
     const release = () => {
       pinned.current = null;

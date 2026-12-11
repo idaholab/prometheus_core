@@ -298,3 +298,43 @@ test("removes its listeners on unmount", () => {
     expect.arrayContaining(["scroll", "resize", "wheel", "touchmove", "keydown"]),
   );
 });
+
+/** The page with a section that may render after the list does. */
+function LatePage({ show, sections }: { show: boolean; sections: OnThisPageSection[] }) {
+  return (
+    <>
+      {show && (
+        <section id="later">
+          <h2>Later</h2>
+        </section>
+      )}
+      <Page sections={sections} />
+    </>
+  );
+}
+
+// Behavior: a section that renders after the list is tracked once it's there.
+test("tracks a section that renders later", () => {
+  const sections = [...SECTIONS, { id: "later", label: "Later" }];
+  const { rerender } = render(<LatePage show={false} sections={sections} />);
+  rerender(<LatePage show sections={sections} />);
+
+  placeTops({ name: -1500, logo: -900, theme: -300, later: 100 });
+  scrollTo(500);
+  expect(current()).toEqual([link("Later")]);
+});
+
+// Behavior: new sections drop the pin a click left on the old ones, so the
+// highlight follows the scroll again.
+test("new sections drop the pin", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<LatePage show sections={[...SECTIONS, { id: "later", label: "Later" }]} />);
+  placeTops({ name: -1500, logo: -900, theme: -300, later: 100 });
+
+  await user.click(link("Org name"));
+  scrollTo(500);
+  expect(current()).toEqual([link("Org name")]);
+
+  rerender(<LatePage show sections={SECTIONS} />);
+  expect(current()).toEqual([link("Default theme")]);
+});
