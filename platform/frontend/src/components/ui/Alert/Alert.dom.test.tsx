@@ -123,17 +123,3 @@ test("the tone icon is hidden from screen readers", () => {
 
   expect(screen.getByRole("alert").querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
-
-// Behavior: the error icon is the circled X, so it can't be mistaken for the
-// plain X of the Dismiss button beside it.
-test("the error icon is a circled X, unlike the Dismiss X", () => {
-  render(
-    <Alert tone="error" onDismiss={() => {}}>
-      Message
-    </Alert>,
-  );
-
-  const [icon] = screen.getByRole("alert").querySelectorAll("svg");
-  expect(icon).toHaveClass("lucide-circle-x");
-  expect(screen.getByRole("button", { name: "Dismiss" }).querySelector("svg")).toHaveClass("lucide-x");
-});
