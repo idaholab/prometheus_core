@@ -296,14 +296,23 @@ test("an empty list renders nothing current", () => {
   expect(within(list()).queryAllByRole("link")).toHaveLength(0);
 });
 
-// Behavior: it stops listening once it's gone.
+// Behavior: it stops listening once it's gone. Each listener is removed with
+// the same handler and capture flag it was added with, since a mismatched
+// capture flag leaves the listener in place.
 test("removes its listeners on unmount", () => {
+  const capture = (options?: boolean | AddEventListenerOptions) =>
+    typeof options === "boolean" ? options : Boolean(options?.capture);
+  const add = vi.spyOn(window, "addEventListener");
   const remove = vi.spyOn(window, "removeEventListener");
   const { unmount } = render(<Page />);
+  const added = add.mock.calls.map(([type, handler, options]) => [type, handler, capture(options)]);
   unmount();
-  expect(remove.mock.calls.map(([type]) => type)).toEqual(
-    expect.arrayContaining(["scroll", "resize", "wheel", "touchmove", "keydown"]),
+  const removed = remove.mock.calls.map(([type, handler, options]) => [type, handler, capture(options)]);
+
+  expect(added.map(([type]) => type)).toEqual(
+    expect.arrayContaining(["scroll", "scrollend", "resize", "wheel", "touchmove", "keydown"]),
   );
+  expect(removed).toEqual(expect.arrayContaining(added));
 });
 
 /** The page with a section that may render after the list does. */
