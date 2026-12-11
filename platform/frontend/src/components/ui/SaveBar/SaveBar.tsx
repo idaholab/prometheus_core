@@ -118,7 +118,7 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * "Changes saved".
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
- * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
+ * item, not here. Pair it with useLeaveGuard (@/lib/useLeaveGuard) so leaving asks first.
  */
 export function SaveBar({
   changedFields,
