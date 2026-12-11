@@ -51,7 +51,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
   return (
     <article
       className={`card rounded-lg bg-base-200 ${
-        selected ? "border-[1.5px] border-primary-mark" : "border border-base-content/10"
+        selected ? "border-[1.5px] border-primary-mark" : "border border-line"
       }`}
     >
       <div className="card-body min-w-0 gap-3 p-4">
@@ -94,7 +94,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
         </dl>
 
         {speedup !== null && (
-          <div className="flex items-center justify-between gap-2 rounded bg-base-content/5 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded bg-fill-hover px-3 py-2">
             <span className="inline-flex items-center gap-1 text-[10px] leading-3 text-info-text">
               <Zap aria-hidden="true" size={10} className="fill-current text-warning-text" />
               {speedup} faster

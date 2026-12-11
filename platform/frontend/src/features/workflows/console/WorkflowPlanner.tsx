@@ -94,7 +94,7 @@ export function WorkflowPlanner({
   }));
 
   return (
-    <div className="grid grid-cols-1 overflow-hidden rounded-lg border border-base-content/10 bg-base-200 xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-rows-[auto_1fr]">
+    <div className="grid grid-cols-1 overflow-hidden rounded-lg border border-line bg-base-200 xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-rows-[auto_1fr]">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-5 uppercase xl:col-start-1 xl:row-start-1 xl:pb-4">
         {/* Segments wrap at the slashes, never mid-word. */}
         <span className="flex min-w-0 flex-wrap gap-x-1.5">
@@ -108,7 +108,7 @@ export function WorkflowPlanner({
         <span className="text-[10px] leading-3 text-content-subtle">{plan.status}</span>
       </div>
 
-      <aside className="flex flex-col gap-5 border-y border-base-content/10 p-5 md:grid md:grid-cols-3 md:items-start md:gap-x-10 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:flex xl:items-stretch xl:border-y-0 xl:border-l xl:p-6">
+      <aside className="flex flex-col gap-5 border-y border-line p-5 md:grid md:grid-cols-3 md:items-start md:gap-x-10 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:flex xl:items-stretch xl:border-y-0 xl:border-l xl:p-6">
         <div className="flex flex-col gap-2.5">
           <SectionLabel as="h3">Plan Summary</SectionLabel>
           <dl className="m-0 flex flex-col gap-2 text-[13px]">
