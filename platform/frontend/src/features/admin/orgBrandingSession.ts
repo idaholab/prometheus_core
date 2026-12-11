@@ -14,7 +14,7 @@
  * session until the org branding API stores it. The org name and logo live in
  * the branding store (features/shell), the one source the sidebar header
  * reads, so the tab starts from it and Save writes them back there. The
- * default preset and the org's Custom… colors are kept here. It's reset when the session ends and after
+ * default preset and the org's Custom… colors are kept here. It's reset after
  * each test (lib/sessionState), and goes when the API lands. */
 import { type Branding, setBranding } from "@/features/shell";
 import { PLACEHOLDER_PROJECT_THEME, type ProjectTheme } from "@/features/branding";
@@ -60,7 +60,7 @@ export function saveOrgBranding(values: OrgBrandingValues): void {
   setBranding({ orgName: values.name, orgLogoUrl: values.logoUrl ?? null });
 }
 
-/** Back to the placeholder preset and Custom… colors: on sign-out and after each test. */
+/** Back to the placeholder preset and Custom… colors: after each test, not on sign-out. */
 export function resetSavedOrgBranding(): void {
   savedPreset = ORG_BRANDING_PLACEHOLDER.preset;
   savedCustomTheme = PLACEHOLDER_CUSTOM_THEME;
