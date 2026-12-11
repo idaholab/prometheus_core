@@ -117,6 +117,9 @@ const SURFACES = [
   "--color-content-subtle",
 ];
 
+/** The see-through lines, fills and tints, shown in their own group. */
+const isLineOrFill = (name: string) => /^--color-(line|fill-|tint-|overlay)/.test(name);
+
 /** One theme's value of a color: its swatch, scoped to that theme, with its
  * -content text on it when it has one, and its -text color as text and its
  * -mark color as a dot on the page when it has them; its value as index.css
@@ -243,7 +246,11 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const rows = colors.filter((name) => !isPairOf(colors, name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
-    { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
+    { title: "Lines, fills and tints", names: rows.filter(isLineOrFill) },
+    {
+      title: "Brand and status",
+      names: rows.filter((name) => !SURFACES.includes(name) && !isLineOrFill(name)),
+    },
   ];
   return (
     <DocPage
@@ -268,8 +275,8 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
         </Rule>
         <Rule title="Surfaces stack">
           The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Text is
-          base-content, content-muted for body text, or content-subtle for labels and hints; never an opacity
-          of your own.
+          base-content, content-muted for body text, or content-subtle for labels and hints. Borders, fills
+          and tints are line, fill-hover, fill-selected or a tone's tint. Never an opacity of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
           As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
