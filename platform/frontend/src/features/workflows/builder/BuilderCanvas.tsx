@@ -32,9 +32,8 @@ interface BuilderCanvasProps {
   locked?: boolean;
 }
 
-/** D.2's canvas dot grid, from the theme's text colour so it shows in both themes. */
-const CANVAS_DOTS =
-  "radial-gradient(circle, var(--color-line-strong) 1px, transparent 1px)";
+/** D.2's canvas dot grid, in the strong line color so it shows in both themes. */
+const CANVAS_DOTS = "radial-gradient(circle, var(--color-line-strong) 1px, transparent 1px)";
 
 /**
  * What an empty canvas shows (Figma D.3): a dashed drop area with an "or"
