@@ -139,6 +139,8 @@ export interface ChatMessageRequest {
   plan_approved?: boolean;
   plan_rejected?: boolean;
   workflow_id?: string | null;
+  /** Input values for the run that `workflow_id` starts, keyed by input path. */
+  workflow_inputs?: Record<string, unknown> | null;
   upload_ids?: UploadDescriptor[] | null;
   /** Client-made id for this turn (see `backend/CONTRACT.md`, "Delivery"). */
   turn_id?: string | null;
@@ -405,10 +407,16 @@ export interface WorkflowGraph {
   edges: GraphEdge[];
 }
 
-/** The input paths a workflow declares. */
+/** One workflow input as a form field: `id` is the input path; `unit` and `example` are null when unknown. */
+export interface WorkflowInputField extends FormField {
+  unit: string | null;
+  example: unknown;
+}
+
+/** The inputs a workflow declares, as form fields: the required ones, then the optional ones. */
 export interface WorkflowInputs {
-  required: string[];
-  optional: string[];
+  required: WorkflowInputField[];
+  optional: WorkflowInputField[];
 }
 
 /** `GET /api/workflows/{workflow_id}`: one template with its inputs and graph. */

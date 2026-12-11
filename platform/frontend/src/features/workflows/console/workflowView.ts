@@ -79,7 +79,7 @@ export function toPlan(d: WorkflowDetail): WorkflowPlan {
     checkpoints: String(d.checkpoint_count),
     requiresApproval: d.requires_approval,
     templateName: d.name,
-    inputs: [...d.inputs.required, ...d.inputs.optional.map((path) => `${path} (optional)`)],
+    inputs: [...d.inputs.required.map((f) => f.id), ...d.inputs.optional.map((f) => `${f.id} (optional)`)],
     outputs: PLAN_OUTPUTS,
   };
 }
