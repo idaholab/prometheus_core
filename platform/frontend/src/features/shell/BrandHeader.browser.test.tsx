@@ -11,12 +11,26 @@
 // SPDX-License-Identifier: MIT
 
 /* The sidebar header in a real browser, with the app's CSS: its small org
- * label and tagline pass WCAG AA on the sidebar in both themes.
- * BrandHeader.dom.test.tsx covers what shows. */
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+ * label and tagline pass WCAG AA on the sidebar in both themes, and the logo
+ * falls back from project to org to the default mark, also when one fails to
+ * load. The logo is decorative (alt=""), so these find it by test id.
+ * BrandHeader.dom.test.tsx covers the text and the tab title. */
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { BrandHeader } from "./BrandHeader";
+import { resetBranding, setBranding } from "./store/branding";
+
+// Inline images, so no test fetches a file: two that load and one that can't.
+const svgLogo = (fill: string) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="${fill}"/></svg>`)}`;
+const PROJECT_LOGO = svgLogo("red");
+const ORG_LOGO = svgLogo("blue");
+const BROKEN_LOGO = "data:image/png;base64,bm90IGFuIGltYWdl";
+
+afterEach(() => {
+  resetBranding();
+});
 
 const colorOf = (text: string) => getComputedStyle(screen.getByText(text)).color;
 
@@ -46,3 +60,50 @@ for (const theme of THEMES) {
     );
   });
 }
+
+// Behavior: with the placeholder branding (no logos), the header shows the
+// default mark.
+test("the placeholder branding shows the default mark", () => {
+  render(<BrandHeader collapsed={false} />);
+  expect(screen.getByTestId("brand-default-mark")).toBeVisible();
+  expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
+});
+
+// Behavior: on the collapsed rail, the logo still shows.
+test("the collapsed rail shows the logo", () => {
+  render(<BrandHeader collapsed />);
+  expect(screen.getByTestId("brand-default-mark")).toBeVisible();
+});
+
+// Behavior: a project with its own logo shows it; without one, the org logo;
+// without either, the default mark.
+test("the logo falls back from project to org to the default mark", () => {
+  render(<BrandHeader collapsed={false} />);
+
+  act(() => setBranding({ projectLogoUrl: PROJECT_LOGO, orgLogoUrl: ORG_LOGO }));
+  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", PROJECT_LOGO);
+
+  act(() => setBranding({ projectLogoUrl: null }));
+  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", ORG_LOGO);
+
+  act(() => setBranding({ orgLogoUrl: null }));
+  expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
+  expect(screen.getByTestId("brand-default-mark")).toBeVisible();
+});
+
+// Behavior: a logo that fails to load falls through to the next one, so a
+// broken project logo shows the org logo and a broken org logo the default mark.
+test("a broken project logo falls through to the org logo", async () => {
+  render(<BrandHeader collapsed={false} />);
+  act(() => setBranding({ projectLogoUrl: BROKEN_LOGO, orgLogoUrl: ORG_LOGO }));
+
+  await waitFor(() => expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", ORG_LOGO));
+});
+
+test("a broken org logo falls through to the default mark", async () => {
+  render(<BrandHeader collapsed={false} />);
+  act(() => setBranding({ projectLogoUrl: null, orgLogoUrl: BROKEN_LOGO }));
+
+  expect(await screen.findByTestId("brand-default-mark")).toBeVisible();
+  expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
+});

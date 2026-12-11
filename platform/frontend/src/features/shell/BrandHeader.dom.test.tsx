@@ -11,9 +11,10 @@
 // SPDX-License-Identifier: MIT
 
 /* The sidebar header and browser tab show the project's branding (PPLT-621):
- * name, org, tagline and logo, from the one branding store the settings pages
- * write to. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+ * name, org and tagline, from the one branding store the settings pages
+ * write to. BrandHeader.browser.test.tsx covers the logo and how the rail
+ * hides the name. */
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { BrandHeader } from "./BrandHeader";
 import { resetBranding, setBranding } from "./store/branding";
@@ -27,15 +28,13 @@ afterEach(() => {
 });
 
 // Behavior: with the placeholder branding, the expanded sidebar shows the org,
-// the project name and the tagline, with the default mark, and the tab shows
-// the short name.
+// the project name and the tagline, and the tab shows the short name.
 test("the expanded header shows the placeholder project, org and tagline", () => {
   render(<BrandHeader collapsed={false} />);
 
   expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeVisible();
   expect(screen.getByText("INL")).toBeInTheDocument();
   expect(screen.getByText("Core and plant design, microreactor")).toBeInTheDocument();
-  expect(screen.getByTestId("brand-default-mark")).toBeInTheDocument();
   expect(screen.queryByText(/Prometheus/)).not.toBeInTheDocument();
   expect(document.title).toBe("RD");
 });
@@ -49,7 +48,6 @@ test("the collapsed rail shows the logo and keeps the name for screen readers", 
     "sr-only",
   );
   expect(screen.queryByText("Core and plant design, microreactor")).not.toBeInTheDocument();
-  expect(screen.getByTestId("brand-default-mark")).toBeInTheDocument();
 });
 
 // Behavior: when a settings page changes the branding, the header and the tab
@@ -70,35 +68,6 @@ test("the header and tab follow setBranding", () => {
   expect(screen.getByText("ORNL")).toBeInTheDocument();
   expect(screen.queryByText("Core and plant design, microreactor")).not.toBeInTheDocument();
   expect(document.title).toBe("SA");
-});
-
-// Behavior: a project with its own logo shows it; without one, the org logo;
-// without either, the default mark.
-test("the logo falls back from project to org to the default mark", () => {
-  render(<BrandHeader collapsed={false} />);
-
-  act(() => setBranding({ projectLogoUrl: "/project.svg", orgLogoUrl: "/org.svg" }));
-  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", "/project.svg");
-
-  act(() => setBranding({ projectLogoUrl: null }));
-  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", "/org.svg");
-
-  act(() => setBranding({ orgLogoUrl: null }));
-  expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
-  expect(screen.getByTestId("brand-default-mark")).toBeInTheDocument();
-});
-
-// Behavior: a logo that fails to load falls through to the next one, so a
-// broken project logo shows the org logo and a broken org logo the default mark.
-test("a logo that fails to load falls through to the next one", () => {
-  render(<BrandHeader collapsed={false} />);
-  act(() => setBranding({ projectLogoUrl: "/broken.svg", orgLogoUrl: "/org.svg" }));
-
-  fireEvent.error(screen.getByTestId("brand-logo"));
-  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", "/org.svg");
-
-  fireEvent.error(screen.getByTestId("brand-logo"));
-  expect(screen.getByTestId("brand-default-mark")).toBeInTheDocument();
 });
 
 // Behavior: leaving the app (the shell unmounts, as on sign-out) puts the
