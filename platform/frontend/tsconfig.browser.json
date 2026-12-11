@@ -2,6 +2,7 @@
   // The browser tests (*.browser.test.tsx), apart from tsconfig.json; see the
   // note on "exclude" there
   "extends": "./tsconfig.json",
-  "include": ["src/**/*.browser.test.tsx"],
+  // vite-env.d.ts gives app code a browser test imports its import.meta.env types
+  "include": ["src/**/*.browser.test.tsx", "src/vite-env.d.ts"],
   "exclude": []
 }
