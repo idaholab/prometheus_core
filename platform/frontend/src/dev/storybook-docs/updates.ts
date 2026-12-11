@@ -28,23 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "Unselected chip borders",
-    ticket: "PPLT-613",
-    summary:
-      "Unselected chips in FilterChips have a line-strong border, as other control outlines and the new SegmentedChoice's chips do, instead of base-300, which disappeared on a base-300 surface in the light theme. The selected chip keeps its primary-mark border and tint.",
-    action: "Nothing.",
-  },
-  {
-    date: null,
-    title: "SegmentedChoice",
-    ticket: "PPLT-613",
-    summary:
-      "A new shared component for picking one option from a short row. The chips look shows named choices, each with optional color dots, such as theme presets. The segmented look is a compact track for two or three short choices, such as Dark | Light. It's a radio group, so the arrow keys move the selection and screen readers announce it, and the selected option has an outline or raised fill plus bolder text, not just a color change.",
-    action:
-      "Use it for a single choice in a form or settings page. Use Tabs to switch panels and FilterChips to filter a list.",
-  },
-  {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -94,6 +77,23 @@ export const UPDATES: Update[] = [
       "All text is now Geist, as in Figma, and font-mono (IDs, code, raw values) is Geist Mono. Roboto is gone. An element with its own data-theme now keeps the app font instead of falling back to the system's.",
     action:
       "A sub-app or viewer that loads its own fonts should load Geist and Geist Mono. Use font-sans and font-mono, not a font family name.",
+  },
+  {
+    date: null,
+    title: "Unselected chip borders",
+    ticket: "PPLT-613",
+    summary:
+      "Unselected chips in FilterChips have a line-strong border, as other control outlines and the new SegmentedChoice's chips do, instead of base-300, which disappeared on a base-300 surface in the light theme. The selected chip keeps its primary-mark border and tint.",
+    action: "Nothing.",
+  },
+  {
+    date: null,
+    title: "SegmentedChoice",
+    ticket: "PPLT-613",
+    summary:
+      "A new shared component for picking one option from a short row. The chips look shows named choices, each with optional color dots, such as theme presets. The segmented look is a compact track for two or three short choices, such as Dark | Light. It's a radio group, so the arrow keys move the selection and screen readers announce it, and the selected option has an outline or raised fill plus bolder text, not just a color change.",
+    action:
+      "Use it for a single choice in a form or settings page. Use Tabs to switch panels and FilterChips to filter a list.",
   },
   {
     date: null,
