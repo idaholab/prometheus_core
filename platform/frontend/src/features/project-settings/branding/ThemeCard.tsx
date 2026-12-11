@@ -28,6 +28,10 @@ const MODES: SegmentedChoiceOption<ThemeMode>[] = [
   { value: "light", label: "Light" },
 ];
 
+/* Help under Secondary and Accent. G′.6 only has Primary's, so these follow its pattern. */
+export const SECONDARY_HELP = "Second buttons and highlights. Text on it is set for you.";
+export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
+
 /** The four status tones, in Figma's order. Their -mark colors pass 3:1 on the card. */
 const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-info-mark"];
 
@@ -162,11 +166,13 @@ export function ThemeCard({
             label="Secondary"
             value={colors.secondary}
             onChange={(value) => onColorChange("secondary", value)}
+            description={SECONDARY_HELP}
           />
           <ColorField
             label="Accent"
             value={colors.accent}
             onChange={(value) => onColorChange("accent", value)}
+            description={ACCENT_HELP}
           />
         </div>
 

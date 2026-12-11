@@ -18,7 +18,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { brandTextColors } from "./contrast.ts";
-import { ThemeCard, type ThemeCardProps } from "./ThemeCard.tsx";
+import { ACCENT_HELP, SECONDARY_HELP, ThemeCard, type ThemeCardProps } from "./ThemeCard.tsx";
 import {
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
@@ -136,6 +136,13 @@ test("the preview is a labeled image in the project's colors", () => {
   const sample = within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.title).closest("button")!;
   fireEvent.click(sample);
   expect(sample).toHaveAttribute("data-state", "selected");
+});
+
+// Behavior: Secondary and Accent each say what they color, as Primary does.
+test("Secondary and Accent have help text, like Primary", () => {
+  renderCard();
+  expect(screen.getByText(SECONDARY_HELP)).toBeInTheDocument();
+  expect(screen.getByText(ACCENT_HELP)).toBeInTheDocument();
 });
 
 // Behavior: with no contrast problems the pass line shows and there's no warning.
