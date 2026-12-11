@@ -131,11 +131,7 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
         disabled={busy}
         title={conversation.pending ? `${label} (response in progress)` : label}
       >
-        <span
-          className={`truncate text-[13px] ${
-            active ? "font-semibold text-base-content" : "text-base-content"
-          }`}
-        >
+        <span className={`truncate text-[13px] text-base-content ${active ? "font-semibold" : ""}`}>
           {label}
         </span>
         {conversation.pending && (
