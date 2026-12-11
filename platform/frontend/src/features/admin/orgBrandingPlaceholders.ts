@@ -40,7 +40,8 @@ export const ORG_BRANDING_PLACEHOLDER: OrgBrandingContent = {
     },
     { value: "graphite", label: "Graphite", swatches: ["#64748b", "#94a3b8", "#1e293b"] },
     { value: "lab-green", label: "Lab green", swatches: ["#0f766e", "#10b981", "#064e3b"] },
-    { value: "custom", label: "Custom…", swatches: ["#0e7490", "#f59e0b", "#164e63"] },
+    // Shown but not pickable until the color editor is built (a later ticket)
+    { value: "custom", label: "Custom…", swatches: ["#0e7490", "#f59e0b", "#164e63"], disabled: true },
   ],
   preset: "prometheus",
 };

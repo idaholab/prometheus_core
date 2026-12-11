@@ -12,8 +12,8 @@
 
 /* Org settings › Branding & customization (Figma F′.4): what each card shows
  * from its props, and that each control reports to its prop. Making the
- * controls change anything is Org settings 3/3 (PPLT-618). */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+ * controls change anything is OrgBrandingTab's (OrgBrandingTab.dom.test.tsx). */
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { OrgBranding, type OrgBrandingProps } from "./OrgBranding";
@@ -47,7 +47,7 @@ test("shows the Org name, Org logo and Default theme cards in order", () => {
   expect(card("Org logo")).toHaveTextContent(/Used on sign-in and in every project/);
   expect(card("Default theme")).toHaveTextContent(/What projects start with\./);
   expect(card("Default theme")).toHaveTextContent(
-    "Custom… opens the same color editor as a project, for the org default.",
+    "Custom… will open the same color editor as a project, for the org default. It isn't available yet: the color editor comes in a later ticket.",
   );
 });
 
@@ -62,14 +62,14 @@ test("the Name field shows the org name and reports an edit", () => {
   expect(onNameChange).toHaveBeenCalledWith("INL");
 });
 
-// Behavior: the logo card shows the current logo (the org's initials without
-// one), the upload area, and "Use the Prometheus logo", which reports a click.
+// Behavior: the logo card shows the current logo (the Prometheus logo without
+// one of the org's own), the upload area, and "Use the Prometheus logo", which reports a click.
 test("the logo card shows the current logo, the upload area and the default logo action", async () => {
   const user = userEvent.setup();
   const { onUseDefaultLogo, onLogoFile } = renderBranding();
   const logo = card("Org logo");
 
-  expect(within(logo).getByRole("img", { name: "INL Nuclear Energy" })).toHaveTextContent("IN");
+  expect(within(logo).getByRole("img", { name: "Prometheus logo" })).toBeInTheDocument();
   expect(within(logo).getByRole("button", { name: "Upload" })).toHaveAccessibleDescription(
     "or drop an SVG or PNG Square, at least 64 × 64. Shown at 32 px in the sidebar.",
   );
@@ -104,9 +104,29 @@ test("the preset row shows the presets, the default picked, and reports a pick",
       .map((r) => r.closest("label")!.textContent),
   ).toEqual(["Prometheus (default)", "Graphite", "Lab green", "Custom…"]);
   expect(within(presets).getByRole("radio", { name: "Prometheus (default)" })).toBeChecked();
+  // Custom… is shown but can't be picked until the color editor is built
+  expect(within(presets).getByRole("radio", { name: "Custom…" })).toBeDisabled();
 
   await user.click(within(presets).getByRole("radio", { name: "Graphite" }));
   expect(onPresetChange).toHaveBeenCalledWith("graphite");
+});
+
+// Behavior: without an error the name field isn't marked invalid. With one,
+// the message shows under it in an alert, and the field is marked invalid and
+// described by the message.
+test("an error on the name shows under the field and marks it invalid", () => {
+  renderBranding();
+  let name = within(card("Org name")).getByRole("textbox", { name: "Name" });
+  expect(name).not.toHaveAttribute("aria-invalid");
+  expect(name).not.toHaveAccessibleDescription();
+  expect(within(card("Org name")).queryByRole("alert")).toBeNull();
+  cleanup();
+
+  renderBranding({ nameError: "Enter the org's name." });
+  name = within(card("Org name")).getByRole("textbox", { name: "Name" });
+  expect(name).toHaveAttribute("aria-invalid", "true");
+  expect(name).toHaveAccessibleDescription("Enter the org's name.");
+  expect(within(card("Org name")).getByRole("alert")).toHaveTextContent("Enter the org's name.");
 });
 
 // Behavior: On this page lists the three cards and links to each.

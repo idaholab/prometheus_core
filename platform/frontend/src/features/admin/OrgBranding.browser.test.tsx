@@ -50,11 +50,61 @@ for (const theme of THEMES) {
       screen.getByText(/^Shown on sign-in/),
       screen.getByText("Name", { selector: "label" }),
       screen.getByText("Preset", { selector: "p" }),
-      screen.getByText(/^Custom… opens/),
+      screen.getByText(/^Custom… will open/),
       screen.getByRole("button", { name: "Use the Prometheus logo" }),
     ];
     for (const text of texts) {
       expect(contrastRatio(colorOf(text), card), text.textContent!).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  // Behavior: with an empty name, the error under the field reads at 4.5:1 on
+  // the card, and the field's border turns the error color, 3:1 against the
+  // card, so the invalid field stands out apart from the text.
+  test(`the name error passes AA on the card (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <div className="flex h-[900px] bg-base-100">
+        <OrgBranding
+          content={{ ...ORG_BRANDING_PLACEHOLDER, name: "" }}
+          changedFields={["Org name"]}
+          nameError="Enter the org's name."
+          onNameChange={noop}
+          onLogoFile={noop}
+          onUseDefaultLogo={noop}
+          onPresetChange={noop}
+          onDiscard={noop}
+          onSave={noop}
+        />
+      </div>,
+    );
+    const card = token("base-200");
+    const error = screen.getByText("Enter the org's name.");
+    expect(colorOf(error)).toBe(token("error-text"));
+    expect(contrastRatio(colorOf(error), card)).toBeGreaterThanOrEqual(4.5);
+
+    const field = getComputedStyle(screen.getByRole("textbox", { name: "Name" }));
+    expect(contrastRatio(field.borderTopColor, card)).toBeGreaterThanOrEqual(3);
+  });
+
+  // Behavior: the disabled Custom… chip keeps readable text (4.5:1 on its
+  // chip), so it's seen as there, only not available yet.
+  test(`the disabled Custom… chip stays readable (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <OrgBranding
+        content={ORG_BRANDING_PLACEHOLDER}
+        changedFields={[]}
+        onNameChange={noop}
+        onLogoFile={noop}
+        onUseDefaultLogo={noop}
+        onPresetChange={noop}
+        onDiscard={noop}
+        onSave={noop}
+      />,
+    );
+    const chip = getComputedStyle(screen.getByRole("radio", { name: "Custom…" }).closest("label")!);
+    expect(chip.color).toBe(token("neutral-text"));
+    expect(contrastRatio(chip.color, chip.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 }
