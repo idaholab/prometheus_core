@@ -2,7 +2,8 @@
 # Check the tools needed to run Prometheus locally.
 #
 #   check-local-prereqs.sh --compose   Docker only (the Docker Compose stack)
-#   check-local-prereqs.sh --cluster   Docker, k3d, kubectl, helm and tilt (the k3d cluster)
+#   check-local-prereqs.sh --cluster   Docker, k3d, kubectl and helm (the k3d cluster)
+#   check-local-prereqs.sh --cluster-dev  The same, plus tilt (make cluster-dev, hot reload)
 #
 # Reports every problem, not just the first, and exits non-zero if any tool is
 # missing, too old, or (for Docker) not running. SKIP_PREREQUISITES=1 skips it.
@@ -10,9 +11,9 @@ set -uo pipefail
 
 mode="${1:---compose}"
 case "$mode" in
-  --compose | --cluster) ;;
+  --compose | --cluster | --cluster-dev) ;;
   *)
-    echo "usage: $0 [--compose|--cluster]" >&2
+    echo "usage: $0 [--compose|--cluster|--cluster-dev]" >&2
     exit 2
     ;;
 esac
@@ -88,15 +89,17 @@ printf "\nChecking prerequisites...\n"
 
 check_docker
 
-if [ "$mode" = "--cluster" ]; then
+if [ "$mode" != "--compose" ]; then
   check_tool k3d "$MIN_K3D" "k3d version" \
     "curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash"
   check_tool kubectl "$MIN_KUBECTL" "kubectl version --client" \
     "https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/"
   check_tool helm "$MIN_HELM" "helm version --template '{{.Version}}'" \
     "https://helm.sh/docs/intro/install/"
-  check_tool tilt "$MIN_TILT" "tilt version" \
-    "curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh | bash"
+  if [ "$mode" = "--cluster-dev" ]; then
+    check_tool tilt "$MIN_TILT" "tilt version" \
+      "curl -fsSL https://raw.githubusercontent.com/tilt-dev/tilt/master/scripts/install.sh | bash"
+  fi
   if [ "$status" -ne 0 ]; then
     printf "\n  On macOS (not yet verified): brew install k3d kubectl helm tilt\n"
   fi

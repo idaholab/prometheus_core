@@ -1,0 +1,394 @@
+{{/*
+Shared helpers. Most take a dict with "root" (the chart's top-level context)
+and "name" (the component, which is also its Deployment and Service name).
+*/}}
+
+{{/* Labels for every object of a component */}}
+{{- define "prometheus.labels" -}}
+{{ include "prometheus.selectorLabels" . }}
+app.kubernetes.io/part-of: prometheus
+app.kubernetes.io/version: {{ .root.Values.global.image.tag | default .root.Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version }}
+{{- end }}
+
+{{/* Selector labels; they never change between upgrades */}}
+{{- define "prometheus.selectorLabels" -}}
+app.kubernetes.io/name: {{ .name }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+{{- end }}
+
+{{/*
+Image reference {registry}/{repository}:{tag}[@digest]. Takes a dict with root
+and image ({registry, repository, tag, digest}). A digest pins the image the way
+Compose does; the tag stays for humans. registry and tag fall back to
+global.image, and the tag then to the chart's appVersion.
+*/}}
+{{- define "prometheus.image" -}}
+{{- $global := .root.Values.global.image -}}
+{{- $registry := .image.registry | default $global.registry -}}
+{{- $tag := .image.tag | default $global.tag | default .root.Chart.AppVersion -}}
+{{- $ref := ternary (printf "%s/%s:%s" $registry .image.repository $tag) (printf "%s:%s" .image.repository $tag) (ne $registry "") -}}
+{{- if .image.digest -}}
+{{ printf "%s@%s" $ref .image.digest }}
+{{- else -}}
+{{ $ref }}
+{{- end -}}
+{{- end }}
+
+{{/* imagePullSecrets for a pod spec, from global.image.pullSecrets */}}
+{{- define "prometheus.pullSecrets" -}}
+{{- with .Values.global.image.pullSecrets }}
+imagePullSecrets:
+  {{- range . }}
+  - name: {{ . }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+The x-common-env block of docker-compose.yml, for a container. Emits envFrom
+(the common ConfigMap, then the shared Secret, so .env wins over chart
+defaults) and env with the URLs of the fixed services. Use as:
+
+  envFrom:
+    {{- include "prometheus.commonEnvFrom" . | nindent 4 }}
+  env:
+    {{- include "prometheus.commonEnv" . | nindent 4 }}
+*/}}
+{{- define "prometheus.commonEnvFrom" -}}
+- configMapRef:
+    name: prometheus-common
+- secretRef:
+    name: {{ include "prometheus.sharedSecret" . }}
+{{- end }}
+
+{{/*
+The two Secrets pods read. Where they come from depends on secrets.mode:
+  env        platform/.env, copied by sync-env-secrets.sh (make cluster-deploy,
+             Tilt). The chart creates nothing.
+  generated  the chart creates and keeps them (templates/secret.yaml).
+  existing   you manage them (External Secrets, sealed-secrets, ...).
+`shared` holds what every agent and the backend read; `private` holds the keys
+only the backend may see. The names are the same in every mode.
+*/}}
+{{- define "prometheus.sharedSecret" -}}
+{{- $s := .Values.secrets -}}
+{{- if and (eq $s.mode "existing") (not $s.existing.shared) -}}
+{{- fail "secrets.existing.shared must name a Secret when secrets.mode is existing" -}}
+{{- end -}}
+{{- ternary $s.existing.shared $s.shared (eq $s.mode "existing") -}}
+{{- end }}
+
+{{- define "prometheus.privateSecret" -}}
+{{- $s := .Values.secrets -}}
+{{- if and (eq $s.mode "existing") (not $s.existing.private) -}}
+{{- fail "secrets.existing.private must name a Secret when secrets.mode is existing" -}}
+{{- end -}}
+{{- ternary $s.existing.private $s.private (eq $s.mode "existing") -}}
+{{- end }}
+
+{{- define "prometheus.commonEnv" -}}
+- name: REGISTRY_URL
+  value: http://backend:8000
+# The SDK sends this as its registry token; the backend registry checks AGENT_SECRET
+- name: LITELLM_MASTER_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "prometheus.sharedSecret" . }}
+      key: AGENT_SECRET
+- name: REDIS_URL
+  value: {{ include "prometheus.redisUrl" . | quote }}
+- name: JWKS_URL
+  value: http://backend:8000/.well-known/jwks.json
+{{- end }}
+
+{{/* env entry reading one key from the private Secret. Takes root and key. */}}
+{{- define "prometheus.privateEnv" -}}
+- name: {{ .key }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "prometheus.privateSecret" .root }}
+      key: {{ .key }}
+      optional: {{ .optional | default false }}
+{{- end }}
+
+{{/* env entries from a map of plain values, sorted by name */}}
+{{- define "prometheus.plainEnv" -}}
+{{- range $name, $value := . }}
+- name: {{ $name }}
+  value: {{ $value | toString | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Effective security settings for one component, as YAML. Layers, last wins, set
+per key because `merge` would let a later `false` lose to an earlier `true`:
+podSecurity's own defaults (non-root, read-only root filesystem), then "base"
+(a built-in default of the template, optional), then the component's own
+`security` map. Keys: runAsNonRoot, runAsUser, runAsGroup, fsGroup,
+readOnlyRootFilesystem. runAsGroup and fsGroup follow runAsUser unless set.
+
+Takes the root context, or a dict with root, component (the component's values)
+and optionally base.
+*/}}
+{{- define "prometheus.security" -}}
+{{- $root := . -}}
+{{- $comp := dict -}}
+{{- $base := dict -}}
+{{- if hasKey . "root" -}}
+{{- $root = .root -}}
+{{- $comp = .component | default dict -}}
+{{- $base = .base | default dict -}}
+{{- end -}}
+{{- $s := dict "runAsNonRoot" true "runAsUser" $root.Values.podSecurity.runAsUser "readOnlyRootFilesystem" $root.Values.podSecurity.readOnlyRootFilesystem -}}
+{{- range $k, $v := $base }}{{ $_ := set $s $k $v }}{{ end -}}
+{{- range $k, $v := ($comp.security | default dict) }}{{ $_ := set $s $k $v }}{{ end -}}
+{{- if not (hasKey $s "runAsGroup") }}{{ $_ := set $s "runAsGroup" $s.runAsUser }}{{ end -}}
+{{- if not (hasKey $s "fsGroup") }}{{ $_ := set $s "fsGroup" $s.runAsUser }}{{ end -}}
+{{- toYaml $s -}}
+{{- end }}
+
+{{/*
+Pod and container security contexts. Empty while podSecurity.enabled is false.
+"prometheus.podSecurity" goes in the pod spec and "prometheus.containerSecurity"
+in each container; both take what "prometheus.security" takes. A component whose
+image still runs as root sets security.runAsNonRoot: false, and the user and
+group are then left to the image.
+*/}}
+{{- define "prometheus.podSecurity" -}}
+{{- $root := ternary .root . (hasKey . "root") -}}
+{{- if $root.Values.podSecurity.enabled }}
+{{- $s := include "prometheus.security" . | fromYaml }}
+securityContext:
+  {{- if $s.runAsNonRoot }}
+  runAsNonRoot: true
+  runAsUser: {{ $s.runAsUser }}
+  runAsGroup: {{ $s.runAsGroup }}
+  fsGroup: {{ $s.fsGroup }}
+  {{- end }}
+  seccompProfile:
+    type: RuntimeDefault
+{{- end }}
+{{- end }}
+
+{{- define "prometheus.containerSecurity" -}}
+{{- $root := ternary .root . (hasKey . "root") -}}
+{{- if $root.Values.podSecurity.enabled }}
+{{- $s := include "prometheus.security" . | fromYaml }}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: {{ $s.readOnlyRootFilesystem }}
+  capabilities:
+    drop: ["ALL"]
+{{- end }}
+{{- end }}
+
+{{/* nodeSelector, tolerations and affinity of a component's values */}}
+{{- define "prometheus.scheduling" -}}
+{{- with .nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/*
+startup, liveness and readiness probes. Takes a dict with path, port and
+optionally readinessPath (default: path), startupSeconds (how long startup may
+take, default 120) and overrides (a component's `probes`: startup, liveness and
+readiness maps whose fields replace single fields of the defaults).
+*/}}
+{{- define "prometheus.probes" -}}
+{{- $o := .overrides | default dict -}}
+{{- $startup := merge (deepCopy ($o.startup | default dict)) (dict "periodSeconds" 5 "failureThreshold" (div (.startupSeconds | default 120) 5)) -}}
+{{- $liveness := merge (deepCopy ($o.liveness | default dict)) (dict "periodSeconds" 15 "timeoutSeconds" 10 "failureThreshold" 5) -}}
+{{- $readiness := merge (deepCopy ($o.readiness | default dict)) (dict "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 3) -}}
+startupProbe:
+  httpGet:
+    path: {{ .path }}
+    port: {{ .port }}
+  {{- toYaml $startup | nindent 2 }}
+livenessProbe:
+  httpGet:
+    path: {{ .path }}
+    port: {{ .port }}
+  {{- toYaml $liveness | nindent 2 }}
+readinessProbe:
+  httpGet:
+    path: {{ .readinessPath | default .path }}
+    port: {{ .port }}
+  {{- toYaml $readiness | nindent 2 }}
+{{- end }}
+
+{{/*
+Init container that waits until host:port accepts TCP connections. Takes a
+dict with root, name, host and port.
+*/}}
+{{- define "prometheus.waitFor" -}}
+{{- if not .skip }}
+- name: wait-for-{{ .name }}
+  image: {{ .root.Values.waitImage }}
+  command:
+    - sh
+    - -c
+    - until nc -z {{ .host }} {{ .port }}; do echo "waiting for {{ .name }}"; sleep 2; done
+  {{- include "prometheus.containerSecurity" .root | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/*
+Init container that waits until the backend is live. Agents register with its
+agent registry at startup, and a failed first attempt only retries in the
+background.
+*/}}
+{{- define "prometheus.waitForBackend" -}}
+- name: wait-for-backend
+  image: {{ .Values.waitImage }}
+  command:
+    - sh
+    - -c
+    - until wget -q -O /dev/null http://backend:8000/healthz; do echo "waiting for backend"; sleep 2; done
+  {{- include "prometheus.containerSecurity" . | nindent 2 }}
+{{- end }}
+
+{{/*
+BACKEND_PUBLIC_URL: backend.publicUrl, else derived from the ingress host
+(https:// when ingress.tls is set), else http://localhost:8080 (k3d).
+*/}}
+{{- define "prometheus.backendPublicUrl" -}}
+{{- if .Values.backend.publicUrl -}}
+{{ .Values.backend.publicUrl }}
+{{- else if .Values.ingress.host -}}
+{{ ternary "https" "http" (gt (len .Values.ingress.tls) 0) }}://{{ .Values.ingress.host }}
+{{- else -}}
+http://localhost:8080
+{{- end -}}
+{{- end }}
+
+{{/*
+Pod annotation that rolls a pod when platform/.env changes. Pods read the
+Secrets at start, so updating them alone leaves the old values running.
+make cluster-deploy passes a hash of .env as envChecksum.
+*/}}
+{{- define "prometheus.envChecksum" -}}
+{{- with .Values.envChecksum }}
+checksum/env: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Pod annotations that roll a pod when its settings change: the .env hash above
+and a hash of the common ConfigMap. Secrets the chart generates are left out,
+because `lookup` returns nothing under `helm template`, so their hash would
+differ on every render.
+*/}}
+{{- define "prometheus.rollAnnotations" -}}
+{{- with .Values.envChecksum }}
+checksum/env: {{ . | quote }}
+{{- end }}
+checksum/config: {{ include (print $.Template.BasePath "/configmap-common.yaml") . | sha256sum | quote }}
+{{- end }}
+
+{{/* The admin-db host and port a pod connects to: in-chart, or externalDatabase */}}
+{{- define "prometheus.dbHost" -}}
+{{- if .Values.adminDb.enabled -}}admin-db{{- else -}}{{ required "externalDatabase.host is required when adminDb.enabled is false" .Values.externalDatabase.host }}{{- end -}}
+{{- end }}
+{{- define "prometheus.dbPort" -}}
+{{- if .Values.adminDb.enabled -}}5432{{- else -}}{{ .Values.externalDatabase.port }}{{- end -}}
+{{- end }}
+
+{{/* The backend's ADMIN_DATABASE_URL; the password comes from the private Secret */}}
+{{- define "prometheus.adminDatabaseUrl" -}}
+{{- if .Values.adminDb.enabled -}}
+postgresql+asyncpg://admin:$(ADMIN_DB_PASSWORD)@admin-db:5432/prometheus
+{{- else -}}
+postgresql+asyncpg://{{ .Values.externalDatabase.user }}:$(ADMIN_DB_PASSWORD)@{{ include "prometheus.dbHost" . }}:{{ include "prometheus.dbPort" . }}/{{ .Values.externalDatabase.database }}
+{{- end -}}
+{{- end }}
+
+{{/* REDIS_URL: the in-chart Valkey, or externalRedis.url. The password is REDIS_PASSWORD, not part of the URL */}}
+{{- define "prometheus.redisUrl" -}}
+{{- if .Values.redis.enabled -}}redis://redis:6379{{- else -}}{{ required "externalRedis.url is required when redis.enabled is false" .Values.externalRedis.url }}{{- end -}}
+{{- end }}
+
+{{/* Fail early when a component another one needs is disabled */}}
+{{- define "prometheus.requires" -}}
+{{- range .needs }}
+{{- $external := dict "adminDb" "externalDatabase.host" "redis" "externalRedis.url" }}
+{{- $have := index $.root.Values . "enabled" }}
+{{- if and (not $have) (not (hasKey $external .)) }}
+{{- fail (printf "%s needs %s.enabled=true" $.name .) }}
+{{- end }}
+{{- /* Disabled in-chart datastores need their connection details; the URL helpers fail when missing */}}
+{{- if and (not $have) (eq . "adminDb") }}{{ $_ := include "prometheus.dbHost" $.root }}{{ end }}
+{{- if and (not $have) (eq . "redis") }}{{ $_ := include "prometheus.redisUrl" $.root }}{{ end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Extra CA certificate, opt in, for networks behind a TLS-inspecting proxy.
+When extraCaCert.configMap names a ConfigMap with a ca.crt key, an init
+container running the component's own image appends it to that image's CA
+bundle in an emptyDir, and SSL_CERT_FILE and REQUESTS_CA_BUNDLE point there.
+Every helper renders nothing while extraCaCert.configMap is empty.
+
+"prometheus.caInit" takes a dict with root and image; the others take root.
+*/}}
+{{- define "prometheus.caInit" -}}
+{{- if .root.Values.extraCaCert.configMap }}
+- name: ca-bundle
+  image: {{ .image }}
+  command:
+    - sh
+    - -c
+    - |
+      set -e
+      base=""
+      for f in "$SSL_CERT_FILE" /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem; do
+        if [ -n "$f" ] && [ -s "$f" ]; then base="$f"; break; fi
+      done
+      cat $base /extra-ca/ca.crt > /ca-bundle/ca-bundle.pem
+  volumeMounts:
+    - name: extra-ca
+      mountPath: /extra-ca
+      readOnly: true
+    - name: ca-bundle
+      mountPath: /ca-bundle
+  {{- include "prometheus.containerSecurity" .root | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- define "prometheus.caEnv" -}}
+{{- if .Values.extraCaCert.configMap }}
+- name: SSL_CERT_FILE
+  value: /ca-bundle/ca-bundle.pem
+- name: REQUESTS_CA_BUNDLE
+  value: /ca-bundle/ca-bundle.pem
+{{- end }}
+{{- end }}
+
+{{- define "prometheus.caVolumeMounts" -}}
+{{- if .Values.extraCaCert.configMap }}
+- name: ca-bundle
+  mountPath: /ca-bundle
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "prometheus.caVolumes" -}}
+{{- if .Values.extraCaCert.configMap }}
+- name: extra-ca
+  configMap:
+    name: {{ .Values.extraCaCert.configMap }}
+- name: ca-bundle
+  emptyDir: {}
+{{- end }}
+{{- end }}

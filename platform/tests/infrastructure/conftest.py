@@ -100,6 +100,78 @@ def compose_var_refs(compose_path: Path) -> list[tuple[str, bool]]:
     return _extract_compose_var_refs(compose_path.read_text())
 
 
+@pytest.fixture(scope="session")
+def all_compose_paths(project_root: Path) -> list[Path]:
+    """Every Compose file in the platform: the root ones and each agent's."""
+    paths = sorted(project_root.glob("docker-compose*.yml")) + sorted(
+        project_root.glob("agents/**/docker-compose*.yml")
+    )
+    assert paths, "no Compose files found"
+    return paths
+
+
+@pytest.fixture(scope="session")
+def all_compose_var_refs(all_compose_paths: list[Path]) -> dict[str, set[Path]]:
+    """Name -> Compose files that reference ``${NAME}``, across every Compose file."""
+    refs: dict[str, set[Path]] = {}
+    for path in all_compose_paths:
+        for name, _ in _extract_compose_var_refs(path.read_text()):
+            refs.setdefault(name, set()).add(path)
+    return refs
+
+
+@pytest.fixture(scope="session")
+def all_compose_env_keys(all_compose_paths: list[Path]) -> dict[str, dict[str, set[str]]]:
+    """Container ``environment:`` keys as ``{key: {compose file name: {services}}}``.
+
+    Skips the local DeepLynx stack (``docker-compose.deeplynx*.yml``): its container
+    settings are DeepLynx's own. Only the ``${VAR}`` inputs it takes from ``.env`` are checked.
+    """
+    found: dict[str, dict[str, set[str]]] = {}
+    for path in all_compose_paths:
+        if path.name.startswith("docker-compose.deeplynx"):
+            continue
+        services = (yaml.safe_load(path.read_text()) or {}).get("services") or {}
+        for service, spec in services.items():
+            env = (spec or {}).get("environment") or {}
+            keys = env.keys() if isinstance(env, dict) else (item.split("=", 1)[0] for item in env)
+            for key in keys:
+                found.setdefault(key, {}).setdefault(path.name, set()).add(service)
+    return found
+
+
+@pytest.fixture(scope="session")
+def configuration_reference_path(project_root: Path) -> Path:
+    """Return the path to the configuration reference page."""
+    return project_root / "docs" / "docs" / "dev-docs" / "configuration-reference.md"
+
+
+@pytest.fixture(scope="session")
+def configuration_reference_vars(configuration_reference_path: Path) -> list[str]:
+    """Variable names in the first column of the configuration reference tables.
+
+    A row counts when its first cell is a single backticked name, e.g. ``| `NAME` | ...``.
+    A name listed twice is returned twice, so a duplicate row can be reported.
+    """
+    names = []
+    for line in configuration_reference_path.read_text().splitlines():
+        match = re.match(r"\|\s*`([A-Z][A-Z0-9_]*)`\s*\|", line)
+        if match:
+            names.append(match.group(1))
+    return names
+
+
+@pytest.fixture(scope="session")
+def env_example_names(env_example_path: Path) -> set[str]:
+    """Every variable in .env.example, including commented-out ``#NAME=`` entries."""
+    names = set()
+    for line in env_example_path.read_text().splitlines():
+        match = re.match(r"#?\s*([A-Z][A-Z0-9_]*)=", line.strip())
+        if match:
+            names.add(match.group(1))
+    return names
+
+
 # ---------------------------------------------------------------------------
 # Integration test fixtures
 # ---------------------------------------------------------------------------
