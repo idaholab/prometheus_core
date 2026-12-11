@@ -45,6 +45,15 @@ export const UPDATES: Update[] = [
   },
   {
     date: null,
+    title: "OnThisPage",
+    ticket: "PPLT-610",
+    summary:
+      "A new shared component: the \"On this page\" column beside a long settings page. It lists the page's sections, jumps to one when it's clicked and moves focus to its heading, and highlights the section in view as the page scrolls, including a short last section. It's hidden below 1024px.",
+    action:
+      "Give each section an id and a heading, pass the sections to OnThisPage beside the form, and don't build a section list of your own.",
+  },
+  {
+    date: null,
     title: "Named borders, fills, tints and shadows",
     ticket: "PPLT-629",
     summary:
