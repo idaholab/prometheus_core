@@ -69,6 +69,9 @@ export function OrgBrandingTab() {
   useEffect(() => {
     if (rejected) document.getElementById(rejected.target)?.focus();
   }, [rejected]);
+  // Fixing the colors ends that Save's contrast rejection, so a later failing
+  // edit doesn't say why before anyone presses Save, as on Project branding
+  if (rejected?.target === ORG_THEME_WARNING_ID && !contrastFails) setRejected(undefined);
 
   return (
     <OrgBranding
@@ -76,9 +79,7 @@ export function OrgBrandingTab() {
       {...draft}
       changedFields={changedFields}
       theme={custom ? { ...theme, presets: [], previewJob: PLACEHOLDER_PREVIEW_JOB } : undefined}
-      saveProblem={
-        rejected?.target === ORG_THEME_WARNING_ID && contrastFails ? ORG_THEME_SAVE_PROBLEM : undefined
-      }
+      saveProblem={rejected?.target === ORG_THEME_WARNING_ID ? ORG_THEME_SAVE_PROBLEM : undefined}
       onDiscard={() => {
         draft.onDiscard();
         discardTheme();

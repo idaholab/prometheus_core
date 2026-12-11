@@ -347,6 +347,14 @@ test("a failing Custom… color or an empty name blocks the whole save", async (
   expect(saveBar()).toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
   expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Demo Lab |");
 
+  // Fixing the colors brings the changed fields back, and failing again
+  // doesn't say why until another Save
+  await setColor(user, "Panels", "#1E293B");
+  expect(saveBar()).not.toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
+  await setColor(user, "Panels", "#808080");
+  expect(saveBar()).toHaveTextContent("Unsaved changes");
+  expect(saveBar()).not.toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
+
   await user.clear(nameField());
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(nameField()).toHaveFocus();
