@@ -149,7 +149,7 @@ test("Branding & customization shows its cards, and switching tabs with an unsav
     expect(within(panel()).getByRole("region", { name })).toBeInTheDocument();
   }
   const name = within(panel()).getByRole("textbox", { name: "Name" });
-  expect(name).toHaveValue("INL Nuclear Energy");
+  expect(name).toHaveValue("INL");
 
   await user.type(name, "!");
   expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Org name");
@@ -157,7 +157,7 @@ test("Branding & customization shows its cards, and switching tabs with an unsav
   await user.click(tab("Groups"));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   expect(router.state.location.pathname).toBe("/org-settings/branding");
-  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("INL Nuclear Energy!");
+  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("INL!");
   confirm.mockRestore();
 });
 

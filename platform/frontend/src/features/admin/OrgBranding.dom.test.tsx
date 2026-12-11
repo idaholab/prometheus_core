@@ -17,7 +17,10 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { OrgBranding, type OrgBrandingProps } from "./OrgBranding";
-import { ORG_BRANDING_PLACEHOLDER } from "./orgBrandingPlaceholders";
+import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
+
+/** The placeholder content with the branding store's placeholder org name. */
+const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "INL" };
 
 function renderBranding(props: Partial<OrgBrandingProps> = {}) {
   const handlers = {
@@ -28,7 +31,7 @@ function renderBranding(props: Partial<OrgBrandingProps> = {}) {
     onDiscard: vi.fn(),
     onSave: vi.fn(),
   };
-  render(<OrgBranding content={ORG_BRANDING_PLACEHOLDER} changedFields={[]} {...handlers} {...props} />);
+  render(<OrgBranding content={CONTENT} changedFields={[]} {...handlers} {...props} />);
   return handlers;
 }
 
@@ -57,9 +60,9 @@ test("the Name field shows the org name and reports an edit", () => {
   const { onNameChange } = renderBranding();
   const name = within(card("Org name")).getByRole("textbox", { name: "Name" });
 
-  expect(name).toHaveValue("INL Nuclear Energy");
-  fireEvent.change(name, { target: { value: "INL" } });
-  expect(onNameChange).toHaveBeenCalledWith("INL");
+  expect(name).toHaveValue("INL");
+  fireEvent.change(name, { target: { value: "INL Labs" } });
+  expect(onNameChange).toHaveBeenCalledWith("INL Labs");
 });
 
 // Behavior: the logo card shows the current logo (the Prometheus logo without
@@ -84,11 +87,8 @@ test("the logo card shows the current logo, the upload area and the default logo
 
 // Behavior: with a logo of its own, the org's logo shows instead of initials.
 test("shows the org's own logo when it has one", () => {
-  renderBranding({ content: { ...ORG_BRANDING_PLACEHOLDER, logoUrl: "/logo.png" } });
-  expect(within(card("Org logo")).getByRole("img", { name: "INL Nuclear Energy" })).toHaveAttribute(
-    "src",
-    "/logo.png",
-  );
+  renderBranding({ content: { ...CONTENT, logoUrl: "/logo.png" } });
+  expect(within(card("Org logo")).getByRole("img", { name: "INL" })).toHaveAttribute("src", "/logo.png");
 });
 
 // Behavior: the preset row lists the four presets with the org's one picked,

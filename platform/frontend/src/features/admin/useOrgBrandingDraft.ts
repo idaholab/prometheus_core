@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useEffect, useRef, useState } from "react";
+import { useBranding } from "@/features/shell";
 import { useLeaveGuard } from "@/lib/useLeaveGuard";
 import type { OrgThemePreset } from "./orgBrandingPlaceholders";
 import { type OrgBrandingValues, saveOrgBranding, savedOrgBranding } from "./orgBrandingSession";
@@ -44,7 +45,8 @@ function release(url: string | undefined, keep: string | undefined) {
  * sidebar shows it for the rest of the session.
  */
 export function useOrgBrandingDraft() {
-  const [saved, setSaved] = useState(savedOrgBranding);
+  const branding = useBranding();
+  const [saved, setSaved] = useState(() => savedOrgBranding(branding));
   const [draft, setDraft] = useState(saved);
   const [nameError, setNameError] = useState<string>();
 

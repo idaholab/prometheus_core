@@ -11,9 +11,11 @@
 // SPDX-License-Identifier: MIT
 
 /* What Org settings › Branding & customization last saved, kept for the
- * session until the org branding API stores it. The org name and logo also go
- * to the branding store (features/shell), so the sidebar header shows them. */
-import { setBranding } from "@/features/shell";
+ * session until the org branding API stores it. The org name and logo live in
+ * the branding store (features/shell), the one source the sidebar header
+ * reads, so the tab starts from it and Save writes them back there. Only the
+ * default preset is kept here. */
+import { type Branding, setBranding } from "@/features/shell";
 import { ORG_BRANDING_PLACEHOLDER, type OrgThemePreset } from "./orgBrandingPlaceholders";
 
 /** The values a user edits on the tab. */
@@ -24,26 +26,20 @@ export interface OrgBrandingValues {
   preset: OrgThemePreset;
 }
 
-const PLACEHOLDER_VALUES: OrgBrandingValues = {
-  name: ORG_BRANDING_PLACEHOLDER.name,
-  logoUrl: ORG_BRANDING_PLACEHOLDER.logoUrl,
-  preset: ORG_BRANDING_PLACEHOLDER.preset,
-};
+let savedPreset: OrgThemePreset = ORG_BRANDING_PLACEHOLDER.preset;
 
-let saved = PLACEHOLDER_VALUES;
-
-/** The last saved values, or the placeholder content before any save. */
-export function savedOrgBranding(): OrgBrandingValues {
-  return saved;
+/** The last saved values: the org's name and logo from `branding`, and the saved preset. */
+export function savedOrgBranding(branding: Pick<Branding, "orgName" | "orgLogoUrl">): OrgBrandingValues {
+  return { name: branding.orgName, logoUrl: branding.orgLogoUrl ?? undefined, preset: savedPreset };
 }
 
-/** Keeps the values for the session and shows the name and logo in the sidebar. */
+/** Keeps the preset for the session, and writes the name and logo to the branding store for the sidebar. */
 export function saveOrgBranding(values: OrgBrandingValues): void {
-  saved = values;
+  savedPreset = values.preset;
   setBranding({ orgName: values.name, orgLogoUrl: values.logoUrl ?? null });
 }
 
-/** Back to the placeholder content. For tests. */
+/** Back to the placeholder preset. For tests. */
 export function resetSavedOrgBranding(): void {
-  saved = PLACEHOLDER_VALUES;
+  savedPreset = ORG_BRANDING_PLACEHOLDER.preset;
 }
