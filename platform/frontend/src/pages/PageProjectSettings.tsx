@@ -17,10 +17,7 @@ import {
   isProjectSettingsTab,
   LayoutProjectSettings,
 } from "@/features/project-settings";
-import { useBranding, usePageHeader } from "@/features/shell";
-
-/** For the Branding & customization controls that PPLT-620 makes work. */
-const notYet = () => {};
+import { usePageHeader } from "@/features/shell";
 
 /**
  * Project settings page (Figma G′.6): owns which tab is showing, which lives
@@ -29,7 +26,6 @@ const notYet = () => {};
  */
 export function PageProjectSettings() {
   usePageHeader({ title: "Project settings" });
-  const branding = useBranding();
   const { tab } = useParams();
   const navigate = useNavigate();
 
@@ -39,17 +35,6 @@ export function PageProjectSettings() {
   return (
     <LayoutProjectSettings
       tab={tab}
-      // The fields start from the branding store, which holds placeholder
-      // content until the API lands. Nothing changes yet, so the save bar
-      // stays hidden: PPLT-620 wires up editing, the logo and saving.
-      branding={{
-        branding,
-        onLogoFile: notYet,
-        onUseOrgLogo: notYet,
-        changedFields: [],
-        onDiscard: notYet,
-        onSave: notYet,
-      }}
       // Replace, so arrowing along the tab row doesn't fill the Back history.
       onTabChange={(next) => navigate(projectSettingsPath(next), { replace: true })}
     />

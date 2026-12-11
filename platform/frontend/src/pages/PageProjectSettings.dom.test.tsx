@@ -89,9 +89,12 @@ test("Branding & customization shows the project's name and logo cards", async (
   expect(within(panel).getByRole("navigation", { name: "On this page" })).toBeInTheDocument();
   expect(panel).not.toHaveTextContent("isn't here yet");
 
-  // Nothing is wired up yet (PPLT-620): "Use the org logo" changes nothing
-  // and the save bar stays hidden.
-  await userEvent.click(within(panel).getByRole("button", { name: "Use the org logo" }));
+  // The fields work (PPLT-620): typing shows the save bar, and Discard puts it back.
+  // features/project-settings/ProjectBrandingTab.dom.test.tsx covers the rest.
+  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  await userEvent.type(within(panel).getByLabelText("Tagline"), "!");
+  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Tagline");
+  await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
 });
 

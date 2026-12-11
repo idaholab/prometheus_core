@@ -12,7 +12,7 @@
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Tabs } from "@/components/ui/Tabs";
-import { BrandingTab, type BrandingTabProps } from "./BrandingTab";
+import { ProjectBrandingTab } from "./ProjectBrandingTab";
 import { PROJECT_SETTINGS_TABS, type ProjectSettingsTab } from "./tabs";
 
 const PANEL_ID = "project-settings-panel";
@@ -20,8 +20,6 @@ const PANEL_ID = "project-settings-panel";
 interface LayoutProjectSettingsProps {
   tab: ProjectSettingsTab;
   onTabChange: (tab: ProjectSettingsTab) => void;
-  /** What Branding & customization shows. */
-  branding: BrandingTabProps;
 }
 
 /**
@@ -30,7 +28,7 @@ interface LayoutProjectSettingsProps {
  * tabs show an empty state that says what they will hold. PageProjectSettings
  * owns which tab is showing.
  */
-export function LayoutProjectSettings({ tab, onTabChange, branding }: LayoutProjectSettingsProps) {
+export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSettingsProps) {
   const selected = PROJECT_SETTINGS_TABS.find((t) => t.id === tab)!;
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -51,7 +49,7 @@ export function LayoutProjectSettings({ tab, onTabChange, branding }: LayoutProj
         className="flex flex-1 flex-col overflow-y-auto outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
       >
         {tab === "branding" ? (
-          <BrandingTab {...branding} />
+          <ProjectBrandingTab />
         ) : (
           <div className="flex flex-1 flex-col p-6">
             <EmptyState
