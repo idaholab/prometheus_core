@@ -166,7 +166,8 @@ test("after a save, focus goes to the header's page title if the field is gone",
 });
 
 // Behavior: an h1 that can't take focus, such as one in a pane hidden by
-// class, is skipped even when it comes first in the page.
+// class, is skipped even when it comes first in the page, and left as it was
+// rather than made focusable.
 test("after a save, focus skips an h1 that can't take focus", async () => {
   const page = (changedFields: string[], status: "idle" | "saving" = "idle") => (
     <>
@@ -187,4 +188,5 @@ test("after a save, focus skips an h1 that can't take focus", async () => {
     { timeout: SAVED_DURATION_MS * 2 },
   );
   expect(screen.getByRole("heading", { name: "Branding & customization" })).toHaveFocus();
+  expect(screen.getByText("A heading in a chat reply")).not.toHaveAttribute("tabindex");
 });

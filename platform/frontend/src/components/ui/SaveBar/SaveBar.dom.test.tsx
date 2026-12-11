@@ -245,7 +245,12 @@ test("after a save, focus goes to the page heading if the field is gone", () => 
     rerender(savedPage([], "idle", false));
 
     act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
-    expect(screen.getByRole("heading", { name: "Branding & customization" })).toHaveFocus();
+    const title = screen.getByRole("heading", { name: "Branding & customization" });
+    expect(title).toHaveFocus();
+    // Once focus moves on, the title is put back as it was, so it doesn't
+    // stay focusable on click
+    act(() => title.blur());
+    expect(title).not.toHaveAttribute("tabindex");
   } finally {
     vi.useRealTimers();
   }

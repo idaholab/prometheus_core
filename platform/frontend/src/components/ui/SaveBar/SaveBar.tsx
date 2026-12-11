@@ -66,9 +66,15 @@ function tryFocus(element: HTMLElement) {
 function returnFocus(to: HTMLElement | null) {
   if (to?.isConnected && tryFocus(to)) return;
   for (const heading of document.querySelectorAll<HTMLElement>("h1")) {
-    // Focusable from script only, so the heading doesn't become a tab stop
-    heading.tabIndex = -1;
-    if (tryFocus(heading)) return;
+    // Focusable from script only, so the heading doesn't become a tab stop.
+    // Only for this one focus: the heading is put back as it was afterwards.
+    const added = !heading.hasAttribute("tabindex");
+    if (added) heading.tabIndex = -1;
+    if (tryFocus(heading)) {
+      if (added) heading.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
+      return;
+    }
+    if (added) heading.removeAttribute("tabindex");
   }
 }
 
