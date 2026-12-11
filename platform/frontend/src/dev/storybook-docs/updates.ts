@@ -28,6 +28,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Unselected chip borders",
+    ticket: "PPLT-613",
+    summary:
+      "Unselected chips in FilterChips and SegmentedChoice have a line-strong border, as other control outlines do, instead of base-300, which disappeared on a base-300 surface in the light theme. The selected chip keeps its primary-mark border and tint.",
+    action: "Nothing.",
+  },
+  {
+    date: null,
     title: "SegmentedChoice",
     ticket: "PPLT-613",
     summary:
