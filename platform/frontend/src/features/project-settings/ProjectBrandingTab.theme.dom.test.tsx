@@ -40,7 +40,7 @@ const PLACEHOLDER_BRANDING = {
   projectShortName: "RD",
   projectTagline: "Core and plant design, microreactor",
   projectLogoUrl: null,
-  orgName: "INL",
+  orgName: "Demo Lab",
   orgLogoUrl: null,
 };
 
@@ -75,7 +75,7 @@ const colorButton = (label: string) =>
   within(themeCard())
     .getAllByRole("button")
     .find((button) => button.textContent?.startsWith(label))!;
-const saveBar = () => screen.queryByTestId("save-bar");
+const saveBar = () => screen.queryByRole("region", { name: "Save changes" });
 /** The Theme card: the tab also has the Name and Logo cards. */
 const themeCard = () => screen.getByRole("region", { name: "Theme" });
 const alert = () => within(themeCard()).queryByRole("alert");
@@ -372,7 +372,7 @@ test("one save bar lists the name and theme changes, and Discard puts both back"
   await user.type(screen.getByRole("textbox", { name: "Tagline" }), "!");
   await setColor(user, "Primary", "#1D4ED8");
 
-  expect(screen.getAllByTestId("save-bar")).toHaveLength(1);
+  expect(screen.getAllByRole("region", { name: "Save changes" })).toHaveLength(1);
   expect(saveBar()).toHaveTextContent("Unsaved changes · Tagline, Theme (dark colors)");
 
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
@@ -462,5 +462,5 @@ test("asks before leaving with unsaved theme changes", async () => {
   await user.click(screen.getByRole("link", { name: "Jobs" }));
   expect(await screen.findByText("Jobs page")).toBeInTheDocument();
   expect(confirm).toHaveBeenCalledOnce();
-  expect(within(document.body).queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(within(document.body).queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });
