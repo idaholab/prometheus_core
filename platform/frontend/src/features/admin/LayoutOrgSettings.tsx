@@ -17,13 +17,10 @@ import { Tabs } from "@/components/ui/Tabs";
 import { AdminOidcProviders } from "./AdminOidcProviders";
 import { AdminSigningKeys } from "./AdminSigningKeys";
 import { AdminUsers } from "./AdminUsers";
-import { OrgBranding } from "./OrgBranding";
-import { ORG_BRANDING_PLACEHOLDER } from "./orgBrandingPlaceholders";
+import { OrgBrandingTab } from "./OrgBrandingTab";
 import { orgSettingsTabs, type OrgSettingsTab } from "./orgSettingsTabs";
 
 const PANEL_ID = "org-settings-panel";
-
-const noop = () => {};
 
 /** A tab with no screen yet: what it will hold, and that it isn't built. */
 function NotBuiltYet({ icon, hint }: { icon: ReactNode; hint: string }) {
@@ -48,20 +45,8 @@ const PANELS: Record<OrgSettingsTab, Panel> = {
     icon: <Bot size={24} />,
     hint: "Which agents the org's projects can use, and what they're allowed to do.",
   },
-  // Placeholder content, and the controls report nowhere yet: Org settings 3/3
-  // (PPLT-618) makes them work and the save bar show
-  branding: () => (
-    <OrgBranding
-      content={ORG_BRANDING_PLACEHOLDER}
-      changedFields={[]}
-      onNameChange={noop}
-      onLogoFile={noop}
-      onUseDefaultLogo={noop}
-      onPresetChange={noop}
-      onDiscard={noop}
-      onSave={noop}
-    />
-  ),
+  // Placeholder content; Save keeps the changes for the session until the API lands
+  branding: () => <OrgBrandingTab />,
   "identity-providers": () => <AdminOidcProviders />,
   "signing-keys": () => <AdminSigningKeys />,
   email: {

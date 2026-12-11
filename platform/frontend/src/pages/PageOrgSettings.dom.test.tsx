@@ -135,12 +135,13 @@ test.each(["Groups", "Agents & policies", "Email (SMTP)"])("%s says it isn't bui
 });
 
 // Behavior: Branding & customization shows its three cards (Figma F′.4) with
-// placeholder content. The controls don't change anything yet, so typing in
-// the name leaves it as it was and no save bar shows (Org settings 3/3,
-// PPLT-618, wires them up).
-test("Branding & customization shows its cards, and its controls don't change anything yet", async () => {
+// placeholder content, and an edit shows the save bar. The edit lives in the
+// tab, so switching to another tab with it unsaved asks first, and staying
+// keeps the tab and the edit. OrgBrandingTab.dom.test.tsx covers the rest.
+test("Branding & customization shows its cards, and switching tabs with an unsaved edit asks first", async () => {
   const user = userEvent.setup();
-  open("/org-settings/members");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const router = open("/org-settings/members");
 
   await user.click(tab("Branding & customization"));
 
@@ -151,8 +152,13 @@ test("Branding & customization shows its cards, and its controls don't change an
   expect(name).toHaveValue("INL Nuclear Energy");
 
   await user.type(name, "!");
-  expect(name).toHaveValue("INL Nuclear Energy");
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Org name");
+
+  await user.click(tab("Groups"));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  expect(router.state.location.pathname).toBe("/org-settings/branding");
+  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("INL Nuclear Energy!");
+  confirm.mockRestore();
 });
 
 // Behavior: the page is never labeled "Admin" or "App settings"; those names

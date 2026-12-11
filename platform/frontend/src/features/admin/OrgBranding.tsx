@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useId, type ReactNode } from "react";
+import { Atom } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { OnThisPage, type OnThisPageSection } from "@/components/ui/OnThisPage";
@@ -66,10 +67,28 @@ function Section({
   );
 }
 
+/**
+ * The Prometheus logo, shown while the org has no logo of its own: the same
+ * atom mark the sidebar falls back to, at the settings size (Figma F′.4).
+ */
+function DefaultLogo() {
+  return (
+    <span
+      role="img"
+      aria-label="Prometheus logo"
+      className="flex size-12 shrink-0 items-center justify-center rounded-[10px] border border-primary-mark bg-base-100 text-accent"
+    >
+      <Atom size={24} aria-hidden="true" />
+    </span>
+  );
+}
+
 export interface OrgBrandingProps {
   content: OrgBrandingContent;
   /** Labels of the fields changed since the last save. Empty keeps the save bar hidden. */
   changedFields: string[];
+  /** Why the name can't be saved, shown under the field. Undefined while it's fine. */
+  nameError?: string;
   onNameChange: (name: string) => void;
   /** A logo file the upload area accepted. Nothing is uploaded here. */
   onLogoFile: (file: File) => void;
@@ -88,6 +107,7 @@ export interface OrgBrandingProps {
 export function OrgBranding({
   content,
   changedFields,
+  nameError,
   onNameChange,
   onLogoFile,
   onUseDefaultLogo,
@@ -96,6 +116,7 @@ export function OrgBranding({
   onSave,
 }: OrgBrandingProps) {
   const nameId = useId();
+  const nameErrorId = `${nameId}-error`;
 
   return (
     <div data-testid="org-branding" className="flex flex-1 flex-col overflow-y-auto">
@@ -113,10 +134,17 @@ export function OrgBranding({
               <input
                 id={nameId}
                 type="text"
-                className="input w-full text-[13px]"
+                className={`input w-full text-[13px] ${nameError ? "input-error" : ""}`}
                 value={content.name}
+                aria-invalid={nameError ? true : undefined}
+                aria-describedby={nameError ? nameErrorId : undefined}
                 onChange={(event) => onNameChange(event.target.value)}
               />
+              {nameError && (
+                <p id={nameErrorId} role="alert" className="m-0 text-xs leading-4 text-error-text">
+                  {nameError}
+                </p>
+              )}
             </div>
           </Section>
 
@@ -125,7 +153,11 @@ export function OrgBranding({
             help="Used on sign-in and in every project that doesn't set its own logo. A project logo replaces it inside that project."
           >
             <div className="flex items-center gap-3">
-              <Avatar name={content.name} src={content.logoUrl} size={48} />
+              {content.logoUrl ? (
+                <Avatar name={content.name} src={content.logoUrl} size={48} />
+              ) : (
+                <DefaultLogo />
+              )}
               <FileDrop
                 accept={LOGO_TYPES}
                 label="or drop an SVG or PNG"
@@ -159,7 +191,10 @@ export function OrgBranding({
                 onChange={onPresetChange}
               />
             </div>
-            <p className={HINT}>Custom… opens the same color editor as a project, for the org default.</p>
+            <p className={HINT}>
+              Custom… will open the same color editor as a project, for the org default. It isn't available
+              yet: the color editor comes in a later ticket.
+            </p>
           </Section>
         </div>
         <OnThisPage sections={ORG_BRANDING_SECTIONS} className="sticky top-6" />
