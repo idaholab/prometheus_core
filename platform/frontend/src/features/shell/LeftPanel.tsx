@@ -58,7 +58,7 @@ function NavItemLink({
         } ${
           isActive
             ? "border-primary-mark bg-tint-primary-strong font-semibold text-base-content"
-            : "border-transparent text-base-content/60 hover:bg-base-300 hover:text-base-content"
+            : "border-transparent text-content-subtle hover:bg-base-300 hover:text-base-content"
         }`
       }
     >
