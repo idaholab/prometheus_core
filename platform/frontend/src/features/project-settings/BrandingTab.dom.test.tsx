@@ -12,8 +12,8 @@
 
 /* Project settings › Branding & customization (PPLT-617): the Name and Logo
  * cards with the project's branding, the sidebar header preview, On this page
- * and the save bar. Editing comes in PPLT-620, so only what shows and the
- * two callbacks are checked here. */
+ * and the save bar, drawn from props. ProjectBrandingTab.dom.test.tsx covers
+ * editing them (PPLT-620). */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -35,8 +35,21 @@ beforeEach(() => {
 });
 
 function renderTab(branding: Partial<Branding> = {}, changedFields: string[] = []) {
-  const handlers = { onLogoFile: vi.fn(), onUseOrgLogo: vi.fn(), onDiscard: vi.fn(), onSave: vi.fn() };
-  render(<BrandingTab branding={{ ...BRANDING, ...branding }} changedFields={changedFields} {...handlers} />);
+  const handlers = {
+    onChange: vi.fn(),
+    onLogoFile: vi.fn(),
+    onUseOrgLogo: vi.fn(),
+    onDiscard: vi.fn(),
+    onSave: vi.fn(),
+  };
+  render(
+    <BrandingTab
+      branding={{ ...BRANDING, ...branding }}
+      errors={{}}
+      changedFields={changedFields}
+      {...handlers}
+    />,
+  );
   return handlers;
 }
 

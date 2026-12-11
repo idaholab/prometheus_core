@@ -13,33 +13,46 @@
 import { BrandHeaderView, type Branding } from "@/features/shell";
 import { SettingsCard } from "./SettingsCard";
 import { TextField } from "./TextField";
+import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
 
 interface NameCardProps {
   id: string;
+  /** The draft: what the fields and the preview show. */
   branding: Branding;
+  /** What's wrong with the name or short name, shown under its field. */
+  errors: ProjectBrandingErrors;
+  onChange: (field: ProjectBrandingTextField, value: string) => void;
 }
 
 /**
  * The Name card (Figma G′.6): project name, short name and tagline, then a
  * preview of the sidebar header. The preview is the shell's own header view,
- * so it shows exactly what the sidebar will.
+ * fed the draft, so it shows exactly what the sidebar will after Save.
  */
-export function NameCard({ id, branding }: NameCardProps) {
+export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
   return (
     <SettingsCard
       id={id}
       title="Name"
       help="Shown at the top of the sidebar and in the browser tab, inside this project."
     >
-      <TextField label="Project name" defaultValue={branding.projectName} />
+      <TextField
+        label="Project name"
+        value={branding.projectName}
+        onChange={(value) => onChange("projectName", value)}
+        error={errors.projectName}
+      />
       <TextField
         label="Short name"
-        defaultValue={branding.projectShortName}
+        value={branding.projectShortName}
+        onChange={(value) => onChange("projectShortName", value)}
         hint="Used where space is tight: the collapsed rail and the browser tab."
+        error={errors.projectShortName}
       />
       <TextField
         label="Tagline"
-        defaultValue={branding.projectTagline}
+        value={branding.projectTagline}
+        onChange={(value) => onChange("projectTagline", value)}
         hint="One line under the name in the sidebar. Leave empty to hide it."
       />
       <figure className="m-0 flex flex-col gap-2">

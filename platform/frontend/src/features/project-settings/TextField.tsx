@@ -14,20 +14,24 @@ import { useId } from "react";
 
 interface TextFieldProps {
   label: string;
-  /** What the field starts with. Editing it isn't wired up yet (PPLT-620). */
-  defaultValue: string;
+  value: string;
+  onChange: (value: string) => void;
   /** One line under the input, read out with it. */
   hint?: string;
+  /** What's wrong with the value. Shown under the input in the error color and read out with it. */
+  error?: string;
 }
 
 /**
- * A labeled text input with an optional hint, in the app's DaisyUI input
- * style. Stands in for the shared Field (PPLT-578) and TextInput (PPLT-580)
- * until they land, then this file goes.
+ * A labeled text input with an optional hint and error, in the app's DaisyUI
+ * input style. Stands in for the shared Field (PPLT-578) and TextInput
+ * (PPLT-580) until they land, then this file goes.
  */
-export function TextField({ label, defaultValue, hint }: TextFieldProps) {
+export function TextField({ label, value, onChange, hint, error }: TextFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ");
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-xs leading-4 font-medium text-base-content">
@@ -36,10 +40,17 @@ export function TextField({ label, defaultValue, hint }: TextFieldProps) {
       <input
         id={id}
         type="text"
-        defaultValue={defaultValue}
-        aria-describedby={hint ? hintId : undefined}
-        className="input h-9 w-full text-[13px]"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy || undefined}
+        className={`input h-9 w-full text-[13px] ${error ? "input-error" : ""}`}
       />
+      {error && (
+        <p id={errorId} className="m-0 text-xs leading-4 text-error-text">
+          {error}
+        </p>
+      )}
       {hint && (
         <p id={hintId} className="m-0 text-xs leading-4 text-content-subtle">
           {hint}

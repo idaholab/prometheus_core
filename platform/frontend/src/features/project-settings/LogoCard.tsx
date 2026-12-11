@@ -20,16 +20,17 @@ const LOGO_TYPES = [".svg", ".png", "image/svg+xml", "image/png"];
 
 interface LogoCardProps {
   id: string;
+  /** The draft: its logo is the one shown. */
   branding: Branding;
-  /** A chosen or dropped SVG or PNG. Previewing and saving it is PPLT-620. */
+  /** A chosen or dropped SVG or PNG, which previews until Save or Discard. */
   onLogoFile: (file: File) => void;
-  /** "Use the org logo". Clearing the project's own logo is PPLT-620. */
+  /** "Use the org logo": clears the project's own logo, so the org's shows. */
   onUseOrgLogo: () => void;
 }
 
 /**
- * The Logo card (Figma G′.6): the logo the project shows now (its own, else
- * the org's), the upload area, and "Use the org logo".
+ * The Logo card (Figma G′.6): the logo the draft shows (the project's own,
+ * else the org's), the upload area, and "Use the org logo".
  */
 export function LogoCard({ id, branding, onLogoFile, onUseOrgLogo }: LogoCardProps) {
   const current = branding.projectLogoUrl ?? branding.orgLogoUrl ?? undefined;

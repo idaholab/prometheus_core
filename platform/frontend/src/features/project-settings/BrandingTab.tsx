@@ -17,11 +17,16 @@ import type { Branding } from "@/features/shell";
 import { LogoCard } from "./LogoCard";
 import { NameCard } from "./NameCard";
 import { ThemeCardPlaceholder } from "./ThemeCardPlaceholder";
+import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
 
 /** What the Branding & customization tab shows, all from the page. */
 export interface BrandingTabProps {
-  /** The project's current branding: the values the fields start with. */
+  /** The draft branding: what the fields, the preview and the logo show. */
   branding: Branding;
+  /** What's wrong with the name or short name, after a Save was turned away. */
+  errors: ProjectBrandingErrors;
+  /** Typing in a Name card field. */
+  onChange: (field: ProjectBrandingTextField, value: string) => void;
   /** A logo file chosen or dropped in the Logo card. */
   onLogoFile: (file: File) => void;
   /** "Use the org logo" in the Logo card. */
@@ -49,7 +54,9 @@ const BRANDING_SECTIONS: BrandingSection[] = [
   {
     id: "branding-name",
     label: "Name",
-    render: ({ id, branding }) => <NameCard id={id} branding={branding} />,
+    render: ({ id, branding, errors, onChange }) => (
+      <NameCard id={id} branding={branding} errors={errors} onChange={onChange} />
+    ),
   },
   { id: "branding-logo", label: "Logo", render: (p) => <LogoCard {...p} /> },
   { id: "branding-theme", label: "Theme", render: ({ id }) => <ThemeCardPlaceholder id={id} /> },
@@ -59,8 +66,8 @@ const BRANDING_SECTIONS: BrandingSection[] = [
  * Project settings › Branding & customization (Figma G′.6): the Name, Logo
  * and Theme cards in a column, On this page beside them, and the save bar
  * docked at the bottom of the scrolling panel. It shows only while
- * `changedFields` has any, which stays empty until PPLT-620 makes the
- * fields editable.
+ * `changedFields` has any. Presentational: ProjectBrandingTab holds the
+ * edit state (useProjectBrandingDraft) and passes it in.
  */
 export function BrandingTab(props: BrandingTabProps) {
   const { changedFields, onDiscard, onSave } = props;

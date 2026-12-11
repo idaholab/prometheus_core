@@ -19,6 +19,11 @@ import { page, userEvent } from "vitest/browser";
 import type { Branding } from "@/features/shell";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { BrandingTab } from "./BrandingTab";
+import {
+  EMPTY_NAME_ERROR,
+  LONG_SHORT_NAME_ERROR,
+  type ProjectBrandingErrors,
+} from "./useProjectBrandingDraft";
 
 const BRANDING: Branding = {
   projectName: "Reactor Design",
@@ -29,7 +34,13 @@ const BRANDING: Branding = {
   orgLogoUrl: null,
 };
 
-const HANDLERS = { onLogoFile: vi.fn(), onUseOrgLogo: vi.fn(), onDiscard: vi.fn(), onSave: vi.fn() };
+const HANDLERS = {
+  onChange: vi.fn(),
+  onLogoFile: vi.fn(),
+  onUseOrgLogo: vi.fn(),
+  onDiscard: vi.fn(),
+  onSave: vi.fn(),
+};
 
 beforeEach(async () => {
   // Wide enough for On this page, which hides below 1024px
@@ -42,10 +53,10 @@ afterEach(async () => {
 
 const colorOf = (element: Element) => getComputedStyle(element).color;
 
-function renderTab() {
+function renderTab(errors: ProjectBrandingErrors = {}) {
   render(
     <div className="bg-base-100">
-      <BrandingTab branding={BRANDING} changedFields={[]} {...HANDLERS} />
+      <BrandingTab branding={BRANDING} errors={errors} changedFields={[]} {...HANDLERS} />
     </div>,
   );
 }
@@ -86,6 +97,23 @@ for (const theme of THEMES) {
       const element = [...preview.querySelectorAll("p")].find((p) => p.textContent === text)!;
       expect(contrastRatio(colorOf(element), surface), text).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  // Behavior: a field's error reads at 4.5:1 on the card, and the field's
+  // edge turns the error color, which stands out 3:1 from the card.
+  test(`field errors read clearly (${theme} theme)`, () => {
+    setTheme(theme);
+    renderTab({ projectName: EMPTY_NAME_ERROR, projectShortName: LONG_SHORT_NAME_ERROR });
+
+    for (const text of [EMPTY_NAME_ERROR, LONG_SHORT_NAME_ERROR]) {
+      expect(contrastRatio(colorOf(screen.getByText(text)), token("base-200")), text).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+    const input = screen.getByRole("textbox", { name: "Project name" });
+    expect(contrastRatio(getComputedStyle(input).borderTopColor, token("base-200"))).toBeGreaterThanOrEqual(
+      3,
+    );
   });
 
   // Behavior: an input's text reads at 4.5:1, and tabbing to it shows a focus
