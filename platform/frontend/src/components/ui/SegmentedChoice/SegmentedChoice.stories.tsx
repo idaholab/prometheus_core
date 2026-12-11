@@ -86,13 +86,6 @@ export const Segmented: Story = {
   args: { options: MODES, value: "dark", label: "Colors for", variant: "segmented" },
 };
 
-/** An option shown but not pickable yet; a note beside the group says why. */
-export const OptionDisabled: Story = {
-  args: {
-    options: PRESETS.map((option) => (option.value === "custom" ? { ...option, disabled: true } : option)),
-  },
-};
-
 /** The segmented look with the second option picked. */
 export const SegmentedSecondPicked: Story = {
   args: { options: MODES, value: "light", label: "Colors for", variant: "segmented" },
