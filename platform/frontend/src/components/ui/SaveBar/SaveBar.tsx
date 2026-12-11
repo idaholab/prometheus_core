@@ -64,7 +64,7 @@ export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", cla
       {dirty && (
         <div
           data-testid="save-bar"
-          className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-base-300 bg-base-200 px-5 py-3 shadow-[0_-6px_10px_rgb(0_0_0/0.3)] ${className}`}
+          className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-base-300 bg-base-200 px-5 py-3 shadow-dock ${className}`}
         >
           <span
             aria-hidden

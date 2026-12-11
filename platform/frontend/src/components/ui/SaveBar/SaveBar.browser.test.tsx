@@ -21,11 +21,21 @@ import { SaveBar } from "./SaveBar.tsx";
 
 const noop = () => {};
 const style = (element: Element) => getComputedStyle(element);
+/** What shadow-dock, the token for a bar docked to the bottom, resolves to. */
+function dockShadow() {
+  const probe = document.createElement("div");
+  probe.className = "shadow-dock";
+  document.body.append(probe);
+  const shadow = getComputedStyle(probe).boxShadow;
+  probe.remove();
+  return shadow;
+}
 const dot = () => screen.getByTestId("save-bar").querySelector("span[aria-hidden]")!;
 
 for (const theme of THEMES) {
   // Behavior: the bar is a raised panel (base-200) with a base-300 line on
-  // top, a warning dot and the message in base-content, as in Figma.
+  // top and the dock shadow, a warning dot and the message in base-content,
+  // as in Figma.
   test(`an unsaved bar is a raised panel with a warning dot (${theme} theme)`, () => {
     setTheme(theme);
     render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
@@ -34,6 +44,8 @@ for (const theme of THEMES) {
     expect(bar.backgroundColor).toBe(token("base-200"));
     expect(bar.borderTopColor).toBe(token("base-300"));
     expect(bar.borderTopWidth).toBe("1px");
+    expect(bar.boxShadow).not.toBe("none");
+    expect(bar.boxShadow).toBe(dockShadow());
     expect(style(dot()).backgroundColor).toBe(token("warning-mark"));
     expect(style(screen.getByText("Unsaved changes · Org logo")).color).toBe(token("base-content"));
     expect(style(screen.getByRole("button", { name: "Save" })).backgroundColor).toBe(token("primary"));
