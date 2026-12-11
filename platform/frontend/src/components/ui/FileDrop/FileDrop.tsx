@@ -135,7 +135,7 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
         type="file"
         accept={accept.join(",")}
         hidden
-        // Named for tests and assistive tech that reach the hidden picker directly
+        // Named so the tests can find the hidden picker by its label
         aria-label="Choose a file"
         onChange={(event) => {
           take(event.target.files?.[0]);
