@@ -33,13 +33,13 @@ export function SettingsCard({ id, title, help, children }: SettingsCardProps) {
     <section
       id={id}
       aria-labelledby={titleId}
-      className="flex flex-col gap-4 rounded-xl border border-base-300 bg-base-200 p-5"
+      className="flex flex-col gap-4 rounded-xl border border-line bg-base-200 p-5"
     >
       <div className="flex flex-col gap-1">
         <h2 id={titleId} className="m-0 text-base leading-5 font-semibold text-base-content">
           {title}
         </h2>
-        <p className="m-0 text-xs leading-4 text-neutral-text">{help}</p>
+        <p className="m-0 text-xs leading-4 text-content-muted">{help}</p>
       </div>
       {children}
     </section>
