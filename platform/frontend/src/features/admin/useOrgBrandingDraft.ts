@@ -25,13 +25,8 @@ const FIELDS: [keyof OrgBrandingValues, string][] = [
 
 export const EMPTY_NAME_ERROR = "Enter the org's name.";
 
-/** A preview made from a chosen file, which this hook made and has to free. */
+/** A preview made from a chosen file, which has to be freed once nothing shows it. */
 const isObjectUrl = (url: string | undefined): url is string => !!url?.startsWith("blob:");
-
-/** Frees a preview unless it's `keep`, the one still shown. */
-function release(url: string | undefined, keep: string | undefined) {
-  if (isObjectUrl(url) && url !== keep) URL.revokeObjectURL(url);
-}
 
 /**
  * The edit state of Org settings › Branding & customization: the saved values,
@@ -40,9 +35,12 @@ function release(url: string | undefined, keep: string | undefined) {
  * values, so undoing an edit by hand drops it from the list. While anything
  * is unsaved, leaving the page asks first.
  *
- * A chosen logo previews through an object URL. It's freed once it's
- * replaced, discarded or the tab unmounts, unless it was saved: then the
- * sidebar shows it for the rest of the session.
+ * A chosen logo previews through an object URL. The hook keeps the ones it
+ * knows (the saved logo, if it's one, and every file chosen here), and after
+ * each render frees any that neither the draft nor the saved values show.
+ * Closing the tab frees all but the saved one, which the sidebar keeps
+ * showing. Working from what was rendered, and updating the draft
+ * functionally, means two changes in one batch can't leave one unfreed.
  */
 export function useOrgBrandingDraft() {
   const branding = useBranding();
@@ -53,37 +51,57 @@ export function useOrgBrandingDraft() {
   const changedFields = FIELDS.filter(([key]) => draft[key] !== saved[key]).map(([, label]) => label);
   useLeaveGuard(changedFields.length > 0);
 
-  // The latest values, so unmounting frees an unsaved preview
-  const latest = useRef({ draft, saved });
-  useEffect(() => {
-    latest.current = { draft, saved };
-  });
-  useEffect(
-    () => () => {
-      const { draft, saved } = latest.current;
-      release(draft.logoUrl, saved.logoUrl);
-    },
-    [],
-  );
+  // The object URLs this hook may free: the saved logo it started with, and every file chosen here
+  const owned = useRef<Set<string> | null>(null);
+  owned.current ??= new Set(isObjectUrl(saved.logoUrl) ? [saved.logoUrl] : []);
 
-  const setLogo = (logoUrl: string | undefined) => {
-    release(draft.logoUrl, saved.logoUrl);
-    setDraft({ ...draft, logoUrl });
-  };
+  // After each change, free the previews nothing shows anymore
+  const shown = [draft.logoUrl, saved.logoUrl];
+  useEffect(() => {
+    const urls = owned.current!;
+    for (const url of urls) {
+      if (url !== shown[0] && url !== shown[1]) {
+        URL.revokeObjectURL(url);
+        urls.delete(url);
+      }
+    }
+  });
+
+  // The saved logo when the tab closes, which stays shown in the sidebar
+  const savedLogo = useRef(saved.logoUrl);
+  useEffect(() => {
+    savedLogo.current = saved.logoUrl;
+  });
+  useEffect(() => {
+    const urls = owned.current!;
+    return () => {
+      for (const url of urls) {
+        if (url !== savedLogo.current) {
+          URL.revokeObjectURL(url);
+          urls.delete(url);
+        }
+      }
+    };
+  }, []);
+
+  const setLogo = (logoUrl: string | undefined) => setDraft((current) => ({ ...current, logoUrl }));
 
   return {
     values: draft,
     changedFields,
     nameError,
     onNameChange: (name: string) => {
-      setDraft({ ...draft, name });
+      setDraft((current) => ({ ...current, name }));
       if (name.trim()) setNameError(undefined);
     },
-    onLogoFile: (file: File) => setLogo(URL.createObjectURL(file)),
+    onLogoFile: (file: File) => {
+      const url = URL.createObjectURL(file);
+      owned.current!.add(url);
+      setLogo(url);
+    },
     onUseDefaultLogo: () => setLogo(undefined),
-    onPresetChange: (preset: OrgThemePreset) => setDraft({ ...draft, preset }),
+    onPresetChange: (preset: OrgThemePreset) => setDraft((current) => ({ ...current, preset })),
     onDiscard: () => {
-      release(draft.logoUrl, saved.logoUrl);
       setDraft(saved);
       setNameError(undefined);
     },
@@ -93,8 +111,6 @@ export function useOrgBrandingDraft() {
         setNameError(EMPTY_NAME_ERROR);
         return;
       }
-      // The saved logo this replaces isn't shown anywhere anymore
-      release(saved.logoUrl, draft.logoUrl);
       const next = { ...draft, name };
       saveOrgBranding(next);
       setSaved(next);

@@ -318,3 +318,21 @@ test("closing the tab frees an unsaved logo preview", async () => {
   unmount();
   expect(revoked).toEqual(["blob:logo-1"]);
 });
+
+// Behavior: two logo changes in one batch (a drop, then "Use the Prometheus
+// logo", before React renders) leave no preview unfreed.
+test("a drop and Use the Prometheus logo in one batch free the dropped preview", () => {
+  renderTab();
+  const input = screen.getByTestId("file-drop-input");
+  const useDefault = screen.getByRole("button", { name: "Use the Prometheus logo" });
+
+  act(() => {
+    Object.defineProperty(input, "files", { value: [svg()], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    useDefault.click();
+  });
+
+  expect(created).toBe(1);
+  expect(revoked).toEqual(["blob:logo-1"]);
+  expect(saveBar()).toBeNull();
+});
