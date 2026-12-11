@@ -70,17 +70,17 @@ test("a request that finds the session gone goes to Login, then back to the page
   // runs when the stream closes) can't be what sends the user to Login
   await page.route("/api/events", () => {});
 
-  await page.goto("/admin");
+  await page.goto("/org-settings");
   await expect(page.getByText("No users yet.")).toBeVisible();
   // Reloading the page refetches the list. The session is still known on that
   // first check, so it's the users list's 401 that has to send the user to Login
   await page.reload();
 
-  await expect(page).toHaveURL("/login?next=%2Fadmin");
+  await expect(page).toHaveURL("/login?next=%2Forg-settings");
   await page.getByRole("textbox", { name: "Username" }).fill("someone");
   await page.getByLabel("Password").fill("the-password");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page).toHaveURL("/admin");
+  await expect(page).toHaveURL("/org-settings");
   await expect(page.getByText("No users yet.")).toBeVisible();
 });
