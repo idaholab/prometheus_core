@@ -16,10 +16,10 @@
  * load, and the collapsed rail hides the name from sight. The logo is decorative (alt=""), so these find it by test id.
  * BrandHeader.dom.test.tsx covers the text and the tab title. */
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { BrandHeader } from "./BrandHeader";
-import { resetBranding, setBranding } from "./store/branding";
+import { setBranding } from "./store/branding";
 
 // Inline images, so no test fetches a file: two that load and one that can't.
 const svgLogo = (fill: string) =>
@@ -27,10 +27,6 @@ const svgLogo = (fill: string) =>
 const PROJECT_LOGO = svgLogo("red");
 const ORG_LOGO = svgLogo("blue");
 const BROKEN_LOGO = "data:image/png;base64,bm90IGFuIGltYWdl";
-
-afterEach(() => {
-  resetBranding();
-});
 
 const colorOf = (text: string) => getComputedStyle(screen.getByText(text)).color;
 
