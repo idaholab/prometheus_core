@@ -13,7 +13,7 @@
 /* Org settings › Branding & customization with its controls working (PPLT-618):
  * the save bar lists exactly the changed fields, Discard puts them back, Save
  * keeps them for the session (and in the sidebar's branding), the logo
- * previews, an empty name can't be saved, Custom… is disabled, and leaving with
+ * previews, an empty name can't be saved, Custom… opens the color editor, and leaving with
  * unsaved changes asks first. OrgBranding.dom.test.tsx covers what each card
  * shows from its props. */
 import { act, render, screen, within } from "@testing-library/react";
@@ -21,7 +21,9 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setBranding, useBranding } from "@/features/shell";
-import { OrgBrandingTab } from "./OrgBrandingTab";
+import { PLACEHOLDER_PROJECT_THEME } from "@/features/branding";
+import { ORG_THEME_SAVE_PROBLEM, OrgBrandingTab } from "./OrgBrandingTab";
+import { savedOrgCustomTheme } from "./orgBrandingSession";
 
 /** What the sidebar header reads from the branding store. */
 function SidebarBrand() {
@@ -54,6 +56,8 @@ let created = 0;
 const revoked: string[] = [];
 
 beforeEach(() => {
+  // The color editor opens on the person's theme
+  document.documentElement.setAttribute("data-theme", "dark");
   created = 0;
   revoked.length = 0;
   // jsdom has no object URLs; hand out numbered ones and record which are freed
@@ -64,6 +68,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  document.documentElement.removeAttribute("data-theme");
   setBranding({ orgName: "INL", orgLogoUrl: null });
 });
 
@@ -72,6 +77,18 @@ const nameField = () => within(card("Org name")).getByRole("textbox", { name: "N
 const logo = () => within(card("Org logo")).getByRole("img");
 const preset = (name: string) => within(card("Default theme")).getByRole("radio", { name });
 const saveBar = () => screen.queryByTestId("save-bar");
+/** Types a hex into one of the editor's color fields and closes it. */
+async function setColor(user: ReturnType<typeof userEvent.setup>, label: string, hex: string) {
+  const button = within(card("Default theme"))
+    .getAllByRole("button")
+    .find((b) => b.textContent?.startsWith(label))!;
+  await user.click(button);
+  const field = screen.getByRole("textbox", { name: "Hex value" });
+  await user.clear(field);
+  await user.type(field, hex);
+  await user.keyboard("{Escape}");
+}
+
 const svg = (name = "logo.svg") => new File(["<svg/>"], name, { type: "image/svg+xml" });
 
 // Behavior: the tab starts from the org name and logo the sidebar shows, so
@@ -271,16 +288,73 @@ test("Discard changes clears the name error", async () => {
   expect(nameField()).not.toHaveAttribute("aria-invalid");
 });
 
-// Behavior: Custom… shows but can't be picked, with a note saying why.
-test("Custom… is visible but disabled, with a note", async () => {
+// Behavior: Custom… opens the same color editor as a project, for the org
+// default, with Figma's hint. The save bar lists the color changes, and Save
+// keeps them for the session.
+test("Custom… opens the color editor, and Save keeps the org's colors", async () => {
   const user = userEvent.setup();
   renderTab();
+  const theme = card("Default theme");
+  expect(theme).toHaveTextContent("Custom… opens the same color editor as a project, for the org default.");
+  expect(within(theme).queryByRole("radiogroup", { name: "Colors for" })).toBeNull();
 
-  expect(preset("Custom…")).toBeDisabled();
-  await user.click(screen.getByText("Custom…"));
-  expect(preset("Prometheus (default)")).toBeChecked();
+  await user.click(preset("Custom…"));
+  expect(within(theme).getByRole("radiogroup", { name: "Colors for" })).toBeInTheDocument();
+  // One preset row: the card's own
+  expect(within(theme).getAllByRole("radiogroup", { name: "Preset" })).toHaveLength(1);
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Default theme");
+
+  await setColor(user, "Primary", "#1D4ED8");
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Default theme, Default theme (dark colors)");
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toBeNull();
-  expect(card("Default theme")).toHaveTextContent("It isn't available yet");
+  expect(savedOrgCustomTheme().colors.dark.primary).toBe("#1D4ED8");
+  expect(preset("Custom…")).toBeChecked();
+});
+
+// Behavior: the Custom… colors count only while Custom… is picked. Picking
+// another preset drops them from the save bar and the save.
+test("another preset leaves the Custom… colors out", async () => {
+  const user = userEvent.setup();
+  renderTab();
+  await user.click(preset("Custom…"));
+  await setColor(user, "Primary", "#1D4ED8");
+
+  await user.click(preset("Graphite"));
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Default theme");
+  expect(saveBar()).not.toHaveTextContent("dark colors");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(savedOrgCustomTheme().colors.dark.primary).toBe(PLACEHOLDER_PROJECT_THEME.dark.primary);
+});
+
+// Behavior: Save is all or nothing, with the same contrast rule as a
+// project. A Custom… color that fails moves focus to the warning and the bar
+// says why. An empty name blocks it too, with focus on the name. Nothing is
+// saved either way.
+test("a failing Custom… color or an empty name blocks the whole save", async () => {
+  const user = userEvent.setup();
+  renderTab();
+  await user.click(preset("Custom…"));
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+  await user.type(nameField(), "!");
+
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const warning = within(card("Default theme")).getByRole("alert");
+  expect(warning.parentElement).toHaveFocus();
+  expect(warning).toHaveTextContent("Text on Panels is hard to read.");
+  expect(saveBar()).toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("INL |");
+
+  await user.clear(nameField());
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(nameField()).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(saveBar()).toBeNull();
+  expect(preset("Prometheus (default)")).toBeChecked();
+  expect(savedOrgCustomTheme().colors.dark.panels).toBe(PLACEHOLDER_PROJECT_THEME.dark.panels);
 });
 
 // Behavior: leaving the page with unsaved changes asks first; staying keeps
