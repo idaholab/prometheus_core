@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Avatar: default atom mark",
+    ticket: "PPLT-592",
+    summary:
+      "Avatar can show the Prometheus atom mark instead of initials when there's no logo or the logo fails to load, with fallback=\"mark\". It's drawn like the sidebar's default mark, the accent atom on the strong primary tint, at every size. The avatar is still named by the org or project.",
+    action:
+      'Nothing. Initials stay the default. Pass fallback="mark" for an org or project whose default logo is the Prometheus mark.',
+  },
+  {
+    date: null,
     title: "Avatar",
     ticket: "PPLT-592",
     summary:
