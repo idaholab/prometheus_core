@@ -242,3 +242,21 @@ test("closes when it turns disabled while open", async () => {
   rerender(<ColorField label="Primary" value="#0E7490" onChange={() => {}} />);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+// Behavior: a value changed from elsewhere while the panel is open shows in
+// the hex field once it isn't focused, and doesn't overwrite typing.
+test("the hex field follows a value changed while open", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<ColorField label="Primary" value="#0E7490" onChange={() => {}} />);
+
+  await user.click(trigger());
+  await user.clear(hexField());
+  await user.type(hexField(), "#12");
+  rerender(<ColorField label="Primary" value="#164E63" onChange={() => {}} />);
+  expect(hexField()).toHaveValue("#12");
+
+  screen.getByLabelText("Pick Primary").focus();
+  rerender(<ColorField label="Primary" value="#f59e0b" onChange={() => {}} />);
+  expect(hexField()).toHaveValue("#F59E0B");
+  expect(screen.getByLabelText("Pick Primary")).toHaveValue("#f59e0b");
+});

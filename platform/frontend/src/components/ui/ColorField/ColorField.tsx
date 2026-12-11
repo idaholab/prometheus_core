@@ -81,6 +81,14 @@ export function ColorField({
     if (disabled) setOpen(false);
   }, [disabled]);
 
+  // Follow a value changed from elsewhere while open (e.g. a preset), unless
+  // the hex field has focus, where that would overwrite what's being typed
+  useEffect(() => {
+    if (document.activeElement === hexRef.current) return;
+    setDraft(display);
+    setShowError(false);
+  }, [display]);
+
   // Focus the hex field when the panel opens, so typing starts right away
   useEffect(() => {
     if (open) hexRef.current!.focus();
