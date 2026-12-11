@@ -23,12 +23,12 @@ export type StatusPillTone = "success" | "info" | "progress" | "warning" | "erro
 /** Tinted background plus a dot in the tone's mark color, which passes 3:1 on every surface in both
  * themes. Text stays base-content so it passes AA in both themes. */
 const TONE_CLASSES: Record<StatusPillTone, { pill: string; dot: string }> = {
-  success: { pill: "bg-success/10", dot: "bg-success-mark" },
-  info: { pill: "bg-info/10", dot: "bg-info-mark" },
-  progress: { pill: "bg-primary/15", dot: "bg-primary-mark" },
-  warning: { pill: "bg-warning/10", dot: "bg-warning-mark" },
-  error: { pill: "bg-error/10", dot: "bg-error-mark" },
-  neutral: { pill: "bg-base-content/10", dot: "bg-base-content/60" },
+  success: { pill: "bg-tint-success", dot: "bg-success-mark" },
+  info: { pill: "bg-tint-info", dot: "bg-info-mark" },
+  progress: { pill: "bg-tint-primary-strong", dot: "bg-primary-mark" },
+  warning: { pill: "bg-tint-warning", dot: "bg-warning-mark" },
+  error: { pill: "bg-tint-error", dot: "bg-error-mark" },
+  neutral: { pill: "bg-fill-selected", dot: "bg-content-subtle" },
 };
 
 interface StatusPillProps {
