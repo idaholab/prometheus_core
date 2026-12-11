@@ -33,8 +33,8 @@ export function LayoutAuth({ title, subtitle, onSubmit, children }: LayoutAuthPr
   return (
     <div className="relative min-h-dvh bg-base-100 overflow-x-hidden">
       {/* Background: radial glow + grid overlay */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_60%_50%,rgba(79,70,229,0.15),transparent_70%)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_80%,rgba(99,102,241,0.08),transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_60%_50%,var(--color-tint-primary-strong),transparent_70%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_20%_80%,var(--color-tint-primary),transparent_60%)]" />
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-size-[64px_64px]" />
 
       <div className="relative mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-10 px-6 py-12 lg:grid-cols-2 lg:gap-16 lg:px-12">
@@ -53,7 +53,7 @@ export function LayoutAuth({ title, subtitle, onSubmit, children }: LayoutAuthPr
           <form
             onSubmit={handleSubmit}
             noValidate
-            className="card bg-base-200 rounded-box border border-base-300 p-6 sm:p-8 space-y-5 shadow-2xl shadow-black/70"
+            className="card bg-base-200 rounded-box border border-base-300 p-6 sm:p-8 space-y-5 shadow-overlay"
           >
             <div className="space-y-1">
               <h1 className="text-xl font-semibold text-base-content">{title}</h1>
