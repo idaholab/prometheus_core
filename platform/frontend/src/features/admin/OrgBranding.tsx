@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { Atom } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { OnThisPage, type OnThisPageSection } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
@@ -185,14 +186,14 @@ export function OrgBranding({
                 onFile={onLogoFile}
               />
             </div>
-            {/* A quiet per-item action, so it stays with the logo and not in the save bar */}
-            <button
-              type="button"
+            {/* A quiet per-item action, so it stays with the logo and not in the save bar: a small ghost Button */}
+            <Button
+              label="Use the Prometheus logo"
+              variant="ghost"
+              size="xs"
               onClick={onUseDefaultLogo}
-              className="cursor-pointer self-start rounded-sm text-xs leading-4 font-medium text-primary-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
-            >
-              Use the Prometheus logo
-            </button>
+              className="self-start"
+            />
           </Section>
 
           <Section
