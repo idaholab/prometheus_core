@@ -61,12 +61,19 @@ test("Linked is per set", () => {
   expect(dark.draft.colors.dark).toMatchObject(linkedBase("#0F172A", "dark"));
 });
 
-// Behavior: the save bar lists a set when its colors or its Linked switch
-// differ from the saved theme, and not for the preset alone.
-test("the save bar lists each set whose colors or Linked switch changed", () => {
+// Behavior: the save bar lists a changed preset, even one that changes no
+// color, then each set whose colors or its Linked switch differ from the
+// saved theme. Going back to the saved preset drops the entry.
+test("the save bar lists a changed preset and each set whose colors or Linked switch changed", () => {
   expect(changedThemeFields(start)).toEqual([]);
-  const custom = themeDraftReducer(start, { type: "preset", preset: "custom" });
-  expect(changedThemeFields(custom)).toEqual([]);
+  const graphite = themeDraftReducer(start, {
+    type: "preset",
+    preset: "graphite",
+    colors: start.draft.colors,
+  });
+  expect(changedThemeFields(graphite)).toEqual(["Theme preset"]);
+  const back = themeDraftReducer(graphite, { type: "preset", preset: start.saved.preset });
+  expect(changedThemeFields(back)).toEqual([]);
   const unlinked = themeDraftReducer(start, { type: "linked", linked: false });
   expect(changedThemeFields(unlinked)).toEqual(["Theme (dark colors)"]);
   expect(themeFieldLabel("light")).toBe("Theme (light colors)");

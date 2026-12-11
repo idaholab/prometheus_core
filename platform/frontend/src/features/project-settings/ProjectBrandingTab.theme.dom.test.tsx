@@ -133,7 +133,9 @@ test("a preset fills every color, and editing one switches to Custom", async () 
   expect(colorButton("Lines")).toHaveTextContent(graphite.dark.lines.slice(1));
   await user.click(screen.getByRole("radio", { name: "Light" }));
   expect(colorButton("Page")).toHaveTextContent(graphite.light.page.slice(1));
-  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors), Theme (light colors)");
+  expect(saveBar()).toHaveTextContent(
+    "Unsaved changes · Theme preset, Theme (dark colors), Theme (light colors)",
+  );
 
   await setColor(user, "Accent", "#334155");
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
