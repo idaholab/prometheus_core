@@ -43,11 +43,11 @@ export function NameCard({ id, branding }: NameCardProps) {
         hint="One line under the name in the sidebar. Leave empty to hide it."
       />
       <figure className="m-0 flex flex-col gap-2">
-        <figcaption className="text-[10px] leading-[13px] font-semibold tracking-[0.15em] text-neutral-text uppercase">
+        <figcaption className="text-[10px] leading-[13px] font-semibold tracking-[0.15em] text-content-muted uppercase">
           Preview
         </figcaption>
         {/* The sidebar header at the sidebar's width (208px inside its 16px padding) */}
-        <div data-testid="name-preview" className="w-56 rounded-lg border border-base-300 bg-base-100 p-1">
+        <div data-testid="name-preview" className="w-56 rounded-lg border border-line bg-base-100 p-1">
           <BrandHeaderView branding={branding} nameAs="p" />
         </div>
       </figure>

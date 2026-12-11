@@ -41,7 +41,7 @@ export function TextField({ label, defaultValue, hint }: TextFieldProps) {
         className="input h-9 w-full text-[13px]"
       />
       {hint && (
-        <p id={hintId} className="m-0 text-xs leading-4 text-neutral-text">
+        <p id={hintId} className="m-0 text-xs leading-4 text-content-subtle">
           {hint}
         </p>
       )}
