@@ -20,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NAV_PATHS } from "@/app/paths";
+import { SAVED_DURATION_MS } from "@/components/ui/SaveBar";
 import { LeftPanel, setBranding } from "@/features/shell";
 import { ProjectBrandingTab } from "./ProjectBrandingTab";
 import {
@@ -169,7 +170,9 @@ test("Save updates the sidebar header and the browser tab", async () => {
   await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(saveBar()).not.toBeInTheDocument();
+  // The bar says so, rather than vanishing with focus in it
+  expect(saveBar()).toHaveTextContent("Changes saved");
+  expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
   expect(within(sidebar()).getByRole("heading", { name: "Core Physics" })).toBeInTheDocument();
   expect(sidebar()).not.toHaveTextContent("Core and plant design");
   expect(within(sidebar()).getByTestId("brand-logo")).toHaveAttribute("src", "blob:logo-1");
@@ -295,7 +298,28 @@ test("a short name over the limit blocks saving", async () => {
   await user.type(field("Short name"), "{Backspace}");
   expect(screen.queryByText(LONG_SHORT_NAME_ERROR)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(saveBar()).not.toBeInTheDocument();
+  expect(saveBar()).toHaveTextContent("Changes saved");
+});
+
+// Behavior: after Save, "Changes saved" shows for a moment, then the bar
+// hides and a keyboard user's focus goes back to the field they edited
+// rather than falling to the page.
+test("after Save, the bar says Changes saved, then hides and focus goes back to the field", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderTab();
+
+    await user.type(field("Tagline"), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(saveBar()).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(saveBar()).not.toBeInTheDocument();
+    expect(field("Tagline")).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // Behavior: leaving the page with unsaved changes asks first, and staying
