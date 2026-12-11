@@ -15,11 +15,11 @@ import { expect, test } from "vitest";
 import { navLabel, type NavId } from "./nav";
 
 // Behavior: each page's title comes from its nav label, including the pinned
-// Project settings and Admin, and an id outside the nav gives no title.
+// Project settings, and an id outside the nav gives no title.
 test.each([
   ["home", "Home"],
   ["project-settings", "Project settings"],
-  ["admin", "Admin"],
+  ["jobs-console", "Jobs Console"],
 ] as const)("the title for %s is %s", (id, label) => {
   expect(navLabel(id)).toBe(label);
 });
