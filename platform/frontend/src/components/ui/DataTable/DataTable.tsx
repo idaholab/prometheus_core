@@ -183,12 +183,24 @@ export function DataTable<T extends RowData>({
                           onClick={header.column.getToggleSortingHandler()}
                         >
                           {col.header}
+                          {/* The sorted column's arrow is full strength, so the active sort stands out
+                              from the unsorted columns' subtle double arrow */}
                           {sorted === "asc" ? (
-                            <ArrowUp size={10} aria-hidden />
+                            <ArrowUp
+                              size={10}
+                              aria-hidden
+                              data-testid="sort-icon"
+                              className="text-base-content"
+                            />
                           ) : sorted === "desc" ? (
-                            <ArrowDown size={10} aria-hidden />
+                            <ArrowDown
+                              size={10}
+                              aria-hidden
+                              data-testid="sort-icon"
+                              className="text-base-content"
+                            />
                           ) : (
-                            <ArrowUpDown size={10} aria-hidden />
+                            <ArrowUpDown size={10} aria-hidden data-testid="sort-icon" />
                           )}
                         </button>
                       ) : (

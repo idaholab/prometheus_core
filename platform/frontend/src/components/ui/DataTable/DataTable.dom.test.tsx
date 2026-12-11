@@ -111,6 +111,22 @@ test("clicking a sortable header sorts by it, then reverses, then clears", async
   expect(names()).toEqual(["Sarah Chen", "Aris Thorne", "Elena Rostova"]);
 });
 
+// Behavior: the sorted column's arrow is full strength and the unsorted
+// columns' arrows stay subtle, so the active sort stands out.
+test("the sorted column's arrow stands out from the unsorted ones", async () => {
+  const user = userEvent.setup();
+  render(table());
+  const icon = (header: string) =>
+    within(screen.getByRole("columnheader", { name: header })).getByTestId("sort-icon");
+
+  expect(icon("Name")).not.toHaveClass("text-base-content");
+  await user.click(screen.getByRole("button", { name: "Name" }));
+  expect(icon("Name")).toHaveClass("text-base-content");
+  expect(icon("Seen")).not.toHaveClass("text-base-content");
+  await user.click(screen.getByRole("button", { name: "Name" }));
+  expect(icon("Name")).toHaveClass("text-base-content");
+});
+
 test("sorting a column with an empty value keeps that row last", async () => {
   const user = userEvent.setup();
   render(table());
