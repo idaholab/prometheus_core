@@ -20,6 +20,7 @@ import "@/index.css";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { resetSessionState } from "@/lib/sessionState";
 
 const noMotion = document.createElement("style");
 noMotion.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
@@ -27,5 +28,7 @@ document.head.append(noMotion);
 
 afterEach(() => {
   cleanup();
+  // Placeholder saves kept for the session, so no test leaks into the next
+  resetSessionState();
   document.documentElement.removeAttribute("data-theme");
 });

@@ -16,14 +16,13 @@
  * failing theme. */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { resetSavedProjectTheme, savedProjectTheme } from "./projectThemeSession";
+import { savedProjectTheme } from "./projectThemeSession";
 import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
 import { useProjectThemeDraft } from "./useProjectThemeDraft";
 
 beforeEach(() => document.documentElement.setAttribute("data-theme", "dark"));
 
 afterEach(() => {
-  resetSavedProjectTheme();
   document.documentElement.removeAttribute("data-theme");
 });
 
