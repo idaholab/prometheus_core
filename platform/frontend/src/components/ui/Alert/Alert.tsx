@@ -26,13 +26,21 @@ export type AlertTone = "info" | "success" | "warning" | "error";
  * title in its -text (4.5:1). The border is decorative: the icon and title
  * already say which tone it is. The tint sits on a solid base-100 layer, so
  * it reads the same on any page surface (straight over light base-300 it
- * drops the title below 4.5:1). The tint and border opacities are Figma's
- * and wait on named tint and border tokens. */
+ * drops the title below 4.5:1). The tint is tint-<tone> and the border
+ * line-<tone>, the named tokens for a notice. */
 const TONE_CLASSES: Record<AlertTone, { box: string; icon: string; title: string }> = {
-  info: { box: "border-info/50 bg-info/12", icon: "text-info-mark", title: "text-info-text" },
-  success: { box: "border-success/50 bg-success/12", icon: "text-success-mark", title: "text-success-text" },
-  warning: { box: "border-warning/50 bg-warning/12", icon: "text-warning-mark", title: "text-warning-text" },
-  error: { box: "border-error/50 bg-error/12", icon: "text-error-mark", title: "text-error-text" },
+  info: { box: "border-line-info bg-tint-info", icon: "text-info-mark", title: "text-info-text" },
+  success: {
+    box: "border-line-success bg-tint-success",
+    icon: "text-success-mark",
+    title: "text-success-text",
+  },
+  warning: {
+    box: "border-line-warning bg-tint-warning",
+    icon: "text-warning-mark",
+    title: "text-warning-text",
+  },
+  error: { box: "border-line-error bg-tint-error", icon: "text-error-mark", title: "text-error-text" },
 };
 
 /** Each tone has its own icon, so color is never the only signal. */

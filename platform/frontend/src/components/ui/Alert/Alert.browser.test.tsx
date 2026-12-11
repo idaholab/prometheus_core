@@ -15,7 +15,7 @@
  * and announces is in Alert.dom.test.tsx. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { contrastRatio, cssColor, setTheme, THEMES, token } from "@/test/browserColors";
+import { contrastRatio, layered, setTheme, THEMES, token } from "@/test/browserColors";
 import { Alert, type AlertTone } from "./Alert.tsx";
 
 const TONES: AlertTone[] = ["info", "success", "warning", "error"];
@@ -23,17 +23,16 @@ const TONES: AlertTone[] = ["info", "success", "warning", "error"];
 /** The page surfaces an alert sits on. */
 const SURFACES = ["base-100", "base-200", "base-300"];
 
-/** What the page paints under the text: the tone's 12% tint on the solid
+/** What the page paints under the text: the tone's tint on the solid
  * base-100 layer. */
-const tint = (tone: AlertTone) =>
-  cssColor(`color-mix(in oklab, var(--color-${tone}) 12%, var(--color-base-100))`);
+const tint = (tone: AlertTone) => layered(token("base-100"), token(`tint-${tone}`));
 
 /** The tinted box of the alert a piece of text is in, and the solid layer under it. */
 const boxOf = (text: string) => screen.getByText(text).closest(".border") as HTMLElement;
 const layerOf = (text: string) => boxOf(text).parentElement!;
 
 for (const theme of THEMES) {
-  // Behavior: each tone has a faint tint and border of its color on a solid
+  // Behavior: each tone has its tint and soft line (tint-<tone>, line-<tone>) on a solid
   // base-100 layer, its icon in the tone's -mark and its title in the tone's
   // -text; the message stays in the body color.
   test(`each tone paints its own colors (${theme} theme)`, () => {
@@ -51,8 +50,8 @@ for (const theme of THEMES) {
     for (const tone of TONES) {
       const box = boxOf(`Title ${tone}`);
       const style = getComputedStyle(box);
-      expect(style.backgroundColor, tone).toBe(token(tone, 12));
-      expect(style.borderTopColor, tone).toBe(token(tone, 50));
+      expect(style.backgroundColor, tone).toBe(token(`tint-${tone}`));
+      expect(style.borderTopColor, tone).toBe(token(`line-${tone}`));
       expect(getComputedStyle(layerOf(`Title ${tone}`)).backgroundColor, tone).toBe(token("base-100"));
       expect(getComputedStyle(box.querySelector("svg")!).color, tone).toBe(token(`${tone}-mark`));
       expect(getComputedStyle(screen.getByText(`Title ${tone}`)).color, tone).toBe(token(`${tone}-text`));
