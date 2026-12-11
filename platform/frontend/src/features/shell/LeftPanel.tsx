@@ -13,7 +13,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { MessageSquarePlus, PanelLeft } from "lucide-react";
-import { useCurrentUser } from "@/features/auth";
+import { isPlatformAdmin, useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
 import { BrandHeader } from "./BrandHeader";
 import { NAV_ITEMS, ADMIN_NAV_ITEM, PROJECT_SETTINGS_NAV_ITEM, type NavId, type NavItem } from "./nav";
@@ -70,14 +70,14 @@ function NavItemLink({
 
 /**
  * The app shell's left sidebar — the primary navigation (Figma nav list), plus
- * brand, the chat-history slot, and Project settings and a role-gated Admin
- * entry pinned to the bottom. Collapses to a 64px icon rail, which keeps a
- * new-chat button of its own since the history block (and the "New Chat"
+ * brand, the chat-history slot, and Project settings and a role-gated Org
+ * settings entry pinned to the bottom. Collapses to a 64px icon rail, which keeps
+ * a new-chat button of its own since the history block (and the "New Chat"
  * button inside it) is hidden while collapsed.
  */
 export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, children }: Props) {
   const collapsed = !isOpen;
-  const isAdmin = useCurrentUser()?.role === "admin";
+  const isAdmin = isPlatformAdmin(useCurrentUser());
 
   return (
     <aside
@@ -133,7 +133,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
         </>
       )}
 
-      {/* Pinned bottom: Project settings, then Admin (role-gated) */}
+      {/* Pinned bottom: Project settings, then Org settings (role-gated) */}
       <div className={`flex flex-col gap-1 border-t border-base-300 p-2 ${collapsed ? "items-center" : ""}`}>
         <NavItemLink
           item={PROJECT_SETTINGS_NAV_ITEM}
@@ -144,7 +144,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
         {isAdmin && (
           <NavItemLink
             item={ADMIN_NAV_ITEM}
-            to={navPaths.admin}
+            to={navPaths["org-settings"]}
             collapsed={collapsed}
             onSelect={onNavSelect}
           />

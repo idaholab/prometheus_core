@@ -27,7 +27,7 @@ export type NavId =
   | "data-management"
   | "jobs-console"
   | "project-settings"
-  | "admin";
+  | "org-settings";
 
 export interface NavItem {
   id: NavId;
@@ -45,7 +45,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "jobs-console", label: "Jobs Console", icon: <Terminal size={18} /> },
 ];
 
-/** Pinned to the bottom of the sidebar, above Admin (Figma G′.6). Shown to
+/** Pinned to the bottom of the sidebar, above Org settings (Figma G′.6). Shown to
  * every signed-in user for now. */
 export const PROJECT_SETTINGS_NAV_ITEM: NavItem = {
   id: "project-settings",
@@ -53,8 +53,12 @@ export const PROJECT_SETTINGS_NAV_ITEM: NavItem = {
   icon: <Settings size={18} />,
 };
 
-/** Role-gated, pinned to the bottom of the sidebar. Not in the Figma nav list. */
-export const ADMIN_NAV_ITEM: NavItem = { id: "admin", label: "Admin", icon: <Shield size={18} /> };
+/** Role-gated, pinned to the bottom of the sidebar (Figma F′.4). */
+export const ADMIN_NAV_ITEM: NavItem = {
+  id: "org-settings",
+  label: "Org settings",
+  icon: <Shield size={18} />,
+};
 
 export function navLabel(id: NavId): string {
   return [...NAV_ITEMS, PROJECT_SETTINGS_NAV_ITEM, ADMIN_NAV_ITEM].find((n) => n.id === id)?.label ?? "";

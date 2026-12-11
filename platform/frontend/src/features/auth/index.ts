@@ -15,3 +15,4 @@
 export { Login } from "./Login";
 export { SetupWizard } from "./SetupWizard";
 export { getCurrentUser, setCurrentUser, useCurrentUser } from "./store/session";
+export { isPlatformAdmin } from "./roles";

@@ -12,6 +12,7 @@
 
 // What the rest of the app may import from features/admin. Anything else
 // in this folder is internal to it.
-export { LayoutAdmin } from "./LayoutAdmin";
-export type { AdminSubTab } from "./LayoutAdmin";
+export { LayoutOrgSettings } from "./LayoutOrgSettings";
+export { DEFAULT_ORG_SETTINGS_TAB, orgSettingsTabFrom } from "./orgSettingsTabs";
+export type { OrgSettingsTab } from "./orgSettingsTabs";
 export { prefetchAdminUsers } from "./adminApi";

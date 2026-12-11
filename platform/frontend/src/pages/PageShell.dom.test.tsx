@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 /* The pages LayoutApp renders around the outlet: Home owns the status rail
- * state, Admin owns its sub-tab, and the error page offers a reload. Their
+ * state, and the error page offers a reload. Their
  * children are stand-ins, so this checks the wiring, not the screens. */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,14 +23,8 @@ vi.mock("@/features/chat", async (importOriginal) => ({
   Chat: () => <p>Chat</p>,
   useChatState: () => ({ items: [] }),
 }));
-vi.mock("@/features/admin/AdminUsers", () => ({ AdminUsers: () => <p>Users panel</p> }));
-vi.mock("@/features/admin/AdminSigningKeys", () => ({ AdminSigningKeys: () => <p>Signing Keys panel</p> }));
-vi.mock("@/features/admin/AdminOidcProviders", () => ({
-  AdminOidcProviders: () => <p>Identity Providers panel</p>,
-}));
 
 const { PageHome } = await import("./PageHome.tsx");
-const { PageAdmin } = await import("./PageAdmin.tsx");
 const { PageError } = await import("./PageError.tsx");
 
 test("Home collapses the status rail and expands it again", async () => {
@@ -43,18 +37,6 @@ test("Home collapses the status rail and expands it again", async () => {
   expect(rail).toHaveClass("w-16");
   await user.click(screen.getByRole("button", { name: "Expand status panel" }));
   expect(rail).not.toHaveClass("w-16");
-});
-
-test("Admin opens on Users and switches sub-tabs", async () => {
-  const user = userEvent.setup();
-  render(<PageAdmin />);
-
-  expect(screen.getByText("Users panel")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Signing Keys" }));
-  expect(screen.getByText("Signing Keys panel")).toBeInTheDocument();
-  expect(screen.queryByText("Users panel")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Identity Providers" }));
-  expect(screen.getByText("Identity Providers panel")).toBeInTheDocument();
 });
 
 function renderError(error: unknown) {
