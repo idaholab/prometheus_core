@@ -11,16 +11,25 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react";
+import { Atom } from "lucide-react";
 import { initials } from "./initials";
 
 export type AvatarSize = 28 | 32 | 36 | 48;
 export type AvatarShape = "square" | "round";
+/** What shows when there's no logo, or it fails to load: the name's initials, or the Prometheus atom mark. */
+export type AvatarFallback = "initials" | "mark";
 
 interface AvatarProps {
   /** The org's, project's or person's name: the image's alt text, and where the initials come from. */
   name: string;
-  /** The uploaded logo or photo. Without one, or if it fails to load, the initials show. */
+  /** The uploaded logo or photo. Without one, or if it fails to load, the fallback shows. */
   src?: string;
+  /**
+   * What shows without a logo: the name's initials (the default), or the
+   * Prometheus atom mark, the default logo for an org or project that hasn't
+   * uploaded one. Either way the avatar is named by `name`.
+   */
+  fallback?: AvatarFallback;
   /** Square for an org or project, round for a person. */
   shape?: AvatarShape;
   /** In px, the sizes Figma uses: 28 and 32 in rows and menus, 36 in the switcher, 48 in settings. */
@@ -39,6 +48,9 @@ const SIZES: Record<AvatarSize, string> = {
   48: "size-12 text-sm leading-[18px]",
 };
 
+/** The atom's size in px: 18 in a 32 box, as the sidebar's default mark draws it, scaled for the others. */
+const MARK_ICON: Record<AvatarSize, number> = { 28: 16, 32: 18, 36: 20, 48: 26 };
+
 /** The square's corner radius grows with its size (Figma Avatar). */
 const SQUARE_RADIUS: Record<AvatarSize, string> = {
   28: "rounded-md",
@@ -50,11 +62,13 @@ const SQUARE_RADIUS: Record<AvatarSize, string> = {
 /**
  * The small mark beside an org, project or person's name: their logo or
  * photo when there's one, or the name's initials on a faint indigo tint when
- * there isn't. A logo that fails to load falls back to the initials.
+ * there isn't. With `fallback="mark"` it shows the Prometheus atom mark
+ * instead of the initials. A logo that fails to load falls back the same way.
  */
 export function Avatar({
   name,
   src,
+  fallback = "initials",
   shape = "square",
   size = 28,
   decorative = false,
@@ -78,10 +92,22 @@ export function Avatar({
     );
   }
 
+  const naming = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name };
+
+  if (fallback === "mark") {
+    // The sidebar's default mark: the atom in accent on the strong primary tint, with a primary border.
+    // The atom itself is decorative, so the avatar is still named by the org or project.
+    return (
+      <span {...naming} className={`${box} border border-primary bg-tint-primary-strong text-accent`}>
+        <Atom size={MARK_ICON[size]} aria-hidden="true" />
+      </span>
+    );
+  }
+
   // Figma: tint/accent-indigo-a100 fill (tint-primary), tint/base-content-a120 border (line), base-content text
   return (
     <span
-      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": name })}
+      {...naming}
       className={`${box} border border-line bg-tint-primary font-semibold text-base-content select-none`}
     >
       {initials(name)}
