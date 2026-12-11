@@ -92,6 +92,9 @@ for (const theme of THEMES) {
 
     expect(label.textTransform).toBe("uppercase");
     expect(contrastRatio(label.color, token("base-100"))).toBeGreaterThanOrEqual(4.5);
+    expect(label.color).toBe(token("content-muted"));
+    const rule = screen.getByText("Platform").previousElementSibling!;
+    expect(getComputedStyle(rule).backgroundColor).toBe(token("line-strong"));
     expect(container.getBoundingClientRect().height).toBeCloseTo(without, 0);
   });
 }

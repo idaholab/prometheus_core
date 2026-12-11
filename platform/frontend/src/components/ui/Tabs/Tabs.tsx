@@ -132,10 +132,10 @@ export function Tabs<T extends string>({
                 // Only tabs belong in a tab list, so the divider is hidden from
                 // it; the tabs in its group name it with aria-describedby instead.
                 <span aria-hidden="true" className={`flex shrink-0 items-center gap-2 ${classes.divider}`}>
-                  <span className="h-4.5 w-px bg-base-content/20" />
+                  <span className="h-4.5 w-px bg-line-strong" />
                   <span
                     id={dividerId}
-                    className="whitespace-nowrap text-[10px] font-semibold uppercase leading-[13px] tracking-[1.5px] text-base-content/70"
+                    className="whitespace-nowrap text-[10px] font-semibold uppercase leading-[13px] tracking-[1.5px] text-content-muted"
                   >
                     {tab.divider}
                   </span>
@@ -163,7 +163,9 @@ export function Tabs<T extends string>({
                   // The accessible name reads "Active 4" from the text, so no extra label.
                   <span
                     className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
-                      isSelected ? "bg-tint-primary-strong text-base-content" : "bg-base-300 text-content-muted"
+                      isSelected
+                        ? "bg-tint-primary-strong text-base-content"
+                        : "bg-base-300 text-content-muted"
                     }`}
                   >
                     {tab.count}
