@@ -31,6 +31,32 @@ const config: StorybookConfig = {
     // Runs every story as a Vitest test in Chromium, from the toolbar or the CLI
     "@storybook/addon-vitest",
   ],
+  // Vite pre-bundles the dependencies it finds when it starts. One it finds
+  // later makes it bundle again and reload the page, and in the story tests
+  // (`npm run test:storybook`) that reload makes the stories loading at that
+  // moment fail ("Failed to import test file", "iframe did not become ready").
+  // The packages below aren't imported by any story, but a story that asks for
+  // a missing file (an image that fails on purpose) gets the app's index.html
+  // back, and that pulls in src/main.tsx and the whole app (PPLT-630). Listing
+  // them here bundles them up front. When a run logs "optimized dependencies
+  // changed. reloading", add the packages from the "dependencies optimized:"
+  // line just above it. Storybook and its Vitest plugin both apply viteFinal.
+  viteFinal: (viteConfig) => ({
+    ...viteConfig,
+    optimizeDeps: {
+      ...viteConfig.optimizeDeps,
+      include: [
+        ...(viteConfig.optimizeDeps?.include ?? []),
+        "@reduxjs/toolkit",
+        "@reduxjs/toolkit/query/react",
+        "@tanstack/react-table",
+        "@xyflow/react",
+        "react-markdown",
+        "react-redux",
+        "remark-gfm",
+      ],
+    },
+  }),
   core: {
     // Sends nothing to Storybook's servers (usage data, crash reports)
     disableTelemetry: true,
