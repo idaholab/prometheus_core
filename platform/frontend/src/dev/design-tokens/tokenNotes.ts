@@ -91,7 +91,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
       "info at 10%. Gray text passes on it over every surface. info-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-info-strong": {
-    use: "A selected or hovered control in info: a hovered info card or badge, a stronger info marker.",
+    use: "A hovered control in info: a hovered info card or badge. Never a status at rest, which uses the plain tint.",
     detail: "info at 15%.",
   },
   "--color-line-info": {
@@ -104,10 +104,6 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
     detail:
       "success at 10%. Gray text passes on it over every surface. success-ink passes over base-100 and base-200, not over light base-300.",
   },
-  "--color-tint-success-strong": {
-    use: "A selected or hovered control in success: a hovered success card or badge, a stronger success marker.",
-    detail: "success at 15%.",
-  },
   "--color-line-success": {
     use: "A soft border in success: a success notice, or a hover in the tone.",
     detail:
@@ -119,7 +115,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
       "warning at 10%. Gray text passes on it over every surface. warning-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-warning-strong": {
-    use: "A selected or hovered control in warning: a hovered warning card or badge, a stronger warning marker.",
+    use: "A hovered control in warning: a hovered warning card or badge. Never a status at rest, which uses the plain tint.",
     detail: "warning at 15%.",
   },
   "--color-line-warning": {
@@ -133,7 +129,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
       "error at 10%. Gray text passes on it over every surface. error-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-error-strong": {
-    use: "A selected or hovered control in error: a hovered error card or badge, a stronger error marker.",
+    use: "A hovered control in error: a hovered error card or badge. Never a status at rest, which uses the plain tint.",
     detail: "error at 15%.",
   },
   "--color-line-error": {

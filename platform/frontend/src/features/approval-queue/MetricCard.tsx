@@ -18,7 +18,7 @@ import type { CheckpointMetric, MetricStatus } from "./types";
  * text on the light theme's cards (same approach as StatusPill). */
 const STATUS_STYLES: Record<MetricStatus, { icon: LucideIcon; pill: string; iconClass: string }> = {
   pass: { icon: CheckCircle2, pill: "bg-tint-success", iconClass: "text-success-ink" },
-  warn: { icon: AlertTriangle, pill: "bg-tint-warning-strong", iconClass: "text-warning-ink" },
+  warn: { icon: AlertTriangle, pill: "bg-tint-warning", iconClass: "text-warning-ink" },
 };
 
 interface MetricCardProps {

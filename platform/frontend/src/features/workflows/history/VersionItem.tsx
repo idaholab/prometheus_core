@@ -50,7 +50,7 @@ export function VersionItem({ version: item, selected = false }: VersionItemProp
         <div className="flex min-w-0 items-center justify-between gap-2">
           <h3 className="m-0 font-mono text-[13px] font-normal text-base-content">{version}</h3>
           {latest && (
-            <span className="shrink-0 rounded bg-tint-success-strong px-1.5 py-px font-mono text-[9px] uppercase leading-3 tracking-[0.04em] text-base-content">
+            <span className="shrink-0 rounded bg-tint-success px-1.5 py-px font-mono text-[9px] uppercase leading-3 tracking-[0.04em] text-base-content">
               Latest
             </span>
           )}
