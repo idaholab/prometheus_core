@@ -32,9 +32,9 @@ export type FileDropState = "idle" | "dragging" | "rejected";
 
 /** Border and fill per state (Figma F′.4 and G′.6, logo drop zone). */
 const STATE_CLASSES: Record<FileDropState, string> = {
-  idle: "border-base-content/20 hover:border-base-content/40 hover:bg-base-content/4",
-  dragging: "border-primary-mark bg-primary/10",
-  rejected: "border-error-mark hover:bg-base-content/4",
+  idle: "border-line-strong hover:bg-fill-hover",
+  dragging: "border-primary-mark bg-tint-primary",
+  rejected: "border-error-mark hover:bg-fill-hover",
 };
 
 /**
@@ -111,12 +111,12 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
             Upload
           </button>{" "}
           {/* Sized here, as index.css sets every span to 14px */}
-          <span id={labelId} className="text-[13px] leading-[17px] text-base-content/70">
+          <span id={labelId} className="text-[13px] leading-[17px] text-content-muted">
             {label}
           </span>
         </p>
         {hint && (
-          <p id={hintId} className="m-0 text-xs leading-4 text-base-content/60">
+          <p id={hintId} className="m-0 text-xs leading-4 text-content-subtle">
             {hint}
           </p>
         )}

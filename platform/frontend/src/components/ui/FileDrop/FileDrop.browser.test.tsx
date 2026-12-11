@@ -19,7 +19,7 @@ import { beforeEach, expect, test } from "vitest";
 // The real pointer and keyboard (Playwright), so CSS :hover and
 // :focus-visible apply; @testing-library/user-event only fires events
 import { userEvent } from "vitest/browser";
-import { contrastRatio, setTheme, THEMES, token, TRANSPARENT } from "@/test/browserColors";
+import { contrastRatio, layered, setTheme, THEMES, token, TRANSPARENT } from "@/test/browserColors";
 import { FileDrop } from "./FileDrop.tsx";
 
 const HINT = "Square, at least 64 × 64. Shown at 32 px in the sidebar.";
@@ -59,7 +59,7 @@ for (const theme of THEMES) {
 
     expect(box.borderTopStyle).toBe("dashed");
     expect(box.borderTopWidth).toBe("1px");
-    expect(box.borderTopColor).toBe(token("base-content", 20));
+    expect(box.borderTopColor).toBe(token("line-strong"));
     expect(box.backgroundColor).toBe(TRANSPARENT);
     expect(px(box.borderTopLeftRadius)).toBe(8);
     expect(px(box.paddingLeft)).toBe(14);
@@ -69,7 +69,7 @@ for (const theme of THEMES) {
     expect(Number(style(upload()).fontWeight)).toBe(600);
     expect(px(style(upload()).fontSize)).toBe(13);
     const line = screen.getByText("or drop an SVG or PNG");
-    expect(style(line).color).toBe(token("base-content", 70));
+    expect(style(line).color).toBe(token("content-muted"));
     expect(px(style(line).fontSize)).toBe(13);
     expect(px(style(screen.getByText(HINT)).fontSize)).toBe(12);
 
@@ -81,14 +81,21 @@ for (const theme of THEMES) {
   });
 
   // Behavior: holding a file over the zone turns its border primary and tints
-  // it, so it's clear the drop will land there.
+  // it, so it's clear the drop will land there. Upload's primary text and the
+  // gray lines still pass 4.5:1 on the tint over the page and the panel.
   test(`drag-over paints a primary border and tint (${theme} theme)`, () => {
     setTheme(theme);
     renderDrop();
 
     drag("dragenter");
     expect(style(zone()).borderTopColor).toBe(token("primary-mark"));
-    expect(style(zone()).backgroundColor).toBe(token("primary", 10));
+    expect(style(zone()).backgroundColor).toBe(token("tint-primary"));
+    for (const surface of ["base-100", "base-200"]) {
+      const tinted = layered(token(surface), token("tint-primary"));
+      for (const element of [upload(), screen.getByText("or drop an SVG or PNG"), screen.getByText(HINT)]) {
+        expect(contrastRatio(style(element).color, tinted), surface).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   // Behavior: after a file it can't take, the border is the error mark color
@@ -108,14 +115,14 @@ for (const theme of THEMES) {
   });
 }
 
-// Behavior: hovering the zone darkens its border and adds a faint tint, so it
-// reads as clickable.
-test("hover darkens the border and tints the zone", async () => {
+// Behavior: hovering the zone adds a faint fill, so it reads as clickable.
+// The border stays line-strong.
+test("hover fills the zone", async () => {
   renderDrop();
 
   await userEvent.hover(zone());
-  expect(style(zone()).borderTopColor).toBe(token("base-content", 40));
-  expect(style(zone()).backgroundColor).toBe(token("base-content", 4));
+  expect(style(zone()).borderTopColor).toBe(token("line-strong"));
+  expect(style(zone()).backgroundColor).toBe(token("fill-hover"));
 });
 
 // Behavior: tabbing to Upload draws a 2px primary focus ring around the whole
