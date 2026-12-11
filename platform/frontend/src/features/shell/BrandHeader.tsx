@@ -62,7 +62,7 @@ export function BrandHeader({ collapsed }: { collapsed: boolean }) {
         {/* Keyed by the logo list so a new logo gets a fresh try after an earlier one failed. */}
         <BrandLogo key={candidates.join("\n")} candidates={candidates} />
         <div className={collapsed ? "sr-only" : "min-w-0"}>
-          <p className="m-0 truncate text-[10px] font-bold tracking-widest text-neutral-text">
+          <p className="m-0 truncate text-[10px] font-bold tracking-widest text-content-subtle">
             {branding.orgName}
           </p>
           <h2 className="m-0 truncate text-base font-bold leading-tight text-base-content">
