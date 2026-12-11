@@ -76,11 +76,11 @@ test("a request that finds the session gone goes to Login, then back to the page
   // first check, so it's the users list's 401 that has to send the user to Login
   await page.reload();
 
-  await expect(page).toHaveURL("/login?next=%2Forg-settings");
+  await expect(page).toHaveURL("/login?next=%2Forg-settings%2Fmembers");
   await page.getByRole("textbox", { name: "Username" }).fill("someone");
   await page.getByLabel("Password").fill("the-password");
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page).toHaveURL("/org-settings");
+  await expect(page).toHaveURL("/org-settings/members");
   await expect(page.getByText("No users yet.")).toBeVisible();
 });

@@ -41,7 +41,8 @@ export function orgSettingsTabs(showPlatform: boolean): Tab<OrgSettingsTab>[] {
   return showPlatform ? [...ORG_TABS, ...PLATFORM_TABS] : ORG_TABS;
 }
 
-/** The tab a URL's `?tab=` value names, if it's one of the tabs shown; else the default. */
-export function orgSettingsTabFrom(value: string | null, showPlatform: boolean): OrgSettingsTab {
-  return orgSettingsTabs(showPlatform).find((tab) => tab.id === value)?.id ?? DEFAULT_ORG_SETTINGS_TAB;
+/** The tab a URL's tab segment names, if it's one of the tabs shown; else null, and the page
+ * goes to the default tab. */
+export function orgSettingsTabFrom(value: string | undefined, showPlatform: boolean): OrgSettingsTab | null {
+  return orgSettingsTabs(showPlatform).find((tab) => tab.id === value)?.id ?? null;
 }
