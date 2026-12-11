@@ -24,9 +24,21 @@ export function isAccepted(file: File, accept: string[]): boolean {
   });
 }
 
-/** The accepted types as words, e.g. "SVG or PNG", from the extensions in `accept`. */
+/** How one `accept` entry reads: ".svg" and "image/svg+xml" are "SVG", and
+ * "image/*" is "any image". A vendor type such as "application/vnd.ms-excel"
+ * has no short name, so it reads as nothing. */
+function typeName(raw: string): string | null {
+  const entry = raw.trim().toLowerCase();
+  if (entry.startsWith(".")) return entry.slice(1).toUpperCase();
+  const [family, subtype = ""] = entry.split("/");
+  if (subtype === "*") return `any ${family}`;
+  const name = subtype.split("+")[0];
+  return name && !name.includes(".") ? name.toUpperCase() : null;
+}
+
+/** The accepted types as words, e.g. "SVG or PNG", from the extensions and MIME types in `accept`. */
 export function typeList(accept: string[]): string {
-  const names = accept.filter((entry) => entry.startsWith(".")).map((entry) => entry.slice(1).toUpperCase());
+  const names = [...new Set(accept.map(typeName).filter((name) => name !== null))];
   if (names.length <= 2) return names.join(" or ");
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;
 }

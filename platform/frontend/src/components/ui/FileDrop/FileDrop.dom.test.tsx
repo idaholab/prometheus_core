@@ -155,12 +155,17 @@ test("a drop or pick with no file does nothing", () => {
   expect(zone()).toHaveAttribute("data-state", "idle");
 });
 
-// Behavior: when the allowed types are MIME types only, the error still says
-// what to do without naming them.
-test("the error asks for another file when it has no extensions to name", () => {
-  render(<FileDrop accept={["image/*"]} label="or drop an image" onFile={vi.fn()} />);
+// Behavior: MIME types in the allowed list are named in the error too, and
+// with none it can name, the error still says what to do.
+test("the error names MIME types, or asks for another file when it can't", () => {
+  const notes = () => new File([""], "notes.txt", { type: "text/plain" });
+  const { unmount } = render(<FileDrop accept={["image/*"]} label="or drop an image" onFile={vi.fn()} />);
+  fireEvent.drop(zone(), { dataTransfer: { files: [notes()] } });
+  expect(screen.getByRole("alert")).toHaveTextContent("notes.txt can't be used. Choose any image.");
+  unmount();
 
-  fireEvent.drop(zone(), { dataTransfer: { files: [new File([""], "notes.txt", { type: "text/plain" })] } });
+  render(<FileDrop accept={["application/vnd.ms-excel"]} label="or drop a sheet" onFile={vi.fn()} />);
+  fireEvent.drop(zone(), { dataTransfer: { files: [notes()] } });
   expect(screen.getByRole("alert")).toHaveTextContent("notes.txt can't be used. Choose another file.");
 });
 

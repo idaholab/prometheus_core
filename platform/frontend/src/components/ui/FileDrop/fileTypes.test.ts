@@ -32,5 +32,13 @@ test("the accepted extensions read as a list of words", () => {
   expect(typeList([".svg"])).toBe("SVG");
   expect(typeList([".svg", ".png", "image/png"])).toBe("SVG or PNG");
   expect(typeList([".svg", ".png", ".jpg"])).toBe("SVG, PNG, or JPG");
-  expect(typeList(["image/*"])).toBe("");
+  expect(typeList([])).toBe("");
+});
+
+test("MIME types read as names too, without repeating an extension", () => {
+  expect(typeList([".svg", "image/png"])).toBe("SVG or PNG");
+  expect(typeList(["image/svg+xml", "image/png", ".PNG"])).toBe("SVG or PNG");
+  expect(typeList(["image/*"])).toBe("any image");
+  expect(typeList([".csv", "application/pdf", "image/*"])).toBe("CSV, PDF, or any image");
+  expect(typeList(["application/vnd.ms-excel", "text/"])).toBe("");
 });
