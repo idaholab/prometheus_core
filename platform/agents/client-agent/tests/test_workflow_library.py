@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -742,3 +743,351 @@ def test_executor_continues_from_completed_steps() -> None:
         "report": "blocked",
     }
     assert result["errors"] == [{"step_id": "broken", "skill_id": "broken_skill", "error": "boom"}]
+
+
+_UNKNOWN_MISSING = "Workflow 'bad_source' step 'second' reads unknown step 'missing' in source 'step.missing.result'"
+
+
+@pytest.mark.parametrize(
+    ("second_params", "expected"),
+    [
+        pytest.param({"material": {"data": {"from": "step.missing.result"}}}, _UNKNOWN_MISSING, id="nested_dict"),
+        pytest.param(
+            {"materials": [{"from": "step.first.result"}, {"from": "step.missing.result"}]},
+            _UNKNOWN_MISSING,
+            id="list",
+        ),
+        pytest.param(
+            {"material": {"from": "step."}},
+            "Workflow 'bad_source' step 'second' reads unknown step '' in source 'step.'",
+            id="empty_id",
+        ),
+        pytest.param(
+            {"material": {"from": "step..result"}},
+            "Workflow 'bad_source' step 'second' reads unknown step '' in source 'step..result'",
+            id="empty_id_with_path",
+        ),
+    ],
+)
+def test_compile_rejects_step_source_from_unknown_step(second_params: Dict[str, Any], expected: str) -> None:
+    raw = {
+        "id": "bad_source",
+        "name": "Bad Source",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["bad source"]},
+        "execution": {"mode": "dag", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "s_first"},
+            {"id": "second", "skill_id": "s_second", "depends_on": ["first"], "params": second_params},
+        ],
+    }
+
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        _compile(raw)
+
+    assert str(exc_info.value) == expected
+
+
+def test_compile_ignores_step_source_inside_literal() -> None:
+    workflow = _compile(
+        {
+            "id": "literal_source",
+            "name": "Literal Source",
+            "version": "1.0.0",
+            "description": "test",
+            "matching": {"patterns": ["literal source"]},
+            "execution": {"mode": "dag", "on_error": "fail_fast"},
+            "steps": [
+                {"id": "only", "skill_id": "s_only", "params": {"tpl": {"literal": {"from": "step.zzz.result"}}}},
+            ],
+        }
+    )
+
+    assert workflow.definition.steps[0].params == {"tpl": {"literal": {"from": "step.zzz.result"}}}
+
+
+@pytest.mark.parametrize("mode", ["dag", "parallel", "sequential"])
+def test_compile_rejects_step_source_from_non_ancestor_step(mode: str) -> None:
+    raw = {
+        "id": "sibling_source",
+        "name": "Sibling Source",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["sibling source"]},
+        "execution": {"mode": mode, "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "s_first"},
+            {"id": "second", "skill_id": "s_second", "params": {"material": {"from": "step.first.result"}}},
+        ],
+    }
+
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        _compile(raw)
+
+    assert str(exc_info.value) == (
+        "Workflow 'sibling_source' step 'second' reads source 'step.first.result' "
+        "but 'first' is not an ancestor through depends_on"
+    )
+
+
+def test_compile_rejects_step_source_from_non_ancestor_step_when_not_strict() -> None:
+    raw = {
+        "id": "sibling_source",
+        "name": "Sibling Source",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["sibling source"]},
+        "execution": {"mode": "dag", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "s_first"},
+            {"id": "second", "skill_id": "s_second", "params": {"material": {"from": "step.first.result"}}},
+        ],
+    }
+    capabilities = {step["skill_id"]: _capability(step["skill_id"]) for step in raw["steps"]}
+
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        compile_workflow(raw=raw, source_path=Path("test.yaml"), capabilities_by_skill=capabilities, strict=False)
+
+    assert str(exc_info.value) == (
+        "Workflow 'sibling_source' step 'second' reads source 'step.first.result' "
+        "but 'first' is not an ancestor through depends_on"
+    )
+
+
+@pytest.mark.parametrize("mode", ["dag", "parallel", "sequential"])
+def test_compile_accepts_step_source_from_transitive_ancestor(mode: str) -> None:
+    workflow = _compile(
+        {
+            "id": "transitive_source",
+            "name": "Transitive Source",
+            "version": "1.0.0",
+            "description": "test",
+            "matching": {"patterns": ["transitive source"]},
+            "execution": {"mode": mode, "on_error": "fail_fast"},
+            "steps": [
+                {"id": "a", "skill_id": "s_a"},
+                {"id": "b", "skill_id": "s_b", "depends_on": ["a"]},
+                {"id": "c", "skill_id": "s_c", "depends_on": ["b"], "params": {"material": {"from": "step.a.result"}}},
+            ],
+        }
+    )
+
+    assert workflow.step_ids == ["a", "b", "c"]
+    assert workflow.definition.execution.mode == mode
+
+
+@pytest.mark.parametrize(
+    ("steps", "source", "source_id"),
+    [
+        pytest.param(
+            [
+                {"id": "a", "skill_id": "s_a", "params": {"material": {"from": "step.b.result"}}},
+                {"id": "b", "skill_id": "s_b", "depends_on": ["a"]},
+            ],
+            "step.b.result",
+            "b",
+            id="reads_descendant",
+        ),
+        pytest.param(
+            [{"id": "a", "skill_id": "s_a", "params": {"material": {"from": "step.a.result"}}}],
+            "step.a.result",
+            "a",
+            id="reads_itself",
+        ),
+    ],
+)
+def test_compile_rejects_step_source_that_closes_a_cycle(
+    steps: list[Dict[str, Any]], source: str, source_id: str
+) -> None:
+    raw = {
+        "id": "cycle_source",
+        "name": "Cycle Source",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["cycle source"]},
+        "execution": {"mode": "dag", "on_error": "fail_fast"},
+        "steps": steps,
+    }
+
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        _compile(raw)
+
+    assert str(exc_info.value) == (
+        f"Workflow 'cycle_source' step 'a' reads source '{source}' "
+        f"but '{source_id}' is not an ancestor through depends_on"
+    )
+
+
+def _final_output_workflow(workflow_id: str, final_source: str) -> Dict[str, Any]:
+    return {
+        "id": workflow_id,
+        "name": "Final Output",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["final output"]},
+        "execution": {"mode": "dag", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "s_first"},
+            {"id": "second", "skill_id": "s_second", "depends_on": ["first"]},
+        ],
+        "outputs": {"final": {"from": final_source}},
+    }
+
+
+def test_compile_rejects_final_output_from_unknown_step() -> None:
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        _compile(_final_output_workflow("bad_final", "step.ghost.result"))
+
+    assert str(exc_info.value) == (
+        "Workflow 'bad_final' outputs.final reads unknown step 'ghost' in source 'step.ghost.result'"
+    )
+
+
+def test_compile_accepts_final_output_from_known_step_that_is_not_last() -> None:
+    workflow = _compile(_final_output_workflow("good_final", "step.first.result"))
+
+    assert workflow.step_ids == ["first", "second"]
+    assert workflow.definition.outputs.final == {"from": "step.first.result"}
+
+
+def test_registry_drops_workflow_with_bad_step_source() -> None:
+    good_workflow = """
+id: good_source
+name: Good Source
+version: "1.0.0"
+description: test
+matching:
+  patterns: ["good source"]
+execution:
+  mode: dag
+  on_error: fail_fast
+steps:
+  - id: s1
+    skill_id: analyze_thermal
+"""
+    bad_workflow = """
+id: bad_source
+name: Bad Source
+version: "1.0.0"
+description: test
+matching:
+  patterns: ["bad source"]
+execution:
+  mode: dag
+  on_error: fail_fast
+steps:
+  - id: s1
+    skill_id: analyze_thermal
+    params:
+      material:
+        from: step.ghost.result
+"""
+
+    with TemporaryDirectory() as tmpdir:
+        base = Path(tmpdir)
+        (base / "good.yaml").write_text(good_workflow, encoding="utf-8")
+        (base / "bad.yaml").write_text(bad_workflow, encoding="utf-8")
+
+        registry = WorkflowRegistry(workflows_dir=str(base), strict=False)
+        registry.refresh([_capability("analyze_thermal")])
+
+    assert registry.get("good_source") is not None
+    assert registry.get("bad_source") is None
+    errors = registry.snapshot.errors
+    assert len(errors) == 1
+    assert errors[0].startswith("bad.yaml: ")
+    assert "reads unknown step" in errors[0]
+
+
+def test_registry_logs_each_new_drop_once(caplog: pytest.LogCaptureFixture) -> None:
+    bad_workflow = """
+id: bad_source
+name: Bad Source
+version: "1.0.0"
+description: test
+matching:
+  patterns: ["bad source"]
+execution:
+  mode: sequential
+  on_error: fail_fast
+steps:
+  - id: a
+    skill_id: analyze_thermal
+  - id: b
+    skill_id: analyze_thermal
+    params:
+      material:
+        from: step.a.result
+"""
+
+    with TemporaryDirectory() as tmpdir:
+        base = Path(tmpdir)
+        (base / "bad.yaml").write_text(bad_workflow, encoding="utf-8")
+        registry = WorkflowRegistry(workflows_dir=str(base), strict=False)
+
+        with caplog.at_level(logging.WARNING, logger="workflow_library.registry"):
+            registry.refresh([_capability("analyze_thermal")])
+            first = [r for r in caplog.records if r.name == "workflow_library.registry"]
+            caplog.clear()
+            registry.refresh([_capability("analyze_thermal")])
+            second = [r for r in caplog.records if r.name == "workflow_library.registry"]
+
+    assert registry.get("bad_source") is None
+    assert len(first) == 1
+    assert first[0].levelno == logging.WARNING
+    assert first[0].getMessage().startswith("Workflow dropped from the library: bad.yaml: ")
+    assert "is not an ancestor through depends_on" in first[0].getMessage()
+    assert second == []
+
+
+def test_registry_drops_agent_card_workflow_with_bad_step_source() -> None:
+    capabilities = [_capability("analyze_thermal")]
+    agent_cards = [
+        {
+            "agent_id": "thermal-agent",
+            "agent_name": "Thermal Agent",
+            "direct_url": "http://thermal-agent:8000",
+            "agent_card": {
+                "name": "Thermal Agent",
+                "workflows": [
+                    {
+                        "id": "thermal_agent.good_source",
+                        "name": "Good Source",
+                        "version": "1.0.0",
+                        "description": "test",
+                        "matching": {"patterns": ["good source"]},
+                        "execution": {"mode": "dag", "on_error": "fail_fast"},
+                        "steps": [{"id": "analyze", "skill_id": "analyze_thermal"}],
+                    },
+                    {
+                        "id": "thermal_agent.bad_source",
+                        "name": "Bad Source",
+                        "version": "1.0.0",
+                        "description": "test",
+                        "matching": {"patterns": ["bad source"]},
+                        "execution": {"mode": "dag", "on_error": "fail_fast"},
+                        "steps": [
+                            {"id": "first", "skill_id": "analyze_thermal"},
+                            {
+                                "id": "second",
+                                "skill_id": "analyze_thermal",
+                                "params": {"material": {"from": "step.first.result"}},
+                            },
+                        ],
+                    },
+                ],
+            },
+        }
+    ]
+
+    with TemporaryDirectory() as tmp_dir:
+        registry = WorkflowRegistry(workflows_dir=tmp_dir, strict=False)
+        registry.refresh(capabilities, agent_cards=agent_cards)
+
+    assert registry.get("thermal_agent.good_source") is not None
+    assert registry.get("thermal_agent.bad_source") is None
+    assert registry.snapshot.errors == [
+        "agent_card:thermal-agent:workflows[1]: Workflow 'thermal_agent.bad_source' step 'second' "
+        "reads source 'step.first.result' but 'first' is not an ancestor through depends_on"
+    ]
