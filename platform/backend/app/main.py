@@ -26,6 +26,7 @@ from app.routers import (
     admin_oidc,
     admin_users,
     agent_registry,
+    agent_state,
     agents,
     artifacts,
     auth,
@@ -174,3 +175,4 @@ app.include_router(projects.router)
 app.include_router(agent_registry.router)
 app.include_router(workflows.router)
 app.include_router(interactions.agent_router)
+app.include_router(agent_state.router)
