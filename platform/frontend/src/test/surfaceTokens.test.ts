@@ -1,0 +1,168 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* No transparency in app code: borders, fills, tints and shadows use a named
+ * token from index.css (border-line, bg-fill-hover, bg-tint-warning,
+ * shadow-overlay and so on), never an opacity of a color, opacity-N,
+ * color-mix, an rgba() or #rrggbbaa color, or a shadow of Tailwind's or your
+ * own. That's how the same role ended up at several levels before. This
+ * fails on any of them in src (tests, stories, src/test and index.css
+ * itself, which defines the tokens, aside), except the states listed below,
+ * each with its reason. grayText.test.ts checks gray text the same way, and
+ * surfaceTokens.browser.test.tsx checks text on every tint. */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "vitest";
+
+const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
+
+const COLOR_UTILITIES =
+  "bg|text|border(?:-[trblxyse])?|ring|ring-offset|outline|divide|from|via|to|shadow|drop-shadow|fill|stroke|caret|accent|decoration|placeholder";
+
+/** What counts as transparency or a one-off shadow, each with a name for the failure message. */
+const RAW_TRANSPARENCY: Record<string, RegExp> = {
+  // bg-primary/10, hover:border-base-content/[0.03]; not a text size's line height (text-sm/6)
+  "a color with an opacity": new RegExp(
+    `(?<![\\w/-])(?:[a-z-]+:)*(?:${COLOR_UTILITIES})-(?!(?:xs|sm|base|lg|\\d?xl)\\/)[a-z][\\w-]*\\/(?:\\d+|\\[[^\\]]+\\])`,
+    "g",
+  ),
+  "opacity-N": /(?<![\w/-])(?:[a-z-]+:)*opacity-(?:\d+|\[[^\]]+\])/g,
+  "an opacity style": /(?<![\w-])opacity:\s*[\d.]+/g,
+  "color-mix": /color-mix\(/g,
+  "an rgb() or hsl() color": /\b(?:rgba?|hsla?)\([^)]*\)/g,
+  "a #rrggbbaa color": /#[0-9a-fA-F]{8}\b/g,
+  // Tailwind's own sizes and arbitrary shadows; shadow-raised, shadow-overlay and shadow-dock are the tokens
+  "a shadow that isn't a token":
+    /(?<![\w/-])(?:[a-z-]+:)*(?:drop-)?shadow-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]*\])(?![\w-])/g,
+  // A bare `shadow` class, told apart from the word by the quote, backtick or space-separated classes around it
+  "a bare shadow class":
+    /(?<=["'`]|["'`][^"'`\n]*\s)(?:[a-z-]+:)*shadow(?=["'`]|\s[^"'`\n]*["'`])(?=[^.,;]*["'`])/g,
+};
+
+// Inactive states, which WCAG exempts from contrast. The first two are the
+// gray text grayText.test.ts already allows.
+/** A focused disabled menu option. */
+const DISABLED_MENU_OPTION = "focus-visible:text-base-content/20";
+/** A hidden item in the IFC viewer, faded and struck through (HIDDEN there). */
+const HIDDEN_ITEM = "text-base-content/40";
+/** A disabled IFC viewer control or download button, faded. */
+const DISABLED_CONTROL = ["disabled:opacity-50", "opacity-50"];
+/** The Skill Library while the canvas is locked: inert, so it's disabled. */
+const LOCKED_LIBRARY = "opacity-40";
+
+// Motion, not color: a whole control fading in or out.
+/** Chat's scroll-to-latest button, faded in when you scroll up. */
+const SCROLL_BUTTON_FADE = ["opacity-0", "opacity-100"];
+/** Markdown's copy button, faded in when you hover a code block. */
+const COPY_BUTTON_FADE = ["opacity-0", "group-hover:opacity-100"];
+/** The ghost of a skill being dragged onto the canvas (D.4): its contents fade, so it reads as a preview. */
+const DRAG_GHOST = "opacity-70";
+
+// Colors that aren't the app's surfaces.
+/** highlight.js syntax colors, blended toward base-content so they pass 4.5:1 on light base-300. */
+const SYNTAX_COLORS = "color-mix(";
+/** The mesh colorbar's gradient, built from a color map preset's data. */
+const COLORBAR_STOP = "rgb(${Math.round(r * 255)";
+/** The sign-in page's grid lines: decorative and dark-only. Awaiting Adam's call (exempt vs fill-hover). */
+const SIGN_IN_GRID = "rgba(255,255,255,0.02)";
+
+const ALLOWED: Record<string, string[]> = {
+  "components/ui/SplitButton/SplitButton.tsx": [DISABLED_MENU_OPTION],
+  "features/artifacts/viewers/ifc/ViewerOverlayPanels.tsx": [HIDDEN_ITEM, ...DISABLED_CONTROL],
+  "features/workflows/builder/SkillLibrary.tsx": [LOCKED_LIBRARY],
+  "features/chat/Chat.tsx": SCROLL_BUTTON_FADE,
+  "components/ui/Markdown/Markdown.tsx": COPY_BUTTON_FADE,
+  "features/workflows/graph/WorkflowGraphNodes.tsx": [DRAG_GHOST],
+  "features/artifacts/viewers/code.css": [SYNTAX_COLORS],
+  "features/artifacts/viewers/mesh/MeshViewerControls.tsx": [COLORBAR_STOP],
+  "layouts/LayoutAuth.tsx": [SIGN_IN_GRID],
+};
+
+/** Block comments and whole-line // comments, which can name a class without using it. */
+const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+
+/** Everything in a source text that the rule forbids, as "kind: match". */
+function rawTransparency(source: string): string[] {
+  const code = source.replace(COMMENTS, "");
+  return Object.entries(RAW_TRANSPARENCY).flatMap(([kind, pattern]) =>
+    [...code.matchAll(pattern)].map((match) => `${kind}: ${match[0]}`),
+  );
+}
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    const file = relative(SRC_DIR, path);
+    if (entry.isDirectory()) return file === "test" ? [] : sourceFiles(path);
+    const isSource = /\.(ts|tsx|css)$/.test(entry.name) && !/\.(test|stories)\.tsx?$/.test(entry.name);
+    return isSource && file !== "index.css" ? [file] : [];
+  });
+}
+
+test("app_code_uses_named_surface_tokens_not_transparency", () => {
+  const found = sourceFiles(SRC_DIR).flatMap((file) =>
+    rawTransparency(readFileSync(join(SRC_DIR, file), "utf8"))
+      .filter((hit) => !ALLOWED[file]?.includes(hit.slice(hit.indexOf(": ") + 2)))
+      .map((hit) => `${file}: ${hit}`),
+  );
+  assert.deepEqual(
+    found,
+    [],
+    "use border-line, bg-fill-hover, bg-tint-<tone>, shadow-overlay and the other tokens in index.css instead",
+  );
+});
+
+test("every_exemption_is_still_in_use", () => {
+  const unused = Object.entries(ALLOWED).flatMap(([file, allowed]) => {
+    const hits = rawTransparency(readFileSync(join(SRC_DIR, file), "utf8")).map((hit) =>
+      hit.slice(hit.indexOf(": ") + 2),
+    );
+    return allowed.filter((cls) => !hits.includes(cls)).map((cls) => `${file}: ${cls}`);
+  });
+  assert.deepEqual(unused, [], "remove these exemptions from surfaceTokens.test.ts");
+});
+
+// The patterns catch what they should, so an empty result above means
+// nothing was found, not that nothing was looked for
+test("the_rule_catches_each_kind_of_transparency_and_lets_tokens_through", () => {
+  const sample = [
+    "bg-primary/10 hover:border-base-content/[0.03] text-base-content/60",
+    "opacity-40 group-hover:opacity-100",
+    "style={{ opacity: 0.5 }}",
+    "color-mix(in oklab, red 10%, transparent)",
+    "rgba(0, 0, 0, 0.1) rgb(0 0 0 / 0.3)",
+    "#4f46e526",
+    'className="card shadow shadow-lg shadow-[0_-6px_10px_black] drop-shadow-md"',
+  ].join("\n");
+  assert.deepEqual(rawTransparency(sample), [
+    "a color with an opacity: bg-primary/10",
+    "a color with an opacity: hover:border-base-content/[0.03]",
+    "a color with an opacity: text-base-content/60",
+    "opacity-N: opacity-40",
+    "opacity-N: group-hover:opacity-100",
+    "an opacity style: opacity: 0.5",
+    "color-mix: color-mix(",
+    "an rgb() or hsl() color: rgba(0, 0, 0, 0.1)",
+    "an rgb() or hsl() color: rgb(0 0 0 / 0.3)",
+    "a #rrggbbaa color: #4f46e526",
+    "a shadow that isn't a token: shadow-lg",
+    "a shadow that isn't a token: shadow-[0_-6px_10px_black]",
+    "a shadow that isn't a token: drop-shadow-md",
+    "a bare shadow class: shadow",
+  ]);
+
+  const tokens =
+    '"border-line bg-fill-hover bg-tint-warning-strong border-line-error shadow-raised shadow-overlay shadow-dock shadow-none w-1/2 -translate-x-1/2 text-sm/6 transition-opacity" /* bg-primary/10 */ use: "Turns on the slight shadow and darker border on buttons, inputs and toggles; 0 makes them flat."';
+  assert.deepEqual(rawTransparency(tokens), []);
+});
