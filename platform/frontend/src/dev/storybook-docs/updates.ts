@@ -28,14 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "Tabs: dividers",
-    ticket: "PPLT-614",
-    summary:
-      "A tab can start a labeled group with the new divider prop, which draws a thin rule and a small-caps label before it, as in Org settings' PLATFORM tabs. The label isn't a tab, so the arrow keys skip it, and each tab in the group is described by it (aria-describedby), so a screen reader hears the group. Tabs has stories now.",
-    action: "Nothing. Pass divider on the first tab of a group when you want one.",
-  },
-  {
-    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:
@@ -171,6 +163,14 @@ export const UPDATES: Update[] = [
     summary:
       "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move. Tabs has stories now, which fail the build on an accessibility problem.",
     action: "Nothing.",
+  },
+  {
+    date: null,
+    title: "Tabs: dividers",
+    ticket: "PPLT-614",
+    summary:
+      "A tab can start a labeled group with the new divider prop, which draws a thin rule and a small-caps label before it, as in Org settings' PLATFORM tabs. The label isn't a tab, so the arrow keys skip it, and each tab in the group is described by it (aria-describedby), so a screen reader hears the group. Tabs has stories now.",
+    action: "Nothing. Pass divider on the first tab of a group when you want one.",
   },
   {
     date: "2026-12-08",
