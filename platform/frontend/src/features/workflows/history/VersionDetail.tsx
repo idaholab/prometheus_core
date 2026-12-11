@@ -45,7 +45,11 @@ export interface WorkflowVersionDetail {
  * to read on the light theme's base, so there it stays base-content.
  */
 const CHANGE_MARKERS = {
-  added: { glyph: "+", label: "Added", className: "border-line-success bg-tint-success-strong dark:text-success-text" },
+  added: {
+    glyph: "+",
+    label: "Added",
+    className: "border-line-success bg-tint-success-strong dark:text-success-text",
+  },
   changed: {
     glyph: "~",
     label: "Changed",
