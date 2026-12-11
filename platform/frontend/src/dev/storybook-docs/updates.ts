@@ -28,15 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "SaveBar",
-    ticket: "PPLT-588",
-    summary:
-      'A new shared component: the one save bar a settings page has, docked to the bottom of the content area, with a border-line divider on top. It shows "Unsaved changes" and the changed fields with Discard changes and Save, a busy Save while saving, and Try again with the changes kept if the save fails. Focus on Save stays in the bar while saving and moves to Try again when the save fails. A save that goes through shows "Changes saved" without buttons for 1.5 seconds, then the bar hides and focus goes back to where it was before Save. useUnsavedChangesGuard, beside it, asks before the user leaves the page or reloads with unsaved changes.',
-    action:
-      "On a settings page, use SaveBar and useUnsavedChangesGuard instead of a Save button per card or a Cancel button. Actions on one item, such as deleting a row, stay with that item.",
-  },
-  {
-    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:
@@ -69,6 +60,15 @@ export const UPDATES: Update[] = [
       "Borders, fills, tone tints and shadows have named tokens: line and line-strong, fill-hover and fill-selected, a tint and tint-strong per tone, a soft line per tone, overlay, and the shadows raised, overlay and dock. Every screen uses them, so a few levels moved a little: selected chips are 15%, status strip borders 50%, the menu border 10%, and viewer cards are solid.",
     action:
       "Use border-line, bg-fill-hover, bg-tint-<tone>, shadow-overlay and the rest instead of an opacity, opacity-N, color-mix or a Tailwind shadow size. If none fits, add a token to index.css in its own change.",
+  },
+  {
+    date: null,
+    title: "SaveBar",
+    ticket: "PPLT-588",
+    summary:
+      'A new shared component: the one save bar a settings page has, docked to the bottom of the content area, with a border-line divider on top. It shows "Unsaved changes" and the changed fields with Discard changes and Save, a busy Save while saving, and Try again with the changes kept if the save fails. Focus on Save stays in the bar while saving and moves to Try again when the save fails. A save that goes through shows "Changes saved" without buttons for 1.5 seconds, then the bar hides and focus goes back to where it was before Save. useUnsavedChangesGuard, beside it, asks before the user leaves the page or reloads with unsaved changes.',
+    action:
+      "On a settings page, use SaveBar and useUnsavedChangesGuard instead of a Save button per card or a Cancel button. Actions on one item, such as deleting a row, stay with that item.",
   },
   {
     date: null,
