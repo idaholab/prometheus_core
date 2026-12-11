@@ -193,7 +193,7 @@ test("the save bar shows the changed fields and passes on Discard and Save", asy
   expect(onSave).toHaveBeenCalledOnce();
 });
 
-test("says saved branding is kept in this browser only, until the server stores it", () => {
+test("says saved branding is kept in this browser only, where it can be, until the server stores it", () => {
   renderTab();
   expect(screen.getByText(BRANDING_NOT_STORED_NOTE)).toBeInTheDocument();
 });

@@ -41,10 +41,11 @@ export const THEME_APPLIES_NOTE = "The preview shows how saved colors will look 
 /**
  * Tops both Branding tabs until the branding API (PPLT-623..628) stores
  * saves, so a demo doesn't promise more than it keeps: saves are kept in
- * this browser (lib/brandingStorage), not shared yet.
+ * this browser (lib/brandingStorage), not shared yet, and not at all where
+ * the browser blocks site storage (a private window, say).
  */
 export const BRANDING_NOT_STORED_NOTE =
-  "Saved branding is kept in this browser only. Other people and devices see it once the server can store it.";
+  "Saved branding is kept in this browser only, where it allows site storage. Other people and devices see it once the server can store it.";
 
 /** The four status tones, in Figma's order. Their -mark colors pass 3:1 on the card. */
 const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-info-mark"];
