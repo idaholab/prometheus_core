@@ -10,50 +10,27 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useState } from "react";
+import { SaveBar } from "@/components/ui/SaveBar";
 import { ThemeCard } from "./ThemeCard";
-import {
-  PLACEHOLDER_CONTRAST_FAILURE,
-  PLACEHOLDER_ORG_THEME,
-  PLACEHOLDER_PREVIEW_JOB,
-  PLACEHOLDER_PROJECT_THEME,
-  PLACEHOLDER_THEME_PRESETS,
-} from "./themePlaceholders";
-import type { ThemeColors, ThemeMode } from "./themeTypes";
+import { PLACEHOLDER_PREVIEW_JOB, PLACEHOLDER_THEME_PRESETS } from "./themePlaceholders";
+import { useProjectThemeDraft } from "./useProjectThemeDraft";
 
 /**
- * The Theme card on placeholder content, holding what its controls change in
- * local state so each one responds. The theme editor (PPLT-622) replaces this
- * with the real behavior: presets filling the colors, Linked working out
- * Panels and Lines, the contrast check, and the save bar.
+ * The Theme card working on placeholder content: useProjectThemeDraft holds
+ * the saved and draft theme, ThemeCard draws it, and the save bar lists
+ * "Theme (dark colors)" and "Theme (light colors)" with Discard and Save.
+ *
+ * The save bar is here while the Theme card is the only one on the Branding
+ * tab whose fields change. When the Name and Logo cards' edits land
+ * (PPLT-620), the tab calls useProjectThemeDraft itself and puts these
+ * entries in its one save bar, as Org branding does.
  */
 export function ProjectThemeSection({ id = "branding-theme" }: { id?: string }) {
-  const [preset, setPreset] = useState("custom");
-  const [mode, setMode] = useState<ThemeMode>("dark");
-  const [themes, setThemes] = useState(PLACEHOLDER_PROJECT_THEME);
-  const [linked, setLinked] = useState(true);
-
-  const setColor = (key: keyof ThemeColors, value: string) =>
-    setThemes((current) => ({ ...current, [mode]: { ...current[mode], [key]: value } }));
-
+  const { changedFields, onDiscard, onSave, ...card } = useProjectThemeDraft();
   return (
-    <ThemeCard
-      id={id}
-      presets={PLACEHOLDER_THEME_PRESETS}
-      preset={preset}
-      onPresetChange={setPreset}
-      mode={mode}
-      onModeChange={setMode}
-      colors={themes[mode]}
-      onColorChange={setColor}
-      linked={linked}
-      onLinkedChange={setLinked}
-      previewJob={PLACEHOLDER_PREVIEW_JOB}
-      contrastFailure={PLACEHOLDER_CONTRAST_FAILURE}
-      onUseOrgTheme={() => {
-        setPreset("org");
-        setThemes(PLACEHOLDER_ORG_THEME);
-      }}
-    />
+    <>
+      <ThemeCard id={id} presets={PLACEHOLDER_THEME_PRESETS} previewJob={PLACEHOLDER_PREVIEW_JOB} {...card} />
+      <SaveBar changedFields={changedFields} onDiscard={onDiscard} onSave={onSave} />
+    </>
   );
 }
