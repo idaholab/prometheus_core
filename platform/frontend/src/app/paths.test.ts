@@ -11,7 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 import { expect, test } from "vitest";
-import { loginPathFor, NAV_PATHS, navIdForPath, PATHS, projectSettingsPath, safeNextPath } from "./paths.ts";
+import {
+  loginPathFor,
+  NAV_PATHS,
+  navIdForPath,
+  orgSettingsPath,
+  PATHS,
+  projectSettingsPath,
+  safeNextPath,
+} from "./paths.ts";
 
 test("every nav destination has a distinct URL", () => {
   const paths = Object.values(NAV_PATHS);
@@ -22,8 +30,9 @@ test("navIdForPath maps a URL to its section, nested URLs included", () => {
   expect(navIdForPath("/")).toBe("home");
   expect(navIdForPath("/workflows")).toBe("workflows");
   expect(navIdForPath("/workflows/builder")).toBe("workflows");
-  expect(navIdForPath("/admin")).toBe("admin");
+  expect(navIdForPath("/org-settings")).toBe("org-settings");
   expect(navIdForPath(projectSettingsPath("branding"))).toBe("project-settings");
+  expect(navIdForPath(orgSettingsPath("signing-keys"))).toBe("org-settings");
   expect(navIdForPath("/workflowsx")).toBeNull();
   expect(navIdForPath("/nope")).toBeNull();
 });

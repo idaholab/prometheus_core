@@ -29,7 +29,9 @@ export const PATHS = {
   dataManagement: "/data-management",
   jobsConsole: "/jobs-console",
   projectSettings: "/project-settings",
-  admin: "/admin",
+  orgSettings: "/org-settings",
+  /** Org settings' old address (Admin), kept as a redirect so old links still work. */
+  legacyAdmin: "/admin",
 } as const;
 
 /** The URL of each sidebar destination. */
@@ -42,12 +44,17 @@ export const NAV_PATHS: Record<NavId, string> = {
   "data-management": PATHS.dataManagement,
   "jobs-console": PATHS.jobsConsole,
   "project-settings": PATHS.projectSettings,
-  admin: PATHS.admin,
+  "org-settings": PATHS.orgSettings,
 };
 
 /** The URL of one Project settings tab, e.g. /project-settings/branding. */
 export function projectSettingsPath(tab: string): string {
   return `${PATHS.projectSettings}/${tab}`;
+}
+
+/** The URL of one Org settings tab, e.g. /org-settings/signing-keys. */
+export function orgSettingsPath(tab: string): string {
+  return `${PATHS.orgSettings}/${tab}`;
 }
 
 /** The sidebar destination a URL belongs to, or null for one outside the nav
