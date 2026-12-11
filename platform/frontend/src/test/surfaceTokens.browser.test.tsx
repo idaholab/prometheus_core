@@ -40,7 +40,8 @@ const LEVELS: Record<string, [string, number]> = {
   ...Object.fromEntries(
     TONES.flatMap((tone) => [
       [`tint-${tone}`, [tone, 10]],
-      [`tint-${tone}-strong`, [tone, 15]],
+      // Success has no -strong: nothing in success is selected or hovered
+      ...(tone === "success" ? [] : [[`tint-${tone}-strong`, [tone, 15]]]),
       [`line-${tone}`, [tone, 50]],
     ]),
   ),
@@ -59,7 +60,11 @@ for (const theme of THEMES) {
   // over every surface.
   test(`gray text passes contrast on every tint over every surface (${theme} theme)`, () => {
     setTheme(theme);
-    const fills = ["fill-hover", "fill-selected", ...TONES.flatMap((t) => [`tint-${t}`, `tint-${t}-strong`])];
+    const fills = [
+      "fill-hover",
+      "fill-selected",
+      ...TONES.flatMap((t) => (t === "success" ? [`tint-${t}`] : [`tint-${t}`, `tint-${t}-strong`])),
+    ];
     for (const fill of fills) {
       for (const [surface, color] of Object.entries(SURFACES)) {
         const back = layered(color(), token(fill));

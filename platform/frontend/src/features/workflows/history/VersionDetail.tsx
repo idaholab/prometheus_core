@@ -48,12 +48,12 @@ const CHANGE_MARKERS = {
   added: {
     glyph: "+",
     label: "Added",
-    className: "border-line-success bg-tint-success-strong dark:text-success-ink",
+    className: "border-line-success bg-tint-success dark:text-success-ink",
   },
   changed: {
     glyph: "~",
     label: "Changed",
-    className: "border-line-warning bg-tint-warning-strong dark:text-warning-ink",
+    className: "border-line-warning bg-tint-warning dark:text-warning-ink",
   },
 } as const;
 
