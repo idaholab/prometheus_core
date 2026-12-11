@@ -36,6 +36,7 @@ test.each([
 test.each([
   ["\u{20000}\u{20001} Lab", "\u{20000}L"],
   ["\u0930\u093E\u092E", "\u0930\u093E\u092E"],
+  ["E\u0301TS", "E\u0301TS"],
 ])("the initials of %j keep whole letters and their marks", (name, expected) => {
   expect(initials(name)).toBe(expected);
 });

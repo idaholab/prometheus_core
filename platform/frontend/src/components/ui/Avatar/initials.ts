@@ -31,7 +31,9 @@ export function initials(name: string): string {
   if (words.length === 0) return "?";
   if (words.length === 1) {
     const [letters] = words;
-    return (letters.length <= 3 ? letters.join("") : letters[0]).toUpperCase();
+    // Count letters, not the marks on them, so a decomposed short name stays whole
+    const count = letters.filter((c) => !/\p{M}/u.test(c)).length;
+    return (count <= 3 ? letters.join("") : letters[0]).toUpperCase();
   }
   return (words[0][0] + words[1][0]).toUpperCase();
 }
