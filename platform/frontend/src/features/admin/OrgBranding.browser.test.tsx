@@ -104,7 +104,7 @@ for (const theme of THEMES) {
       />,
     );
     const chip = getComputedStyle(screen.getByRole("radio", { name: "Custom…" }).closest("label")!);
-    expect(chip.color).toBe(token("neutral-text"));
+    expect(chip.color).toBe(token("content-subtle"));
     expect(contrastRatio(chip.color, chip.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 }

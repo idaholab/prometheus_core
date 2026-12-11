@@ -86,7 +86,7 @@ export function SegmentedChoice<T extends string>({
       {options.map((option) => (
         <label
           key={option.value}
-          className={`flex shrink-0 cursor-pointer items-center has-disabled:cursor-not-allowed has-disabled:text-neutral-text whitespace-nowrap text-[13px] font-medium leading-[17px] text-base-content transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-mark ${classes.option}`}
+          className={`flex shrink-0 cursor-pointer items-center has-disabled:cursor-not-allowed has-disabled:text-content-subtle whitespace-nowrap text-[13px] font-medium leading-[17px] text-base-content transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary-mark ${classes.option}`}
         >
           <input
             type="radio"
