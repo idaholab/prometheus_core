@@ -32,6 +32,15 @@ export interface ThemeColors {
 /** Light and dark each have their own colors. */
 export type ThemeMode = "dark" | "light";
 
+/** The status tones: their colors keep their meaning everywhere. */
+export type StatusTone = "info" | "success" | "warning" | "error";
+
+/**
+ * A set's unlocked status colors, each "#RRGGBB". A tone that isn't here is
+ * locked: the app works out its color for the theme's surfaces (PPLT-645).
+ */
+export type ThemeStatusColors = Partial<Record<StatusTone, string>>;
+
 /** A preset chip: its name and three dots of its primary, secondary and accent. */
 export type ThemePreset = SegmentedChoiceOption<string>;
 
@@ -45,10 +54,12 @@ export interface ThemePreviewJob {
 /**
  * A project's theme as Save keeps it: the preset it came from ("custom" once
  * a color is edited), whether each set's Panels and Lines follow its Page
- * (Linked), and each set's colors.
+ * (Linked), each set's colors, and any status colors unlocked and set.
  */
 export interface ProjectTheme {
   preset: string;
   linked: Record<ThemeMode, boolean>;
   colors: Record<ThemeMode, ThemeColors>;
+  /** Each set's unlocked status colors. Left out, every status color is locked. */
+  status?: Partial<Record<ThemeMode, ThemeStatusColors>>;
 }
