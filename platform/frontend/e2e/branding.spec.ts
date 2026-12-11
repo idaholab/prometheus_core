@@ -27,11 +27,17 @@ async function openSignedIn(page: Page, path: string) {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
-/** Fails the test if the page asks before leaving, which it shouldn't once everything is saved. */
-function failOnLeavePrompt(page: Page) {
+/**
+ * Records any prompt the page shows and dismisses it, so a prompt that
+ * shouldn't appear fails the test with its message rather than hanging it.
+ */
+function recordPrompts(page: Page) {
+  const prompts: string[] = [];
   page.on("dialog", (dialog) => {
-    throw new Error(`Unexpected prompt: ${dialog.message()}`);
+    prompts.push(dialog.message());
+    void dialog.dismiss();
   });
+  return prompts;
 }
 
 /**
@@ -56,11 +62,12 @@ test("saving the project name and short name updates the sidebar and the browser
 
   await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
   await expect(page).toHaveTitle("CP");
-  await expect(page.getByTestId("save-bar")).toBeHidden();
+  await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
 
-  failOnLeavePrompt(page);
+  const prompts = recordPrompts(page);
   await page.getByRole("link", { name: "Approval Queue", exact: true }).click();
   await expect(page).toHaveURL("/approval-queue");
+  expect(prompts).toEqual([]);
   // Still saved for the session after leaving the page
   await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
 });
