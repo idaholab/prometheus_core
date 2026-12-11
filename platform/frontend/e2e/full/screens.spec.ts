@@ -211,6 +211,32 @@ test("the old /admin address reaches Org settings at the tab it names", async ({
 });
 
 /**
+ * Behavior: Org settings › Branding & customization opens from its own
+ * address with its three cards (Figma F′.4).
+ * - Given a signed-in admin,
+ * - when the browser loads /org-settings/branding,
+ * - then the Branding & customization tab is selected, and its panel shows
+ *   the Org name, Org logo and Default theme cards.
+ *
+ * Why end-to-end: like the other addresses here, it shows that the production
+ * nginx hands a tab's own address to the app, and that the tab's screen opens
+ * there.
+ */
+test("Org settings opens Branding & customization with its cards", async ({ page }) => {
+  const response = await page.goto("/org-settings/branding");
+  expect(response?.status(), "nginx's answer for /org-settings/branding").toBe(200);
+
+  await expect(page.getByRole("tab", { name: "Branding & customization" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+  for (const name of ["Org name", "Org logo", "Default theme"]) {
+    await expect(panel.getByRole("region", { name }), `the ${name} card`).toBeVisible();
+  }
+});
+
+/**
  * Behavior: Project settings › Branding & customization opens from its own
  * address with its cards (Figma G′.6).
  * - Given a signed-in admin,
