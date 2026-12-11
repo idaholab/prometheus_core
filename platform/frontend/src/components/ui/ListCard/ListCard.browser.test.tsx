@@ -35,12 +35,12 @@ const STATES: {
   border: [string, number?];
   fill: [string, number?];
 }[] = [
-  { name: "Neutral", tone: "neutral", border: ["base-content", 10], fill: ["base-200"] },
-  { name: "Selected", tone: "neutral", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
-  { name: "Warning", tone: "warning", border: ["warning-mark"], fill: ["warning", 8] },
-  { name: "Error", tone: "error", border: ["error-mark"], fill: ["error", 8] },
+  { name: "Neutral", tone: "neutral", border: ["line"], fill: ["base-200"] },
+  { name: "Selected", tone: "neutral", selected: true, border: ["primary-mark"], fill: ["tint-primary"] },
+  { name: "Warning", tone: "warning", border: ["warning-mark"], fill: ["tint-warning"] },
+  { name: "Error", tone: "error", border: ["error-mark"], fill: ["tint-error"] },
   // Selected wins over a tone.
-  { name: "Selected error", tone: "error", selected: true, border: ["primary-mark"], fill: ["primary", 10] },
+  { name: "Selected error", tone: "error", selected: true, border: ["primary-mark"], fill: ["tint-primary"] },
 ];
 
 for (const theme of THEMES) {
@@ -107,10 +107,10 @@ test("hover brightens a neutral card's border and deepens a toned card's tint", 
   );
 
   await userEvent.hover(card("Plain"));
-  expect(style("Plain").borderTopColor).toBe(token("base-content", 25));
+  expect(style("Plain").borderTopColor).toBe(token("line-strong"));
 
   await userEvent.hover(card("Needs input"));
-  expect(style("Needs input").backgroundColor).toBe(token("warning", 12));
+  expect(style("Needs input").backgroundColor).toBe(token("tint-warning-strong"));
 });
 
 // Behavior: a card reached with the keyboard shows a 2px primary-mark focus ring
