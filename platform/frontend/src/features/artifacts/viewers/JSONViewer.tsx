@@ -78,7 +78,7 @@ export function JSONViewer({ element }: ViewerProps) {
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="flex items-center gap-1.5 text-base-content hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
+          className="flex items-center gap-1.5 text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
         >
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           <FileJson size={14} className="text-content-subtle" />
