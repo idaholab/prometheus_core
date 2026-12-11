@@ -152,9 +152,9 @@ test("Secondary and Accent have help text, like Primary", () => {
   expect(screen.getByText(ACCENT_HELP)).toBeInTheDocument();
 });
 
-// Behavior: the card says a saved theme shows once the server stores it, so
-// a Save that doesn't recolor the app isn't a surprise.
-test("says when a saved theme applies", () => {
+// Behavior: the card says the preview is where saved colors show, so a Save
+// that doesn't recolor the app isn't a surprise.
+test("says the preview shows how saved colors will look", () => {
   renderCard();
   expect(screen.getByText(THEME_APPLIES_NOTE)).toBeInTheDocument();
 });
