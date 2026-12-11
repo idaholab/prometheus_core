@@ -28,24 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "Avatar: default atom mark",
-    ticket: "PPLT-592",
-    summary:
-      "Avatar can show the Prometheus atom mark instead of initials when there's no logo or the logo fails to load, with fallback=\"mark\". It's drawn like the sidebar's default mark, the accent atom on the strong primary tint, at every size. The avatar is still named by the org or project.",
-    action:
-      'Nothing. Initials stay the default. Pass fallback="mark" for an org or project whose default logo is the Prometheus mark.',
-  },
-  {
-    date: null,
-    title: "Avatar",
-    ticket: "PPLT-592",
-    summary:
-      "A new shared component: the small mark beside an org, project or person's name. It shows their logo or photo, or the name's initials when there's none (an empty src counts as none) or the image fails to load. Square for orgs and projects, round for people, in 28, 32, 36 and 48.",
-    action:
-      "Use it instead of a hand-made initials circle or logo box. Pass decorative when the name is shown next to it, so screen readers read the name once.",
-  },
-  {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -69,6 +51,24 @@ export const UPDATES: Update[] = [
       "Gray text has two named levels: content-muted (70%) for body text, and content-subtle (60%) for labels, timestamps and hints, the lightest that passes contrast on every surface in both themes. Every screen uses them, so labels that were 30–50% read a little stronger.",
     action:
       "Use text-content-muted or text-content-subtle instead of an opacity of base-content of your own. Lighter is only for a disabled or hidden item.",
+  },
+  {
+    date: null,
+    title: "Avatar: default atom mark",
+    ticket: "PPLT-592",
+    summary:
+      "Avatar can show the Prometheus atom mark instead of initials when there's no logo or the logo fails to load, with fallback=\"mark\". It's drawn like the sidebar's default mark, the accent atom on the strong primary tint, at every size. The avatar is still named by the org or project.",
+    action:
+      'Nothing. Initials stay the default. Pass fallback="mark" for an org or project whose default logo is the Prometheus mark.',
+  },
+  {
+    date: null,
+    title: "Avatar",
+    ticket: "PPLT-592",
+    summary:
+      "A new shared component: the small mark beside an org, project or person's name. It shows their logo or photo, or the name's initials when there's none (an empty src counts as none) or the image fails to load. Square for orgs and projects, round for people, in 28, 32, 36 and 48.",
+    action:
+      "Use it instead of a hand-made initials circle or logo box. Pass decorative when the name is shown next to it, so screen readers read the name once.",
   },
   {
     date: null,
