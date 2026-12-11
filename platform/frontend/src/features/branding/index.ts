@@ -27,7 +27,12 @@ export type { ThemeCardProps, ThemeEditorProps } from "./ThemeCard";
 export { useProjectThemeDraft, useThemeDraft } from "./useProjectThemeDraft";
 export type { ThemeDraftSource } from "./useProjectThemeDraft";
 export { linkedBase } from "./linkedBase";
-export { resetSavedProjectTheme, restoreProjectTheme, savedProjectTheme } from "./projectThemeSession";
+export {
+  isStoredTheme,
+  resetSavedProjectTheme,
+  restoreProjectTheme,
+  savedProjectTheme,
+} from "./projectThemeSession";
 export {
   PLACEHOLDER_ORG_THEME,
   PLACEHOLDER_PRESET_COLORS,

@@ -17,8 +17,8 @@
  * default preset and the org's Custom… colors are kept here. It's reset after
  * each test (lib/sessionState), and goes when the API lands. */
 import { type Branding, setBranding } from "@/features/shell";
-import { PLACEHOLDER_PROJECT_THEME, type ProjectTheme } from "@/features/branding";
-import { matchesShape, storeBranding, type StoredBrandingEntry } from "@/lib/brandingStorage";
+import { isStoredTheme, PLACEHOLDER_PROJECT_THEME, type ProjectTheme } from "@/features/branding";
+import { storeBranding, type StoredBrandingEntry } from "@/lib/brandingStorage";
 import { registerSessionReset } from "@/lib/sessionState";
 import { ORG_BRANDING_PLACEHOLDER, type OrgThemePreset } from "./orgBrandingPlaceholders";
 
@@ -74,7 +74,7 @@ export function restoreOrgBranding(entry: StoredBrandingEntry | undefined): void
   const customTheme = entry?.values.customTheme;
   const known = ORG_BRANDING_PLACEHOLDER.presets.find((option) => option.value === preset);
   if (known) savedPreset = known.value;
-  if (matchesShape(customTheme, PLACEHOLDER_CUSTOM_THEME)) savedCustomTheme = customTheme;
+  if (isStoredTheme(customTheme)) savedCustomTheme = customTheme;
 }
 
 /** The last saved values: the org's name and logo from `branding`, and the saved preset. */
