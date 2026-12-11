@@ -72,7 +72,7 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
       tabIndex={-1}
       role="group"
       aria-label="Approval request"
-      className="mt-2 max-w-xl space-y-3 rounded-xl border border-warning/50 bg-base-200 p-4"
+      className="mt-2 max-w-xl space-y-3 rounded-xl border border-line-warning bg-base-200 p-4"
     >
       <p className="flex items-center gap-2 text-sm font-medium">
         <PauseCircle size={16} className="text-warning-text" aria-hidden />
