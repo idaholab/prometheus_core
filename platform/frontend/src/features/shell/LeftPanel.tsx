@@ -12,9 +12,10 @@
 
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
-import { Atom, MessageSquarePlus, PanelLeft } from "lucide-react";
+import { MessageSquarePlus, PanelLeft } from "lucide-react";
 import { useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
+import { BrandHeader } from "./BrandHeader";
 import { NAV_ITEMS, ADMIN_NAV_ITEM, type NavId, type NavItem } from "./nav";
 
 interface Props {
@@ -82,23 +83,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
     <aside
       className={`${isOpen ? "w-64 overflow-hidden" : "w-16 overflow-visible"} flex flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200`}
     >
-      {/* Brand */}
-      <div className={`flex items-center gap-2.5 p-3 ${collapsed ? "justify-center" : ""}`}>
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-tint-primary-strong text-accent">
-          <Atom size={18} />
-        </div>
-        {!collapsed && (
-          <div className="min-w-0">
-            <p className="m-0 text-[10px] font-bold tracking-widest text-content-subtle">INL</p>
-            <h2 className="m-0 text-base font-bold leading-tight text-base-content">Prometheus</h2>
-          </div>
-        )}
-      </div>
-      {!collapsed && (
-        <p className="m-0 px-3 pb-1 text-[10px] font-medium text-primary-text">
-          Accelerate Nuclear Deployment
-        </p>
-      )}
+      <BrandHeader collapsed={collapsed} />
 
       {/* Collapse toggle */}
       <div className={`flex px-2 pb-2 ${collapsed ? "justify-center" : "justify-end"}`}>
