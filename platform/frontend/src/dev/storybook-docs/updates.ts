@@ -31,7 +31,7 @@ export const UPDATES: Update[] = [
     title: "Tabs focus ring",
     ticket: "PPLT-615",
     summary:
-      "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move.",
+      "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move. Tabs has stories now, which fail the build on an accessibility problem.",
     action: "Nothing.",
   },
   {
