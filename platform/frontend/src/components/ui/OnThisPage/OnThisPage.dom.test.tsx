@@ -204,7 +204,8 @@ test("the last section is current at the end of the page", () => {
 });
 
 // Behavior: a clicked section stays current while its jump scrolls the page,
-// until the person scrolls again with the wheel, touch or the keyboard.
+// until the person scrolls again with the wheel, touch or the keyboard, or
+// the jump's scroll ends.
 test("a clicked section stays current until the next scroll by hand", async () => {
   const user = userEvent.setup();
   render(<Page />);
@@ -232,6 +233,12 @@ test("a clicked section stays current until the next scroll by hand", async () =
   await user.click(link("Default theme"));
   fireEvent.keyDown(window, { key: "ArrowUp" });
   scrollTo(504);
+  expect(current()).toEqual([link("Org logo")]);
+
+  // The jump's scroll ending hands it back, so a scrollbar drag moves it
+  await user.click(link("Default theme"));
+  fireEvent(window, new Event("scrollend"));
+  scrollTo(505);
   expect(current()).toEqual([link("Org logo")]);
 });
 

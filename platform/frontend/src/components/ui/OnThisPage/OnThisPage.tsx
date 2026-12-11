@@ -75,7 +75,9 @@ function sectionInView(targets: HTMLElement[]): string {
  *
  * A clicked section stays highlighted until the person scrolls again, so a
  * section near the bottom of a short page stays lit even when the page can't
- * scroll it to the top.
+ * scroll it to the top. The jump's scroll ending (scrollend) hands the
+ * highlight back too, so a scrollbar drag or a scroll by script after it moves
+ * the highlight as well.
  */
 export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
   const titleId = useId();
@@ -108,12 +110,15 @@ export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
     // Capture, since a scroll inside an element doesn't bubble up to the window
     window.addEventListener("scroll", update, { capture: true, passive: true });
     window.addEventListener("resize", update);
+    // The jump's scroll has ended, so whatever scrolls next isn't the jump
+    window.addEventListener("scrollend", release, { capture: true, passive: true });
     window.addEventListener("wheel", release, { passive: true });
     window.addEventListener("touchmove", release, { passive: true });
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", update, { capture: true });
       window.removeEventListener("resize", update);
+      window.removeEventListener("scrollend", release, { capture: true });
       window.removeEventListener("wheel", release);
       window.removeEventListener("touchmove", release);
       window.removeEventListener("keydown", onKeyDown);
