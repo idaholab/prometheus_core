@@ -28,6 +28,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Tabs: dividers",
+    ticket: "PPLT-614",
+    summary:
+      "A tab can start a labeled group with divider: a thin rule and a small-caps label before it, as Org settings' PLATFORM tabs. The label isn't a tab, so the arrow keys skip it, and each tab in the group is described by it (aria-describedby), so a screen reader hears the group. Tabs has stories now.",
+    action: "Nothing. Pass divider on the first tab of a group when you want one.",
+  },
+  {
+    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:
