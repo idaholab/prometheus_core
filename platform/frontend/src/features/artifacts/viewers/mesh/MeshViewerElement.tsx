@@ -244,7 +244,7 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
 
       {error ? (
         <div className="p-4">
-          <div className="text-sm text-error-text bg-tint-error border border-line-error rounded px-3 py-2">
+          <div className="text-sm text-error-ink bg-tint-error border border-line-error rounded px-3 py-2">
             {error}
           </div>
         </div>
@@ -280,18 +280,18 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
             <div className="absolute bottom-3 left-3 flex items-center gap-3 bg-overlay backdrop-blur border border-base-300 rounded-lg px-3 py-2 text-xs">
               <span>
                 <span className="text-content-subtle mr-1">Cell</span>
-                <span className="font-mono text-primary-text">{pickedInfo.cellId}</span>
+                <span className="font-mono text-primary-ink">{pickedInfo.cellId}</span>
               </span>
               <span>
                 <span className="text-content-subtle mr-1">Pos</span>
-                <span className="font-mono text-primary-text">
+                <span className="font-mono text-primary-ink">
                   ({pickedInfo.position.map((p) => p.toFixed(2)).join(", ")})
                 </span>
               </span>
               {pickedInfo.value !== null && (
                 <span>
                   <span className="text-content-subtle mr-1">Val</span>
-                  <span className="font-mono text-primary-text">{pickedInfo.value.toExponential(3)}</span>
+                  <span className="font-mono text-primary-ink">{pickedInfo.value.toExponential(3)}</span>
                 </span>
               )}
             </div>

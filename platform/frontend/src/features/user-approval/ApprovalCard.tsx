@@ -75,7 +75,7 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
       className="mt-2 max-w-xl space-y-3 rounded-xl border border-line-warning bg-base-200 p-4"
     >
       <p className="flex items-center gap-2 text-sm font-medium">
-        <PauseCircle size={16} className="text-warning-text" aria-hidden />
+        <PauseCircle size={16} className="text-warning-ink" aria-hidden />
         {who(interaction)} asks for your approval
       </p>
       <div className="text-sm [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5">

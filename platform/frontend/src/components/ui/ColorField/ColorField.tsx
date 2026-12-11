@@ -228,7 +228,7 @@ export function ColorField({
             </div>
           </div>
           {showError && (
-            <p id={errorId} role="alert" className="m-0 text-xs leading-4 text-error-text">
+            <p id={errorId} role="alert" className="m-0 text-xs leading-4 text-error-ink">
               {ERROR_TEXT}
             </p>
           )}

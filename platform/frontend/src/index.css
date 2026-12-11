@@ -11,7 +11,7 @@
    no-op for HMR instead of a reload. */
 @source not "./lib/api/types.ts";
 /* Every tone's badge, link, progress, range and toggle class, so one in any
-   tone gets DaisyUI's styles and the -text or -mark rule below, even before a
+   tone gets DaisyUI's styles and the -ink or -mark rule below, even before a
    screen uses it. */
 @source inline("badge-{primary,secondary,accent,neutral,info,success,warning,error}");
 @source inline("link-{primary,secondary,accent,neutral,info,success,warning,error}");
@@ -42,7 +42,7 @@
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
   /* Decorative accents (an icon beside its label, a logo mark), not text or
-     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     icons that carry meaning: use primary-ink. Primary's indigo for now, as
      an alias, so a theme can give accents their own color in one place. */
   --color-accent: var(--color-primary);
   --color-accent-content: var(--color-primary-content);
@@ -60,26 +60,26 @@
   /* Each tone's color for text on the page: outline and soft buttons, links.
      Where the tone already reads as text on base-100, base-200, base-300 and
      its own soft fill (4.5:1), it's the same value; otherwise darker. */
-  --color-primary-text: #4f46e5;
-  --color-secondary-text: #006d9e;
-  --color-accent-text: var(--color-primary-text);
-  --color-neutral-text: oklch(30% 0.01 265);
-  --color-info-text: #006984;
-  --color-success-text: #137336;
-  --color-warning-text: #8a5a00;
-  --color-error-text: oklch(40% 0.3 25);
+  --color-primary-ink: #4f46e5;
+  --color-secondary-ink: #006d9e;
+  --color-accent-ink: var(--color-primary-ink);
+  --color-neutral-ink: oklch(30% 0.01 265);
+  --color-info-ink: #006984;
+  --color-success-ink: #137336;
+  --color-warning-ink: #8a5a00;
+  --color-error-ink: oklch(40% 0.3 25);
   /* Each tone's color for a small mark on the page: a status dot, a progress
      or step segment. It needs 3:1, and where the tone falls short (light
-     success, warning, info; dark primary) its -text passes, so a mark uses
+     success, warning, info; dark primary) its -ink passes, so a mark uses
      that. An alias, so a theme can give marks their own color in one place. */
-  --color-primary-mark: var(--color-primary-text);
-  --color-secondary-mark: var(--color-secondary-text);
-  --color-accent-mark: var(--color-accent-text);
-  --color-neutral-mark: var(--color-neutral-text);
-  --color-info-mark: var(--color-info-text);
-  --color-success-mark: var(--color-success-text);
-  --color-warning-mark: var(--color-warning-text);
-  --color-error-mark: var(--color-error-text);
+  --color-primary-mark: var(--color-primary-ink);
+  --color-secondary-mark: var(--color-secondary-ink);
+  --color-accent-mark: var(--color-accent-ink);
+  --color-neutral-mark: var(--color-neutral-ink);
+  --color-info-mark: var(--color-info-ink);
+  --color-success-mark: var(--color-success-ink);
+  --color-warning-mark: var(--color-warning-ink);
+  --color-error-mark: var(--color-error-ink);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -108,7 +108,7 @@
   --color-secondary: oklch(0.7438 0.1464 233.28);
   --color-secondary-content: oklch(0% 0 0);
   /* Decorative accents (an icon beside its label, a logo mark), not text or
-     icons that carry meaning: use primary-text. Primary's indigo for now, as
+     icons that carry meaning: use primary-ink. Primary's indigo for now, as
      an alias, so a theme can give accents their own color in one place. */
   --color-accent: var(--color-primary);
   --color-accent-content: var(--color-primary-content);
@@ -128,26 +128,26 @@
   /* Each tone's color for text on the page, as in the light theme. Primary,
      accent and neutral are too dark to read on the dark base, so theirs are
      lighter; the indigo itself stays for fills and accents. */
-  --color-primary-text: #818cf8;
-  --color-secondary-text: oklch(0.7438 0.1464 233.28);
-  --color-accent-text: var(--color-primary-text);
-  --color-neutral-text: oklch(84% 0.007 265);
-  --color-info-text: oklch(78.9% 0.154 211.5);
-  --color-success-text: oklch(70% 0.2 145);
-  --color-warning-text: oklch(85% 0.3 95);
-  --color-error-text: oklch(67.34% 0.215 20.09);
+  --color-primary-ink: #818cf8;
+  --color-secondary-ink: oklch(0.7438 0.1464 233.28);
+  --color-accent-ink: var(--color-primary-ink);
+  --color-neutral-ink: oklch(84% 0.007 265);
+  --color-info-ink: oklch(78.9% 0.154 211.5);
+  --color-success-ink: oklch(70% 0.2 145);
+  --color-warning-ink: oklch(85% 0.3 95);
+  --color-error-ink: oklch(67.34% 0.215 20.09);
   /* Each tone's color for a small mark on the page: a status dot, a progress
      or step segment. It needs 3:1, and where the tone falls short (light
-     success, warning, info; dark primary) its -text passes, so a mark uses
+     success, warning, info; dark primary) its -ink passes, so a mark uses
      that. An alias, so a theme can give marks their own color in one place. */
-  --color-primary-mark: var(--color-primary-text);
-  --color-secondary-mark: var(--color-secondary-text);
-  --color-accent-mark: var(--color-accent-text);
-  --color-neutral-mark: var(--color-neutral-text);
-  --color-info-mark: var(--color-info-text);
-  --color-success-mark: var(--color-success-text);
-  --color-warning-mark: var(--color-warning-text);
-  --color-error-mark: var(--color-error-text);
+  --color-primary-mark: var(--color-primary-ink);
+  --color-secondary-mark: var(--color-secondary-ink);
+  --color-accent-mark: var(--color-accent-ink);
+  --color-neutral-mark: var(--color-neutral-ink);
+  --color-info-mark: var(--color-info-ink);
+  --color-success-mark: var(--color-success-ink);
+  --color-warning-mark: var(--color-warning-ink);
+  --color-error-mark: var(--color-error-ink);
   --radius-selector: 0.5rem;
   --radius-field: 0.5rem;
   --radius-box: 1rem;
@@ -186,7 +186,7 @@
      an active nav item, a selected chip, a hovered tinted card. line-<tone>
      (50%) is a soft border in the tone, for a notice or a hover; a border
      that carries meaning on its own uses the tone's -mark. Gray text reads on
-     every tint on every surface. A tone's -text reads on its tint over
+     every tint on every surface. A tone's -ink reads on its tint over
      base-100 and base-200, but not over the light theme's base-300: lay the
      tint over base-100 there. */
   --color-tint-primary: color-mix(in oklab, var(--color-primary) 10%, transparent);
@@ -226,18 +226,18 @@
   --shadow-dock: 0 -6px 10px rgb(0 0 0 / 0.3);
 }
 
-/* The -text and -mark colors, gray text levels, lines, fills and tints as
-   Tailwind colors (text-primary-text, bg-success-mark, text-content-subtle,
+/* The -ink and -mark colors, gray text levels, lines, fills and tints as
+   Tailwind colors (text-primary-ink, bg-success-mark, text-content-subtle,
    border-line, bg-tint-warning and so on), read from the active theme. */
 @theme inline {
-  --color-primary-text: var(--color-primary-text);
-  --color-secondary-text: var(--color-secondary-text);
-  --color-accent-text: var(--color-accent-text);
-  --color-neutral-text: var(--color-neutral-text);
-  --color-info-text: var(--color-info-text);
-  --color-success-text: var(--color-success-text);
-  --color-warning-text: var(--color-warning-text);
-  --color-error-text: var(--color-error-text);
+  --color-primary-ink: var(--color-primary-ink);
+  --color-secondary-ink: var(--color-secondary-ink);
+  --color-accent-ink: var(--color-accent-ink);
+  --color-neutral-ink: var(--color-neutral-ink);
+  --color-info-ink: var(--color-info-ink);
+  --color-success-ink: var(--color-success-ink);
+  --color-warning-ink: var(--color-warning-ink);
+  --color-error-ink: var(--color-error-ink);
   --color-primary-mark: var(--color-primary-mark);
   --color-secondary-mark: var(--color-secondary-mark);
   --color-accent-mark: var(--color-accent-mark);
@@ -271,36 +271,36 @@
 }
 
 /* Outline and soft buttons show their tone as text at rest. DaisyUI reads that
-   from --btn-rest-fg, so point it at the tone's -text color, which reads on
+   from --btn-rest-fg, so point it at the tone's -ink color, which reads on
    every surface. Hover, active and solid buttons keep DaisyUI's fill and
    -content text. In utilities, so they come after DaisyUI's own button layers,
    which reset the variable for neutral. */
 @layer utilities {
   .btn-primary {
-    --btn-rest-fg: var(--color-primary-text);
+    --btn-rest-fg: var(--color-primary-ink);
   }
   .btn-secondary {
-    --btn-rest-fg: var(--color-secondary-text);
+    --btn-rest-fg: var(--color-secondary-ink);
   }
   .btn-accent {
-    --btn-rest-fg: var(--color-accent-text);
+    --btn-rest-fg: var(--color-accent-ink);
   }
   /* Only outline: DaisyUI's soft neutral sits on a light fill and already uses
      dark text, which is why it resets the variable */
   .btn-neutral.btn-outline {
-    --btn-rest-fg: var(--color-neutral-text);
+    --btn-rest-fg: var(--color-neutral-ink);
   }
   .btn-info {
-    --btn-rest-fg: var(--color-info-text);
+    --btn-rest-fg: var(--color-info-ink);
   }
   .btn-success {
-    --btn-rest-fg: var(--color-success-text);
+    --btn-rest-fg: var(--color-success-ink);
   }
   .btn-warning {
-    --btn-rest-fg: var(--color-warning-text);
+    --btn-rest-fg: var(--color-warning-ink);
   }
   .btn-error {
-    --btn-rest-fg: var(--color-error-text);
+    --btn-rest-fg: var(--color-error-ink);
   }
 }
 
@@ -377,32 +377,32 @@
 
 /* Outline, dash and soft badges, and colored links, show their tone as text
    too. DaisyUI draws that label in the tone itself, so point it at the tone's
-   -text color, as for outline buttons. A solid badge keeps its fill and
+   -ink color, as for outline buttons. A solid badge keeps its fill and
    -content text. In utilities, after DaisyUI's own badge and link layers. */
 @layer utilities {
   .badge-primary {
-    --badge-text: var(--color-primary-text);
+    --badge-text: var(--color-primary-ink);
   }
   .badge-secondary {
-    --badge-text: var(--color-secondary-text);
+    --badge-text: var(--color-secondary-ink);
   }
   .badge-accent {
-    --badge-text: var(--color-accent-text);
+    --badge-text: var(--color-accent-ink);
   }
   .badge-neutral {
-    --badge-text: var(--color-neutral-text);
+    --badge-text: var(--color-neutral-ink);
   }
   .badge-info {
-    --badge-text: var(--color-info-text);
+    --badge-text: var(--color-info-ink);
   }
   .badge-success {
-    --badge-text: var(--color-success-text);
+    --badge-text: var(--color-success-ink);
   }
   .badge-warning {
-    --badge-text: var(--color-warning-text);
+    --badge-text: var(--color-warning-ink);
   }
   .badge-error {
-    --badge-text: var(--color-error-text);
+    --badge-text: var(--color-error-ink);
   }
   .badge-outline,
   .badge-dash,
@@ -410,28 +410,28 @@
     color: var(--badge-text, var(--color-base-content));
   }
   .link-primary {
-    color: var(--color-primary-text);
+    color: var(--color-primary-ink);
   }
   .link-secondary {
-    color: var(--color-secondary-text);
+    color: var(--color-secondary-ink);
   }
   .link-accent {
-    color: var(--color-accent-text);
+    color: var(--color-accent-ink);
   }
   .link-neutral {
-    color: var(--color-neutral-text);
+    color: var(--color-neutral-ink);
   }
   .link-info {
-    color: var(--color-info-text);
+    color: var(--color-info-ink);
   }
   .link-success {
-    color: var(--color-success-text);
+    color: var(--color-success-ink);
   }
   .link-warning {
-    color: var(--color-warning-text);
+    color: var(--color-warning-ink);
   }
   .link-error {
-    color: var(--color-error-text);
+    color: var(--color-error-ink);
   }
 }
 

@@ -17,8 +17,8 @@ import type { CheckpointMetric, MetricStatus } from "./types";
  * so it passes AA in both themes: success and warning are too light to read as
  * text on the light theme's cards (same approach as StatusPill). */
 const STATUS_STYLES: Record<MetricStatus, { icon: LucideIcon; pill: string; iconClass: string }> = {
-  pass: { icon: CheckCircle2, pill: "bg-tint-success", iconClass: "text-success-text" },
-  warn: { icon: AlertTriangle, pill: "bg-tint-warning-strong", iconClass: "text-warning-text" },
+  pass: { icon: CheckCircle2, pill: "bg-tint-success", iconClass: "text-success-ink" },
+  warn: { icon: AlertTriangle, pill: "bg-tint-warning-strong", iconClass: "text-warning-ink" },
 };
 
 interface MetricCardProps {

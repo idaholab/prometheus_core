@@ -33,7 +33,7 @@ const layerOf = (text: string) => boxOf(text).parentElement!;
 
 for (const theme of THEMES) {
   // Behavior: each tone has its tint and soft line (tint-<tone>, line-<tone>) on a solid
-  // base-100 layer, its icon and title in the tone's -text; the message stays in the body color.
+  // base-100 layer, its icon and title in the tone's -ink; the message stays in the body color.
   test(`each tone paints its own colors (${theme} theme)`, () => {
     setTheme(theme);
     render(
@@ -52,8 +52,8 @@ for (const theme of THEMES) {
       expect(style.backgroundColor, tone).toBe(token(`tint-${tone}`));
       expect(style.borderTopColor, tone).toBe(token(`line-${tone}`));
       expect(getComputedStyle(layerOf(`Title ${tone}`)).backgroundColor, tone).toBe(token("base-100"));
-      expect(getComputedStyle(box.querySelector("svg")!).color, tone).toBe(token(`${tone}-text`));
-      expect(getComputedStyle(screen.getByText(`Title ${tone}`)).color, tone).toBe(token(`${tone}-text`));
+      expect(getComputedStyle(box.querySelector("svg")!).color, tone).toBe(token(`${tone}-ink`));
+      expect(getComputedStyle(screen.getByText(`Title ${tone}`)).color, tone).toBe(token(`${tone}-ink`));
       expect(getComputedStyle(screen.getByText(`Message ${tone}`)).color, tone).toBe(token("base-content"));
     }
   });
@@ -77,7 +77,7 @@ for (const theme of THEMES) {
     }
     for (const tone of TONES) {
       const back = tint(tone);
-      expect(contrastRatio(token(`${tone}-text`), back), tone).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(token(`${tone}-ink`), back), tone).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(token("base-content"), back), tone).toBeGreaterThanOrEqual(4.5);
     }
   });

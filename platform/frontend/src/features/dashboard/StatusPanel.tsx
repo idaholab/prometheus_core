@@ -214,7 +214,7 @@ function RailButton({
         size === 32 ? "size-8" : "size-10"
       } ${
         active
-          ? "bg-tint-primary-strong text-primary-text"
+          ? "bg-tint-primary-strong text-primary-ink"
           : "text-content-subtle hover:bg-base-300 hover:text-base-content"
       }`}
     >

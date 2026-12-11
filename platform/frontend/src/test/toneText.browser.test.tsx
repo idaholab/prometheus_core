@@ -12,7 +12,7 @@
 
 /* DaisyUI components that show a tone as text, in a real browser with the
  * app's CSS: outline, dash and soft badges, and colored links. Each draws its
- * label in the tone's -text color, which passes on every surface, not the
+ * label in the tone's -ink color, which passes on every surface, not the
  * tone itself (index.css). Progress bars, ranges and checked toggles are
  * marks, drawn in the tone's -mark color, which passes 3:1 where the tone
  * itself doesn't. Button.browser.test.tsx covers buttons. */
@@ -25,8 +25,8 @@ const color = (text: string) => getComputedStyle(screen.getByText(text)).color;
 
 for (const theme of THEMES) {
   // Behavior: outline, dash and soft badges and colored links use the
-  // tone's -text for their label; a solid badge keeps its -content text.
-  test(`badges and links show their tone as its -text color (${theme} theme)`, () => {
+  // tone's -ink for their label; a solid badge keeps its -content text.
+  test(`badges and links show their tone as its -ink color (${theme} theme)`, () => {
     setTheme(theme);
     render(
       <>
@@ -45,10 +45,10 @@ for (const theme of THEMES) {
     );
     for (const tone of TONES) {
       for (const style of ["outline", "dash", "soft"]) {
-        expect(color(`${tone} ${style}`), `${tone} ${style}`).toBe(token(`${tone}-text`));
+        expect(color(`${tone} ${style}`), `${tone} ${style}`).toBe(token(`${tone}-ink`));
       }
       expect(color(`${tone} solid`), `${tone} solid`).toBe(token(`${tone}-content`));
-      expect(color(`${tone} link`), `${tone} link`).toBe(token(`${tone}-text`));
+      expect(color(`${tone} link`), `${tone} link`).toBe(token(`${tone}-ink`));
     }
   });
 }
