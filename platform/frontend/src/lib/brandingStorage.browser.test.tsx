@@ -132,6 +132,17 @@ test("a save before the stored branding loaded keeps the rest of it", async () =
   expect((await loadStoredBranding()).shell?.logos).toEqual({});
 });
 
+// Behavior: the logo is read as Save happens, so freeing its preview URL
+// right after (a draft hook replacing it) doesn't lose it.
+test("a logo freed right after saving is still stored", async () => {
+  const logo = URL.createObjectURL(svg("purple"));
+  setBranding({ projectLogoUrl: logo });
+  URL.revokeObjectURL(logo);
+  await storeBranding("flush", { values: {}, logos: {} });
+
+  expect(await (await loadStoredBranding()).shell?.logos.projectLogoUrl?.text()).toContain('fill="purple"');
+});
+
 // Behavior: restoring puts back the project theme stored by the Theme card.
 test("the stored project theme is restored as the app starts", async () => {
   const theme = { ...savedProjectTheme(), preset: "lab-green" };

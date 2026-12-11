@@ -75,10 +75,9 @@ const LOGO_FIELDS = ["projectLogoUrl", "orgLogoUrl"] as const;
 export function setBranding(patch: Partial<Branding>): void {
   update({ ...state, ...patch });
   const saved = state;
+  // Read now, not when the write runs, while the URLs are surely still alive
+  const files = Promise.all(LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const));
   void storeBranding(BRANDING_STORAGE_KEY, async (current) => {
-    const files = Promise.all(
-      LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const),
-    );
     // With nothing stored yet, all of it; otherwise only what this save changed
     const changed = current ? Object.keys(patch) : Object.keys(saved);
     const values: Record<string, unknown> = { ...current?.values };
