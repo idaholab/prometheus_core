@@ -28,14 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "Tabs focus ring",
-    ticket: "PPLT-615",
-    summary:
-      "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move. Tabs has stories now, which fail the build on an accessibility problem.",
-    action: "Nothing.",
-  },
-  {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -93,6 +85,14 @@ export const UPDATES: Update[] = [
     summary:
       "The shared components and design tokens now have this Storybook, with an accessibility check on every story in both themes.",
     action: "Look here before you build a component of your own.",
+  },
+  {
+    date: null,
+    title: "Tabs focus ring",
+    ticket: "PPLT-615",
+    summary:
+      "A tab reached with the keyboard shows the shared focus ring, 2px primary-mark with rounded corners and room around the label, like ListCard and DetailsPopover, instead of the browser's default box. Underline and pill tabs both get it, and the tabs don't move. Tabs has stories now, which fail the build on an accessibility problem.",
+    action: "Nothing.",
   },
   {
     date: "2026-12-08",
