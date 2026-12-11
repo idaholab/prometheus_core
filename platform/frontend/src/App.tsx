@@ -16,6 +16,7 @@ import { RouterProvider } from "react-router";
 import { endSession } from "@/app/endSession";
 import { loginPathFor, PATHS } from "@/app/paths";
 import { createAppRouter } from "@/app/router";
+import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
 import { onUnauthorized } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 
@@ -26,7 +27,9 @@ function sendToLogin(router: AppRouter): void {
   const { pathname, search } = router.state.location;
   // Already there (several requests can 401 at once): nothing more to do
   if (pathname === PATHS.login) return;
-  void endSession("lost", () => router.navigate(loginPathFor(pathname + search), { replace: true }));
+  void endSession("lost", () =>
+    router.navigate(loginPathFor(pathname + search), { replace: true, state: LEAVE_WITHOUT_ASKING }),
+  );
 }
 
 /**

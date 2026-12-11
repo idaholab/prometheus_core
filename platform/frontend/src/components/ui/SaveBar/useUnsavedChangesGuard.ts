@@ -14,6 +14,17 @@ import { useEffect, useRef } from "react";
 import { type BlockerFunction, useBlocker } from "react-router";
 import { confirmLeave, LEAVE_MESSAGE } from "./confirmLeave";
 
+/**
+ * Navigation state for a move that must not ask, such as going to Login when
+ * the session ends: `navigate(path, { state: LEAVE_WITHOUT_ASKING })`. The
+ * user can't stay on a page they're no longer signed in to.
+ */
+export const LEAVE_WITHOUT_ASKING = { leaveWithoutAsking: true } as const;
+
+function leavesWithoutAsking(state: unknown) {
+  return typeof state === "object" && state !== null && "leaveWithoutAsking" in state;
+}
+
 export interface UnsavedChangesGuardOptions {
   /** What to ask before leaving. On reload or tab close the browser shows its own text. */
   message?: string;
@@ -26,7 +37,8 @@ export interface UnsavedChangesGuardOptions {
  * SaveBar. While `dirty` is true, a link or Back to another page waits for
  * the answer (React Router's useBlocker), and a reload or closing the tab gets
  * the browser's own prompt (beforeunload). A jump within the page, such as an
- * "On this page" link that only changes the #hash, isn't asked about. It needs
+ * "On this page" link that only changes the #hash, isn't asked about, and
+ * neither is a navigation with LEAVE_WITHOUT_ASKING as its state. It needs
  * the app's data router, which every page has.
  */
 export function useUnsavedChangesGuard(
@@ -35,6 +47,7 @@ export function useUnsavedChangesGuard(
 ) {
   const shouldBlock: BlockerFunction = ({ currentLocation, nextLocation }) =>
     dirty &&
+    !leavesWithoutAsking(nextLocation.state) &&
     (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search);
   const blocker = useBlocker(shouldBlock);
 

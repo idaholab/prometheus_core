@@ -17,7 +17,11 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { confirmLeave, LEAVE_MESSAGE } from "./confirmLeave.ts";
-import { type UnsavedChangesGuardOptions, useUnsavedChangesGuard } from "./useUnsavedChangesGuard.ts";
+import {
+  LEAVE_WITHOUT_ASKING,
+  type UnsavedChangesGuardOptions,
+  useUnsavedChangesGuard,
+} from "./useUnsavedChangesGuard.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -94,6 +98,19 @@ test("with unsaved changes, leaving goes on to the next page", async () => {
   expect(await screen.findByText("Jobs page")).toBeInTheDocument();
   expect(confirm).toHaveBeenCalledExactlyOnceWith(LEAVE_MESSAGE);
   expect(router.state.location.pathname).toBe("/jobs");
+});
+
+// Behavior: when the session ends (signing out, or the session expiring),
+// going to Login doesn't ask, even with unsaved changes: the user can't stay
+// on a page they're no longer signed in to.
+test("a session ending goes to Login without asking", async () => {
+  const confirm = vi.fn(() => Promise.resolve(false));
+  const router = renderSettings(true, { confirm });
+
+  await act(() => router.navigate("/jobs", { replace: true, state: LEAVE_WITHOUT_ASKING }));
+
+  expect(await screen.findByText("Jobs page")).toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
 });
 
 // Behavior: a jump within the page (an "On this page" link) isn't leaving it.
