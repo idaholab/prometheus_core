@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Color tokens: -text is now -ink",
+    ticket: "PPLT-644",
+    summary:
+      "Each tone's text color is renamed from -text to -ink, so text-primary-text is now text-primary-ink and --color-primary-text is --color-primary-ink. -mark doesn't change. Accent no longer has an -ink or -mark of its own: it's decorative. A tint's -strong is now only for a selected or hovered control, so the error toast, the approval metric's warning pill and the workflow history's change markers use the plain tint, and tint-success-strong is gone. Every tone stays.",
+    action:
+      "Rename every -text tone class or variable to -ink (text-error-text to text-error-ink). Use primary-ink where you used accent-text or accent-mark. Use bg-tint-<tone>, not -strong, for a status at rest.",
+  },
+  {
+    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:
