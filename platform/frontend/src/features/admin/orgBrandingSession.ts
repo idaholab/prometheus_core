@@ -48,18 +48,24 @@ export function savedOrgCustomTheme(): ProjectTheme {
 /** The key the org's preset and Custom… colors have in lib/brandingStorage. */
 export const ORG_STORAGE_KEY = "org";
 
-/** Stores the preset and Custom… colors in this browser. The name and logo go with the branding store. */
-function store(): void {
-  void storeBranding(ORG_STORAGE_KEY, {
-    values: { preset: savedPreset, customTheme: savedCustomTheme },
+/**
+ * Stores what changed, the preset or the Custom… colors, in this browser,
+ * keeping the other as stored, so a save made before the stored branding
+ * loaded can't write the placeholder over it. The name and logo go with the
+ * branding store.
+ */
+function store(patch: { preset: OrgThemePreset } | { customTheme: ProjectTheme }): void {
+  const fallback = { preset: savedPreset, customTheme: savedCustomTheme };
+  void storeBranding(ORG_STORAGE_KEY, (current) => ({
+    values: { ...fallback, ...current?.values, ...patch },
     logos: {},
-  });
+  }));
 }
 
 /** Keeps the org's Custom… colors, in this browser too. Only called once they pass the contrast check. */
 export function saveOrgCustomTheme(theme: ProjectTheme): void {
   savedCustomTheme = theme;
-  store();
+  store({ customTheme: theme });
 }
 
 /** Puts back the preset and Custom… colors this browser last stored, as the app starts. Each is ignored if it doesn't fit. */
@@ -79,7 +85,7 @@ export function savedOrgBranding(branding: Pick<Branding, "orgName" | "orgLogoUr
 /** Keeps the preset for the session, and writes the name and logo to the branding store for the sidebar. */
 export function saveOrgBranding(values: OrgBrandingValues): void {
   savedPreset = values.preset;
-  store();
+  store({ preset: values.preset });
   setBranding({ orgName: values.name, orgLogoUrl: values.logoUrl ?? null });
 }
 
