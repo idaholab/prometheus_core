@@ -63,19 +63,54 @@ function isEntry(value: unknown): value is StoredBrandingEntry {
 
 let opening: Promise<IDBDatabase | null> | undefined;
 
-/** The database, or null where IndexedDB can't be used. Opened once per page. */
+/**
+ * How long opening the database may take. Another tab holding it open while
+ * a newer version upgrades it blocks the open until that tab closes, and
+ * saves mustn't queue behind that for good.
+ */
+export const OPEN_TIMEOUT_MS = 1000;
+
+/**
+ * The database, or null where IndexedDB can't be used. Opened once per page.
+ * An open that fails or takes longer than OPEN_TIMEOUT_MS gives null, and the
+ * next call tries again. A newer version opening in another tab closes this
+ * one's connection, so it never blocks that tab's upgrade.
+ */
 function open(): Promise<IDBDatabase | null> {
   opening ??= (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (typeof indexedDB === "undefined") return null;
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-      return await done(request);
+      const timedOut = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), OPEN_TIMEOUT_MS);
+      });
+      const db = await Promise.race([done(request), timedOut]);
+      // One that opens after the wait isn't used, and goes once it does
+      if (!db)
+        void done(request).then(
+          (late) => late.close(),
+          () => {},
+        );
+      else
+        db.onversionchange = () => {
+          db.close();
+          opening = undefined;
+        };
+      return db;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   })();
-  return opening;
+  const current = opening;
+  // Not opened: forget it, so the next call tries again
+  void current.then((db) => {
+    if (!db && opening === current) opening = undefined;
+  });
+  return current;
 }
 
 /** Closes the database, so the next call opens it again. For tests. */

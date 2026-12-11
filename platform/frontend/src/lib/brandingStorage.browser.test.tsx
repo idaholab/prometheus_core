@@ -23,6 +23,7 @@ import {
   loadStoredBranding,
   logoBlob,
   matchesShape,
+  OPEN_TIMEOUT_MS,
   replaceStoredBranding,
   storeBranding,
 } from "./brandingStorage";
@@ -229,6 +230,74 @@ test("a database that won't open makes every call a quiet no-op", async () => {
   expect(await loadStoredBranding()).toEqual({});
   await expect(storeBranding("shell", { values: {}, logos: {} })).resolves.toBeUndefined();
   await expect(replaceStoredBranding({})).resolves.toBeUndefined();
+});
+
+// Behavior: a failed open isn't kept: the next call tries again, so a
+// passing failure doesn't turn storage off until the page reloads.
+test("an open that failed is tried again on the next call", async () => {
+  await closeBrandingStorage();
+  const realOpen = indexedDB.open.bind(indexedDB);
+  vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+    throw new DOMException("blocked", "SecurityError");
+  });
+  expect(await loadStoredBranding()).toEqual({});
+
+  vi.mocked(indexedDB.open).mockImplementation(realOpen);
+  await storeBranding("shell", { values: { projectName: "Second try" }, logos: {} });
+  expect((await loadStoredBranding()).shell?.values.projectName).toBe("Second try");
+});
+
+// Behavior: a newer version of the database opening in another tab closes
+// this tab's connection rather than blocking its upgrade, and the next call
+// here opens it again.
+test("a newer version elsewhere closes this connection, and the next call reopens", async () => {
+  await storeBranding("shell", { values: { projectName: "Before" }, logos: {} });
+  const newer = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("prometheus-branding", 2);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  newer.close();
+
+  // This app opens version 1, which is now older than what's there, so it can't open
+  expect(await loadStoredBranding()).toEqual({});
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase("prometheus-branding");
+    request.onsuccess = () => resolve();
+  });
+  await storeBranding("shell", { values: { projectName: "After" }, logos: {} });
+  expect((await loadStoredBranding()).shell?.values.projectName).toBe("After");
+});
+
+// Behavior: an open that never finishes (blocked by another tab) gives up
+// after OPEN_TIMEOUT_MS, so saves and loads don't wait on it for good.
+test("an open that never finishes gives up, and saves don't hang", async () => {
+  await closeBrandingStorage();
+  vi.spyOn(indexedDB, "open").mockReturnValue({} as IDBOpenDBRequest);
+  vi.useFakeTimers();
+  const load = loadStoredBranding();
+  const save = storeBranding("shell", { values: {}, logos: {} });
+  await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+  expect(await load).toEqual({});
+  await expect(save).resolves.toBeUndefined();
+  vi.useRealTimers();
+});
+
+// Behavior: an open that finishes only after the wait isn't used, and its
+// connection is closed, so it can't block another tab's upgrade.
+test("an open that finishes after the wait is closed", async () => {
+  await closeBrandingStorage();
+  const late = { close: vi.fn() };
+  const request = { error: null, result: late } as unknown as IDBOpenDBRequest;
+  vi.spyOn(indexedDB, "open").mockReturnValue(request);
+  vi.useFakeTimers();
+  const load = loadStoredBranding();
+  await vi.advanceTimersByTimeAsync(OPEN_TIMEOUT_MS);
+  expect(await load).toEqual({});
+
+  request.onsuccess?.(new Event("success"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(late.close).toHaveBeenCalled();
 });
 
 // Behavior: a request the browser fails (here a write of something
