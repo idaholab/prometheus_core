@@ -19,7 +19,7 @@ test.each([
   ["Research & Development", "RD"],
   ["Elena Voss", "EV"],
   ["elena voss mendez", "EV"],
-  ["INL", "INL"],
+  ["LAB", "LAB"],
   ["ops", "OPS"],
   ["Prometheus", "P"],
   ["elena.voss@example.com", "EV"],

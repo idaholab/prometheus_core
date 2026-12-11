@@ -14,7 +14,7 @@
  * The letters an Avatar shows for a name: the first letter of each of its
  * first two words ("Research & Development" → "RD", "Elena Voss" → "EV"). A
  * single word of up to three characters is shown as it is, upper-cased
- * ("INL"), and a longer single word gives its first letter ("Prometheus" →
+ * ("LAB"), and a longer single word gives its first letter ("Prometheus" →
  * "P"). An email address counts only the part before the @, split at dots,
  * dashes and underscores ("elena.voss@example.com" → "EV"). A name with no
  * letters or digits gives "?".

@@ -35,11 +35,11 @@ const SIZES = Object.keys(FIGMA).map(Number) as AvatarSize[];
 test.each(SIZES)("a %ipx avatar matches Figma in both shapes", (size) => {
   render(
     <>
-      <Avatar name="INL" size={size} />
+      <Avatar name="LAB" size={size} />
       <Avatar name="Elena Voss" size={size} shape="round" />
     </>,
   );
-  const square = getComputedStyle(screen.getByRole("img", { name: "INL" }));
+  const square = getComputedStyle(screen.getByRole("img", { name: "LAB" }));
   const round = getComputedStyle(screen.getByRole("img", { name: "Elena Voss" }));
 
   for (const style of [square, round]) {
@@ -93,8 +93,8 @@ const MARK_ICON: Record<AvatarSize, number> = { 28: 16, 32: 18, 36: 20, 48: 26 }
 // Behavior: the mark fallback keeps each size's box and corners, with the
 // atom scaled to it.
 test.each(SIZES)("a %ipx mark keeps its size and corners", (size) => {
-  render(<Avatar name="INL" size={size} fallback="mark" />);
-  const mark = screen.getByRole("img", { name: "INL" });
+  render(<Avatar name="LAB" size={size} fallback="mark" />);
+  const mark = screen.getByRole("img", { name: "LAB" });
   const style = getComputedStyle(mark);
 
   expect(px(style.width)).toBe(size);

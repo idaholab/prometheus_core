@@ -29,7 +29,7 @@ const SIZES: AvatarSize[] = [28, 32, 36, 48];
 const meta = {
   title: "UI/Avatar",
   component: Avatar,
-  args: { name: "Idaho National Laboratory", shape: "square", size: 32 },
+  args: { name: "Example Laboratory", shape: "square", size: 32 },
   // A shared component: an accessibility problem fails the build, not a warning
   parameters: { a11y: { test: "error" } },
 } satisfies Meta<typeof Avatar>;
@@ -38,7 +38,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** An org or project with no logo: its initials. */
-export const Initials: Story = { args: { name: "INL" } };
+export const Initials: Story = { args: { name: "LAB" } };
 
 /** An org or project with an uploaded logo. */
 export const Logo: Story = { args: { src: PLACEHOLDER_LOGO } };
@@ -93,7 +93,7 @@ export const BesideItsName: Story = {
 };
 
 function Grid({ shape }: { shape: AvatarShape }) {
-  const name = shape === "square" ? "INL" : "Elena Voss";
+  const name = shape === "square" ? "LAB" : "Elena Voss";
   return (
     <div className="grid grid-cols-[auto_repeat(4,auto)] items-center justify-start gap-x-4 gap-y-3 text-xs">
       <span />

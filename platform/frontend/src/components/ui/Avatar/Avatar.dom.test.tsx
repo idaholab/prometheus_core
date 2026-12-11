@@ -26,9 +26,9 @@ test("without a logo, it shows the initials, named by the whole name", () => {
 
 // Behavior: with a logo, the image shows with the name as its alt text.
 test("with a logo, it shows the image with the name as its alt text", () => {
-  render(<Avatar name="Idaho National Laboratory" src="/logo.png" />);
+  render(<Avatar name="Example Laboratory" src="/logo.png" />);
 
-  const image = screen.getByRole("img", { name: "Idaho National Laboratory" });
+  const image = screen.getByRole("img", { name: "Example Laboratory" });
   expect(image.tagName).toBe("IMG");
   expect(image).toHaveAttribute("src", "/logo.png");
 });
@@ -48,11 +48,11 @@ test("a logo that fails to load falls back to the initials, and a new logo is tr
 // Behavior: an empty logo URL counts as no logo, so the initials show
 // rather than an empty image.
 test("an empty logo URL shows the initials, not an image", () => {
-  render(<Avatar name="Idaho National Laboratory" src="" />);
+  render(<Avatar name="Example Laboratory" src="" />);
 
-  const mark = screen.getByRole("img", { name: "Idaho National Laboratory" });
+  const mark = screen.getByRole("img", { name: "Example Laboratory" });
   expect(mark.tagName).toBe("SPAN");
-  expect(mark).toHaveTextContent(/^IN$/);
+  expect(mark).toHaveTextContent(/^EL$/);
 });
 
 // Behavior: when the name is shown beside it, the mark is hidden from screen
