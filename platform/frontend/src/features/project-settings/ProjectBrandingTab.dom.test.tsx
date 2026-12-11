@@ -263,6 +263,24 @@ test("an empty project name or short name blocks saving with an inline error", a
   expect(sidebar()).toHaveTextContent("Reactor Design");
 });
 
+// Behavior: a turned-away Save moves focus to the first field that's wrong,
+// in card order, so a keyboard or screen reader user lands on its error.
+test("a turned-away Save moves focus to the first wrong field", async () => {
+  const user = userEvent.setup();
+  renderTab();
+
+  await user.clear(field("Project name"));
+  await user.clear(field("Short name"));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(field("Project name")).toHaveFocus();
+
+  // Fixed the name, so the next Save lands on the short name
+  await user.type(field("Project name"), "Core Physics");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(field("Short name")).toHaveFocus();
+  expect(field("Short name")).toHaveAccessibleDescription(expect.stringContaining(EMPTY_SHORT_NAME_ERROR));
+});
+
 // Behavior: the short name has a length limit, so it fits the collapsed rail.
 test("a short name over the limit blocks saving", async () => {
   const user = userEvent.setup();

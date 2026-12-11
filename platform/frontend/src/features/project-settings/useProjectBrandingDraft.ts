@@ -38,6 +38,15 @@ export const EMPTY_NAME_ERROR = "Enter the project's name.";
 export const EMPTY_SHORT_NAME_ERROR = "Enter a short name.";
 export const LONG_SHORT_NAME_ERROR = `Keep the short name to ${SHORT_NAME_MAX} characters or fewer.`;
 
+/**
+ * The ids of the inputs that can be wrong, so a turned-away Save can move
+ * focus to the first one. NameCard gives its inputs these ids.
+ */
+export const PROJECT_BRANDING_FIELD_IDS = {
+  projectName: "branding-project-name",
+  projectShortName: "branding-project-short-name",
+} as const;
+
 /** Each field's label as the save bar names it, in the order the cards show. */
 const FIELDS: [keyof ProjectBrandingValues, string][] = [
   ["projectName", "Project name"],
@@ -74,7 +83,9 @@ const isObjectUrl = (url: string | null): url is string => !!url?.startsWith("bl
  * leaving the page asks first.
  *
  * Errors show once a Save is turned away, and follow the typing from then on
- * until the save goes through or the changes are discarded.
+ * until the save goes through or the changes are discarded. A turned-away
+ * Save also moves focus to the first field that's wrong, so a keyboard or
+ * screen reader user lands on it and hears its error.
  *
  * A chosen logo previews through an object URL. The hook keeps a list of
  * the ones it knows (the saved logo, if it's one, and every file chosen
@@ -91,6 +102,8 @@ export function useProjectBrandingDraft() {
   const saved = valuesOf(branding);
   const [draft, setDraft] = useState(saved);
   const [showErrors, setShowErrors] = useState(false);
+  // The field a turned-away Save sends focus to, once its error shows. A new object each time, so each Save moves it
+  const [focusRequest, setFocusRequest] = useState<{ field: keyof ProjectBrandingErrors }>();
 
   const changedFields = FIELDS.filter(([key]) => draft[key] !== saved[key]).map(([, label]) => label);
   useLeaveGuard(changedFields.length > 0);
@@ -128,6 +141,10 @@ export function useProjectBrandingDraft() {
     };
   }, []);
 
+  useEffect(() => {
+    if (focusRequest) document.getElementById(PROJECT_BRANDING_FIELD_IDS[focusRequest.field])?.focus();
+  }, [focusRequest]);
+
   const setLogo = (projectLogoUrl: string | null) => setDraft((current) => ({ ...current, projectLogoUrl }));
 
   return {
@@ -148,8 +165,14 @@ export function useProjectBrandingDraft() {
       setShowErrors(false);
     },
     onSave: () => {
-      if (Object.keys(validate(draft)).length > 0) {
+      const errors = validate(draft);
+      // In the order the card shows them
+      const first = (Object.keys(PROJECT_BRANDING_FIELD_IDS) as (keyof ProjectBrandingErrors)[]).find(
+        (key) => errors[key],
+      );
+      if (first) {
         setShowErrors(true);
+        setFocusRequest({ field: first });
         return;
       }
       const next = {

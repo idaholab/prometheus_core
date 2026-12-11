@@ -14,6 +14,7 @@ import { BrandHeaderView, type Branding } from "@/features/shell";
 import { SettingsCard } from "./SettingsCard";
 import { TextField } from "./TextField";
 import {
+  PROJECT_BRANDING_FIELD_IDS,
   SHORT_NAME_MAX,
   type ProjectBrandingErrors,
   type ProjectBrandingTextField,
@@ -41,12 +42,14 @@ export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
       help="Shown at the top of the sidebar and in the browser tab, inside this project."
     >
       <TextField
+        id={PROJECT_BRANDING_FIELD_IDS.projectName}
         label="Project name"
         value={branding.projectName}
         onChange={(value) => onChange("projectName", value)}
         error={errors.projectName}
       />
       <TextField
+        id={PROJECT_BRANDING_FIELD_IDS.projectShortName}
         label="Short name"
         value={branding.projectShortName}
         onChange={(value) => onChange("projectShortName", value)}

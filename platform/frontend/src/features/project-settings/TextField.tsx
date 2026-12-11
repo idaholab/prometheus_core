@@ -13,6 +13,8 @@
 import { useId } from "react";
 
 interface TextFieldProps {
+  /** The input's id. One is made up when left out. */
+  id?: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -27,8 +29,9 @@ interface TextFieldProps {
  * input style. Stands in for the shared Field (PPLT-578) and TextInput
  * (PPLT-580) until they land, then this file goes.
  */
-export function TextField({ label, value, onChange, hint, error }: TextFieldProps) {
-  const id = useId();
+export function TextField({ id: givenId, label, value, onChange, hint, error }: TextFieldProps) {
+  const madeId = useId();
+  const id = givenId ?? madeId;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ");
