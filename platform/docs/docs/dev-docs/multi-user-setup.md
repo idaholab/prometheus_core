@@ -62,8 +62,8 @@ A Postgres advisory lock serializes the workers, so one install gets one key.
 It creates nothing when `USER_IDENTITY_PRIVATE_KEY` is set, and it leaves
 inactive and retired rows untouched.
 
-An admin can generate, activate, and retire RS256 keys from **Admin > Signing
-Keys** (`frontend/src/features/admin/AdminSigningKeys.tsx`) — no `.env` edit
+An admin can generate, activate, and retire RS256 keys from **Org settings > Signing
+keys** (`frontend/src/features/admin/AdminSigningKeys.tsx`) — no `.env` edit
 or container restart needed. Once a key is active, Postgres is
 authoritative: `backend/app/identity.py::mint_for_user()` prefers admin-db's
 active `SigningKey` row (private key Fernet-encrypted at rest,
@@ -168,7 +168,7 @@ compose files) carries the same verification-side vars individually.
 `JWKS_URL` defaults to `http://backend:8000/.well-known/jwks.json` — the
 backend's own container name/port on `agent-network`, reachable from every
 agent without any configuration. This is what makes an admin-generated
-signing key (Admin > Signing Keys) verifiable by every agent immediately,
+signing key (Org settings > Signing keys) verifiable by every agent immediately,
 with no `USER_IDENTITY_PUBLIC_KEY` set anywhere: `JWKS_URL`, when set, always
 takes priority over a static public key (`prometheus_api.agent.identity.verify_user_token`).
 Only override it for an agent that can't reach that internal URL — a
@@ -202,15 +202,18 @@ accounts is now an admin-only API: `GET/POST /api/admin/users` and
 `PATCH/DELETE /api/admin/users/{id}` (`backend/app/routers/admin_users.py`),
 gated by `app.security.require_admin` (403 for non-admins). It refuses any
 change that would leave zero active admins (demoting, deactivating, or
-deleting the last one all `409`). The React app surfaces this as an **Admin**
-tab (`frontend/src/layouts/ProjectView.tsx`), visible only when the logged-in
-user's `role` is `"admin"` (tracked in `frontend/src/features/auth/store/session.ts`) —
-`frontend/src/features/admin/AdminUsers.tsx` is the users table + create/edit
-forms.
+deleting the last one all `409`). The React app surfaces this on the **Org settings** page
+(`/org-settings`, `frontend/src/pages/PageOrgSettings.tsx`; the old `/admin`
+address redirects there), under **Members & roles**. The page and its sidebar
+entry are visible only when the logged-in user's `role` is `"admin"`
+(`isPlatformAdmin` in `frontend/src/features/auth/roles.ts`), and the
+PLATFORM tabs (Identity providers, Signing keys, Email (SMTP)) use the same
+rule. `frontend/src/features/admin/AdminUsers.tsx` is the users table +
+create/edit forms.
 
 ### OIDC identity providers (Okta or any generic OIDC issuer)
 
-Configured entirely through **Admin > Identity Providers**
+Configured entirely through **Org settings > Identity providers**
 (`frontend/src/features/admin/AdminOidcProviders.tsx`) — no `.env` vars, no
 restart. Backend CRUD: `GET/POST /api/admin/oidc-providers`,
 `PATCH/DELETE /api/admin/oidc-providers/{id}` (`backend/app/routers/admin_oidc.py`),
@@ -255,10 +258,10 @@ The full authorization-code flow (`app/security.py::GenericOidcProvider`,
   "Sign in with {display_name}" button per entry, replacing what used to be a
   permanently-hidden Okta-shaped stub.
 
-Deactivating an OIDC-provisioned account (**Admin > Users**, same as a local
+Deactivating an OIDC-provisioned account (**Org settings > Members & roles**, same as a local
 account) blocks that identity's next login (`400`) without touching the
 provider config or other accounts under it. Disabling the provider itself
-(**Admin > Identity Providers**) blocks *all* logins through it, including
+(**Org settings > Identity providers**) blocks *all* logins through it, including
 existing accounts, until re-enabled — both routes read live from the DB on
 every request, never a cached snapshot.
 
