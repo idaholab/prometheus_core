@@ -39,7 +39,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-base-content": {
     use: "Text and icons on any base surface.",
     detail:
-      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, and for a border line, not an opacity of your own.",
+      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, and for a border use line, never an opacity of your own.",
   },
   "--color-content-muted": {
     use: "Body and secondary text: descriptions, card summaries, helper text.",
