@@ -44,7 +44,7 @@ export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSetting
         aria-label={selected.label}
         // Nothing inside takes focus yet, so the panel itself does (WAI-ARIA tabs).
         tabIndex={0}
-        className="flex flex-1 flex-col overflow-y-auto p-6 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
+        className="flex flex-1 flex-col overflow-y-auto p-6 outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
       >
         <EmptyState
           size="page"
