@@ -105,7 +105,7 @@ export function TweakStepInspector({ step }: { step: TweakedStep | null }) {
           <p className="m-0 text-[10px]">Click a step to tweak it for this run.</p>
         </div>
       )}
-      <p className="m-0 border-t border-base-content/10 pt-4 text-[11px] text-content-subtle">
+      <p className="m-0 border-t border-line pt-4 text-[11px] text-content-subtle">
         To add, wire or remove steps, switch to "the template".
       </p>
     </div>
