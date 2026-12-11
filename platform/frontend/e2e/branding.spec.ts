@@ -96,8 +96,9 @@ test("saving the org name updates the sidebar header", async ({ page }) => {
   await expect(sidebar.getByText("Sample Research Lab", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
 
-  failOnLeavePrompt(page);
+  const prompts = recordPrompts(page);
   await page.getByRole("link", { name: "Approval Queue", exact: true }).click();
   await expect(page).toHaveURL("/approval-queue");
+  expect(prompts).toEqual([]);
   await expect(sidebar.getByText("Sample Research Lab", { exact: true })).toBeVisible();
 });
