@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Toggle",
+    ticket: "PPLT-583",
+    summary:
+      "A new shared component: an on/off switch for a setting that takes effect right away, with on, off and disabled states. It's a native checkbox with the switch role, and its label can be hidden where the row already names it. The Data Management source switches and the builder's skip switch use it.",
+    action:
+      "Use it instead of DaisyUI's toggle class. For a choice in a form that's saved later, use a checkbox instead.",
+  },
+  {
+    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
