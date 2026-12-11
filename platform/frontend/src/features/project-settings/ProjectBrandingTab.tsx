@@ -55,13 +55,16 @@ export function ProjectBrandingTab() {
   useEffect(() => {
     if (contrastRejected) document.getElementById(THEME_CONTRAST_WARNING_ID)?.focus();
   }, [contrastRejected]);
+  // Fixing the colors ends that Save's rejection, so a later failing edit
+  // doesn't say "Fix the Theme colors to save." before anyone presses Save
+  if (contrastRejected && !contrastFails) setContrastRejected(undefined);
 
   return (
     <BrandingTab
       {...name}
       theme={{ ...theme, presets: PLACEHOLDER_THEME_PRESETS, previewJob: PLACEHOLDER_PREVIEW_JOB }}
       changedFields={changedFields}
-      saveProblem={contrastRejected && contrastFails ? THEME_SAVE_PROBLEM : undefined}
+      saveProblem={contrastRejected ? THEME_SAVE_PROBLEM : undefined}
       onDiscard={() => {
         name.onDiscard();
         discardTheme();
