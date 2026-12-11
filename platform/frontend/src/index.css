@@ -436,6 +436,15 @@
 }
 
 @layer base {
+  /* The heading OnThisPage moves focus to after a jump, so screen readers
+   * follow it. It isn't a control and the current OnThisPage item already
+   * shows where you are, so it draws no focus ring (the GOV.UK pattern).
+   * Only that heading is marked: other tabindex="-1" elements, such as
+   * unselected Tabs, keep their ring. */
+  [data-on-this-page-target]:focus {
+    outline: none;
+  }
+
   body {
     font-family: var(--font-sans);
     font-size: 0.875rem; /* 14px */
