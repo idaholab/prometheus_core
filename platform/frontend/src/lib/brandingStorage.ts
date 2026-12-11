@@ -63,6 +63,13 @@ function open(): Promise<IDBDatabase | null> {
   return opening;
 }
 
+/** Closes the database, so the next call opens it again. For tests. */
+export async function closeBrandingStorage(): Promise<void> {
+  const db = await opening;
+  db?.close();
+  opening = undefined;
+}
+
 /** Every stored entry, by key. Empty when nothing is stored or storage can't be used. */
 export async function loadStoredBranding(): Promise<StoredBranding> {
   try {
