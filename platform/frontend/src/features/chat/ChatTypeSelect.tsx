@@ -39,7 +39,7 @@ export function ChatTypeSelect({ value, onChange }: { value: ChatType; onChange:
               className={`flex h-full min-w-0 cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-bold transition-colors peer-focus-visible:outline peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-mark 
                 ${
                   selected
-                    ? "bg-primary text-primary-content shadow-sm"
+                    ? "bg-primary text-primary-content shadow-raised"
                     : "text-content-muted hover:bg-base-100 hover:text-base-content"
                 }`}
             >
