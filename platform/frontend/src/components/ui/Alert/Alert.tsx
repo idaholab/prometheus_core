@@ -60,7 +60,7 @@ interface AlertProps {
   tone: AlertTone;
   /** Short summary in the tone's color, e.g. "Couldn't load users". */
   title?: string;
-  /** The detail under the title, or the whole message when there's no title. */
+  /** The detail under the title, or the whole message when there's no title. Nothing (`null`, `false` or `""`) draws no message row. */
   children?: ReactNode;
   /** One button at the right, e.g. Try again or View. */
   action?: AlertAction;
@@ -92,6 +92,8 @@ export function Alert({
 }: AlertProps) {
   const classes = TONE_CLASSES[tone];
   const Icon = TONE_ICONS[tone];
+  // React draws nothing for these, so neither does the message row
+  const hasMessage = children !== undefined && children !== null && children !== false && children !== "";
   return (
     <div role={announce ? "alert" : undefined} className={`rounded-lg bg-base-100 ${className}`}>
       <div
@@ -100,7 +102,7 @@ export function Alert({
         <Icon size={16} aria-hidden="true" className={`shrink-0 ${classes.icon}`} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
           {title && <p className={`m-0 font-semibold ${classes.title}`}>{title}</p>}
-          {children !== undefined && <div className="text-base-content">{children}</div>}
+          {hasMessage && <div className="text-base-content">{children}</div>}
         </div>
         {action && (
           <Button

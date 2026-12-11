@@ -68,6 +68,23 @@ test("a title without a message shows only the title", () => {
   expect(title.parentElement!.children).toHaveLength(1);
 });
 
+// Behavior: a message that renders as nothing, such as a conditional that
+// came out false, draws no empty message row under the title.
+test.each([
+  ["null", null],
+  ["false", false],
+  ["an empty string", ""],
+])("a title with %s as the message shows only the title", (_, message) => {
+  render(
+    <Alert tone="error" title="Couldn't load users">
+      {message}
+    </Alert>,
+  );
+
+  const title = screen.getByText("Couldn't load users");
+  expect(title.parentElement!.children).toHaveLength(1);
+});
+
 // Behavior: with no action or dismiss there are no buttons.
 test("has no buttons unless asked", () => {
   render(<Alert tone="info">Message</Alert>);
