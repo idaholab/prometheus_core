@@ -654,38 +654,6 @@ canvas {
   margin: 0;
 }
 
-.table-of-contents {
-  position: sticky;
-  top: 20px;
-  padding: 16px;
-  background: #f9f9f9;
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.table-of-contents ul {
-  list-style-type: none;
-  padding: 0;
-}
-
-.table-of-contents ul li {
-  margin-bottom: 8px;
-}
-
-.table-of-contents ul li a {
-  text-decoration: none;
-  color: #007bff;
-}
-
-.table-of-contents ul li a:hover {
-  text-decoration: underline;
-}
-
-.table-of-contents ul ul {
-  margin-left: 16px;
-}
-
 .diagram-container {
   width: 100%;
   height: 100%;
