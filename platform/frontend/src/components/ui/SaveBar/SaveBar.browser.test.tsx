@@ -33,7 +33,7 @@ function dockShadow() {
 const dot = () => screen.getByTestId("save-bar").querySelector("span[aria-hidden]")!;
 
 for (const theme of THEMES) {
-  // Behavior: the bar is a raised panel (base-200) with a base-300 line on
+  // Behavior: the bar is a raised panel (base-200) with a divider line on
   // top and the dock shadow, a warning dot and the message in base-content,
   // as in Figma.
   test(`an unsaved bar is a raised panel with a warning dot (${theme} theme)`, () => {
@@ -42,7 +42,7 @@ for (const theme of THEMES) {
     const bar = style(screen.getByTestId("save-bar"));
 
     expect(bar.backgroundColor).toBe(token("base-200"));
-    expect(bar.borderTopColor).toBe(token("base-300"));
+    expect(bar.borderTopColor).toBe(token("line"));
     expect(bar.borderTopWidth).toBe("1px");
     expect(bar.boxShadow).not.toBe("none");
     expect(bar.boxShadow).toBe(dockShadow());
