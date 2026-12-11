@@ -23,7 +23,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
         <h3 className="m-0 font-mono text-[11px] font-normal uppercase text-content-muted">{title}</h3>
         {note && <span className="text-[11px] text-content-subtle">{note}</span>}
       </div>
-      <div className="overflow-hidden rounded-lg border border-base-content/10 bg-base-200">{children}</div>
+      <div className="overflow-hidden rounded-lg border border-line bg-base-200">{children}</div>
     </section>
   );
 }
@@ -31,7 +31,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 /** A label and value row in a card: a 170px mono label, the value, an optional mono note. */
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 border-b border-base-content/10 px-3.5 py-2.25 text-xs last:border-b-0">
+    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.25 text-xs last:border-b-0">
       <span className="w-42.5 shrink-0 font-mono text-xs text-content-muted">{label}</span>
       <span className="min-w-0 flex-1 text-xs font-medium text-base-content">{children}</span>
       {note && <span className="shrink-0 font-mono text-[11px] text-content-subtle">{note}</span>}
@@ -106,7 +106,7 @@ export function ProvenanceTab({ record, workflow, knownJobs, onOpenJob }: Proven
               <li
                 key={i}
                 // A person's action stands out on the darkest row (Figma J.2).
-                className={`flex items-center gap-2.5 border-b border-base-content/10 px-3.5 py-2 last:border-b-0 ${person ? "bg-base-300" : ""}`}
+                className={`flex items-center gap-2.5 border-b border-line px-3.5 py-2 last:border-b-0 ${person ? "bg-base-300" : ""}`}
               >
                 <span className="shrink-0 font-mono text-[11px] text-content-subtle">{event.time}</span>
                 <Icon aria-hidden="true" size={14} className="shrink-0 text-content-muted" />

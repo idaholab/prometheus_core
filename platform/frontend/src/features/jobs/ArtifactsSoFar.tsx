@@ -29,7 +29,7 @@ export function ArtifactsSoFar({ artifacts }: { artifacts: readonly JobArtifact[
         {artifacts.map((artifact) => (
           <li
             key={artifact.name}
-            className="flex items-center gap-2.5 rounded-md border border-base-content/10 bg-base-200 px-3 py-2.5"
+            className="flex items-center gap-2.5 rounded-md border border-line bg-base-200 px-3 py-2.5"
           >
             <File aria-hidden="true" size={16} className="shrink-0 text-content-muted" />
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-base-content">

@@ -87,7 +87,7 @@ export function ArtifactsTab({ artifacts, usedBy, knownJobs, onOpenJob }: Artifa
           <li
             key={artifact.name}
             aria-label={artifact.name}
-            className="flex flex-col gap-2.5 rounded-lg border border-base-content/10 bg-base-200 px-3.5 py-3"
+            className="flex flex-col gap-2.5 rounded-lg border border-line bg-base-200 px-3.5 py-3"
           >
             <span className="flex items-center gap-2.5">
               <File aria-hidden="true" size={16} className="shrink-0 text-content-muted" />
@@ -120,7 +120,7 @@ export function ArtifactsTab({ artifacts, usedBy, knownJobs, onOpenJob }: Artifa
           </li>
         ))}
       </ul>
-      <p className="m-0 flex items-baseline gap-2 rounded-lg border border-dashed border-base-content/10 px-3.5 py-2.5 text-xs text-base-content">
+      <p className="m-0 flex items-baseline gap-2 rounded-lg border border-dashed border-line px-3.5 py-2.5 text-xs text-base-content">
         <span className="font-mono text-[10px] uppercase text-content-subtle">Used by</span>
         {usedBy.length === 0 ? (
           "No later jobs used these outputs."
