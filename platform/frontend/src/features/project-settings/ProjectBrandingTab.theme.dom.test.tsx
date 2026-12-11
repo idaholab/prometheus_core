@@ -103,16 +103,19 @@ afterEach(() => {
 });
 
 // Behavior: it opens on the saved theme (G′.6's Custom project), passing,
-// with nothing unsaved, and no control for the status colors.
-test("opens on the saved theme with nothing unsaved and the status colors fixed", () => {
+// with nothing unsaved, and every status color locked and worked out.
+test("opens on the saved theme with nothing unsaved and the status colors locked", () => {
   renderSection();
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   expect(colorButton("Primary")).toHaveTextContent("#0E7490");
-  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
   expect(alert()).not.toBeInTheDocument();
   expect(saveBar()).not.toBeInTheDocument();
-  for (const status of ["Success", "Warning", "Error", "Info"])
-    expect(within(themeCard()).queryByRole("button", { name: new RegExp(status) })).not.toBeInTheDocument();
+  for (const status of ["Success", "Warning", "Error", "Info"]) {
+    expect(within(themeCard()).getByRole("switch", { name: `Set ${status} myself` })).not.toBeChecked();
+    // Locked, so there's no color field to open
+    expect(colorButton(status)).toBeUndefined();
+  }
 });
 
 // Behavior: picking a preset fills every color of both sets, and editing
@@ -247,9 +250,9 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   await setColor(user, "Panels", "#808080");
 
   expect(alert()).toHaveTextContent(
-    "Text on Panels is hard to read. Pick a darker Panels to save. (Contrast 3.9 : 1, needs 4.5 : 1.)",
+    /^Text on Panels is hard to read\. Pick a darker Panels to save\. \(Contrast 3\.9 : 1, needs 4\.5 : 1\.\) \d+ other pairs fail on it too\./,
   );
-  expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
   expect(preview().style.getPropertyValue("--color-base-content")).toBe("#FFFFFF");
 
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -263,7 +266,7 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
 
   await setColor(user, "Panels", "#1E293B");
   expect(alert()).not.toBeInTheDocument();
-  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
@@ -468,4 +471,65 @@ test("asks before leaving with unsaved theme changes", async () => {
   expect(await screen.findByText("Jobs page")).toBeInTheDocument();
   expect(confirm).toHaveBeenCalledOnce();
   expect(within(document.body).queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+});
+
+// Behavior: a failing Panels offers a color that passes. Applying it is an
+// ordinary edit, so the warning goes, Save works, and the saved theme has it.
+test("a suggested color applies in one click, the check passes and Save works", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+
+  const use = within(alert()!).getByRole("button", { name: /^Use #[0-9A-F]{6} for Panels$/ });
+  const suggested = use.textContent!.match(/#[0-9A-F]{6}/)![0];
+  await user.click(use);
+
+  expect(alert()).not.toBeInTheDocument();
+  expect(colorButton("Panels")).toHaveTextContent(suggested.slice(1));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(saveBar()).toHaveTextContent("Changes saved");
+  expect(savedProjectTheme().colors.dark.panels).toBe(suggested);
+});
+
+// Behavior: an unlocked status color starts as the app's, is checked like
+// any other color, blocks Save while it fails, and locking it again goes
+// back to the worked-out color and passes.
+test("an unlocked status color is checked, blocks Save, and relocks to a passing color", async () => {
+  const user = userEvent.setup();
+  renderSection();
+
+  await user.click(screen.getByRole("switch", { name: "Set Warning myself" }));
+  expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
+  expect(alert()).not.toBeInTheDocument();
+  expect(saveBar()).toHaveTextContent("Theme (dark colors)");
+
+  // Too dark to read on the dark page
+  await setColor(user, "Warning", "#5A4300");
+  expect(alert()).toHaveTextContent("Warning text on Page is hard to read. Pick a lighter Warning to save.");
+  expect(
+    within(alert()!).getByRole("button", { name: /^Use #[0-9A-F]{6} for Warning$/ }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(savedProjectTheme().status).toBeUndefined();
+
+  await user.click(screen.getByRole("switch", { name: "Set Warning myself" }));
+  expect(alert()).not.toBeInTheDocument();
+  expect(colorButton("Warning")).toBeUndefined();
+});
+
+// Behavior: a status color set by hand is saved with the theme and comes
+// back unlocked; Discard puts it back to locked.
+test("a status color set by hand is saved, and Discard drops an unsaved one", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("switch", { name: "Set Success myself" }));
+  await setColor(user, "Success", "#3DDC5A");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(savedProjectTheme().status?.dark?.success).toBe("#3DDC5A");
+
+  await user.click(screen.getByRole("switch", { name: "Set Error myself" }));
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(screen.getByRole("switch", { name: "Set Error myself" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Set Success myself" })).toBeChecked();
 });

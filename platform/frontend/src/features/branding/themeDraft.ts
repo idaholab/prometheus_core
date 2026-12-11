@@ -26,9 +26,19 @@
  * - "Use the org theme" is the Org theme preset: the org's colors, exactly.
  * - "Reset to preset" puts back the colors of the last preset picked, or the
  *   saved theme's colors and Linked switches when none was picked yet, so a
- *   failing edit always has a way back to colors that pass. */
+ *   failing edit always has a way back to colors that pass. A preset locks
+ *   every status color again; Reset keeps the saved theme's.
+ * - Status colors are locked until unlocked. Unlocking starts from the app's
+ *   own color, so nothing changes until one is picked, and locking again goes
+ *   back to the worked-out color. Picking one switches the preset to Custom.
+ * - Applying a suggestion is a color edit in the set it's for. For Panels or
+ *   Lines it turns Linked off in that set, since they can't be set while it's
+ *   on, and for Page with Linked on, Panels and Lines follow it. */
 import { followsLinkedRule, withLinkedBase } from "./linkedBase";
-import type { ProjectTheme, ThemeColors, ThemeMode } from "./themeTypes";
+import type { FixableColor } from "./appColorPairs";
+import { APP_STATUS_COLORS } from "./themeColors";
+import { withColor } from "./themeCheck";
+import type { ProjectTheme, StatusTone, ThemeColors, ThemeMode } from "./themeTypes";
 
 export const THEME_MODES: readonly ThemeMode[] = ["dark", "light"];
 
@@ -46,6 +56,10 @@ export type ThemeDraftAction =
   | { type: "mode"; mode: ThemeMode }
   | { type: "color"; key: keyof ThemeColors; value: string }
   | { type: "linked"; linked: boolean }
+  | { type: "unlock"; tone: StatusTone }
+  | { type: "lock"; tone: StatusTone }
+  | { type: "status"; tone: StatusTone; value: string }
+  | { type: "suggestion"; mode: ThemeMode; color: FixableColor; value: string }
   | { type: "reset" }
   | { type: "discard" }
   | { type: "saved" };
@@ -65,15 +79,24 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
       // A preset without colors (Custom) keeps the ones shown
       return {
         ...state,
-        draft: { ...draft, preset: action.preset, colors: action.colors ?? draft.colors },
+        // A preset is a whole theme, so its status colors are the locked ones
+        draft: action.colors
+          ? { ...draft, preset: action.preset, colors: action.colors, status: undefined }
+          : { ...draft, preset: action.preset },
         base: action.colors ? { preset: action.preset, colors: action.colors } : state.base,
       };
     case "reset":
       return {
         ...state,
         draft: state.base
-          ? { ...draft, preset: state.base.preset, colors: state.base.colors }
-          : { ...draft, preset: state.saved.preset, colors: state.saved.colors, linked: state.saved.linked },
+          ? { ...draft, preset: state.base.preset, colors: state.base.colors, status: undefined }
+          : {
+              ...draft,
+              preset: state.saved.preset,
+              colors: state.saved.colors,
+              linked: state.saved.linked,
+              status: state.saved.status,
+            },
       };
     case "mode":
       return { ...state, mode: action.mode };
@@ -94,6 +117,38 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
         draft: { ...updated, preset, linked: { ...draft.linked, [mode]: action.linked } },
       };
     }
+    case "unlock":
+      // Starts from the app's own color, so unlocking changes nothing until a color is picked
+      if (draft.status?.[mode]?.[action.tone]) return state;
+      return {
+        ...state,
+        draft: {
+          ...withColor(draft, mode, action.tone, APP_STATUS_COLORS[mode][action.tone]),
+          preset: "custom",
+        },
+      };
+    case "lock": {
+      if (!draft.status?.[mode]?.[action.tone]) return state;
+      const rest = { ...draft.status[mode] };
+      delete rest[action.tone];
+      return { ...state, draft: { ...draft, status: { ...draft.status, [mode]: rest } } };
+    }
+    case "status":
+      if (!draft.status?.[mode]?.[action.tone] || draft.status[mode][action.tone] === action.value)
+        return state;
+      return { ...state, draft: { ...withColor(draft, mode, action.tone, action.value), preset: "custom" } };
+    case "suggestion": {
+      // For the set it names, which may not be the one shown
+      const set = action.mode;
+      const next = withColor(draft, set, action.color, action.value);
+      const isLinked = draft.linked[set];
+      if (isLinked && action.color === "page") {
+        next.colors = { ...next.colors, [set]: withLinkedBase(next.colors[set], set) };
+      } else if (isLinked && (action.color === "panels" || action.color === "lines")) {
+        next.linked = { ...next.linked, [set]: false };
+      }
+      return { ...state, draft: { ...next, preset: "custom" } };
+    }
     case "discard":
       return { ...state, draft: state.saved };
     case "saved":
@@ -101,13 +156,17 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
   }
 }
 
-/** Whether a set's colors or Linked switch differ between two themes. */
+/** Whether a set's colors, Linked switch or unlocked status colors differ between two themes. */
 export function modeChanged(a: ProjectTheme, b: ProjectTheme, mode: ThemeMode): boolean {
   const x = a.colors[mode];
   const y = b.colors[mode];
+  const statusA = a.status?.[mode] ?? {};
+  const statusB = b.status?.[mode] ?? {};
+  const tones = new Set([...Object.keys(statusA), ...Object.keys(statusB)]) as Set<StatusTone>;
   return (
     a.linked[mode] !== b.linked[mode] ||
-    (Object.keys(x) as (keyof ThemeColors)[]).some((key) => x[key] !== y[key])
+    (Object.keys(x) as (keyof ThemeColors)[]).some((key) => x[key] !== y[key]) ||
+    [...tones].some((tone) => statusA[tone] !== statusB[tone])
   );
 }
 

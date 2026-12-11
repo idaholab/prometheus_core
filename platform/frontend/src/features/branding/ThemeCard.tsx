@@ -20,8 +20,18 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { brandTextColors, themeTextColors } from "./contrast";
-import type { ThemeColors, ThemeMode, ThemePreset, ThemePreviewJob } from "./themeTypes";
+import { themeTextColors } from "./contrast";
+import { FIXABLE_NAMES } from "./appColorPairs";
+import type { ThemeProblem } from "./themeCheck";
+import { isLocked, STATUS_TONES, workedOutColors } from "./themeColors";
+import type {
+  StatusTone,
+  ThemeColors,
+  ThemeMode,
+  ThemePreset,
+  ThemePreviewJob,
+  ThemeStatusColors,
+} from "./themeTypes";
 
 const MODES: SegmentedChoiceOption<ThemeMode>[] = [
   { value: "dark", label: "Dark" },
@@ -38,23 +48,45 @@ export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
 /** Says what the preview is for: until the server keeps a theme, the preview is all that changes. */
 export const THEME_APPLIES_NOTE = "The preview shows how saved colors will look across this project.";
 
-/** The four status tones, in Figma's order. Their -mark colors pass 3:1 on the card. */
-const STATUS_DOTS = ["bg-success-mark", "bg-warning-mark", "bg-error-mark", "bg-info-mark"];
+/** The four status tones, in Figma's order. */
+const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "info"];
+
+/** Under a locked status color: the app works it out for the theme's surfaces. */
+export const STATUS_LOCKED_NOTE = "Worked out for this theme";
+
+/** What each status's lock switch is called. */
+const STATUS_LOCK_LABELS: Record<StatusTone, string> = {
+  info: "Set Info myself",
+  success: "Set Success myself",
+  warning: "Set Warning myself",
+  error: "Set Error myself",
+};
+
+/** When no color of the hue passes, so there's nothing to suggest. */
+export const NO_SUGGESTION_NOTE = "No color of this hue passes here. Pick another, or reset to the preset.";
 
 /**
  * The project's colors as the app's theme variables, set on the preview so
  * the shared Button, ListCard and StepBar inside it paint in them. These are
  * the project's data, not app styling. Text on each color is black or white,
  * whichever reads better, as "Text on it is set for you" says, and the three
- * surfaces share one, as base-content is shared in the app. Primary and
- * Secondary as text (links, the selected card's title) are worked out from
- * the brand colors so they read on Page and Panels, as the app's -text
- * colors do (contrast.ts).
+ * surfaces share one, as base-content is shared in the app. Each tone's text
+ * and mark colors are the ones the contrast check tested (themeColors.ts),
+ * so the preview shows exactly what was checked.
  */
-function previewStyle(colors: ThemeColors, mode: ThemeMode): CSSProperties {
+function previewStyle(colors: ThemeColors, mode: ThemeMode, status?: ThemeStatusColors): CSSProperties {
   const text = themeTextColors(colors);
-  const brandText = brandTextColors(colors, mode);
+  const worked = workedOutColors(colors, mode, status);
+  const brandText = worked.ink;
+  const statusVars = Object.fromEntries(
+    STATUS_TONES.flatMap((tone) => [
+      [`--color-${tone}`, worked.tone[tone]],
+      [`--color-${tone}-text`, worked.ink[tone]],
+      [`--color-${tone}-mark`, worked.ink[tone]],
+    ]),
+  );
   return {
+    ...statusVars,
     "--color-base-100": colors.page,
     "--color-base-200": colors.panels,
     "--color-base-300": colors.lines,
@@ -87,6 +119,17 @@ export interface ThemeEditorProps {
   /** Linked: Panels and Lines step from Page, so only Page can be set. */
   linked: boolean;
   onLinkedChange: (linked: boolean) => void;
+  /** The status colors unlocked and set in `mode`. A tone that isn't here is locked. */
+  status?: ThemeStatusColors;
+  /** Locks a status color (back to the worked-out one) or unlocks it to set by hand. */
+  onStatusLockChange?: (tone: StatusTone, locked: boolean) => void;
+  onStatusChange?: (tone: StatusTone, value: string) => void;
+  /**
+   * The contrast check's problems, one per color to change, each with a
+   * suggested color. When given, each warning line offers its suggestion.
+   */
+  problems?: ThemeProblem[];
+  onApplySuggestion?: (problem: ThemeProblem) => void;
   /** The sample job in the preview. */
   previewJob: ThemePreviewJob;
   /**
@@ -130,6 +173,11 @@ export function ThemeEditor({
   onColorChange,
   linked,
   onLinkedChange,
+  status = {},
+  onStatusLockChange,
+  onStatusChange,
+  problems,
+  onApplySuggestion,
   previewJob,
   contrastProblems = [],
   onResetToPreset,
@@ -218,19 +266,13 @@ export function ThemeEditor({
             Linked: set Page and the panel and border shades step from it. Turn off Linked to set all three.
             Text color is always worked out for you.
           </p>
-          <div className="mt-1 flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="flex gap-1.5" data-testid="status-dots">
-                {STATUS_DOTS.map((dot) => (
-                  <span key={dot} className={`size-3 rounded-full ${dot}`} />
-                ))}
-              </span>
-              <p className="m-0 text-xs leading-4 text-base-content">Status colors are fixed</p>
-            </div>
-            <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-              Success, warning, error and info keep their meaning everywhere, so they can’t be changed.
-            </p>
-          </div>
+          <StatusColors
+            colors={colors}
+            mode={mode}
+            status={status}
+            onLockChange={onStatusLockChange}
+            onChange={onStatusChange}
+          />
         </div>
       </div>
 
@@ -247,7 +289,7 @@ export function ThemeEditor({
             inert
             data-theme={mode}
             data-testid="theme-preview"
-            style={previewStyle(colors, mode)}
+            style={previewStyle(colors, mode, status)}
             className="flex flex-col gap-3 rounded-lg border border-base-300 bg-base-100 p-4 sm:flex-row sm:items-center"
           >
             <div className="min-w-0 flex-1">
@@ -271,23 +313,120 @@ export function ThemeEditor({
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
             <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
-              {contrastProblems.map((problem) => (
-                <p key={problem} className="m-0">
-                  {problem}
-                </p>
-              ))}
+              {problems && problems.length === contrastProblems.length ? (
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {problems.map((problem, index) => (
+                    <li
+                      key={`${problem.mode}-${problem.color}`}
+                      className="flex flex-col items-start gap-1.5"
+                    >
+                      <p className="m-0">{contrastProblems[index]}</p>
+                      {problem.suggestion ? (
+                        <Button
+                          label={`Use ${problem.suggestion} for ${FIXABLE_NAMES[problem.color]}`}
+                          size="sm"
+                          soft
+                          onClick={() => onApplySuggestion?.(problem)}
+                          icon={
+                            <span
+                              aria-hidden="true"
+                              className="block size-3 rounded-sm border border-line-strong"
+                              style={{ backgroundColor: problem.suggestion }}
+                            />
+                          }
+                        />
+                      ) : (
+                        <p className="m-0 text-xs leading-4 text-content-muted">{NO_SUGGESTION_NOTE}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                contrastProblems.map((problem) => (
+                  <p key={problem} className="m-0">
+                    {problem}
+                  </p>
+                ))
+              )}
             </Alert>
           </div>
         ) : (
           <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
             <Check size={14} aria-hidden="true" className="shrink-0 text-success-text" />
-            Text passes WCAG AA on every surface and button
+            Every color the app draws passes WCAG AA, in both sets
           </p>
         )}
       </div>
 
       <p className="m-0 text-xs leading-4 text-content-subtle">{THEME_APPLIES_NOTE}</p>
     </>
+  );
+}
+
+interface StatusColorsProps {
+  colors: ThemeColors;
+  mode: ThemeMode;
+  status: ThemeStatusColors;
+  onLockChange?: (tone: StatusTone, locked: boolean) => void;
+  onChange?: (tone: StatusTone, value: string) => void;
+}
+
+/**
+ * The status colors (success, warning, error, info). Each is locked by
+ * default and worked out for the theme's surfaces, so it always reads and
+ * keeps its meaning. Its switch unlocks it to set by hand, and the contrast
+ * check then covers it like any other color.
+ */
+function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {
+  const worked = workedOutColors(colors, mode, status);
+  return (
+    <div className="mt-1 flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
+        <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
+          Worked out for this theme so they always read, and keep their meaning. Set one yourself if you need
+          to.
+        </p>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {STATUS_ORDER.map((tone) => {
+          const locked = isLocked(status, tone);
+          return (
+            <li key={tone} className="flex flex-col gap-1.5">
+              {locked ? (
+                <div className="flex items-center gap-2" data-testid={`status-${tone}`}>
+                  <span
+                    aria-hidden="true"
+                    className="size-6 shrink-0 rounded border border-line-strong"
+                    style={{ backgroundColor: worked.ink[tone] }}
+                  />
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-[13px] leading-[17px] text-base-content">
+                      {FIXABLE_NAMES[tone]}
+                    </span>
+                    <span className="text-[11px] leading-3.5 text-content-subtle">
+                      <span className="font-mono">{worked.ink[tone]}</span> · {STATUS_LOCKED_NOTE}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <ColorField
+                  label={FIXABLE_NAMES[tone]}
+                  value={status[tone]!}
+                  onChange={(value) => onChange?.(tone, value)}
+                />
+              )}
+              <Toggle
+                label={STATUS_LOCK_LABELS[tone]}
+                checked={!locked}
+                onChange={(event) => onLockChange?.(tone, !event.target.checked)}
+                disabled={!onLockChange}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

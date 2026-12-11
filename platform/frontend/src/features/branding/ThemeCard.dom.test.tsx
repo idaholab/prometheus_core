@@ -17,10 +17,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { brandTextColors } from "./contrast.ts";
+import type { ThemeProblem } from "./themeCheck.ts";
+import { workedOutColors } from "./themeColors.ts";
 import {
   ACCENT_HELP,
+  NO_SUGGESTION_NOTE,
   SECONDARY_HELP,
+  STATUS_LOCKED_NOTE,
   THEME_APPLIES_NOTE,
   ThemeCard,
   ThemeEditor,
@@ -42,6 +45,9 @@ function renderCard(props: Partial<ThemeCardProps> = {}) {
     onModeChange: vi.fn(),
     onColorChange: vi.fn(),
     onLinkedChange: vi.fn(),
+    onStatusLockChange: vi.fn(),
+    onStatusChange: vi.fn(),
+    onApplySuggestion: vi.fn(),
     onResetToPreset: vi.fn(),
     onUseOrgTheme: vi.fn(),
   };
@@ -94,9 +100,12 @@ test("shows the Theme card's parts with the colors it's given", () => {
   expect(colorButton("Lines")).toHaveTextContent("050B0C");
   expect(card).toHaveTextContent("Turn off Linked to set all three.");
 
-  expect(screen.getByTestId("status-dots").children).toHaveLength(4);
-  expect(card).toHaveTextContent("Status colors are fixed");
-  expect(card).toHaveTextContent("Success, warning, error and info keep their meaning everywhere");
+  expect(screen.getByRole("heading", { level: 4, name: "Status colors" })).toBeInTheDocument();
+  // Each one locked, with its worked-out color and a switch to set it by hand
+  for (const tone of ["Success", "Warning", "Error", "Info"]) {
+    expect(screen.getByRole("switch", { name: `Set ${tone} myself` })).not.toBeChecked();
+  }
+  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(4);
 
   expect(screen.getByRole("heading", { level: 3, name: "Preview" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Use the org theme" })).toBeInTheDocument();
@@ -125,12 +134,12 @@ test("the preview is a labeled image in the project's colors", () => {
   expect(stage.style.getPropertyValue("--color-secondary-content")).toBe("#000000");
   expect(stage.style.getPropertyValue("--color-accent")).toBe("#164E63");
   expect(stage.style.getPropertyValue("--color-accent-content")).toBe("#FFFFFF");
-  // Primary and Secondary as text are worked out to read on Page and Panels
-  const brandText = brandTextColors(PLACEHOLDER_PROJECT_THEME.dark, "dark");
-  expect(stage.style.getPropertyValue("--color-primary-text")).toBe(brandText.primary);
-  expect(stage.style.getPropertyValue("--color-primary-mark")).toBe(brandText.primary);
-  expect(stage.style.getPropertyValue("--color-secondary-text")).toBe(brandText.secondary);
-  expect(stage.style.getPropertyValue("--color-secondary-mark")).toBe(brandText.secondary);
+  // Each tone's text and mark colors are the ones the contrast check tested
+  const { ink } = workedOutColors(PLACEHOLDER_PROJECT_THEME.dark, "dark");
+  for (const tone of ["primary", "secondary", "info", "success", "warning", "error"] as const) {
+    expect(stage.style.getPropertyValue(`--color-${tone}-text`), tone).toBe(ink[tone]);
+    expect(stage.style.getPropertyValue(`--color-${tone}-mark`), tone).toBe(ink[tone]);
+  }
 
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.id)).toBeInTheDocument();
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.title)).toBeInTheDocument();
@@ -162,7 +171,7 @@ test("says the preview shows how saved colors will look", () => {
 // Behavior: with no contrast problems the pass line shows and there's no warning.
 test("shows the pass line when nothing fails", () => {
   renderCard();
-  expect(screen.getByText("Text passes WCAG AA on every surface and button")).toBeInTheDocument();
+  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -172,7 +181,7 @@ test("lists each contrast problem in an announced warning", () => {
   const alert = screen.getByRole("alert");
   expect(within(alert).getByText("Text on Panels is 3.9 : 1.")).toBeInTheDocument();
   expect(within(alert).getByText("Text on Lines is 2.1 : 1.")).toBeInTheDocument();
-  expect(screen.queryByText(/Text passes WCAG AA/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
 });
 
 // Behavior: the warning offers "Reset to preset", a way back to colors that pass.
@@ -244,4 +253,44 @@ test("the editor can leave out its preset row", () => {
   expect(screen.queryByRole("radiogroup", { name: "Preset" })).not.toBeInTheDocument();
   expect(screen.getByRole("radiogroup", { name: "Colors for" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Use the org theme" })).not.toBeInTheDocument();
+});
+
+// Behavior: a status color's switch unlocks it. Unlocked, it's a color field
+// the person sets, and turning the switch off locks it again.
+test("a status color's switch unlocks it to set by hand, and locks it again", async () => {
+  const user = userEvent.setup();
+  const props = renderCard({ status: { warning: "#AA7700" } });
+
+  const warning = screen.getByRole("switch", { name: "Set Warning myself" });
+  expect(warning).toBeChecked();
+  expect(colorButton("Warning")).toHaveTextContent("#AA7700");
+  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(3);
+
+  await user.click(warning);
+  expect(props.onStatusLockChange).toHaveBeenCalledWith("warning", true);
+  await user.click(screen.getByRole("switch", { name: "Set Success myself" }));
+  expect(props.onStatusLockChange).toHaveBeenCalledWith("success", false);
+});
+
+const PROBLEM: ThemeProblem = {
+  mode: "dark",
+  color: "panels",
+  failures: [],
+  suggestion: "#1E293B",
+};
+
+// Behavior: each problem offers its suggested color as a button, and one
+// with no color that passes says so and points to Reset to preset.
+test("each problem offers its suggestion, or says there's none", async () => {
+  const user = userEvent.setup();
+  const props = renderCard({
+    contrastProblems: ["Text on Panels is hard to read.", "Text on Accent is hard to read."],
+    problems: [PROBLEM, { ...PROBLEM, color: "accent", suggestion: undefined }],
+  });
+  const alert = screen.getByRole("alert");
+
+  await user.click(within(alert).getByRole("button", { name: "Use #1E293B for Panels" }));
+  expect(props.onApplySuggestion).toHaveBeenCalledWith(PROBLEM);
+  expect(within(alert).getByText(NO_SUGGESTION_NOTE)).toBeInTheDocument();
+  expect(within(alert).getByRole("button", { name: "Reset to preset" })).toBeInTheDocument();
 });
