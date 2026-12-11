@@ -17,6 +17,7 @@ import {
   type SourceStatus,
 } from "./store/dataManagement";
 import { Database } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Button } from "@/components/ui/Button";
@@ -60,9 +61,7 @@ export function LayoutDataManagement({
   if (status === "error") {
     return (
       <div className="flex-1 min-w-0 p-4">
-        <div role="alert" className="alert alert-error text-xs">
-          Data could not be loaded.
-        </div>
+        <Alert tone="error">Data could not be loaded.</Alert>
       </div>
     );
   }
