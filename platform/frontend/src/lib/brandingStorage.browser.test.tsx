@@ -129,6 +129,20 @@ test("a stored entry with the wrong shape is ignored", async () => {
   expect(savedProjectTheme()).toBe(before);
 });
 
+// Behavior: a stored value that isn't an entry at all (no values, no logos,
+// or a logo that isn't a file) is dropped when loading, so restoring it can't
+// throw and leave the page blank.
+test("a stored value that isn't an entry is dropped, and restoring still works", async () => {
+  const text = { projectName: "Kept", projectShortName: "KP", projectTagline: "", orgName: "Lab" };
+  await storeBranding("shell", { values: text } as never);
+  await storeBranding("projectTheme", { values: {}, logos: { projectLogoUrl: "x" } } as never);
+  await storeBranding("org", {} as never);
+  await storeBranding("other", "text" as never);
+
+  expect(await loadStoredBranding()).toEqual({});
+  await expect(restoreSavedBranding()).resolves.toBeUndefined();
+});
+
 test("matchesShape checks keys and value types all the way down", () => {
   const template = { name: "", theme: { linked: { dark: true } } };
   expect(matchesShape({ name: "a", theme: { linked: { dark: false } }, extra: 1 }, template)).toBe(true);
