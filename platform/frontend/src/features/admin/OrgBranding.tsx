@@ -12,12 +12,13 @@
 
 import type { ReactNode } from "react";
 import { Atom } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { Avatar } from "@/components/ui/Avatar";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { OnThisPage, type OnThisPageSection } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { SegmentedChoice } from "@/components/ui/SegmentedChoice";
-import { ThemeEditor, type ThemeEditorProps } from "@/features/branding";
+import { BRANDING_NOT_STORED_NOTE, ThemeEditor, type ThemeEditorProps } from "@/features/branding";
 import type { OrgBrandingContent, OrgThemePreset } from "./orgBrandingPlaceholders";
 
 /** The cards, top to bottom, as On this page lists them. */
@@ -138,6 +139,9 @@ export function OrgBranding({
     <div data-testid="org-branding" className="flex flex-1 flex-col overflow-y-auto">
       <div className="flex flex-1 items-start gap-10 p-6">
         <div className="flex max-w-180 min-w-0 flex-1 flex-col gap-5">
+          <Alert tone="info" announce={false}>
+            {BRANDING_NOT_STORED_NOTE}
+          </Alert>
           <Section
             section={NAME}
             help="Shown on sign-in, in emails and in the org switcher. Each project shows its own name in the sidebar."

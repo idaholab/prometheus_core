@@ -19,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Branding } from "@/features/shell";
 import {
+  BRANDING_NOT_STORED_NOTE,
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
   PLACEHOLDER_THEME_PRESETS,
@@ -190,4 +191,9 @@ test("the save bar shows the changed fields and passes on Discard and Save", asy
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(onDiscard).toHaveBeenCalledOnce();
   expect(onSave).toHaveBeenCalledOnce();
+});
+
+test("says saved branding only lasts until a reload, until the server stores it", () => {
+  renderTab();
+  expect(screen.getByText(BRANDING_NOT_STORED_NOTE)).toBeInTheDocument();
 });

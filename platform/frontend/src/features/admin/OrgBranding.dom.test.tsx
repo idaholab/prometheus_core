@@ -16,6 +16,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { BRANDING_NOT_STORED_NOTE } from "@/features/branding";
 import { OrgBranding, type OrgBrandingProps } from "./OrgBranding";
 import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
 
@@ -161,4 +162,9 @@ test("the save bar shows the changed field and reports Discard changes and Save"
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(onDiscard).toHaveBeenCalledOnce();
   expect(onSave).toHaveBeenCalledOnce();
+});
+
+test("says saved branding only lasts until a reload, until the server stores it", () => {
+  renderBranding();
+  expect(screen.getByText(BRANDING_NOT_STORED_NOTE)).toBeInTheDocument();
 });
