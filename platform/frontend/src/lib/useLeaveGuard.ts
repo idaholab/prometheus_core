@@ -16,13 +16,16 @@ import { useUnsavedChangesGuard } from "@/components/ui/SaveBar";
  * Asks before the user leaves a page while `when` is true: a link, Back or a
  * tab change to another path waits for the answer (React Router's
  * useBlocker), and a reload or closing the tab gets the browser's own prompt
- * (beforeunload). The one leave guard settings tabs use (Org and Project
- * settings branding), so they all ask the same way.
+ * (beforeunload). The one entry point every settings tab uses, so they all
+ * ask the same way. Call it once per page, in the component that holds the
+ * drafts: React Router allows one blocker per page, so a second call switches
+ * the first off.
  *
  * It wraps SaveBar's useUnsavedChangesGuard rather than repeating it. The
- * question comes from `confirmLeave` there, which is window.confirm until the
- * shared ConfirmDialog (PPLT-579) replaces it, so callers render no prompt of
- * their own for now and nothing is returned.
+ * question comes from `confirmLeave` there, which is window.confirm for now,
+ * so nothing is returned. The shared ConfirmDialog (PPLT-579) plugs in here:
+ * this hook will return what the page renders for the dialog, so pages keep
+ * one call and don't change how they guard.
  */
 export function useLeaveGuard(when: boolean): void {
   useUnsavedChangesGuard(when);
