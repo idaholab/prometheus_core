@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
 import { FileDrop } from "@/components/ui/FileDrop";
 import type { Branding } from "@/features/shell";
 import { SettingsCard } from "./SettingsCard";
@@ -49,14 +50,14 @@ export function LogoCard({ id, branding, onLogoFile, onUseOrgLogo }: LogoCardPro
           onFile={onLogoFile}
         />
       </div>
-      {/* A quiet per-item action, so a text button rather than a Button (settings-page pattern) */}
-      <button
-        type="button"
+      {/* A quiet per-item action, so a small ghost Button (settings-page pattern) */}
+      <Button
+        label="Use the org logo"
+        variant="ghost"
+        size="xs"
         onClick={onUseOrgLogo}
-        className="cursor-pointer self-start rounded-sm text-xs leading-4 font-medium text-primary-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
-      >
-        Use the org logo
-      </button>
+        className="self-start"
+      />
     </SettingsCard>
   );
 }
