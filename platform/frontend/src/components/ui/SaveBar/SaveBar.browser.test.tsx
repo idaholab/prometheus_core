@@ -1,0 +1,76 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* SaveBar in a real browser, with the app's CSS: its colors in each theme
+ * (Figma SaveBar), and that it docks to the bottom of a scrolling content
+ * area without covering the last field. SaveBar.dom.test.tsx covers what it
+ * says and does. */
+import { render, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { setTheme, THEMES, token } from "@/test/browserColors";
+import { SaveBar } from "./SaveBar.tsx";
+
+const noop = () => {};
+const style = (element: Element) => getComputedStyle(element);
+const dot = () => screen.getByTestId("save-bar").querySelector("span[aria-hidden]")!;
+
+for (const theme of THEMES) {
+  // Behavior: the bar is a raised panel (base-200) with a base-300 line on
+  // top, a warning dot and the message in base-content, as in Figma.
+  test(`an unsaved bar is a raised panel with a warning dot (${theme} theme)`, () => {
+    setTheme(theme);
+    render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
+    const bar = style(screen.getByTestId("save-bar"));
+
+    expect(bar.backgroundColor).toBe(token("base-200"));
+    expect(bar.borderTopColor).toBe(token("base-300"));
+    expect(bar.borderTopWidth).toBe("1px");
+    expect(style(dot()).backgroundColor).toBe(token("warning-mark"));
+    expect(style(screen.getByText("Unsaved changes · Org logo")).color).toBe(token("base-content"));
+    expect(style(screen.getByRole("button", { name: "Save" })).backgroundColor).toBe(token("primary"));
+  });
+
+  // Behavior: a failed save turns the dot and the message to the error color
+  // that reads on the panel.
+  test(`a failed bar shows its message in the error text color (${theme} theme)`, () => {
+    setTheme(theme);
+    render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
+
+    expect(style(dot()).backgroundColor).toBe(token("error-mark"));
+    // Scoped to the bar: the status region repeats the message for screen readers
+    const message = within(screen.getByTestId("save-bar")).getByText(
+      "Couldn't save. Your changes are still here.",
+    );
+    expect(style(message).color).toBe(token("error-text"));
+  });
+}
+
+// Behavior: last in a scrolling content area, the bar stays at its bottom
+// edge while the form scrolls, and scrolled to the end, the last field sits
+// above the bar rather than behind it.
+test("docks to the bottom of the content area without covering the last field", () => {
+  render(
+    <div data-testid="content" style={{ height: 300, overflowY: "auto" }}>
+      <div style={{ height: 800 }}>Form</div>
+      <p>Last field</p>
+      <SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />
+    </div>,
+  );
+  const content = screen.getByTestId("content");
+  const bar = () => screen.getByTestId("save-bar").getBoundingClientRect();
+
+  expect(bar().bottom).toBeCloseTo(content.getBoundingClientRect().bottom, 0);
+
+  content.scrollTop = content.scrollHeight;
+  expect(bar().bottom).toBeCloseTo(content.getBoundingClientRect().bottom, 0);
+  expect(screen.getByText("Last field").getBoundingClientRect().bottom).toBeLessThanOrEqual(bar().top);
+});
