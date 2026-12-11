@@ -36,7 +36,7 @@ test("a step shows its name, agent, settings, the skip toggle and the template n
     "Corrosion Agent v2.0",
   ]);
   expect(screen.getByRole("textbox", { name: "temperature_c" })).toHaveValue("from input.context");
-  expect(screen.getByRole("checkbox", { name: "Skip this step for this run" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Skip this step for this run" })).not.toBeChecked();
   expect(screen.getByText('To add, wire or remove steps, switch to "the template".')).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Remove Node" })).not.toBeInTheDocument();
 });
@@ -55,7 +55,7 @@ test("the dropdown and toggle can be used and log no errors", async () => {
   render(<TweakStepInspector step={STEP} />);
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Agent" }), "Corrosion Agent v2.0");
-  await user.click(screen.getByRole("checkbox", { name: "Skip this step for this run" }));
+  await user.click(screen.getByRole("switch", { name: "Skip this step for this run" }));
 
   expect(error).not.toHaveBeenCalled();
   error.mockRestore();
