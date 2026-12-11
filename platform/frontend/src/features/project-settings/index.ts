@@ -15,3 +15,5 @@
 export { LayoutProjectSettings } from "./LayoutProjectSettings";
 export { DEFAULT_PROJECT_SETTINGS_TAB, isProjectSettingsTab } from "./tabs";
 export type { ProjectSettingsTab } from "./tabs";
+// Branding tab: the Theme card on placeholder content (PPLT-619)
+export { ProjectThemeSection } from "./branding/ProjectThemeSection";
