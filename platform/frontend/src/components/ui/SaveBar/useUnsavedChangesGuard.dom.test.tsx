@@ -113,6 +113,21 @@ test("a session ending goes to Login without asking", async () => {
   expect(confirm).not.toHaveBeenCalled();
 });
 
+// Behavior: if asking fails (the dialog breaks), the user stays on the page
+// and links work again, rather than every navigation staying blocked.
+test("a question that fails keeps the user on the page without leaving it blocked", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.fn(() => Promise.reject(new Error("dialog unmounted")));
+  const router = renderSettings(true, { confirm });
+
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+
+  await vi.waitFor(() =>
+    expect([...router.state.blockers.values()].map((b) => b.state)).toEqual(["unblocked"]),
+  );
+  expect(router.state.location.pathname).toBe("/settings");
+});
+
 // Behavior: a jump within the page (an "On this page" link) isn't leaving it.
 test("a jump within the page doesn't ask", async () => {
   const user = userEvent.setup();

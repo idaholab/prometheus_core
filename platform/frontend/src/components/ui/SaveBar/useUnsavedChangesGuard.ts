@@ -60,10 +60,15 @@ export function useUnsavedChangesGuard(
 
   useEffect(() => {
     if (blocker.state !== "blocked") return;
-    void ask.current.confirm(ask.current.message).then((leave) => {
-      if (leave) blocker.proceed();
-      else blocker.reset();
-    });
+    // A question that fails (a dialog that unmounts, say) counts as staying,
+    // so navigation never stays blocked
+    void ask.current.confirm(ask.current.message).then(
+      (leave) => {
+        if (leave) blocker.proceed();
+        else blocker.reset();
+      },
+      () => blocker.reset(),
+    );
   }, [blocker]);
 
   useEffect(() => {
