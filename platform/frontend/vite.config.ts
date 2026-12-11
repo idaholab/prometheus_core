@@ -39,8 +39,19 @@ export default defineConfig({
   // The other heavy viewer deps (@thatopen/components + three for IFC,
   // @kitware/vtk.js for meshes) don't need listing: elements.ts top-level-awaits
   // their dynamic imports in DEV, which puts them in the initial scan already.
+  //
+  // The rest are for the browser tests (`--project browser`). A test that asks
+  // for a file that isn't there (PdfViewerElement's "/spec.pdf" in
+  // viewerSurfaces.browser.test.tsx) gets the app's index.html back from Vite's
+  // SPA fallback, which pulls in src/main.tsx and the whole app. Vite then
+  // finds these mid-run, bundles again and reloads, and the test files loading
+  // at that moment fail ("Failed to import test file", "iframe did not become
+  // ready"). The dev server finds them from main.tsx anyway, so listing them
+  // costs `npm run dev` nothing. When a run logs "optimized dependencies
+  // changed. reloading", add the packages from the "dependencies optimized:"
+  // line just above it (PPLT-629, same fix as Storybook's in PPLT-630).
   optimizeDeps: {
-    include: ["mermaid"],
+    include: ["mermaid", "@reduxjs/toolkit", "react-dom/client", "react-redux"],
   },
   test: {
     // Off by default; `npm run test:coverage` turns it on. Every source file
