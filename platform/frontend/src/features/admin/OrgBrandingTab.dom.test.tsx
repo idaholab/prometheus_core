@@ -76,6 +76,20 @@ const preset = (name: string) => within(card("Default theme")).getByRole("radio"
 const saveBar = () => screen.queryByTestId("save-bar");
 const svg = (name = "logo.svg") => new File(["<svg/>"], name, { type: "image/svg+xml" });
 
+// Behavior: the tab starts from the org name and logo the sidebar shows, so
+// saving any field never makes the sidebar jump to a different name.
+test("starts from the sidebar's org name and logo, and saving another field keeps them", async () => {
+  const user = userEvent.setup();
+  setBranding({ orgName: "Idaho Lab", orgLogoUrl: "/org.svg" });
+  renderTab();
+  expect(nameField()).toHaveValue("Idaho Lab");
+  expect(logo()).toHaveAttribute("src", "/org.svg");
+
+  await user.click(preset("Graphite"));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Idaho Lab | /org.svg");
+});
+
 // Behavior: editing the name, choosing a logo and picking a preset each add
 // that field, and only that field, to "Unsaved changes · …", in card order.
 test("each edit adds just its own field to the save bar", async () => {
@@ -136,7 +150,7 @@ test("Discard changes puts everything back", async () => {
   await user.click(preset("Graphite"));
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
 
-  expect(nameField()).toHaveValue("INL Nuclear Energy");
+  expect(nameField()).toHaveValue("INL");
   expect(logo()).toHaveAccessibleName("Prometheus logo");
   expect(preset("Prometheus (default)")).toBeChecked();
   expect(revoked).toEqual(["blob:logo-1"]);
@@ -255,7 +269,7 @@ test("Discard changes clears the name error", async () => {
   expect(nameField()).toHaveAttribute("aria-invalid", "true");
 
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
-  expect(nameField()).toHaveValue("INL Nuclear Energy");
+  expect(nameField()).toHaveValue("INL");
   expect(nameField()).not.toHaveAttribute("aria-invalid");
 });
 
@@ -286,7 +300,7 @@ test("leaving the page with unsaved changes asks first", async () => {
   await user.click(screen.getByRole("link", { name: "Jobs" }));
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
   expect(router.state.location.pathname).toBe("/org-settings/branding");
-  expect(nameField()).toHaveValue("INL Nuclear Energy!");
+  expect(nameField()).toHaveValue("INL!");
 
   // Undone by hand, nothing is unsaved, so leaving doesn't ask
   await user.type(nameField(), "{Backspace}");

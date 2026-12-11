@@ -17,7 +17,10 @@ import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { OrgBranding } from "./OrgBranding";
-import { ORG_BRANDING_PLACEHOLDER } from "./orgBrandingPlaceholders";
+import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
+
+/** The placeholder content with the branding store's placeholder org name. */
+const CONTENT: OrgBrandingContent = { ...ORG_BRANDING_PLACEHOLDER, name: "INL" };
 
 const noop = () => {};
 const colorOf = (element: Element) => getComputedStyle(element).color;
@@ -30,7 +33,7 @@ for (const theme of THEMES) {
     render(
       <div className="flex h-[900px] bg-base-100">
         <OrgBranding
-          content={ORG_BRANDING_PLACEHOLDER}
+          content={CONTENT}
           changedFields={[]}
           onNameChange={noop}
           onLogoFile={noop}
@@ -66,7 +69,7 @@ for (const theme of THEMES) {
     render(
       <div className="flex h-[900px] bg-base-100">
         <OrgBranding
-          content={{ ...ORG_BRANDING_PLACEHOLDER, name: "" }}
+          content={{ ...CONTENT, name: "" }}
           changedFields={["Org name"]}
           nameError="Enter the org's name."
           onNameChange={noop}
@@ -93,7 +96,7 @@ for (const theme of THEMES) {
     setTheme(theme);
     render(
       <OrgBranding
-        content={ORG_BRANDING_PLACEHOLDER}
+        content={CONTENT}
         changedFields={[]}
         onNameChange={noop}
         onLogoFile={noop}

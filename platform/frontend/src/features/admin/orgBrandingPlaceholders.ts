@@ -29,9 +29,10 @@ export interface OrgBrandingContent {
 }
 
 /* The swatches are each preset's own colors, content rather than app styling.
- * The default preset shows the app's tokens, so it follows the theme. */
-export const ORG_BRANDING_PLACEHOLDER: OrgBrandingContent = {
-  name: "INL Nuclear Energy",
+ * The default preset shows the app's tokens, so it follows the theme. The
+ * org's name and logo aren't here: they're the branding store's
+ * (features/shell), the one source the sidebar reads too. */
+export const ORG_BRANDING_PLACEHOLDER: Omit<OrgBrandingContent, "name" | "logoUrl"> = {
   presets: [
     {
       value: "prometheus",
