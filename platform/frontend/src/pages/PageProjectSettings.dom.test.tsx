@@ -91,11 +91,11 @@ test("Branding & customization shows the project's name and logo cards", async (
 
   // The fields work (PPLT-620): typing shows the save bar, and Discard puts it back.
   // features/project-settings/ProjectBrandingTab.dom.test.tsx covers the rest.
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
   await userEvent.type(within(panel).getByLabelText("Tagline"), "!");
-  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Tagline");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Unsaved changes · Tagline");
   await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });
 
 // Behavior: a tab the page doesn't know goes to the first tab instead of an

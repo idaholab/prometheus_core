@@ -30,7 +30,7 @@ const BRANDING: Branding = {
   projectShortName: "RD",
   projectTagline: "Core and plant design, microreactor",
   projectLogoUrl: null,
-  orgName: "INL",
+  orgName: "Demo Lab",
   orgLogoUrl: null,
 };
 
@@ -93,7 +93,7 @@ for (const theme of THEMES) {
     const preview = screen.getByTestId("name-preview");
     const surface = getComputedStyle(preview).backgroundColor;
 
-    for (const text of ["INL", "Core and plant design, microreactor"]) {
+    for (const text of ["Demo Lab", "Core and plant design, microreactor"]) {
       const element = [...preview.querySelectorAll("p")].find((p) => p.textContent === text)!;
       expect(contrastRatio(colorOf(element), surface), text).toBeGreaterThanOrEqual(4.5);
     }

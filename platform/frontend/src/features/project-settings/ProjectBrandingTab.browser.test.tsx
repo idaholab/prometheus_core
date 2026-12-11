@@ -53,7 +53,7 @@ const logoSrc = () =>
 // unsaved logo but keeps the saved one, which the sidebar still shows.
 test("Discard after a blocked Save keeps the saved logo loading and frees the unsaved one", async () => {
   renderTab();
-  const input = screen.getByTestId("file-drop-input");
+  const input = screen.getByLabelText("Choose a file");
 
   await userEvent.upload(input, svg("saved"));
   const saved = logoSrc()!;

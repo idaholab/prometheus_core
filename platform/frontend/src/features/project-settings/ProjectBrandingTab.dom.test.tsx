@@ -34,7 +34,7 @@ const PLACEHOLDER = {
   projectShortName: "RD",
   projectTagline: "Core and plant design, microreactor",
   projectLogoUrl: null,
-  orgName: "INL",
+  orgName: "Demo Lab",
   orgLogoUrl: null,
 };
 
@@ -89,7 +89,7 @@ function renderTab() {
 const field = (name: string) => screen.getByRole("textbox", { name });
 const preview = () => screen.getByTestId("name-preview");
 const sidebar = () => screen.getByTestId("sidebar");
-const saveBar = () => screen.queryByTestId("save-bar");
+const saveBar = () => screen.queryByRole("region", { name: "Save changes" });
 const svg = (name = "logo.svg") => new File(["<svg/>"], name, { type: "image/svg+xml" });
 
 // Behavior: the preview follows the name and tagline as they're typed, while
@@ -137,7 +137,7 @@ test("Discard changes puts everything back", async () => {
 
   await user.clear(field("Project name"));
   await user.type(field("Short name"), "X");
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByText(EMPTY_NAME_ERROR)).toBeInTheDocument();
 
@@ -166,7 +166,7 @@ test("Save updates the sidebar header and the browser tab", async () => {
   await user.clear(field("Short name"));
   await user.type(field("Short name"), "CP");
   await user.clear(field("Tagline"));
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect(saveBar()).not.toBeInTheDocument();
@@ -193,14 +193,14 @@ test("a chosen logo previews before saving", async () => {
   renderTab();
   const logoCard = screen.getByRole("region", { name: "Logo" });
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   expect(within(logoCard).getByRole("img", { name: "Reactor Design" })).toHaveAttribute("src", "blob:logo-1");
   expect(within(preview()).getByTestId("brand-logo")).toHaveAttribute("src", "blob:logo-1");
   expect(within(sidebar()).getByTestId("brand-default-mark")).toBeInTheDocument();
   expect(saveBar()).toHaveTextContent("Unsaved changes · Logo");
 
   await user.upload(
-    screen.getByTestId("file-drop-input"),
+    screen.getByLabelText("Choose a file"),
     new File(["png"], "logo.png", { type: "image/png" }),
   );
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
@@ -323,7 +323,7 @@ test("closing the tab frees an unsaved logo preview", async () => {
   vi.spyOn(window, "confirm").mockReturnValue(true);
   renderTab();
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg());
+  await user.upload(screen.getByLabelText("Choose a file"), svg());
   await user.click(screen.getByRole("link", { name: "Jobs" }));
   expect(await screen.findByText("Jobs page")).toBeInTheDocument();
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
@@ -334,7 +334,7 @@ test("closing the tab frees an unsaved logo preview", async () => {
 // build on each other rather than on the draft the handlers first saw.
 test("a drop and Use the org logo in one batch free the dropped preview", () => {
   renderTab();
-  const input = screen.getByTestId("file-drop-input");
+  const input = screen.getByLabelText("Choose a file");
   const orgLogo = screen.getByRole("button", { name: "Use the org logo" });
 
   act(() => {

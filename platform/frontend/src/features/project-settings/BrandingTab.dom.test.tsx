@@ -25,7 +25,7 @@ const BRANDING: Branding = {
   projectShortName: "RD",
   projectTagline: "Core and plant design, microreactor",
   projectLogoUrl: null,
-  orgName: "INL",
+  orgName: "Demo Lab",
   orgLogoUrl: null,
 };
 
@@ -86,7 +86,7 @@ test("the preview shows the sidebar header without adding a heading", () => {
   expect(within(name).getByRole("figure")).toHaveTextContent(/^Preview/);
   const preview = within(name).getByTestId("name-preview");
 
-  expect(preview).toHaveTextContent("INL");
+  expect(preview).toHaveTextContent("Demo Lab");
   expect(preview).toHaveTextContent("Reactor Design");
   expect(preview).toHaveTextContent("Core and plant design, microreactor");
   expect(within(preview).getByTestId("brand-default-mark")).toBeInTheDocument();
@@ -130,7 +130,7 @@ test("a chosen logo and Use the org logo reach the page", async () => {
   const { onLogoFile, onUseOrgLogo } = renderTab();
   const svg = new File(["<svg/>"], "logo.svg", { type: "image/svg+xml" });
 
-  await user.upload(screen.getByTestId("file-drop-input"), svg);
+  await user.upload(screen.getByLabelText("Choose a file"), svg);
   expect(onLogoFile).toHaveBeenCalledWith(svg);
 
   await user.click(screen.getByRole("button", { name: "Use the org logo" }));
@@ -153,7 +153,7 @@ test("On this page lists Name, Logo and Theme and links to each card", () => {
 // Behavior: nothing has changed, so the save bar isn't showing.
 test("the save bar is inactive", () => {
   renderTab();
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("");
 });
 
@@ -163,7 +163,7 @@ test("the save bar shows the changed fields and passes on Discard and Save", asy
   const user = userEvent.setup();
   const { onDiscard, onSave } = renderTab({}, ["Logo"]);
 
-  expect(screen.getByTestId("save-bar")).toHaveTextContent("Unsaved changes · Logo");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Unsaved changes · Logo");
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(onDiscard).toHaveBeenCalledOnce();
