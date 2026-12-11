@@ -16,14 +16,14 @@ import { expect, test } from "vitest";
 import { setTheme, THEMES, token } from "@/test/browserColors";
 import { StatusPill, type StatusPillTone } from "./StatusPill.tsx";
 
-/** The theme color each tone is drawn in, and how strong its background tint is. */
-const TONE_COLORS: Record<StatusPillTone, { color: string; tint: number; dot: [string, number?] }> = {
-  success: { color: "success", tint: 10, dot: ["success-mark"] },
-  info: { color: "info", tint: 10, dot: ["info-mark"] },
-  progress: { color: "primary", tint: 15, dot: ["primary-mark"] },
-  warning: { color: "warning", tint: 10, dot: ["warning-mark"] },
-  error: { color: "error", tint: 10, dot: ["error-mark"] },
-  neutral: { color: "base-content", tint: 10, dot: ["base-content", 60] },
+/** The tint each tone's pill is filled with, and its dot's color. */
+const TONE_COLORS: Record<StatusPillTone, { pill: string; dot: string }> = {
+  success: { pill: "tint-success", dot: "success-mark" },
+  info: { pill: "tint-info", dot: "info-mark" },
+  progress: { pill: "tint-primary-strong", dot: "primary-mark" },
+  warning: { pill: "tint-warning", dot: "warning-mark" },
+  error: { pill: "tint-error", dot: "error-mark" },
+  neutral: { pill: "fill-selected", dot: "content-subtle" },
 };
 
 for (const theme of THEMES) {
@@ -43,11 +43,11 @@ for (const theme of THEMES) {
     );
 
     for (const tone of tones) {
-      const { color, tint, dot } = TONE_COLORS[tone];
+      const { pill: fill, dot } = TONE_COLORS[tone];
       const pill = screen.getByText(`Status ${tone}`);
       const dotStyle = getComputedStyle(pill.querySelector('[aria-hidden="true"]')!);
-      expect(getComputedStyle(pill).backgroundColor, tone).toBe(token(color, tint));
-      expect(dotStyle.backgroundColor, tone).toBe(token(...dot));
+      expect(getComputedStyle(pill).backgroundColor, tone).toBe(token(fill));
+      expect(dotStyle.backgroundColor, tone).toBe(token(dot));
       expect(getComputedStyle(pill).color, tone).toBe(token("base-content"));
     }
   });
