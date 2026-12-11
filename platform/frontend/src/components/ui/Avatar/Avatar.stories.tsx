@@ -69,15 +69,15 @@ function Grid({ shape }: { shape: AvatarShape }) {
     <div className="grid grid-cols-[auto_repeat(4,auto)] items-center justify-start gap-x-4 gap-y-3 text-xs">
       <span />
       {SIZES.map((size) => (
-        <span key={size} className="text-base-content/70">
+        <span key={size} className="text-content-muted">
           {size}
         </span>
       ))}
-      <span className="text-base-content/70">Initials</span>
+      <span className="text-content-muted">Initials</span>
       {SIZES.map((size) => (
         <Avatar key={size} name={name} shape={shape} size={size} />
       ))}
-      <span className="text-base-content/70">Logo</span>
+      <span className="text-content-muted">Logo</span>
       {SIZES.map((size) => (
         <Avatar key={size} name={name} shape={shape} size={size} src={PLACEHOLDER_LOGO} />
       ))}
