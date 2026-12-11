@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Cpu, Search } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { AgentsState } from "./store/agents";
 import { AgentCard } from "./AgentCard";
@@ -41,11 +42,7 @@ export function LayoutAgentRegistry({
   return (
     <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
       {status === "loading" && <p className="m-0 text-sm text-content-subtle">Loading agents...</p>}
-      {status === "error" && (
-        <div role="alert" className="alert alert-error">
-          The agent registry is unavailable.
-        </div>
-      )}
+      {status === "error" && <Alert tone="error">The agent registry is unavailable.</Alert>}
       {(status === "ready" || status === "empty") && (
         <RegistryToolbar
           query={query}
