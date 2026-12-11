@@ -31,7 +31,7 @@ export const UPDATES: Update[] = [
     title: "SaveBar says why a Save was turned away",
     ticket: "PPLT-622",
     summary:
-      "SaveBar takes an optional `problem`, such as \"Fix the Theme colors to save.\" While it's set, the bar shows it in the error color in place of the changed fields, with the error dot, and screen readers hear it. A failed save's message still wins.",
+      'SaveBar takes an optional `problem`, such as "Fix the Theme colors to save." While it\'s set, the bar shows it in the error color in place of the changed fields, with the error dot, and screen readers hear it. A failed save\'s message still wins, and so do a save in flight and "Changes saved" after a save goes through.',
     action:
       "Nothing for existing pages. When your Save refuses to go through, pass the reason as `problem` and move focus to what needs fixing.",
   },
