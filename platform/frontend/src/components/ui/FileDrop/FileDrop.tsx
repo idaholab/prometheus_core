@@ -135,7 +135,8 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
         type="file"
         accept={accept.join(",")}
         hidden
-        data-testid="file-drop-input"
+        // Named for tests and assistive tech that reach the hidden picker directly
+        aria-label="Choose a file"
         onChange={(event) => {
           take(event.target.files?.[0]);
           // So picking the same file again still fires a change

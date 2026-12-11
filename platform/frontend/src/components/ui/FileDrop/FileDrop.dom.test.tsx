@@ -40,7 +40,7 @@ const holding = (...types: string[]) => ({
 });
 
 const upload = () => screen.getByRole("button", { name: "Upload" });
-const input = () => screen.getByTestId<HTMLInputElement>("file-drop-input");
+const input = () => screen.getByLabelText<HTMLInputElement>("Choose a file");
 const zone = () => upload().closest("[data-state]")!;
 
 // Behavior: the Upload button is described by the line and hint, so a screen
