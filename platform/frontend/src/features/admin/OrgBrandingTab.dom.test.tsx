@@ -20,6 +20,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SAVED_DURATION_MS } from "@/components/ui/SaveBar";
 import { setBranding, useBranding } from "@/features/shell";
 import { PLACEHOLDER_PROJECT_THEME } from "@/features/branding";
 import { ORG_THEME_SAVE_PROBLEM, OrgBrandingTab } from "./OrgBrandingTab";
@@ -103,6 +104,27 @@ test("starts from the sidebar's org name and logo, and saving another field keep
   await user.click(preset("Graphite"));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Sample Works | /org.svg");
+});
+
+// Behavior: after Save, "Changes saved" shows for a moment, then the bar
+// hides and a keyboard user's focus goes back to the field they edited
+// rather than falling to the page.
+test("after Save, the bar says Changes saved, then hides and focus goes back to the field", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderTab();
+
+    await user.type(nameField(), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(saveBar()).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(saveBar()).toBeNull();
+    expect(nameField()).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // Behavior: editing the name, choosing a logo and picking a preset each add
