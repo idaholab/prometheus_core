@@ -18,7 +18,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 // The real keyboard (Playwright), so CSS :focus-visible applies
 import { userEvent } from "vitest/browser";
-import { contrastRatio, setTheme, THEMES, token, TRANSPARENT } from "@/test/browserColors";
+import { contrastRatio, layered, setTheme, THEMES, token, TRANSPARENT } from "@/test/browserColors";
 import { SegmentedChoice } from "./SegmentedChoice.tsx";
 
 const PRESETS = [
@@ -40,9 +40,10 @@ beforeEach(() => setTheme("dark"));
 
 for (const theme of THEMES) {
   // Behavior: the selected chip has a primary-mark border (3:1 in both
-  // themes), a light primary tint and semibold text; the others keep a plain
-  // border on the panel color and medium text. Text stays the ordinary text
-  // color, so it reads on both.
+  // themes), the strong primary tint (the level FilterChips and the Tabs
+  // badge use) and semibold text; the others keep a plain border on the
+  // panel color and medium text. Text stays the ordinary text color and
+  // passes 4.5:1 on the tint over every surface the chips can sit on.
   test(`the selected chip stands out (${theme} theme)`, () => {
     setTheme(theme);
     render(<SegmentedChoice options={PRESETS} value="graphite" onChange={() => {}} label="Preset" />);
@@ -50,8 +51,13 @@ for (const theme of THEMES) {
     const other = style("Custom…");
 
     expect(selected.borderColor).toBe(token("primary-mark"));
-    expect(selected.backgroundColor).toBe(token("tint-primary"));
+    expect(selected.backgroundColor).toBe(token("tint-primary-strong"));
     expect(selected.color).toBe(token("base-content"));
+    for (const surface of ["base-100", "base-200", "base-300"]) {
+      expect(
+        contrastRatio(selected.color, layered(token(surface), selected.backgroundColor)),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
     expect(Number(selected.fontWeight)).toBe(600);
 
     expect(other.borderColor).toBe(token("base-300"));
