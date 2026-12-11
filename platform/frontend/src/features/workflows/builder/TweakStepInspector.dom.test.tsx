@@ -56,6 +56,7 @@ test("the dropdown and toggle can be used and log no errors", async () => {
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Agent" }), "Corrosion Agent v2.0");
   await user.click(screen.getByRole("switch", { name: "Skip this step for this run" }));
+  expect(screen.getByRole("switch", { name: "Skip this step for this run" })).toBeChecked();
 
   expect(error).not.toHaveBeenCalled();
   error.mockRestore();
