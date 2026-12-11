@@ -81,6 +81,14 @@ export const UPDATES: Update[] = [
   },
   {
     date: null,
+    title: "FileDrop",
+    ticket: "PPLT-611",
+    summary:
+      'A new shared component: a dashed area that takes one file, by clicking "Upload" or dropping a file on it, as in the Logo section of Org and Project settings. It takes the allowed types and a hint line, turns away other types with an inline error, and hands the file to you. It doesn\'t upload or check size.',
+    action: "Use it instead of a file input of your own for a click-or-drop upload.",
+  },
+  {
+    date: null,
     title: "DetailsPopover",
     ticket: "PPLT-554",
     summary:
