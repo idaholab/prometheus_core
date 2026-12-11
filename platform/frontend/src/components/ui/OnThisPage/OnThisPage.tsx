@@ -70,7 +70,11 @@ function sectionInView(targets: HTMLElement[]): string {
  * Each section is a link to its element's id. Clicking one scrolls to it and
  * moves focus to its heading (the element itself if it's a heading, else the
  * first heading in it), so keyboard and screen reader users land there too.
- * The heading gets tabindex="-1" if it has none. The highlighted link carries
+ * The heading gets tabindex="-1" if it has none, and data-on-this-page-target
+ * beside it, which index.css uses to draw no focus ring on it: the heading
+ * isn't a control, and the highlighted link already shows where you are. A
+ * heading that had its own tabindex belongs to the page, so it keeps its
+ * focus style. The highlighted link carries
  * aria-current="location", so screen readers announce it as the current one.
  *
  * A clicked section stays highlighted until the person scrolls again, so a
@@ -135,7 +139,10 @@ export function OnThisPage({ sections, className = "" }: OnThisPageProps) {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     target.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
     const heading = target.matches(HEADING) ? target : (target.querySelector<HTMLElement>(HEADING) ?? target);
-    if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    if (!heading.hasAttribute("tabindex")) {
+      heading.setAttribute("tabindex", "-1");
+      heading.setAttribute("data-on-this-page-target", "");
+    }
     heading.focus({ preventScroll: true });
   };
 

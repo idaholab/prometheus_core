@@ -11,7 +11,8 @@
 // SPDX-License-Identifier: MIT
 
 /* OnThisPage in a real browser, with the app's CSS: the highlight following a
- * real scroll, hidden below 1024px, and its colors and sizes in both themes
+ * real scroll, hidden below 1024px, the jumped-to heading drawing no focus
+ * ring, and its colors and sizes in both themes
  * (Figma F′.4 2431:3308, G′.6 2490:3625). OnThisPage.dom.test.tsx covers
  * the jump, focus and keyboard. */
 import { render, screen, within } from "@testing-library/react";
@@ -165,4 +166,42 @@ test("shows a focus ring", async () => {
   expect(style.outlineStyle).toBe("solid");
   expect(style.outlineWidth).toBe("2px");
   expect(style.outlineColor).toBe(token("primary-mark"));
+});
+
+// Behavior: the heading a jump moves focus to takes focus with no ring, by
+// mouse or keyboard, since it isn't a control and the current item already
+// shows where you are.
+test("the jumped-to heading takes focus with no ring", async () => {
+  renderPage();
+
+  await userEvent.click(link("Org logo"));
+  const heading = screen.getByRole("heading", { name: "Org logo" });
+  expect(document.activeElement).toBe(heading);
+  expect(getComputedStyle(heading).outlineStyle).toBe("none");
+
+  link("Default theme").focus();
+  await userEvent.keyboard("{Enter}");
+  const last = screen.getByRole("heading", { name: "Default theme" });
+  expect(document.activeElement).toBe(last);
+  expect(getComputedStyle(last).outlineStyle).toBe("none");
+});
+
+// Behavior: a heading with its own tabindex belongs to the page, so a jump
+// leaves its focus style alone and the browser's ring still shows.
+test("a heading with its own tabindex keeps its focus ring", async () => {
+  render(
+    <>
+      <h2 id="kept" tabIndex={0}>
+        Kept
+      </h2>
+      <OnThisPage sections={[{ id: "kept", label: "Kept" }]} />
+    </>,
+  );
+
+  within(list()).getByRole("link", { name: "Kept" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const heading = screen.getByRole("heading", { name: "Kept" });
+  expect(document.activeElement).toBe(heading);
+  expect(heading).not.toHaveAttribute("data-on-this-page-target");
+  expect(getComputedStyle(heading).outlineStyle).not.toBe("none");
 });

@@ -55,7 +55,7 @@ type Story = StoryObj<typeof meta>;
 /** At the top of the page: the first section is current. */
 export const Default: Story = {};
 
-/** After clicking a section: the page scrolls to it, its heading has focus and it's current. */
+/** After clicking a section: the page scrolls to it, its heading has focus (with no ring, since it isn't a control) and it's current. */
 export const Jumped: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

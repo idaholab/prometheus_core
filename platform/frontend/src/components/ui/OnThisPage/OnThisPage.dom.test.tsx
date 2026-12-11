@@ -110,6 +110,7 @@ test("clicking a section scrolls to it and focuses its heading", async () => {
   const heading = within(logo).getByRole("heading", { name: "Org logo" });
   expect(heading).toHaveFocus();
   expect(heading).toHaveAttribute("tabindex", "-1");
+  expect(heading).toHaveAttribute("data-on-this-page-target");
   expect(current()).toEqual([link("Org logo")]);
 });
 
@@ -153,6 +154,7 @@ test("focuses the target itself when it's a heading or has none", async () => {
   await user.click(link("Kept"));
   expect(screen.getByRole("heading", { name: "Kept" })).toHaveFocus();
   expect(screen.getByRole("heading", { name: "Kept" })).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("heading", { name: "Kept" })).not.toHaveAttribute("data-on-this-page-target");
 });
 
 // Behavior: a link whose section isn't on the page is an ordinary hash link:
