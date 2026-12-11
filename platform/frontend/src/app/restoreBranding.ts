@@ -40,7 +40,18 @@ export async function restoreSavedBranding(timeoutMs = RESTORE_TIMEOUT_MS): Prom
   const stored = await Promise.race([loadStoredBranding(), timedOut]);
   clearTimeout(timer);
   if (!stored) return;
-  restoreBranding(stored.shell);
-  restoreProjectTheme(stored.projectTheme);
-  restoreOrgBranding(stored.org);
+  // One part that can't use its entry keeps its placeholder content, and the
+  // rest still restore: nothing here may stop the first render
+  const restores = [
+    () => restoreBranding(stored.shell),
+    () => restoreProjectTheme(stored.projectTheme),
+    () => restoreOrgBranding(stored.org),
+  ];
+  for (const restore of restores) {
+    try {
+      restore();
+    } catch {
+      // The placeholder content stays
+    }
+  }
 }

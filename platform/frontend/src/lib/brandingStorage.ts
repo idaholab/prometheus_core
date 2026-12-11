@@ -48,6 +48,19 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Whether a stored value is an entry: plain values, and logos that are all files. */
+function isEntry(value: unknown): value is StoredBrandingEntry {
+  return (
+    isRecord(value) &&
+    isRecord(value.values) &&
+    isRecord(value.logos) &&
+    Object.values(value.logos).every((logo) => logo instanceof Blob)
+  );
+}
+
 let opening: Promise<IDBDatabase | null> | undefined;
 
 /** The database, or null where IndexedDB can't be used. Opened once per page. */
@@ -82,7 +95,11 @@ export async function loadStoredBranding(): Promise<StoredBranding> {
       done(store.getAllKeys()),
       done(store.getAll() as IDBRequest<StoredBrandingEntry[]>),
     ]);
-    return Object.fromEntries(keys.map((key, i) => [String(key), entries[i]]));
+    // An entry from an older version of the app, or edited by hand, may not be
+    // an entry at all, and would break the restore that reads it, so it's dropped
+    return Object.fromEntries(
+      keys.flatMap((key, i) => (isEntry(entries[i]) ? [[String(key), entries[i]]] : [])),
+    );
   } catch {
     return {};
   }

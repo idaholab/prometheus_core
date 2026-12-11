@@ -19,7 +19,10 @@ const calls: string[] = [];
 let load: () => Promise<Record<string, unknown>> = async () => ({});
 
 vi.mock("@/lib/brandingStorage", () => ({ loadStoredBranding: () => load() }));
-vi.mock("@/features/shell", () => ({ restoreBranding: () => calls.push("shell") }));
+let shellRestore = () => {
+  calls.push("shell");
+};
+vi.mock("@/features/shell", () => ({ restoreBranding: () => shellRestore() }));
 vi.mock("@/features/branding", () => ({ restoreProjectTheme: () => calls.push("projectTheme") }));
 vi.mock("@/features/admin", () => ({ restoreOrgBranding: () => calls.push("org") }));
 
@@ -35,6 +38,19 @@ test("a load in time restores every entry", async () => {
   load = async () => ({ shell: {} });
   await restoreSavedBranding();
   expect(calls).toEqual(["shell", "projectTheme", "org"]);
+});
+
+// Behavior: a part that can't use its entry keeps its placeholder content,
+// and the rest still restore, so the first render always happens.
+test("one restore that throws doesn't stop the others", async () => {
+  const before = shellRestore;
+  shellRestore = () => {
+    throw new TypeError("not an entry");
+  };
+  load = async () => ({ shell: {} });
+  await expect(restoreSavedBranding()).resolves.toBeUndefined();
+  expect(calls).toEqual(["projectTheme", "org"]);
+  shellRestore = before;
 });
 
 // Behavior: a load that stalls lets the app start once the wait runs out,
