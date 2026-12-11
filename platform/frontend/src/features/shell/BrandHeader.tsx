@@ -38,7 +38,7 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
   return (
     <div
       data-testid="brand-default-mark"
-      className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-primary/15 text-accent"
+      className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-tint-primary-strong text-accent"
     >
       <Atom size={18} aria-hidden="true" />
     </div>

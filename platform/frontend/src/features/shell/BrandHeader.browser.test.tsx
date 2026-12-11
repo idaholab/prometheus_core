@@ -36,4 +36,13 @@ for (const theme of THEMES) {
       contrastRatio(colorOf("Core and plant design, microreactor"), token("base-200")),
     ).toBeGreaterThanOrEqual(4.5);
   });
+
+  // Behavior: with no logo, the default mark sits on the strong primary tint.
+  test(`the default mark is filled with the strong primary tint (${theme} theme)`, () => {
+    setTheme(theme);
+    render(<BrandHeader collapsed={false} />);
+    expect(getComputedStyle(screen.getByTestId("brand-default-mark")).backgroundColor).toBe(
+      token("tint-primary-strong"),
+    );
+  });
 }
