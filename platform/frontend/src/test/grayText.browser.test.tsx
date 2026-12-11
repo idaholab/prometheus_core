@@ -36,7 +36,7 @@ for (const theme of THEMES) {
 }
 
 // Behavior: 60% is the floor. At 50%, the level most gray text used before,
-// text fails on the menu in dark and on every surface in light.
+// text fails on the menu in dark and on base-300 in light.
 test("base-content at 50% fails, so it isn't a text level", () => {
   setTheme("light");
   expect(contrastRatio(token("base-content", 50), token("base-300"))).toBeLessThan(4.5);
