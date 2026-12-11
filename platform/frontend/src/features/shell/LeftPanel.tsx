@@ -56,7 +56,7 @@ function NavItemLink({
           collapsed ? "size-9 justify-center" : "w-full gap-2.5 px-2.5 py-2"
         } ${
           isActive
-            ? "border-primary-mark bg-primary/15 font-semibold text-base-content"
+            ? "border-primary-mark bg-tint-primary-strong font-semibold text-base-content"
             : "border-transparent text-content-subtle hover:bg-base-300 hover:text-base-content"
         }`
       }
@@ -84,7 +84,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
     >
       {/* Brand */}
       <div className={`flex items-center gap-2.5 p-3 ${collapsed ? "justify-center" : ""}`}>
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-primary/15 text-accent">
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary bg-tint-primary-strong text-accent">
           <Atom size={18} />
         </div>
         {!collapsed && (
