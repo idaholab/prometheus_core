@@ -98,6 +98,35 @@ test("over light base-300 a tone's -text fails on its tint, and passes over a ba
   }
 });
 
+/** The shadows, as index.css writes them; they're the same in both themes. */
+const SHADOWS: Record<string, string> = {
+  raised: "rgba(0, 0, 0, 0.1) 0px 1px 3px 0px, rgba(0, 0, 0, 0.1) 0px 1px 2px -1px",
+  overlay: "rgba(0, 0, 0, 0.4) 0px 10px 15px -3px, rgba(0, 0, 0, 0.4) 0px 4px 6px -4px",
+  dock: "rgba(0, 0, 0, 0.3) 0px -6px 10px 0px",
+};
+
+/** A div with these classes in the page, and its computed style. */
+function probe(className: string) {
+  const element = document.createElement("div");
+  element.className = className;
+  document.body.append(element);
+  const style = getComputedStyle(element);
+  return { style, remove: () => element.remove() };
+}
+
+for (const theme of THEMES) {
+  // Behavior: each shadow class draws its token's shadow in both themes.
+  test(`the three shadow classes draw their tokens (${theme} theme)`, () => {
+    setTheme(theme);
+    for (const [name, value] of Object.entries(SHADOWS)) {
+      const { style, remove } = probe(`shadow-${name}`);
+      // Tailwind's shadow-* puts its empty ring layers first, then the token's
+      expect(style.boxShadow.endsWith(value), name).toBe(true);
+      remove();
+    }
+  });
+}
+
 // Behavior: the shadows are the app's three, and menu-panel uses the line
 // border and the overlay shadow.
 test("menu-panel uses the line border and the overlay shadow", () => {
