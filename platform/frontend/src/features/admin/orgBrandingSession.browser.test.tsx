@@ -12,21 +12,12 @@
 
 /* What Org branding stores in a real browser's IndexedDB (PPLT-643). The
  * storage itself is in lib/brandingStorage.browser.test.tsx. */
-import { afterEach, expect, test } from "vitest";
-import {
-  closeBrandingStorage,
-  loadStoredBranding,
-  replaceStoredBranding,
-  storeBranding,
-} from "@/lib/brandingStorage";
+import { expect, test } from "vitest";
+import { loadStoredBranding, storeBranding } from "@/lib/brandingStorage";
 import { saveOrgBranding, saveOrgCustomTheme, savedOrgCustomTheme } from "./orgBrandingSession";
 
-afterEach(async () => {
-  await closeBrandingStorage();
-  await replaceStoredBranding({});
-});
-
-// Behavior: the same for the org: saving its Custom… colors keeps the stored
+// Behavior: a save made before the stored branding loaded changes only
+// what was saved: saving its Custom… colors keeps the stored
 // preset, and saving the preset keeps the stored colors.
 test("an org save before the stored branding loaded keeps the rest of it", async () => {
   const customTheme = { ...savedOrgCustomTheme(), linked: { dark: false, light: false } };

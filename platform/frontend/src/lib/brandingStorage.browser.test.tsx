@@ -41,9 +41,7 @@ const svg = (fill: string) =>
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  // Opens the database afresh, in case a test made opening fail
-  await closeBrandingStorage();
-  await replaceStoredBranding({});
+  vi.useRealTimers();
 });
 
 // Behavior: an entry, logos included, comes back as it was stored.
