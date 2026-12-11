@@ -13,10 +13,10 @@
 /* SaveBar as a user meets it: when it shows, what it says, what its buttons
  * do in each state, and what screen readers hear. How it looks and where it
  * sits are in SaveBar.browser.test.tsx. */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { SaveBar } from "./SaveBar.tsx";
+import { SAVED_DURATION_MS, SaveBar } from "./SaveBar.tsx";
 
 const noop = () => {};
 
@@ -133,4 +133,117 @@ test("a bar that appears already failed leaves focus alone", () => {
   render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
 
   expect(document.body).toHaveFocus();
+});
+
+// A save that went through: the page clears changedFields after `saving`
+const savedPage = (changedFields: string[], status: "idle" | "saving", field = true) => (
+  <main>
+    <h1>Branding &amp; customization</h1>
+    {field && <input aria-label="Org name" />}
+    <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+  </main>
+);
+
+/** Edits Org name, presses Save, and has the save go through. */
+function saveFromField() {
+  const { rerender } = render(savedPage(["Org name"], "idle"));
+  screen.getByRole("textbox", { name: "Org name" }).focus();
+  screen.getByRole("button", { name: "Save" }).focus();
+  rerender(savedPage(["Org name"], "saving"));
+  rerender(savedPage([], "idle"));
+  return rerender;
+}
+
+// Behavior: a save that went through keeps the bar for a moment saying
+// "Changes saved", with no buttons to press twice, and announces it. Then the
+// bar hides and focus goes back to the field the user was in before Save.
+test("a save that goes through says Changes saved, then hides and returns focus", () => {
+  vi.useFakeTimers();
+  try {
+    saveFromField();
+
+    const bar = screen.getByRole("region", { name: "Save changes" });
+    expect(bar).toHaveTextContent("Changes saved");
+    expect(bar).toHaveFocus();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: if the field that had focus is gone by the time the bar hides,
+// focus goes to the page's heading instead of the top of the page.
+test("after a save, focus goes to the page heading if the field is gone", () => {
+  vi.useFakeTimers();
+  try {
+    const rerender = saveFromField();
+    rerender(savedPage([], "idle", false));
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.getByRole("heading", { name: "Branding & customization" })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: with no field to go back to and no heading, the bar still hides.
+test("after a save with nowhere to return focus, the bar still hides", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(
+      <SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />,
+    );
+    rerender(<SaveBar changedFields={[]} onDiscard={noop} onSave={noop} />);
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: focus the user moved elsewhere during "Changes saved" stays there.
+test("after a save, focus the user moved elsewhere stays there", () => {
+  vi.useFakeTimers();
+  try {
+    saveFromField();
+    screen.getByRole("heading").setAttribute("tabindex", "-1");
+    screen.getByRole("heading").focus();
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.getByRole("heading")).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a new change during "Changes saved" brings the bar's buttons back.
+test("a change during Changes saved shows the unsaved bar again", () => {
+  vi.useFakeTimers();
+  try {
+    const rerender = saveFromField();
+    rerender(savedPage(["Org logo"], "idle"));
+
+    expect(screen.getByText("Unsaved changes · Org logo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: Discard changes clears the changes without a save, so the bar
+// hides at once and doesn't say "Changes saved".
+test("discarding the changes hides the bar without saying Changes saved", () => {
+  const { rerender } = render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
+  rerender(<SaveBar changedFields={[]} onDiscard={noop} onSave={noop} />);
+
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });

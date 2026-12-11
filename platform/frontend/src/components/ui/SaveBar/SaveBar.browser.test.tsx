@@ -17,7 +17,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setTheme, THEMES, token } from "@/test/browserColors";
-import { SaveBar } from "./SaveBar.tsx";
+import { SAVED_DURATION_MS, SaveBar } from "./SaveBar.tsx";
 
 const noop = () => {};
 const style = (element: Element) => getComputedStyle(element);
@@ -100,4 +100,33 @@ test("focus on Save stays in the bar while saving, then moves to Try again", asy
 
   rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
   expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+});
+
+// Behavior: in a real browser, a save that goes through shows "Changes saved"
+// with a success dot and no buttons, then the bar hides and focus goes back
+// to the field the user was in before pressing Save.
+test("a save that goes through says Changes saved, then hides and returns focus", async () => {
+  const page = (changedFields: string[], status: "idle" | "saving" = "idle") => (
+    <main>
+      <h1>Branding &amp; customization</h1>
+      <input aria-label="Org name" />
+      <SaveBar changedFields={changedFields} onDiscard={noop} onSave={noop} status={status} />
+    </main>
+  );
+  const { rerender } = render(page(["Org name"]));
+  screen.getByRole("textbox", { name: "Org name" }).focus();
+  screen.getByRole("button", { name: "Save" }).focus();
+  rerender(page(["Org name"], "saving"));
+  rerender(page([]));
+
+  const bar = screen.getByRole("region", { name: "Save changes" });
+  expect(bar).toHaveFocus();
+  expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+  expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
+  expect(style(dot()).backgroundColor).toBe(token("success-mark"));
+  expect(style(within(bar).getByText("Changes saved")).color).toBe(token("success-text"));
+
+  await new Promise((resolve) => setTimeout(resolve, SAVED_DURATION_MS + 50));
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
 });
