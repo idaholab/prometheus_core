@@ -32,7 +32,7 @@ for (const theme of THEMES) {
     setTheme(theme);
     render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" />);
 
-    expect(badge("17").backgroundColor).toBe(token("primary", 20));
+    expect(badge("17").backgroundColor).toBe(token("tint-primary-strong"));
     expect(badge("17").color).toBe(token("base-content"));
     expect(badge("1").backgroundColor).toBe(token("base-300"));
     expect(badge("1").color).toBe(token("content-muted"));

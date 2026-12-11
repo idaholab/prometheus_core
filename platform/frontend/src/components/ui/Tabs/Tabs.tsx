@@ -46,8 +46,8 @@ const TAB_CLASSES = {
   },
   pill: {
     tab: "rounded-md px-3 py-1.5",
-    selected: "bg-base-content/10 font-medium text-base-content",
-    unselected: "text-content-subtle hover:bg-base-content/5 hover:text-base-content",
+    selected: "bg-fill-selected font-medium text-base-content",
+    unselected: "text-content-subtle hover:bg-fill-hover hover:text-base-content",
   },
 } as const;
 
@@ -97,7 +97,7 @@ export function Tabs<T extends string>({
   // positioned too and comes later, so the selected tab's underline paints over it.
   const rule =
     variant === "underline"
-      ? "before:absolute before:inset-x-0 before:bottom-0 before:h-px before:bg-base-content/10"
+      ? "before:absolute before:inset-x-0 before:bottom-0 before:h-px before:bg-line"
       : "";
   return (
     <div className={`relative min-w-0 ${rule} ${className}`}>
@@ -131,7 +131,7 @@ export function Tabs<T extends string>({
                 // The accessible name reads "Active 4" from the text, so no extra label.
                 <span
                   className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
-                    isSelected ? "bg-primary/20 text-base-content" : "bg-base-300 text-content-muted"
+                    isSelected ? "bg-tint-primary-strong text-base-content" : "bg-base-300 text-content-muted"
                   }`}
                 >
                   {tab.count}
