@@ -55,9 +55,8 @@ export function setBranding(patch: Partial<Branding>): void {
 }
 
 /**
- * Back to the placeholder content. Runs when a session ends and after each
- * test (lib/sessionState), so the next person in this tab never sees the last
- * one's saved name or logo.
+ * Back to the placeholder content. Runs after each test (lib/sessionState),
+ * so no test sees another's saved name or logo.
  */
 export function resetBranding(): void {
   setBranding(PLACEHOLDER_BRANDING);

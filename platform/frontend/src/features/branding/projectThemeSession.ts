@@ -12,7 +12,7 @@
 
 /* What the project Theme card last saved, kept for the session until the
  * branding API stores it. Nothing outside the card reads it until then. It's
- * reset when the session ends and after each test (lib/sessionState), and
+ * reset after each test (lib/sessionState), not on sign-out, and
  * goes when the API lands. */
 import { registerSessionReset } from "@/lib/sessionState";
 import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
@@ -37,7 +37,7 @@ export function saveProjectTheme(theme: ProjectTheme): void {
   saved = theme;
 }
 
-/** Back to the placeholder project's theme: on sign-out, after each test, and before each story. */
+/** Back to the placeholder project's theme: after each test, and before each story. */
 export function resetSavedProjectTheme(): void {
   saved = PLACEHOLDER_SAVED;
 }

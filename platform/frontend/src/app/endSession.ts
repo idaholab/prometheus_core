@@ -18,7 +18,6 @@ import { setCurrentUser } from "@/features/auth";
 import { chatStore } from "@/features/chat";
 import { baseApi } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
-import { resetSessionState } from "@/lib/sessionState";
 
 /**
  * - `"logout"`: the user signed out. Chat forgets this tab's conversation, so
@@ -32,9 +31,9 @@ export type SessionEnd = "logout" | "lost";
  * End the session, then `leave` (navigate to Login). The server-data cache is
  * dropped either way, so the next user in this tab never sees the previous
  * one's lists. That happens after leaving: a reset makes every mounted query
- * fetch again, and on the old page that request would come back 401. The
- * client-side state that stands in for server data until its API lands
- * (lib/sessionState) is reset with it.
+ * fetch again, and on the old page that request would come back 401.
+ * Branding isn't reset: it belongs to the org and project, not to whoever
+ * signed in, so it stays as it was.
  */
 export async function endSession(how: SessionEnd, leave: () => void | Promise<void>): Promise<void> {
   if (how === "logout") chatStore.clear();
@@ -42,5 +41,4 @@ export async function endSession(how: SessionEnd, leave: () => void | Promise<vo
   setCurrentUser(null);
   await leave();
   appStore.dispatch(baseApi.util.resetApiState());
-  resetSessionState();
 }
