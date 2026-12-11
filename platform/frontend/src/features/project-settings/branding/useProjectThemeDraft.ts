@@ -44,7 +44,7 @@ export function useProjectThemeDraft() {
   // The set on screen first, then the other, which says which set it's in
   const ordered = [mode, ...THEME_MODES.filter((other) => other !== mode)];
   const contrastProblems = ordered.flatMap((set) =>
-    contrastFailures(themeContrastPairs(draft.colors[set])).map((failure) =>
+    contrastFailures(themeContrastPairs(draft.colors[set], set)).map((failure) =>
       contrastFailureMessage(failure, set === mode ? undefined : set),
     ),
   );
