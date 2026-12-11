@@ -15,8 +15,8 @@
  * shadow-overlay and so on), never an opacity of a color, opacity-N,
  * color-mix, an rgba() or #rrggbbaa color, or a shadow of Tailwind's or your
  * own. That's how the same role ended up at several levels before. This
- * fails on any of them in src (tests, stories, src/test and index.css
- * itself, which defines the tokens, aside), except the states listed below,
+ * fails on any of them in any file under src (Markdown, tests, stories,
+ * src/test and index.css itself, which defines the tokens, aside), except the states listed below,
  * each with its reason. grayText.test.ts checks gray text the same way, and
  * surfaceTokens.browser.test.tsx checks text on every tint. */
 import assert from "node:assert/strict";
@@ -136,7 +136,8 @@ function sourceFiles(dir: string): string[] {
     const path = join(dir, entry.name);
     const file = relative(SRC_DIR, path);
     if (entry.isDirectory()) return file === "test" ? [] : sourceFiles(path);
-    const isSource = /\.(ts|tsx|css)$/.test(entry.name) && !/\.(test|stories)\.tsx?$/.test(entry.name);
+    // Markdown is docs; everything else that can style the app (an SVG, MDX, a JS file) is checked
+    const isSource = !/\.md$/.test(entry.name) && !/\.(test|stories)\.(tsx?|mdx)$/.test(entry.name);
     return isSource && file !== "index.css" ? [file] : [];
   });
 }
