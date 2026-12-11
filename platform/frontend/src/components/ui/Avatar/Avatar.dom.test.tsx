@@ -45,6 +45,16 @@ test("a logo that fails to load falls back to the initials, and a new logo is tr
   expect(screen.getByRole("img", { name: "Elena Voss" })).toHaveAttribute("src", "/elena.png");
 });
 
+// Behavior: an empty logo URL counts as no logo, so the initials show
+// rather than an empty image.
+test("an empty logo URL shows the initials, not an image", () => {
+  render(<Avatar name="Idaho National Laboratory" src="" />);
+
+  const mark = screen.getByRole("img", { name: "Idaho National Laboratory" });
+  expect(mark.tagName).toBe("SPAN");
+  expect(mark).toHaveTextContent(/^IN$/);
+});
+
 // Behavior: when the name is shown beside it, the mark is hidden from screen
 // readers, with a logo or with initials, so the name isn't read twice.
 test.each([

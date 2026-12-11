@@ -40,7 +40,7 @@ export const UPDATES: Update[] = [
     title: "Avatar",
     ticket: "PPLT-592",
     summary:
-      "A new shared component: the small mark beside an org, project or person's name. It shows their logo or photo, or the name's initials when there's none or the image fails to load. Square for orgs and projects, round for people, in 28, 32, 36 and 48.",
+      "A new shared component: the small mark beside an org, project or person's name. It shows their logo or photo, or the name's initials when there's none (an empty src counts as none) or the image fails to load. Square for orgs and projects, round for people, in 28, 32, 36 and 48.",
     action:
       "Use it instead of a hand-made initials circle or logo box. Pass decorative when the name is shown next to it, so screen readers read the name once.",
   },

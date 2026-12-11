@@ -22,7 +22,7 @@ export type AvatarFallback = "initials" | "mark";
 interface AvatarProps {
   /** The org's, project's or person's name: the image's alt text, and where the initials come from. */
   name: string;
-  /** The uploaded logo or photo. Without one, or if it fails to load, the fallback shows. */
+  /** The uploaded logo or photo. Without one (an empty string counts as none), or if it fails to load, the fallback shows. */
   src?: string;
   /**
    * What shows without a logo: the name's initials (the default), or the
@@ -74,9 +74,10 @@ export function Avatar({
   decorative = false,
   className = "",
 }: AvatarProps) {
-  // The src that failed, rather than a flag, so a new src gets its own try
+  // The src that failed, rather than a flag, so a new src gets its own try.
+  // An empty src (an org saved with logoUrl: "") is no logo, not a broken one.
   const [failedSrc, setFailedSrc] = useState<string>();
-  const showImage = src !== undefined && src !== failedSrc;
+  const showImage = !!src && src !== failedSrc;
   const box = `inline-flex shrink-0 items-center justify-center overflow-hidden ${SIZES[size]} ${
     shape === "round" ? "rounded-full" : SQUARE_RADIUS[size]
   } ${className}`;
