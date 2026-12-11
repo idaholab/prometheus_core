@@ -425,6 +425,28 @@ test("asks once before leaving with name and theme changes", async () => {
   expect(router.state.location.pathname).toBe("/project-settings/branding");
 });
 
+// Behavior: the tab has exactly one leave guard. Only a theme edit, then only
+// a name edit, each asks exactly once. A second useLeaveGuard on the page
+// would switch the first off, so one of these would never ask, and React
+// Router would warn "A router only supports one blocker at a time".
+test("one leave guard: a theme-only and a name-only edit each ask exactly once", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const warn = vi.spyOn(console, "warn");
+  renderSection();
+
+  await setColor(user, "Primary", "#1D4ED8");
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+
+  await user.type(screen.getByRole("textbox", { name: "Tagline" }), "!");
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+
+  expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("one blocker"));
+});
+
 // Behavior: leaving with unsaved changes asks first, and staying stays.
 // With nothing unsaved, leaving doesn't ask.
 test("asks before leaving with unsaved theme changes", async () => {
