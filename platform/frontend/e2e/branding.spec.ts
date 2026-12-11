@@ -102,3 +102,62 @@ test("saving the org name updates the sidebar header", async ({ page }) => {
   expect(prompts).toEqual([]);
   await expect(sidebar.getByText("Sample Research Lab", { exact: true })).toBeVisible();
 });
+
+/**
+ * Behavior: saved branding stays after a reload and after signing back in,
+ * logo included, because it's kept in this browser (PPLT-643).
+ * - Given a signed-in user on Project settings › Branding & customization,
+ * - when they change the project name, choose a logo and click Save,
+ * - and then reload the page,
+ * - then the sidebar header and the browser tab still show the saved name,
+ *   the Name field starts from it, and the sidebar shows the saved logo.
+ *
+ * Why end-to-end: it's the only place a real reload clears the app's memory,
+ * so only here does the name come back from IndexedDB.
+ */
+test("saved branding, logo included, comes back after a reload", async ({ page }) => {
+  await openSignedIn(page, "/project-settings/branding");
+  const sidebar = page.getByRole("complementary");
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+
+  await panel.getByRole("textbox", { name: "Project name" }).fill("Core Physics");
+  await panel.getByRole("textbox", { name: "Short name" }).fill("CP");
+  await panel.getByLabel("Choose a file").setInputFiles({
+    name: "logo.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+    ),
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(sidebar.getByTestId("brand-logo")).toBeVisible();
+
+  // The save is written to IndexedDB as it happens; give it a moment to land
+  await expect.poll(() => page.evaluate(storedProjectName)).toBe("Core Physics");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(page).toHaveTitle("CP");
+  await expect(panel.getByRole("textbox", { name: "Project name" })).toHaveValue("Core Physics");
+  const logo = sidebar.getByTestId("brand-logo");
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute("src", /^blob:/);
+  expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});
+
+/** The project name IndexedDB holds for this browser, read in the page. */
+function storedProjectName(): Promise<unknown> {
+  return new Promise((resolve) => {
+    const open = indexedDB.open("prometheus-branding", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("branding");
+    open.onsuccess = () => {
+      const get = open.result.transaction("branding").objectStore("branding").get("shell");
+      get.onsuccess = () =>
+        resolve((get.result as { values?: { projectName?: unknown } } | undefined)?.values?.projectName);
+      get.onerror = () => resolve(undefined);
+    };
+    open.onerror = () => resolve(undefined);
+  });
+}

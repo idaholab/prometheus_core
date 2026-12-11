@@ -1,0 +1,151 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* Saved branding kept in this browser (IndexedDB), so it survives a reload
+ * and a dropped connection. IndexedDB rather than localStorage because logos
+ * are files: they're kept as Blobs and turned back into object URLs on load.
+ *
+ * Branding belongs to the org and project, not to whoever signed in, so it
+ * isn't cleared on sign-out.
+ *
+ * Until the branding API lands (PPLT-628) this copy is the only one. Then it
+ * becomes a cache: the app shows it at once on load, and replaces it with the
+ * server's copy when that arrives (`replaceStoredBranding`) and on every save.
+ *
+ * Each part of the app that saves branding owns one entry, by key ("shell",
+ * "projectTheme", "org"), and passes plain data; logos go in `logos`, keyed
+ * by field. Every call quietly does nothing where IndexedDB isn't there or
+ * fails (a private window, blocked storage, the Node and jsdom tests), and the
+ * app keeps its placeholder content. */
+
+const DB_NAME = "prometheus-branding";
+const STORE = "branding";
+
+/** One entry: plain values, plus any logo files, by field name. */
+export interface StoredBrandingEntry {
+  values: Record<string, unknown>;
+  logos: Record<string, Blob>;
+}
+
+export type StoredBranding = Partial<Record<string, StoredBrandingEntry>>;
+
+/** Rejects instead of throwing synchronously, and resolves with the request's result. */
+function done<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+let opening: Promise<IDBDatabase | null> | undefined;
+
+/** The database, or null where IndexedDB can't be used. Opened once per page. */
+function open(): Promise<IDBDatabase | null> {
+  opening ??= (async () => {
+    try {
+      if (typeof indexedDB === "undefined") return null;
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+      return await done(request);
+    } catch {
+      return null;
+    }
+  })();
+  return opening;
+}
+
+/** Every stored entry, by key. Empty when nothing is stored or storage can't be used. */
+export async function loadStoredBranding(): Promise<StoredBranding> {
+  try {
+    const db = await open();
+    if (!db) return {};
+    const store = db.transaction(STORE, "readonly").objectStore(STORE);
+    const [keys, entries] = await Promise.all([
+      done(store.getAllKeys()),
+      done(store.getAll() as IDBRequest<StoredBrandingEntry[]>),
+    ]);
+    return Object.fromEntries(keys.map((key, i) => [String(key), entries[i]]));
+  } catch {
+    return {};
+  }
+}
+
+// Writes go one at a time, in the order they were asked for, so a slow logo
+// read can't let an older save land after a newer one
+let writes: Promise<void> = Promise.resolve();
+
+/**
+ * Keeps one entry, replacing what was stored under its key. `entry` can be a
+ * function that builds it (reading a logo file), called only once storage is
+ * open. Writes land in the order asked.
+ */
+export function storeBranding(
+  key: string,
+  entry: StoredBrandingEntry | (() => Promise<StoredBrandingEntry>),
+): Promise<void> {
+  writes = writes.then(async () => {
+    try {
+      const db = await open();
+      if (!db) return;
+      const value = typeof entry === "function" ? await entry() : entry;
+      await done(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, key));
+    } catch {
+      // Storage full or blocked: the save still lasts until the page closes
+    }
+  });
+  return writes;
+}
+
+/**
+ * Replaces everything stored with `branding`, such as the server's copy once
+ * the branding API lands. Keys left out are removed.
+ */
+export function replaceStoredBranding(branding: StoredBranding): Promise<void> {
+  writes = writes.then(async () => {
+    try {
+      const db = await open();
+      if (!db) return;
+      const store = db.transaction(STORE, "readwrite").objectStore(STORE);
+      await done(store.clear());
+      await Promise.all(
+        Object.entries(branding).flatMap(([key, entry]) => (entry ? [done(store.put(entry, key))] : [])),
+      );
+    } catch {
+      // As in storeBranding
+    }
+  });
+  return writes;
+}
+
+/** The file behind a logo URL, to store it. Undefined for no logo or one that can't be read. */
+export async function logoBlob(url: string | null | undefined): Promise<Blob | undefined> {
+  if (!url) return undefined;
+  try {
+    const response = await fetch(url);
+    return response.ok ? await response.blob() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether stored `value` has the same shape as `template`: the same keys, with
+ * values of the same types, all the way down. Stored data can be from an
+ * older version of the app or edited by hand, so it's checked before use, and
+ * anything that doesn't match is ignored.
+ */
+export function matchesShape<T>(value: unknown, template: T): value is T {
+  if (template === null || typeof template !== "object") return typeof value === typeof template;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return Object.entries(template).every(([key, inner]) => key in record && matchesShape(record[key], inner));
+}
