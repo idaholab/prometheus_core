@@ -147,7 +147,7 @@ function Swatch({
       <span
         data-theme={theme}
         style={APP_FONT}
-        className="flex h-14 items-center justify-center rounded-field border border-base-content/25 bg-base-100"
+        className="flex h-14 items-center justify-center rounded-field border border-line-strong bg-base-100"
       >
         <span
           ref={swatch}
@@ -307,7 +307,7 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
 /** One short rule for reading a page, as a card. */
 function Rule({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <li className="grid content-start gap-1 rounded-box border border-base-content/10 bg-base-200/50 p-4">
+    <li className="grid content-start gap-1 rounded-box border border-line bg-base-200 p-4">
       <span className="text-sm font-semibold">{title}</span>
       <span className="text-sm text-content-muted">{children}</span>
     </li>
@@ -367,7 +367,7 @@ function FontCard({
   mono?: boolean;
 }) {
   return (
-    <li className="grid content-start gap-3 rounded-box border border-base-content/10 p-5">
+    <li className="grid content-start gap-3 rounded-box border border-line p-5">
       <span className={`text-4xl leading-none ${mono ? "font-mono" : ""}`} aria-hidden>
         {sample}
       </span>
@@ -531,7 +531,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
         </DocSection>
         <div className="grid content-start gap-10">
           <DocSection title="In use">
-            <div className="rounded-box border border-base-content/10 p-5">
+            <div className="rounded-box border border-line p-5">
               <ShapeExamples />
             </div>
           </DocSection>
@@ -548,10 +548,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                   <li key={name} className="flex items-start gap-4 p-4">
                     <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden>
                       {sample ? (
-                        <span
-                          className="block border-base-content/40 bg-base-200"
-                          style={sample.style(name)}
-                        />
+                        <span className="block border-line-strong bg-base-200" style={sample.style(name)} />
                       ) : null}
                     </span>
                     <span className="grid min-w-0 gap-1.5">
