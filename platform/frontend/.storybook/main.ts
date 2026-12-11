@@ -41,6 +41,8 @@ const config: StorybookConfig = {
   // them here bundles them up front. When a run logs "optimized dependencies
   // changed. reloading", add the packages from the "dependencies optimized:"
   // line just above it. Storybook and its Vitest plugin both apply viteFinal.
+  // The app's own list is optimizeDeps.include in vite.config.ts. It's kept
+  // below, and a package in both lists is bundled once.
   viteFinal: (viteConfig) => ({
     ...viteConfig,
     optimizeDeps: {
