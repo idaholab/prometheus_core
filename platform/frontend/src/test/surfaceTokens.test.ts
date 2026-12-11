@@ -28,23 +28,35 @@ import { test } from "vitest";
 const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
 
 const COLOR_UTILITIES =
-  "bg|text|border(?:-[trblxyse])?|ring|ring-offset|outline|divide|from|via|to|shadow|drop-shadow|fill|stroke|caret|accent|decoration|placeholder";
+  "bg|text|border(?:-[trblxyse])?|ring|inset-ring|ring-offset|outline|divide|from|via|to|shadow|inset-shadow|drop-shadow|fill|stroke|caret|accent|decoration|placeholder";
 
 /** What counts as transparency or a one-off shadow, each with a name for the failure message. */
 const RAW_TRANSPARENCY: Record<string, RegExp> = {
-  // bg-primary/10, hover:border-base-content/[0.03]; not a text size's line height (text-sm/6)
+  // bg-primary/10, hover:border-base-content/[0.03], bg-primary/(--x); not a text size's line height (text-sm/6)
   "a color with an opacity": new RegExp(
-    `(?<![\\w/-])(?:[a-z-]+:)*(?:${COLOR_UTILITIES})-(?!(?:xs|sm|base|lg|\\d?xl)\\/)[a-z][\\w-]*\\/(?:\\d+|\\[[^\\]]+\\])`,
+    `(?<![\\w/-])(?:[a-z-]+:)*(?:${COLOR_UTILITIES})-(?!(?:xs|sm|base|lg|\\d?xl)\\/)[a-z][\\w-]*\\/(?:\\d+|\\[[^\\]]+\\]|\\([^)]+\\))`,
     "g",
   ),
+  // bg-(--color-primary)/10: a CSS variable's color with an opacity
+  "a variable color with an opacity": new RegExp(
+    `(?<![\\w/-])(?:[a-z-]+:)*(?:${COLOR_UTILITIES})-\\(--[\\w-]+\\)\\/[\\w.[\\]()-]+`,
+    "g",
+  ),
+  // Tailwind 3's separate opacity utilities, which v4 dropped but a copied class could bring back
+  "an opacity utility":
+    /(?<![\w/-])(?:[a-z-]+:)*(?:bg|text|border|ring|divide|placeholder|backdrop)-opacity-[\w[\].]+/g,
   "opacity-N": /(?<![\w/-])(?:[a-z-]+:)*opacity-(?:\d+|\[[^\]]+\])/g,
-  "an opacity style": /(?<![\w-])opacity:\s*[\d.]+/g,
+  // opacity: 0.5, opacity: faded; and SVG's fillOpacity, strokeOpacity and stopOpacity props or attributes
+  "an opacity style": /(?<![\w-])opacity:\s*[\w.]+/g,
+  "an SVG opacity": /\b(?:fill|stroke|stop)(?:Opacity|-opacity)\b/g,
   "color-mix": /color-mix\(/g,
   "an rgb() or hsl() color": /\b(?:rgba?|hsla?)\([^)]*\)/g,
-  "a #rrggbbaa color": /#[0-9a-fA-F]{8}\b/g,
+  // oklch(0.5 0.1 200 / 0.5) and the other CSS color functions with an alpha
+  "a color function with an alpha": /\b(?:ok)?(?:lch|lab)\([^)]*\/[^)]*\)|\bcolor\([^)]*\/[^)]*\)/g,
+  "a #rrggbbaa or #rgba color": /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{4})\b/g,
   // Tailwind's own sizes and arbitrary shadows; shadow-raised, shadow-overlay and shadow-dock are the tokens
   "a shadow that isn't a token":
-    /(?<![\w/-])(?:[a-z-]+:)*(?:drop-)?shadow-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]*\])(?![\w-])/g,
+    /(?<![\w/])(?:[a-z-]+:)*(?:drop-|inset-)?shadow-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]*\])(?![\w-])/g,
   // A bare `shadow` class, told apart from the word by the quote, backtick or space-separated classes around it
   "a bare shadow class":
     /(?<=["'`]|["'`][^"'`\n]*\s)(?:[a-z-]+:)*shadow(?=["'`]|\s[^"'`\n]*["'`])(?=[^.,;]*["'`])/g,
@@ -144,23 +156,42 @@ test("the_rule_catches_each_kind_of_transparency_and_lets_tokens_through", () =>
     "rgba(0, 0, 0, 0.1) rgb(0 0 0 / 0.3)",
     "#4f46e526",
     'className="card shadow shadow-lg shadow-[0_-6px_10px_black] drop-shadow-md"',
+    "bg-[#0003] bg-primary/(--x) inset-ring-primary/20 inset-shadow-sm",
+    "bg-(--color-primary)/10 bg-opacity-50 backdrop-opacity-50",
+    "style={{ opacity: faded }} fillOpacity={0.5} stroke-opacity",
+    "oklch(0.5 0.1 200 / 0.5)",
   ].join("\n");
-  assert.deepEqual(rawTransparency(sample), [
-    "a color with an opacity: bg-primary/10",
-    "a color with an opacity: hover:border-base-content/[0.03]",
-    "a color with an opacity: text-base-content/60",
-    "opacity-N: opacity-40",
-    "opacity-N: group-hover:opacity-100",
-    "an opacity style: opacity: 0.5",
-    "color-mix: color-mix(",
-    "an rgb() or hsl() color: rgba(0, 0, 0, 0.1)",
-    "an rgb() or hsl() color: rgb(0 0 0 / 0.3)",
-    "a #rrggbbaa color: #4f46e526",
-    "a shadow that isn't a token: shadow-lg",
-    "a shadow that isn't a token: shadow-[0_-6px_10px_black]",
-    "a shadow that isn't a token: drop-shadow-md",
-    "a bare shadow class: shadow",
-  ]);
+  // Grouped by kind, so compare as sets
+  assert.deepEqual(
+    rawTransparency(sample).sort(),
+    [
+      "a color with an opacity: bg-primary/10",
+      "a color with an opacity: hover:border-base-content/[0.03]",
+      "a color with an opacity: text-base-content/60",
+      "opacity-N: opacity-40",
+      "opacity-N: group-hover:opacity-100",
+      "an opacity style: opacity: 0.5",
+      "color-mix: color-mix(",
+      "an rgb() or hsl() color: rgba(0, 0, 0, 0.1)",
+      "an rgb() or hsl() color: rgb(0 0 0 / 0.3)",
+      "a shadow that isn't a token: shadow-lg",
+      "a shadow that isn't a token: shadow-[0_-6px_10px_black]",
+      "a shadow that isn't a token: drop-shadow-md",
+      "a bare shadow class: shadow",
+      "a color with an opacity: bg-primary/(--x)",
+      "a color with an opacity: inset-ring-primary/20",
+      "a variable color with an opacity: bg-(--color-primary)/10",
+      "an opacity utility: bg-opacity-50",
+      "an opacity utility: backdrop-opacity-50",
+      "an opacity style: opacity: faded",
+      "an SVG opacity: fillOpacity",
+      "an SVG opacity: stroke-opacity",
+      "a color function with an alpha: oklch(0.5 0.1 200 / 0.5)",
+      "a #rrggbbaa or #rgba color: #4f46e526",
+      "a #rrggbbaa or #rgba color: #0003",
+      "a shadow that isn't a token: inset-shadow-sm",
+    ].sort(),
+  );
 
   const tokens =
     '"border-line bg-fill-hover bg-tint-warning-strong border-line-error shadow-raised shadow-overlay shadow-dock shadow-none w-1/2 -translate-x-1/2 text-sm/6 transition-opacity" /* bg-primary/10 */ use: "Turns on the slight shadow and darker border on buttons, inputs and toggles; 0 makes them flat."';
