@@ -106,6 +106,32 @@ test("saved branding is stored, logo included, and restored as the app starts", 
   expect(seen).toEqual(["image/svg+xml"]);
 });
 
+// Behavior: a save made before the stored branding loaded (the app started
+// on the placeholder content after a slow IndexedDB) changes only what was
+// saved, and the rest of what's stored, logo included, is kept.
+test("a save before the stored branding loaded keeps the rest of it", async () => {
+  await storeBranding("shell", {
+    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "", orgName: "Lab" },
+    logos: { projectLogoUrl: svg("green") },
+  });
+
+  setBranding({ orgName: "New Lab" });
+  await storeBranding("flush", { values: {}, logos: {} });
+
+  const stored = await loadStoredBranding();
+  expect(stored.shell?.values).toMatchObject({
+    projectName: "Core Physics",
+    projectShortName: "CP",
+    orgName: "New Lab",
+  });
+  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="green"');
+
+  // Choosing "Use the org logo" removes the stored one
+  setBranding({ projectLogoUrl: null });
+  await storeBranding("flush", { values: {}, logos: {} });
+  expect((await loadStoredBranding()).shell?.logos).toEqual({});
+});
+
 // Behavior: restoring puts back the project theme stored by the Theme card.
 test("the stored project theme is restored as the app starts", async () => {
   const theme = { ...savedProjectTheme(), preset: "lab-green" };

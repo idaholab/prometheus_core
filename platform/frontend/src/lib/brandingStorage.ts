@@ -109,20 +109,28 @@ export async function loadStoredBranding(): Promise<StoredBranding> {
 // read can't let an older save land after a newer one
 let writes: Promise<void> = Promise.resolve();
 
+/** Builds an entry to store from what's stored under its key now, if anything. */
+export type BuildEntry = (
+  current: StoredBrandingEntry | undefined,
+) => StoredBrandingEntry | Promise<StoredBrandingEntry>;
+
 /**
  * Keeps one entry, replacing what was stored under its key. `entry` can be a
- * function that builds it (reading a logo file), called only once storage is
- * open. Writes land in the order asked.
+ * function that builds it from what's stored now, called only when the write
+ * runs: a part of the app that saved only some of its fields on this page
+ * keeps the rest as stored, even if the app started before they loaded.
+ * Writes land in the order asked.
  */
-export function storeBranding(
-  key: string,
-  entry: StoredBrandingEntry | (() => Promise<StoredBrandingEntry>),
-): Promise<void> {
+export function storeBranding(key: string, entry: StoredBrandingEntry | BuildEntry): Promise<void> {
   writes = writes.then(async () => {
     try {
       const db = await open();
       if (!db) return;
-      const value = typeof entry === "function" ? await entry() : entry;
+      let value = entry;
+      if (typeof value === "function") {
+        const stored: unknown = await done(db.transaction(STORE, "readonly").objectStore(STORE).get(key));
+        value = await value(isEntry(stored) ? stored : undefined);
+      }
       await done(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, key));
     } catch {
       // Storage full or blocked: the save still lasts until the page closes

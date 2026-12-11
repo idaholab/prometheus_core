@@ -66,23 +66,34 @@ function update(next: Branding): void {
 /** The logo fields, which are stored as files rather than URLs. */
 const LOGO_FIELDS = ["projectLogoUrl", "orgLogoUrl"] as const;
 
-/** What's stored for this browser (lib/brandingStorage): the text as is, the logos as files. */
-async function toStored(branding: Branding): Promise<StoredBrandingEntry> {
-  const values: Record<string, unknown> = { ...branding };
-  const logos: Record<string, Blob> = {};
-  for (const field of LOGO_FIELDS) {
-    values[field] = null;
-    const blob = await logoBlob(branding[field]);
-    if (blob) logos[field] = blob;
-  }
-  return { values, logos };
-}
-
-/** Change some or all of the branding, and keep it in this browser. Called by the settings pages. */
+/**
+ * Change some or all of the branding, and keep it in this browser. Called by
+ * the settings pages. Only the fields in `patch` change in what's stored, so
+ * a save made before the stored branding loaded (a slow IndexedDB) can't
+ * write the placeholder content over the rest.
+ */
 export function setBranding(patch: Partial<Branding>): void {
   update({ ...state, ...patch });
   const saved = state;
-  void storeBranding(BRANDING_STORAGE_KEY, () => toStored(saved));
+  void storeBranding(BRANDING_STORAGE_KEY, async (current) => {
+    const files = Promise.all(
+      LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const),
+    );
+    // With nothing stored yet, all of it; otherwise only what this save changed
+    const changed = current ? Object.keys(patch) : Object.keys(saved);
+    const values: Record<string, unknown> = { ...current?.values };
+    const logos: Record<string, Blob> = { ...current?.logos };
+    for (const field of changed) {
+      if (!(LOGO_FIELDS as readonly string[]).includes(field)) values[field] = saved[field as keyof Branding];
+    }
+    for (const [field, blob] of await files) {
+      values[field] = null;
+      if (!changed.includes(field)) continue;
+      if (blob) logos[field] = blob;
+      else delete logos[field];
+    }
+    return { values, logos };
+  });
 }
 
 /** The key the branding store's entry has in lib/brandingStorage. */
