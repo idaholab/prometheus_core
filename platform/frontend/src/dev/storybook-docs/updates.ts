@@ -28,15 +28,6 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
-    title: "OnThisPage",
-    ticket: "PPLT-610",
-    summary:
-      "A new shared component: the \"On this page\" column beside a long settings page. It lists the page's sections and highlights the section in view as the page scrolls, including a short last section. Clicking a section jumps to it and moves focus to its heading, which draws no focus ring since it isn't a control. It's hidden below 1024px.",
-    action:
-      "Give each section an id and a heading, pass the sections to OnThisPage beside the form, and don't build a section list of your own.",
-  },
-  {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -77,6 +68,15 @@ export const UPDATES: Update[] = [
     summary:
       "A new shared component: a link such as Details or View error that opens the full explanation in place, so a status strip stays one line. It shows a body with up to three label and value rows, or who reported an error and the message.",
     action: "Use it instead of a popover of your own for an explanation behind a link.",
+  },
+  {
+    date: null,
+    title: "OnThisPage",
+    ticket: "PPLT-610",
+    summary:
+      "A new shared component: the \"On this page\" column beside a long settings page. It lists the page's sections and highlights the section in view as the page scrolls, including a short last section. Clicking a section jumps to it and moves focus to its heading, which draws no focus ring since it isn't a control. It's hidden below 1024px.",
+    action:
+      "Give each section an id and a heading, pass the sections to OnThisPage beside the form, and don't build a section list of your own.",
   },
   {
     date: null,
