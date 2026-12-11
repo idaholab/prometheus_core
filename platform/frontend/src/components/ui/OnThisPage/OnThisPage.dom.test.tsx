@@ -248,13 +248,13 @@ test("a clicked section stays current until the next scroll by hand", async () =
 // highlight is worked out from the panel's scroll position and top.
 test("follows a scrolling panel", () => {
   render(
-    <div id="panel" data-testid="panel" style={{ overflowY: "auto" }}>
+    <div id="panel" role="region" aria-label="Settings content" style={{ overflowY: "auto" }}>
       <div style={{ overflowY: "visible" }}>
         <Page />
       </div>
     </div>,
   );
-  const panel = screen.getByTestId("panel");
+  const panel = screen.getByRole("region", { name: "Settings content" });
   Object.defineProperties(panel, {
     scrollHeight: { configurable: true, value: 1500 },
     clientHeight: { configurable: true, value: 400 },
