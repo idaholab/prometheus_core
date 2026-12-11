@@ -28,7 +28,7 @@ export function ErrorToast({ message, className = "" }: ErrorToastProps) {
   return (
     <div
       role="alert"
-      className={`flex min-h-25 items-center gap-2.5 rounded-lg border border-error/70 bg-error/15 px-4 py-3 ${className}`}
+      className={`flex min-h-25 items-center gap-2.5 rounded-lg border border-error-mark bg-tint-error-strong px-4 py-3 ${className}`}
     >
       <X size={14} aria-hidden="true" className="shrink-0 text-error" />
       <p className="m-0 font-mono text-[11px] text-base-content">{message}</p>
