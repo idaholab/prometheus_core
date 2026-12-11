@@ -20,10 +20,10 @@ import { StatusStrip, type StatusStripTone } from "./StatusStrip.tsx";
 
 /** Each tone's border and fill, as tokens with a tint. */
 const TONES: Record<StatusStripTone, { border: [string, number?]; fill: [string, number?] }> = {
-  neutral: { border: ["base-content", 10], fill: ["base-200"] },
-  success: { border: ["success", 35], fill: ["success", 8] },
-  warning: { border: ["warning", 45], fill: ["warning", 8] },
-  error: { border: ["error", 40], fill: ["error", 8] },
+  neutral: { border: ["line"], fill: ["base-200"] },
+  success: { border: ["line-success"], fill: ["tint-success"] },
+  warning: { border: ["line-warning"], fill: ["tint-warning"] },
+  error: { border: ["line-error"], fill: ["tint-error"] },
 };
 const tones = Object.keys(TONES) as StatusStripTone[];
 
