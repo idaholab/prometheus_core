@@ -33,15 +33,15 @@ function InsertMenu() {
     <ul
       role="menu"
       aria-label="Insert on wire"
-      className="m-0 flex w-47 list-none flex-col gap-0.5 rounded-lg border border-base-content/15 bg-base-200 p-1.5 shadow-lg"
+      className="m-0 flex w-47 list-none flex-col gap-0.5 rounded-lg border border-line bg-base-200 p-1.5 shadow-overlay"
     >
       {INSERT_OPTIONS.map(({ label, tone }, i) => (
         <li key={label} role="none">
           <button
             type="button"
             role="menuitem"
-            className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs text-base-content hover:bg-base-content/10 ${
-              i === 0 ? "bg-base-content/10" : ""
+            className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs text-base-content hover:bg-fill-selected ${
+              i === 0 ? "bg-fill-selected" : ""
             }`}
           >
             <span
