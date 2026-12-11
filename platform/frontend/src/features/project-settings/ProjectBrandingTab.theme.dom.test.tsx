@@ -271,7 +271,8 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
 
 // Behavior: a Save turned away only by contrast moves focus to the Theme
 // card's warning, which can be off screen, and the save bar says to fix the
-// Theme colors. Once the colors pass, the bar lists the changes again. With a
+// Theme colors. Once the colors pass, the bar lists the changes again, and
+// failing again only says why after another Save. With a
 // wrong name too, focus goes to the name first, the top of the page.
 test("a Save turned away on contrast moves focus to the warning and the bar says why", async () => {
   const user = userEvent.setup();
@@ -288,7 +289,11 @@ test("a Save turned away on contrast moves focus to the warning and the bar says
   await setColor(user, "Panels", "#1E293B");
   expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors)");
 
+  // Failing again without pressing Save doesn't bring the problem back
   await setColor(user, "Panels", "#808080");
+  expect(saveBar()).toHaveTextContent("Unsaved changes · Theme (dark colors)");
+  expect(saveBar()).not.toHaveTextContent(THEME_SAVE_PROBLEM);
+
   await user.clear(screen.getByRole("textbox", { name: "Project name" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByRole("textbox", { name: "Project name" })).toHaveFocus();
