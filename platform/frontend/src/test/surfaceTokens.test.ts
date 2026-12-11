@@ -24,6 +24,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
+import { DISABLED_MENU_OPTION, HIDDEN_ITEM } from "./inactiveStates";
 
 const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
 
@@ -62,12 +63,8 @@ const RAW_TRANSPARENCY: Record<string, RegExp> = {
     /(?<=["'`]|["'`][^"'`\n]*\s)(?:[a-z-]+:)*shadow(?=["'`]|\s[^"'`\n]*["'`])(?=[^.,;]*["'`])/g,
 };
 
-// Inactive states, which WCAG exempts from contrast. The first two are the
-// gray text grayText.test.ts already allows.
-/** A focused disabled menu option. */
-const DISABLED_MENU_OPTION = "focus-visible:text-base-content/20";
-/** A hidden item in the IFC viewer, faded and struck through (HIDDEN there). */
-const HIDDEN_ITEM = "text-base-content/40";
+// Inactive states, which WCAG exempts from contrast. The faded gray text
+// (DISABLED_MENU_OPTION, HIDDEN_ITEM) is shared with grayText.test.ts.
 /** A disabled IFC viewer control or download button, faded. */
 const DISABLED_CONTROL = ["disabled:opacity-50", "opacity-50"];
 /** The Skill Library while the canvas is locked: inert, so it's disabled. */
