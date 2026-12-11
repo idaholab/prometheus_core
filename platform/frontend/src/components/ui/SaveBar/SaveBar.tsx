@@ -88,7 +88,8 @@ export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", cla
           ref={bar}
           // Holds focus while the buttons are disabled for saving; not a tab stop
           tabIndex={-1}
-          data-testid="save-bar"
+          role="region"
+          aria-label="Save changes"
           className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-line bg-base-200 px-5 py-3 shadow-dock outline-none ${className}`}
         >
           <span

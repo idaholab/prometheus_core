@@ -30,7 +30,7 @@ function dockShadow() {
   probe.remove();
   return shadow;
 }
-const dot = () => screen.getByTestId("save-bar").querySelector("span[aria-hidden]")!;
+const dot = () => screen.getByRole("region", { name: "Save changes" }).querySelector("span[aria-hidden]")!;
 
 for (const theme of THEMES) {
   // Behavior: the bar is a raised panel (base-200) with a divider line on
@@ -39,7 +39,7 @@ for (const theme of THEMES) {
   test(`an unsaved bar is a raised panel with a warning dot (${theme} theme)`, () => {
     setTheme(theme);
     render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
-    const bar = style(screen.getByTestId("save-bar"));
+    const bar = style(screen.getByRole("region", { name: "Save changes" }));
 
     expect(bar.backgroundColor).toBe(token("base-200"));
     expect(bar.borderTopColor).toBe(token("line"));
@@ -59,7 +59,7 @@ for (const theme of THEMES) {
 
     expect(style(dot()).backgroundColor).toBe(token("error-mark"));
     // Scoped to the bar: the status region repeats the message for screen readers
-    const message = within(screen.getByTestId("save-bar")).getByText(
+    const message = within(screen.getByRole("region", { name: "Save changes" })).getByText(
       "Couldn't save. Your changes are still here.",
     );
     expect(style(message).color).toBe(token("error-text"));
@@ -78,7 +78,7 @@ test("docks to the bottom of the content area without covering the last field", 
     </div>,
   );
   const content = screen.getByTestId("content");
-  const bar = () => screen.getByTestId("save-bar").getBoundingClientRect();
+  const bar = () => screen.getByRole("region", { name: "Save changes" }).getBoundingClientRect();
 
   expect(bar().bottom).toBeCloseTo(content.getBoundingClientRect().bottom, 0);
 
@@ -96,7 +96,7 @@ test("focus on Save stays in the bar while saving, then moves to Try again", asy
 
   rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />);
   await new Promise(requestAnimationFrame);
-  expect(screen.getByTestId("save-bar")).toHaveFocus();
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveFocus();
 
   rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
   expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();

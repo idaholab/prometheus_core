@@ -25,7 +25,7 @@ const noop = () => {};
 test("shows nothing while there are no unsaved changes", () => {
   render(<SaveBar changedFields={[]} onDiscard={noop} onSave={noop} />);
 
-  expect(screen.queryByTestId("save-bar")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });
@@ -92,7 +92,7 @@ test("pressing Save keeps focus in the bar, and a failed save puts it on Try aga
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />);
-  expect(screen.getByTestId("save-bar")).toHaveFocus();
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveFocus();
 
   rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
   expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
