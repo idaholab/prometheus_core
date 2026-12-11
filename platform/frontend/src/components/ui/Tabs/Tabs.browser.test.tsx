@@ -16,7 +16,7 @@ import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 // The real keyboard (Playwright), so CSS :focus-visible applies.
 import { userEvent } from "vitest/browser";
-import { setTheme, THEMES, token } from "@/test/browserColors";
+import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { Tabs } from "./Tabs.tsx";
 
 const TABS = [
@@ -98,3 +98,42 @@ test("the focus ring's room doesn't shift the tabs", () => {
   expect(first.left).toBeCloseTo(row.left, 0);
   expect(first.bottom).toBeCloseTo(row.bottom, 0);
 });
+for (const theme of THEMES) {
+  // Behavior: a divider's label is small capitals that still meet 4.5:1 on the
+  // page, and adding a divider doesn't change the row's height.
+  test(`a divider's label is readable and keeps the row height (${theme} theme)`, () => {
+    setTheme(theme);
+    const plain = render(
+      <Tabs
+        tabs={[{ id: "members", label: "Members" }]}
+        selected="members"
+        onChange={() => {}}
+        label="Plain"
+      />,
+    );
+    const without = plain.container.getBoundingClientRect().height;
+    plain.unmount();
+
+    const { container } = render(
+      <div className="bg-base-100">
+        <Tabs
+          tabs={[
+            { id: "members", label: "Members" },
+            { id: "keys", label: "Signing keys", divider: "Platform" },
+          ]}
+          selected="members"
+          onChange={() => {}}
+          label="Org settings"
+        />
+      </div>,
+    );
+    const label = getComputedStyle(screen.getByText("Platform"));
+
+    expect(label.textTransform).toBe("uppercase");
+    expect(contrastRatio(label.color, token("base-100"))).toBeGreaterThanOrEqual(4.5);
+    expect(label.color).toBe(token("content-muted"));
+    const rule = screen.getByText("Platform").previousElementSibling!;
+    expect(getComputedStyle(rule).backgroundColor).toBe(token("line-strong"));
+    expect(container.getBoundingClientRect().height).toBeCloseTo(without, 0);
+  });
+}
