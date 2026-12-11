@@ -15,6 +15,7 @@
  * sits are in SaveBar.browser.test.tsx. */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { SAVED_DURATION_MS, SaveBar, SETTLE_TIMEOUT_MS } from "./SaveBar.tsx";
 
@@ -185,6 +186,53 @@ test("a save that goes through says Changes saved, then hides and returns focus"
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Behavior: a save that doesn't wait (the page clears the fields right in
+// onSave, with no status) also says "Changes saved" and returns focus, rather
+// than vanishing like a discard with focus in it.
+test("a save that clears the fields at once says Changes saved, then returns focus", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    function Page() {
+      const [changed, setChanged] = useState(["Org name"]);
+      return (
+        <>
+          <input aria-label="Org name" />
+          <SaveBar changedFields={changed} onDiscard={noop} onSave={() => setChanged([])} />
+        </>
+      );
+    }
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<Page />);
+    await user.click(screen.getByRole("textbox", { name: "Org name" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a Save the page turns away (the fields stay) followed by a
+// Discard changes is still a discard: no "Changes saved".
+test("a Save that changes nothing, then Discard changes, doesn't say Changes saved", async () => {
+  const user = userEvent.setup();
+  function Page() {
+    const [changed, setChanged] = useState(["Org name"]);
+    return <SaveBar changedFields={changed} onDiscard={() => setChanged([])} onSave={noop} />;
+  }
+  render(<Page />);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });
 
 // Behavior: if the field that had focus is gone by the time the bar hides,

@@ -27,7 +27,8 @@ export interface SaveBarProps {
   onSave: () => void;
   /**
    * `saving` while the save is in flight, `failed` if it didn't go through.
-   * A save that went through needs no status: clear `changedFields` and the
+   * A save that went through needs no status: clear `changedFields` (after
+   * `saving`, or right away in `onSave` for a save that doesn't wait) and the
    * bar says "Changes saved" for a moment before it hides. `status` may go
    * back to `idle` before the fields clear (a mutation that finishes before
    * the refetch); the bar stays busy until they do, for up to
@@ -85,7 +86,8 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * bottom of that area and takes up its own space, so it never covers the last
  * field. It shows only while `changedFields` has any. A failed save keeps the
  * changes and offers Try again, and focus that was in the bar moves to it.
- * A save that went through (`changedFields` cleared after `saving`) shows
+ * A save that went through (`changedFields` cleared after `saving`, or by
+ * `onSave` itself) shows
  * "Changes saved", without buttons, for SAVED_DURATION_MS, then the bar hides
  * and focus that was in it goes back to where it was before the bar. A save
  * stays in flight from `saving` until the fields clear, even if `status` is
@@ -116,11 +118,20 @@ export function SaveBar({
   // A save went through when the changes clear while it's in flight. The bar
   // stays for a moment to say so, rather than vanishing with focus in it.
   const [saved, setSaved] = useState(false);
+  // Save was just pressed. A page whose save doesn't wait clears the fields
+  // in the same update, and that's a save that went through, not a discard.
+  // Lasts one render: a Save the page turned away leaves the fields as they were.
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => {
+    if (pressed) setPressed(false);
+  }, [pressed]);
   const [last, setLast] = useState({ status: given, fields });
   if (last.status !== given || last.fields !== fields) {
     setLast({ status: given, fields });
     const inFlight =
-      given === "saving" || (given === "idle" && pending && (!dirty || fields === last.fields));
+      given === "saving" ||
+      (given === "idle" && pending && (!dirty || fields === last.fields)) ||
+      (pressed && !dirty);
     if (inFlight && !dirty && last.fields !== "") {
       setPending(false);
       setSaved(true);
@@ -235,7 +246,10 @@ export function SaveBar({
                 <Button
                   label={failed ? "Try again" : saving ? "Saving…" : "Save"}
                   variant="primary"
-                  onClick={onSave}
+                  onClick={() => {
+                    setPressed(true);
+                    onSave();
+                  }}
                   loading={saving}
                 />
               </span>
