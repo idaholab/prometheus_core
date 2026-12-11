@@ -1,0 +1,143 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* Saved branding in a real browser's IndexedDB (PPLT-643): what's stored
+ * comes back after a reload, logos as files, writes land in order, and the
+ * server's copy can replace it. The reload itself, through the app, is in
+ * e2e/branding.spec.ts. */
+import { afterEach, expect, test, vi } from "vitest";
+import { restoreSavedBranding } from "@/app/restoreBranding";
+import { savedProjectTheme } from "@/features/branding";
+import { restoreBranding, setBranding } from "@/features/shell";
+import {
+  loadStoredBranding,
+  logoBlob,
+  matchesShape,
+  replaceStoredBranding,
+  storeBranding,
+} from "./brandingStorage";
+
+const svg = (fill: string) =>
+  new Blob(
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="${fill}"/></svg>`,
+    ],
+    {
+      type: "image/svg+xml",
+    },
+  );
+
+afterEach(async () => {
+  await replaceStoredBranding({});
+  vi.restoreAllMocks();
+});
+
+// Behavior: an entry, logos included, comes back as it was stored.
+test("a stored entry and its logo come back from IndexedDB", async () => {
+  await storeBranding("shell", {
+    values: { projectName: "Core Physics" },
+    logos: { projectLogoUrl: svg("red") },
+  });
+
+  const stored = await loadStoredBranding();
+  expect(stored.shell?.values).toEqual({ projectName: "Core Physics" });
+  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="red"');
+});
+
+// Behavior: two saves in a row land in the order they were made, even when
+// the first one is slower to build (reading a large logo).
+test("writes land in the order they were asked for", async () => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => (release = resolve));
+  const first = storeBranding("shell", async () => {
+    await slow;
+    return { values: { projectName: "First" }, logos: {} };
+  });
+  const second = storeBranding("shell", { values: { projectName: "Second" }, logos: {} });
+  release();
+  await Promise.all([first, second]);
+
+  expect((await loadStoredBranding()).shell?.values.projectName).toBe("Second");
+});
+
+// Behavior: the server's copy (once the API lands) replaces everything stored,
+// and keys it leaves out go.
+test("replacing the stored branding drops what the new copy leaves out", async () => {
+  await storeBranding("shell", { values: { projectName: "Old" }, logos: {} });
+  await storeBranding("org", { values: { preset: "graphite" }, logos: {} });
+
+  await replaceStoredBranding({ shell: { values: { projectName: "From the server" }, logos: {} } });
+
+  const stored = await loadStoredBranding();
+  expect(Object.keys(stored)).toEqual(["shell"]);
+  expect(stored.shell?.values.projectName).toBe("From the server");
+});
+
+// Behavior: saving branding in the app stores it, with the logo as a file,
+// and restoring it as the app starts brings back the name and a working logo.
+test("saved branding is stored, logo included, and restored as the app starts", async () => {
+  const logo = URL.createObjectURL(svg("blue"));
+  setBranding({ projectName: "Core Physics", projectLogoUrl: logo });
+  await storeBranding("flush", { values: {}, logos: {} });
+
+  const stored = await loadStoredBranding();
+  expect(stored.shell?.values).toMatchObject({ projectName: "Core Physics", projectLogoUrl: null });
+  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="blue"');
+
+  const seen: string[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    seen.push((blob as Blob).type);
+    return "blob:restored";
+  });
+  restoreBranding(stored.shell);
+  expect(seen).toEqual(["image/svg+xml"]);
+});
+
+// Behavior: restoring puts back the project theme stored by the Theme card.
+test("the stored project theme is restored as the app starts", async () => {
+  const theme = { ...savedProjectTheme(), preset: "lab-green" };
+  await storeBranding("projectTheme", { values: { theme }, logos: {} });
+
+  await restoreSavedBranding();
+
+  expect(savedProjectTheme().preset).toBe("lab-green");
+});
+
+// Behavior: stored data from an older version, or edited by hand, that
+// doesn't have the shape the app expects is ignored, and the placeholder
+// content stays.
+test("a stored entry with the wrong shape is ignored", async () => {
+  const before = savedProjectTheme();
+  await storeBranding("projectTheme", { values: { theme: { preset: 3 } }, logos: {} });
+  await storeBranding("shell", { values: { projectName: 7 }, logos: {} });
+
+  await restoreSavedBranding();
+
+  expect(savedProjectTheme()).toBe(before);
+});
+
+test("matchesShape checks keys and value types all the way down", () => {
+  const template = { name: "", theme: { linked: { dark: true } } };
+  expect(matchesShape({ name: "a", theme: { linked: { dark: false } }, extra: 1 }, template)).toBe(true);
+  expect(matchesShape({ name: "a", theme: { linked: { dark: "no" } } }, template)).toBe(false);
+  expect(matchesShape({ name: "a" }, template)).toBe(false);
+  expect(matchesShape(null, template)).toBe(false);
+  expect(matchesShape([], template)).toBe(false);
+});
+
+// Behavior: a logo that can't be read isn't stored, rather than failing the save.
+test("a logo that can't be read is left out", async () => {
+  expect(await logoBlob(undefined)).toBeUndefined();
+  expect(await logoBlob("blob:http://localhost/gone")).toBeUndefined();
+  vi.spyOn(window, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
+  expect(await logoBlob("/missing.svg")).toBeUndefined();
+});

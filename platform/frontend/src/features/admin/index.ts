@@ -16,3 +16,4 @@ export { LayoutOrgSettings } from "./LayoutOrgSettings";
 export { DEFAULT_ORG_SETTINGS_TAB, orgSettingsTabFrom } from "./orgSettingsTabs";
 export type { OrgSettingsTab } from "./orgSettingsTabs";
 export { prefetchAdminUsers } from "./adminApi";
+export { restoreOrgBranding } from "./orgBrandingSession";
