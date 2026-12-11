@@ -80,7 +80,7 @@ export function BuilderStatesHarness() {
 
   return (
     <div className="flex h-screen flex-col bg-base-100 text-base-content">
-      <div className="flex flex-wrap items-center gap-3 border-b border-base-content/10 px-6 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-3">
         <h1 className="m-0 mr-2 text-sm font-bold">Builder states (dev)</h1>
         {(Object.keys(STATES) as StateId[]).map((id) => (
           <button

@@ -32,7 +32,7 @@ export function ViewerPlayground({ cases }: { cases: ViewerCase[] }) {
   return (
     // index.css sets overflow: hidden on html, body and #root, so the page scrolls itself.
     <div className="flex h-screen flex-col overflow-y-auto bg-base-100 text-base-content">
-      <div className="flex flex-wrap items-center gap-3 border-b border-base-content/10 px-6 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-3">
         <h1 className="m-0 mr-2 text-sm font-bold">Viewer playground</h1>
         <span className="text-sm text-content-muted">Developer page. Not part of the Prometheus app.</span>
         <Button
@@ -50,7 +50,7 @@ export function ViewerPlayground({ cases }: { cases: ViewerCase[] }) {
         />
       ) : (
         cases.map((c) => (
-          <section key={c.title} className="flex flex-col gap-2 border-b border-base-content/10 px-6 py-4">
+          <section key={c.title} className="flex flex-col gap-2 border-b border-line px-6 py-4">
             <h2 className="m-0 text-base font-semibold">{c.title}</h2>
             <p className="m-0 text-sm text-content-muted">{c.note}</p>
             <ElementList elements={artifactsToElements([c.artifact])} />
