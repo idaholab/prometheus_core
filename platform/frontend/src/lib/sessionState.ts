@@ -14,7 +14,9 @@
  * as what the branding settings tabs last saved. Each module that keeps such
  * state registers how to put it back, and everything registered is reset
  * after every test (the shared setup in src/test), so no test leaks into the
- * next. Signing out doesn't reset it: branding belongs to the org and
+ * next. This resets what's in memory only. What the branding modules also
+ * store in this browser (lib/brandingStorage) is cleared by the browser tests'
+ * setup. Signing out doesn't reset either: branding belongs to the org and
  * project, not to whoever signed in. When a module's API lands, its data
  * moves to RTK Query and its registration goes. */
 
