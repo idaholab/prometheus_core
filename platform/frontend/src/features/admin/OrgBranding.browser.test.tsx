@@ -17,6 +17,7 @@ import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { OrgBranding } from "./OrgBranding";
+import { PLACEHOLDER_PREVIEW_JOB, PLACEHOLDER_PROJECT_THEME, THEME_APPLIES_NOTE } from "@/features/branding";
 import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
 
 /** The placeholder content with the branding store's placeholder org name. */
@@ -53,7 +54,7 @@ for (const theme of THEMES) {
       screen.getByText(/^Shown on sign-in/),
       screen.getByText("Name", { selector: "label" }),
       screen.getByText("Preset", { selector: "p" }),
-      screen.getByText(/^Custom… will open/),
+      screen.getByText(/^Custom… opens/),
       screen.getByRole("button", { name: "Use the Prometheus logo" }),
     ];
     for (const text of texts) {
@@ -90,24 +91,43 @@ for (const theme of THEMES) {
     expect(contrastRatio(field.borderTopColor, card)).toBeGreaterThanOrEqual(3);
   });
 
-  // Behavior: the disabled Custom… chip keeps readable text (4.5:1 on its
-  // chip), so it's seen as there, only not available yet.
-  test(`the disabled Custom… chip stays readable (${theme} theme)`, () => {
+  // Behavior: with Custom… picked, the color editor's labels and help read
+  // at 4.5:1 on the card, as they do on Project settings' Theme card.
+  test(`the Custom… color editor's text passes AA on the card (${theme} theme)`, () => {
     setTheme(theme);
     render(
       <OrgBranding
-        content={CONTENT}
+        content={{ ...CONTENT, preset: "custom" }}
         changedFields={[]}
         onNameChange={noop}
         onLogoFile={noop}
         onUseDefaultLogo={noop}
         onPresetChange={noop}
+        theme={{
+          presets: [],
+          preset: "custom",
+          onPresetChange: noop,
+          mode: theme,
+          onModeChange: noop,
+          colors: PLACEHOLDER_PROJECT_THEME[theme],
+          onColorChange: noop,
+          linked: true,
+          onLinkedChange: noop,
+          previewJob: PLACEHOLDER_PREVIEW_JOB,
+          onResetToPreset: noop,
+        }}
         onDiscard={noop}
         onSave={noop}
       />,
     );
-    const chip = getComputedStyle(screen.getByRole("radio", { name: "Custom…" }).closest("label")!);
-    expect(chip.color).toBe(token("content-subtle"));
-    expect(contrastRatio(chip.color, chip.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    const card = token("base-200");
+    for (const text of [
+      screen.getByText("Colors for", { selector: "p" }),
+      screen.getByText("Light and dark each get their own set."),
+      screen.getByText("Status colors are fixed"),
+      screen.getByText(THEME_APPLIES_NOTE),
+    ]) {
+      expect(contrastRatio(colorOf(text), card), text.textContent!).toBeGreaterThanOrEqual(4.5);
+    }
   });
 }

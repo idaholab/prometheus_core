@@ -50,7 +50,7 @@ test("shows the Org name, Org logo and Default theme cards in order", () => {
   expect(card("Org logo")).toHaveTextContent(/Used on sign-in and in every project/);
   expect(card("Default theme")).toHaveTextContent(/What projects start with\./);
   expect(card("Default theme")).toHaveTextContent(
-    "Custom… will open the same color editor as a project, for the org default. It isn't available yet: the color editor comes in a later ticket.",
+    "Custom… opens the same color editor as a project, for the org default.",
   );
 });
 
@@ -104,8 +104,9 @@ test("the preset row shows the presets, the default picked, and reports a pick",
       .map((r) => r.closest("label")!.textContent),
   ).toEqual(["Prometheus (default)", "Graphite", "Lab green", "Custom…"]);
   expect(within(presets).getByRole("radio", { name: "Prometheus (default)" })).toBeChecked();
-  // Custom… is shown but can't be picked until the color editor is built
-  expect(within(presets).getByRole("radio", { name: "Custom…" })).toBeDisabled();
+  expect(within(presets).getByRole("radio", { name: "Custom…" })).toBeEnabled();
+  // The color editor opens only for Custom…
+  expect(within(card("Default theme")).queryByRole("radiogroup", { name: "Colors for" })).toBeNull();
 
   await user.click(within(presets).getByRole("radio", { name: "Graphite" }));
   expect(onPresetChange).toHaveBeenCalledWith("graphite");

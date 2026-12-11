@@ -10,13 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Atom } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { OnThisPage, type OnThisPageSection } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
 import { SegmentedChoice } from "@/components/ui/SegmentedChoice";
+import { ThemeEditor, type ThemeEditorProps } from "@/features/branding";
 import type { OrgBrandingContent, OrgThemePreset } from "./orgBrandingPlaceholders";
 
 /** The cards, top to bottom, as On this page lists them. */
@@ -27,6 +28,12 @@ const ORG_BRANDING_SECTIONS: OnThisPageSection[] = [
 ];
 
 const [NAME, LOGO, THEME] = ORG_BRANDING_SECTIONS;
+
+/** The name input's id, so a turned-away Save can move focus to it. */
+export const ORG_NAME_INPUT_ID = "org-branding-name-input";
+
+/** The Custom… editor's contrast warning id, so a turned-away Save can move focus to it. */
+export const ORG_THEME_WARNING_ID = "org-branding-theme-contrast";
 
 /** The logo types the upload area takes. */
 const LOGO_TYPES = [".svg", ".png", "image/svg+xml", "image/png"];
@@ -95,6 +102,13 @@ export interface OrgBrandingProps {
   /** "Use the Prometheus logo": back to the default mark. */
   onUseDefaultLogo: () => void;
   onPresetChange: (preset: OrgThemePreset) => void;
+  /**
+   * The color editor's state, while Custom… is the preset: it opens under the
+   * preset row (Figma F′.4). Left out for any other preset.
+   */
+  theme?: ThemeEditorProps;
+  /** Why the last Save was turned away, for the save bar. */
+  saveProblem?: string;
   onDiscard: () => void;
   onSave: () => void;
 }
@@ -112,10 +126,12 @@ export function OrgBranding({
   onLogoFile,
   onUseDefaultLogo,
   onPresetChange,
+  theme,
+  saveProblem,
   onDiscard,
   onSave,
 }: OrgBrandingProps) {
-  const nameId = useId();
+  const nameId = ORG_NAME_INPUT_ID;
   const nameErrorId = `${nameId}-error`;
 
   return (
@@ -191,15 +207,13 @@ export function OrgBranding({
                 onChange={onPresetChange}
               />
             </div>
-            <p className={HINT}>
-              Custom… will open the same color editor as a project, for the org default. It isn't available
-              yet: the color editor comes in a later ticket.
-            </p>
+            <p className={HINT}>Custom… opens the same color editor as a project, for the org default.</p>
+            {theme && <ThemeEditor {...theme} showPresets={false} warningId={ORG_THEME_WARNING_ID} />}
           </Section>
         </div>
         <OnThisPage sections={ORG_BRANDING_SECTIONS} className="sticky top-6" />
       </div>
-      <SaveBar changedFields={changedFields} onDiscard={onDiscard} onSave={onSave} />
+      <SaveBar changedFields={changedFields} problem={saveProblem} onDiscard={onDiscard} onSave={onSave} />
     </div>
   );
 }
