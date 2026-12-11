@@ -23,13 +23,13 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setBranding, useBranding } from "@/features/shell";
-import { linkedBase } from "./branding/linkedBase.ts";
-import { savedProjectTheme } from "./branding/projectThemeSession.ts";
 import {
+  linkedBase,
   PLACEHOLDER_ORG_THEME,
   PLACEHOLDER_PRESET_COLORS,
   PLACEHOLDER_PROJECT_THEME,
-} from "./branding/themePlaceholders.ts";
+  savedProjectTheme,
+} from "@/features/branding";
 import { ProjectBrandingTab, THEME_SAVE_PROBLEM } from "./ProjectBrandingTab.tsx";
 import { EMPTY_NAME_ERROR } from "./useProjectBrandingDraft.ts";
 

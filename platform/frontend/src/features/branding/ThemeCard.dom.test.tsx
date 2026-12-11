@@ -23,6 +23,7 @@ import {
   SECONDARY_HELP,
   THEME_APPLIES_NOTE,
   ThemeCard,
+  ThemeEditor,
   type ThemeCardProps,
 } from "./ThemeCard.tsx";
 import {
@@ -219,4 +220,28 @@ test("reports each change through its prop", async () => {
     expect(props.onColorChange).toHaveBeenLastCalledWith(key, "#222222");
     await user.keyboard("{Escape}");
   }
+});
+
+// Behavior: the editor on its own, for a page with its own preset row, can
+// leave its preset row out and still has every other control.
+test("the editor can leave out its preset row", () => {
+  render(
+    <ThemeEditor
+      presets={PLACEHOLDER_THEME_PRESETS}
+      preset="custom"
+      onPresetChange={vi.fn()}
+      mode="dark"
+      onModeChange={vi.fn()}
+      colors={PLACEHOLDER_PROJECT_THEME.dark}
+      onColorChange={vi.fn()}
+      linked
+      onLinkedChange={vi.fn()}
+      previewJob={PLACEHOLDER_PREVIEW_JOB}
+      onResetToPreset={vi.fn()}
+      showPresets={false}
+    />,
+  );
+  expect(screen.queryByRole("radiogroup", { name: "Preset" })).not.toBeInTheDocument();
+  expect(screen.getByRole("radiogroup", { name: "Colors for" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use the org theme" })).not.toBeInTheDocument();
 });

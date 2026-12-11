@@ -73,9 +73,7 @@ function previewStyle(colors: ThemeColors, mode: ThemeMode): CSSProperties {
   } as CSSProperties;
 }
 
-export interface ThemeCardProps {
-  /** The section's id, for the On this page list. */
-  id?: string;
+export interface ThemeEditorProps {
   /** The preset chips, each with its color dots. */
   presets: ThemePreset[];
   /** The selected preset's value. */
@@ -99,17 +97,31 @@ export interface ThemeCardProps {
   contrastProblems?: string[];
   /** "Reset to preset" beside the contrast warning: back to colors that pass. */
   onResetToPreset: () => void;
+  /** The contrast warning's id, so a turned-away Save can move focus to it. */
+  warningId?: string;
+  /**
+   * Draw the preset row. Off for a page that has its own (Org settings'
+   * Default theme card, whose Custom… chip opens this editor).
+   */
+  showPresets?: boolean;
+}
+
+export interface ThemeCardProps extends ThemeEditorProps {
+  /** The section's id, for the On this page list. */
+  id?: string;
   onUseOrgTheme: () => void;
 }
 
 /**
- * Project settings' Theme card (Figma G′.6): the preset row, the Dark | Light
- * switch, the brand and surface colors, the fixed status colors, a preview in
- * the project's colors, the contrast result, and "Use the org theme". Props
- * only: the page holds the theme and decides what each control does.
+ * The color editor (Figma G′.6's Theme card, and F′.4's "Custom…", which
+ * opens the same editor for the org default): the preset row, the Dark |
+ * Light switch, the brand and surface colors, the fixed status colors, a
+ * preview in the theme's colors, the contrast result with "Reset to preset",
+ * and a line on when a saved theme applies. Props only: the page holds the
+ * theme (useThemeDraft) and decides what each control does. It has no card
+ * of its own, so a page puts it in its own.
  */
-export function ThemeCard({
-  id,
+export function ThemeEditor({
   presets,
   preset,
   onPresetChange,
@@ -122,31 +134,19 @@ export function ThemeCard({
   previewJob,
   contrastProblems = [],
   onResetToPreset,
-  onUseOrgTheme,
-}: ThemeCardProps) {
-  const titleId = useId();
+  warningId = THEME_CONTRAST_WARNING_ID,
+  showPresets = true,
+}: ThemeEditorProps) {
   const modeName = mode === "dark" ? "dark" : "light";
 
   return (
-    <section
-      id={id}
-      aria-labelledby={titleId}
-      className="flex flex-col gap-[18px] rounded-xl border border-line bg-base-200 p-5"
-    >
-      <div className="flex flex-col gap-1">
-        <h2 id={titleId} className="m-0 text-base leading-5 font-semibold text-base-content">
-          Theme
-        </h2>
-        <p className="m-0 text-xs leading-4 text-content-muted">
-          The colors for this project. It starts from the org theme; pick a preset or set your own. People
-          still choose System, Light or Dark for themselves.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Preset</p>
-        <SegmentedChoice label="Preset" options={presets} value={preset} onChange={onPresetChange} />
-      </div>
+    <>
+      {showPresets && (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Preset</p>
+          <SegmentedChoice label="Preset" options={presets} value={preset} onChange={onPresetChange} />
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Colors for</p>
@@ -267,7 +267,7 @@ export function ThemeCard({
         {contrastProblems.length > 0 ? (
           // Focusable from script only, so a turned-away Save can land on it
           <div
-            id={THEME_CONTRAST_WARNING_ID}
+            id={warningId}
             tabIndex={-1}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
@@ -288,7 +288,32 @@ export function ThemeCard({
       </div>
 
       <p className="m-0 text-xs leading-4 text-content-subtle">{THEME_APPLIES_NOTE}</p>
+    </>
+  );
+}
 
+/**
+ * Project settings' Theme card (Figma G′.6): the color editor in a settings
+ * card, then "Use the org theme". Props only: the page holds the theme.
+ */
+export function ThemeCard({ id, onUseOrgTheme, ...editor }: ThemeCardProps) {
+  const titleId = useId();
+  return (
+    <section
+      id={id}
+      aria-labelledby={titleId}
+      className="flex flex-col gap-[18px] rounded-xl border border-line bg-base-200 p-5"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id={titleId} className="m-0 text-base leading-5 font-semibold text-base-content">
+          Theme
+        </h2>
+        <p className="m-0 text-xs leading-4 text-content-muted">
+          The colors for this project. It starts from the org theme; pick a preset or set your own. People
+          still choose System, Light or Dark for themselves.
+        </p>
+      </div>
+      <ThemeEditor {...editor} />
       <div>
         <button
           type="button"
