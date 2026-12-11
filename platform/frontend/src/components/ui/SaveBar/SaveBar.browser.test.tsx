@@ -86,3 +86,18 @@ test("docks to the bottom of the content area without covering the last field", 
   expect(bar().bottom).toBeCloseTo(content.getBoundingClientRect().bottom, 0);
   expect(screen.getByText("Last field").getBoundingClientRect().bottom).toBeLessThanOrEqual(bar().top);
 });
+
+// Behavior: in a real browser, which drops focus from a button that becomes
+// disabled, focus on Save stays in the bar while saving, and a failed save
+// puts it on Try again.
+test("focus on Save stays in the bar while saving, then moves to Try again", async () => {
+  const { rerender } = render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
+  screen.getByRole("button", { name: "Save" }).focus();
+
+  rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />);
+  await new Promise(requestAnimationFrame);
+  expect(screen.getByTestId("save-bar")).toHaveFocus();
+
+  rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
+  expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+});

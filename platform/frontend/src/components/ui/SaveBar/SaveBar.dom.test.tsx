@@ -82,3 +82,55 @@ test("a failed save keeps the changes and Try again saves again", async () => {
 
   expect(onSave).toHaveBeenCalledOnce();
 });
+
+// Behavior: a keyboard user who presses Save keeps their place. While saving,
+// focus waits on the bar rather than falling to the top of the page, and when
+// the save fails it lands on Try again.
+test("pressing Save keeps focus in the bar, and a failed save puts it on Try again", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} />);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />);
+  expect(screen.getByTestId("save-bar")).toHaveFocus();
+
+  rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
+  expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+});
+
+// Behavior: if focus had already fallen to the page when the save fails, it
+// goes to Try again too.
+test("a failed save puts focus that was lost to the page on Try again", () => {
+  const { rerender } = render(
+    <SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="saving" />,
+  );
+  expect(document.body).toHaveFocus();
+
+  rerender(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
+  expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+});
+
+// Behavior: focus the user moved elsewhere while saving, such as back to a
+// field, stays there when the save fails.
+test("a failed save leaves focus the user moved out of the bar where it is", async () => {
+  const user = userEvent.setup();
+  const page = (status: "saving" | "failed") => (
+    <>
+      <input aria-label="Org name" />
+      <SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status={status} />
+    </>
+  );
+  const { rerender } = render(page("saving"));
+  await user.click(screen.getByRole("textbox", { name: "Org name" }));
+
+  rerender(page("failed"));
+  expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
+});
+
+// Behavior: a bar that's already showing a failure when it appears doesn't
+// take focus. Only a save that just failed moves it.
+test("a bar that appears already failed leaves focus alone", () => {
+  render(<SaveBar changedFields={["Org logo"]} onDiscard={noop} onSave={noop} status="failed" />);
+
+  expect(document.body).toHaveFocus();
+});

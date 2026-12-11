@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 
 export type SaveBarStatus = "idle" | "saving" | "failed";
@@ -45,7 +46,7 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * right. Put it last in the page's scrolling content area: it sticks to the
  * bottom of that area and takes up its own space, so it never covers the last
  * field. It shows only while `changedFields` has any. A failed save keeps the
- * changes and offers Try again.
+ * changes and offers Try again, and focus that was in the bar moves to it.
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
  * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
@@ -54,6 +55,27 @@ export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", cla
   const dirty = changedFields.length > 0;
   const failed = status === "failed";
   const saving = status === "saving";
+  const bar = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLSpanElement>(null);
+
+  // Save and Discard changes are disabled while saving, which would drop the
+  // focus of a keyboard user who pressed Save to the top of the page. So while
+  // saving, focus that was in the bar waits on the bar itself, and when the
+  // save fails it lands on Try again. Focus the user moved elsewhere (back to
+  // a field, say) is left alone, and only a save that just failed moves it.
+  // A layout effect, so it runs before the browser moves focus off the
+  // disabled button.
+  const previous = useRef(status);
+  useLayoutEffect(() => {
+    const wasSaving = previous.current === "saving";
+    previous.current = status;
+    const active = document.activeElement;
+    const inBar = !!bar.current?.contains(active);
+    if (status === "saving" && inBar) bar.current?.focus();
+    if (status === "failed" && wasSaving && (inBar || active === document.body)) {
+      primary.current?.querySelector("button")?.focus();
+    }
+  }, [status]);
 
   return (
     <>
@@ -63,8 +85,11 @@ export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", cla
       </p>
       {dirty && (
         <div
+          ref={bar}
+          // Holds focus while the buttons are disabled for saving; not a tab stop
+          tabIndex={-1}
           data-testid="save-bar"
-          className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-base-300 bg-base-200 px-5 py-3 shadow-dock ${className}`}
+          className={`sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-base-300 bg-base-200 px-5 py-3 shadow-dock outline-none ${className}`}
         >
           <span
             aria-hidden
@@ -79,12 +104,15 @@ export function SaveBar({ changedFields, onDiscard, onSave, status = "idle", cla
           </p>
           <div className="flex shrink-0 gap-2">
             <Button label="Discard changes" variant="ghost" onClick={onDiscard} disabled={saving} />
-            <Button
-              label={failed ? "Try again" : saving ? "Saving…" : "Save"}
-              variant="primary"
-              onClick={onSave}
-              loading={saving}
-            />
+            {/* A wrapper for the ref, since Button doesn't pass one through */}
+            <span ref={primary} className="contents">
+              <Button
+                label={failed ? "Try again" : saving ? "Saving…" : "Save"}
+                variant="primary"
+                onClick={onSave}
+                loading={saving}
+              />
+            </span>
           </div>
         </div>
       )}
