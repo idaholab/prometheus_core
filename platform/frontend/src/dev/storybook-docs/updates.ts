@@ -28,6 +28,14 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "ColorField",
+    ticket: "PPLT-612",
+    summary:
+      "A new shared component for setting a color: a swatch with its label and hex value, as a row or a tile. Clicking it opens the browser's color picker and a hex field. A valid hex applies as it's typed, and an invalid one shows an error and isn't applied. It can be disabled, for a color worked out from another one.",
+    action: "Use it instead of a color input of your own.",
+  },
+  {
+    date: null,
     title: "Named borders, fills, tints and shadows",
     ticket: "PPLT-629",
     summary:
