@@ -127,14 +127,14 @@ export function ThermalAnalysisElement({ element }: ViewerProps) {
   // than silently rendering an empty card with no headline items or sections.
   if (typeof analysis.error === "string" && analysis.error) {
     return (
-      <div className="card bg-base-200 border border-error/30 shadow-sm">
+      <div className="card bg-base-200 border border-line-error shadow-raised">
         <div className="card-body p-5">
           <div className="text-xs font-semibold uppercase tracking-wide text-error">
             Thermal Analysis — Failed
           </div>
           <div className="text-lg font-bold">{name}</div>
           {description ? <div className="mt-1 text-sm text-content-muted">{description}</div> : null}
-          <div className="mt-3 rounded-lg bg-error/10 p-4 text-sm text-error">{analysis.error}</div>
+          <div className="mt-3 rounded-lg bg-tint-error p-4 text-sm text-error">{analysis.error}</div>
         </div>
       </div>
     );
@@ -168,7 +168,7 @@ export function ThermalAnalysisElement({ element }: ViewerProps) {
   });
 
   return (
-    <div className="card bg-base-200 border border-base-300 shadow-sm">
+    <div className="card bg-base-200 border border-base-300 shadow-raised">
       <div className="card-body p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
