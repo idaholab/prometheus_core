@@ -57,7 +57,7 @@ export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }
       <div className="flex shrink-0 items-center justify-between px-6 pb-4 pt-6">
         <div>
           <p className="m-0 text-base font-bold text-base-content">New Session</p>
-          <p className="m-0 text-xs text-base-content/60">Initialize reactor planner agent</p>
+          <p className="m-0 text-xs text-content-subtle">Initialize reactor planner agent</p>
         </div>
         <StatusPill tone="neutral" label="Idle" />
       </div>
@@ -68,7 +68,7 @@ export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }
         </div>
         <div className="max-w-md space-y-2 text-center">
           <h2 className="m-0 text-2xl font-bold text-base-content">{intro}</h2>
-          {showSuggestions && <p className="m-0 text-sm text-base-content/60">{suggestionTitle}</p>}
+          {showSuggestions && <p className="m-0 text-sm text-content-subtle">{suggestionTitle}</p>}
         </div>
         {showSuggestions && (
           <div className="grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">

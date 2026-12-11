@@ -104,7 +104,7 @@ export function Login({ onSuccess }: Props) {
 
       {providers.length > 0 && (
         <>
-          <div className="divider text-xs text-base-content/40">or</div>
+          <div className="divider text-xs text-content-subtle">or</div>
           <div className="space-y-2">
             {providers.map((provider) => (
               <Button

@@ -150,7 +150,7 @@ export function FollowupForm({
             {f.required && <span className="text-error">*</span>}
           </label>
           {renderField(f)}
-          {f.help && <p className="text-xs text-base-content/60">{f.help}</p>}
+          {f.help && <p className="text-xs text-content-subtle">{f.help}</p>}
         </div>
       ))}
       <Button

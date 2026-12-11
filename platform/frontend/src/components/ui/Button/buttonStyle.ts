@@ -92,7 +92,7 @@ export function buttonClassName(
     outline &&
       subtle &&
       !variant &&
-      "border-base-content/15 text-base-content/70 hover:border-base-content/30 hover:bg-base-content/8 hover:text-base-content",
+      "border-base-content/15 text-content-muted hover:border-base-content/30 hover:bg-base-content/8 hover:text-base-content",
     wide && "btn-block",
     state ?? (active && "btn-active"),
   ]

@@ -55,7 +55,7 @@ export function TeamMembersRegistry({
 
   const columns: DataTableColumn<TeamMember>[] = [
     { id: "name", header: "Name", value: (m) => m.name, className: "font-semibold text-base-content" },
-    { id: "email", header: "Email Address", value: (m) => m.email, className: "text-base-content/60" },
+    { id: "email", header: "Email Address", value: (m) => m.email, className: "text-content-subtle" },
     {
       id: "role",
       header: "Role",
@@ -73,7 +73,7 @@ export function TeamMembersRegistry({
       id: "lastActive",
       header: "Last Active",
       value: (m) => m.lastActive,
-      className: "text-base-content/60",
+      className: "text-content-subtle",
     },
     {
       id: "actions",

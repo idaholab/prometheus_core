@@ -42,7 +42,7 @@ export function SuggestionCard({ icon, title, description, onClick }: Props) {
           )}
           <span className="font-semibold text-base-content">{title}</span>
         </div>
-        {description && <p className="m-0 text-xs leading-snug text-base-content/60">{description}</p>}
+        {description && <p className="m-0 text-xs leading-snug text-content-subtle">{description}</p>}
       </div>
     </button>
   );

@@ -39,7 +39,16 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-base-content": {
     use: "Text and icons on any base surface.",
     detail:
-      "Lighter text is this color made partly see-through (the app uses 40–80% strength, most often 50–60%). Thin borders use 10%.",
+      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, not an opacity of your own. Thin borders use 10%.",
+  },
+  "--color-content-muted": {
+    use: "Body and secondary text: descriptions, card summaries, helper text.",
+    detail: "base-content at 70%. Passes 4.5:1 on every surface in both themes.",
+  },
+  "--color-content-subtle": {
+    use: "The lightest text: labels, timestamps, hints, captions.",
+    detail:
+      "base-content at 60%, the lowest that passes 4.5:1 on base-100, base-200, base-300 and a menu in both themes. Lighter only for disabled text, or a hidden item shown struck through.",
   },
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",

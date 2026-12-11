@@ -61,7 +61,7 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
 
   if (resolved) {
     return (
-      <div ref={focusTarget} tabIndex={-1} role="status" className="text-xs text-base-content/60">
+      <div ref={focusTarget} tabIndex={-1} role="status" className="text-xs text-content-subtle">
         {resultLine(interaction)}
       </div>
     );
@@ -82,7 +82,7 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
         <Markdown untrusted>{interaction.message}</Markdown>
       </div>
       {showNotice && (
-        <p className="text-xs text-base-content/70">
+        <p className="text-xs text-content-muted">
           This prompt will expire and auto-decline at {formatClock(interaction.expires_at)}.
         </p>
       )}

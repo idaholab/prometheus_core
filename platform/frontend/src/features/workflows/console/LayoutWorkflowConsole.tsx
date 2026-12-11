@@ -69,7 +69,7 @@ export function LayoutWorkflowConsole({
           <Button label="New Workflow" icon={<Plus />} outline size="sm" onClick={onNewWorkflow} />
         </div>
         {status === "loading" && (
-          <p role="status" className="m-0 text-sm text-base-content/60">
+          <p role="status" className="m-0 text-sm text-content-subtle">
             Loading workflow templates...
           </p>
         )}
@@ -108,7 +108,7 @@ export function LayoutWorkflowConsole({
         <section className="flex flex-col gap-3">
           <SectionLabel>Workflow Execution Planner</SectionLabel>
           {planStatus === "loading" && (
-            <p role="status" className="m-0 text-sm text-base-content/60">
+            <p role="status" className="m-0 text-sm text-content-subtle">
               Loading the workflow plan...
             </p>
           )}

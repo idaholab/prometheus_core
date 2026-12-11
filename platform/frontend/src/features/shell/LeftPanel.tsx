@@ -57,7 +57,7 @@ function NavItemLink({
         } ${
           isActive
             ? "border-primary-mark bg-primary/15 font-semibold text-base-content"
-            : "border-transparent text-base-content/60 hover:bg-base-300 hover:text-base-content"
+            : "border-transparent text-content-subtle hover:bg-base-300 hover:text-base-content"
         }`
       }
     >
@@ -89,7 +89,7 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
         </div>
         {!collapsed && (
           <div className="min-w-0">
-            <p className="m-0 text-[10px] font-bold tracking-widest text-base-content/50">INL</p>
+            <p className="m-0 text-[10px] font-bold tracking-widest text-content-subtle">INL</p>
             <h2 className="m-0 text-base font-bold leading-tight text-base-content">Prometheus</h2>
           </div>
         )}

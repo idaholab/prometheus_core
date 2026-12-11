@@ -20,8 +20,8 @@ const ICONS = {
   paused: { Icon: CirclePause, className: "text-warning-text" },
   failed: { Icon: CircleX, className: "text-error" },
   // The canceled job's icon in the status strip, so the two agree.
-  stopped: { Icon: Ban, className: "text-base-content/70" },
-  pending: { Icon: CircleDashed, className: "text-base-content/50" },
+  stopped: { Icon: Ban, className: "text-content-muted" },
+  pending: { Icon: CircleDashed, className: "text-content-subtle" },
 } as const;
 
 /** What a screen reader hears instead of the icon. */

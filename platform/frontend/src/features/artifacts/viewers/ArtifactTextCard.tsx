@@ -87,7 +87,7 @@ export function ArtifactTextCard({
     <div className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200/40 max-w-3xl">
       <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-base-200/60">
         <p className="m-0 text-sm font-medium text-base-content truncate flex items-center gap-1.5">
-          <Icon size={13} className="text-base-content/50 shrink-0" />
+          <Icon size={13} className="text-content-subtle shrink-0" />
           {name}
           {badge}
         </p>
@@ -115,7 +115,7 @@ export function ArtifactTextCard({
 
       {loadState === "loading" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Loading…</span>
+          <span className="text-xs text-content-subtle">Loading…</span>
         </div>
       )}
       {loadState === "error" && (
@@ -128,7 +128,7 @@ export function ArtifactTextCard({
       )}
       {loadState === "idle" && text === "" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Empty file</span>
+          <span className="text-xs text-content-subtle">Empty file</span>
         </div>
       )}
       {loaded && children}

@@ -42,12 +42,12 @@ const TAB_CLASSES = {
   underline: {
     tab: "border-b-2 pb-2.5 pt-1",
     selected: "border-primary-mark font-medium text-base-content",
-    unselected: "border-transparent text-base-content/60 hover:text-base-content",
+    unselected: "border-transparent text-content-subtle hover:text-base-content",
   },
   pill: {
     tab: "rounded-md px-3 py-1.5",
     selected: "bg-base-content/10 font-medium text-base-content",
-    unselected: "text-base-content/60 hover:bg-base-content/5 hover:text-base-content",
+    unselected: "text-content-subtle hover:bg-base-content/5 hover:text-base-content",
   },
 } as const;
 
@@ -131,7 +131,7 @@ export function Tabs<T extends string>({
                 // The accessible name reads "Active 4" from the text, so no extra label.
                 <span
                   className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
-                    isSelected ? "bg-primary/20 text-base-content" : "bg-base-300 text-base-content/70"
+                    isSelected ? "bg-primary/20 text-base-content" : "bg-base-300 text-content-muted"
                   }`}
                 >
                   {tab.count}

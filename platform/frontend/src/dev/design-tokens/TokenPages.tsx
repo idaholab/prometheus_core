@@ -94,7 +94,7 @@ function useRenderedHex<T extends HTMLElement>(property: "backgroundColor" | "co
 
 /** A token's name or value, as plain mono text. */
 const Mono = ({ children }: { children: ReactNode }) => (
-  <code className="font-mono text-xs text-base-content/70">{children}</code>
+  <code className="font-mono text-xs text-content-muted">{children}</code>
 );
 
 /** What a token is for, in plain text under its name. */
@@ -103,12 +103,19 @@ function Note({ note }: { note: TokenNote | undefined }) {
   return (
     <span className={`grid gap-0.5 ${note ? "" : "text-warning-text"}`}>
       <span className="text-sm">{shown.use}</span>
-      {shown.detail ? <span className="text-xs text-base-content/60">{shown.detail}</span> : null}
+      {shown.detail ? <span className="text-xs text-content-subtle">{shown.detail}</span> : null}
     </span>
   );
 }
 
-const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
+const SURFACES = [
+  "--color-base-100",
+  "--color-base-200",
+  "--color-base-300",
+  "--color-base-content",
+  "--color-content-muted",
+  "--color-content-subtle",
+];
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
  * -content text on it when it has one, and its -text color as text and its
@@ -164,7 +171,7 @@ function Swatch({
         ) : null}
       </span>
       <span className="grid gap-0.5">
-        <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
+        <span className="text-[10px] tracking-wide text-content-muted uppercase">{theme}</span>
         {/* Skipped when index.css already writes the hex */}
         {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
         {textHex ? <Mono>text {textHex}</Mono> : null}
@@ -260,8 +267,9 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
           progress bar.
         </Rule>
         <Rule title="Surfaces stack">
-          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
-          base-content made partly see-through.
+          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Text is
+          base-content, content-muted for body text, or content-subtle for labels and hints; never an opacity
+          of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
           As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
@@ -294,7 +302,7 @@ function Rule({ title, children }: { title: string; children: ReactNode }) {
   return (
     <li className="grid content-start gap-1 rounded-box border border-base-content/10 bg-base-200/50 p-4">
       <span className="text-sm font-semibold">{title}</span>
-      <span className="text-sm text-base-content/70">{children}</span>
+      <span className="text-sm text-content-muted">{children}</span>
     </li>
   );
 }
@@ -358,7 +366,7 @@ function FontCard({
       </span>
       <span className="grid gap-0.5">
         <span className="text-sm font-semibold">{name}</span>
-        <span className="text-sm text-base-content/70">{use}</span>
+        <span className="text-sm text-content-muted">{use}</span>
       </span>
     </li>
   );
@@ -404,7 +412,7 @@ export function TypeTokens() {
             use="Only for text someone might copy or compare character by character: IDs, versions, code, raw field names."
           />
         </ul>
-        <p className="m-0 font-mono text-xs text-base-content/70">JOB-4829 · v1.4 · S3_BUCKET</p>
+        <p className="m-0 font-mono text-xs text-content-muted">JOB-4829 · v1.4 · S3_BUCKET</p>
       </DocSection>
       <DocSection title="Headings">
         <Panel label="Headings">
@@ -521,7 +529,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
             </div>
           </DocSection>
           <DocSection title="Shape tokens">
-            <p className="m-0 text-sm text-base-content/70">
+            <p className="m-0 text-sm text-content-muted">
               These are DaisyUI's: they set the corner radius, size, border and shading of its components (
               <Code>btn</Code>, <Code>input</Code>, <Code>card</Code>, ...), so changing one changes every
               component that reads it. Each row says which, with its light and dark values.
@@ -547,7 +555,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                           const value = tokenValue(tokens, theme, name);
                           return (
                             <span key={theme} className={value ? "" : "text-warning-text"}>
-                              <span className="text-[10px] tracking-wide text-base-content/70 uppercase">
+                              <span className="text-[10px] tracking-wide text-content-muted uppercase">
                                 {theme}{" "}
                               </span>
                               <Mono>{value ?? "not set in this theme"}</Mono>

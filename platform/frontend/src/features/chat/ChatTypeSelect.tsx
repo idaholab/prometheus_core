@@ -40,7 +40,7 @@ export function ChatTypeSelect({ value, onChange }: { value: ChatType; onChange:
                 ${
                   selected
                     ? "bg-primary text-primary-content shadow-sm"
-                    : "text-base-content/70 hover:bg-base-100 hover:text-base-content"
+                    : "text-content-muted hover:bg-base-100 hover:text-base-content"
                 }`}
             >
               <span className="truncate">{t}</span>

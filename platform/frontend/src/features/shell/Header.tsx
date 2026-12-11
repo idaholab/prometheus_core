@@ -45,12 +45,12 @@ function ThemePicker() {
   const [choice, setChoice] = useThemeChoice();
   return (
     <fieldset className="m-0 border-0 p-0 px-1 pb-2">
-      <legend className="px-2 pb-1.5 text-[10px] font-semibold uppercase text-base-content/50">Theme</legend>
+      <legend className="px-2 pb-1.5 text-[10px] font-semibold uppercase text-content-subtle">Theme</legend>
       <div className="grid grid-cols-3 gap-1 rounded-field bg-base-300/60 p-1">
         {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
           <label
             key={value}
-            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-base-content/70 transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary-text has-focus-visible:outline-2 has-focus-visible:outline-primary-mark"
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-content-muted transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary-text has-focus-visible:outline-2 has-focus-visible:outline-primary-mark"
           >
             <input
               type="radio"
@@ -87,7 +87,7 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
           wrapping out of the fixed-height bar. */}
       <div className="flex min-w-0 flex-col gap-0.5">
         <nav aria-label="Breadcrumb">
-          <ol className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10px] text-base-content/40">
+          <ol className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10px] text-content-subtle">
             <li>INL / Prometheus</li>
             {crumbs.map((crumb, i) => {
               const current = i === crumbs.length - 1;
@@ -134,10 +134,10 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
                 {user?.identifier ?? "User"}
               </span>
               {user?.role && (
-                <span className="text-[10px] uppercase leading-tight text-base-content/50">{user.role}</span>
+                <span className="text-[10px] uppercase leading-tight text-content-subtle">{user.role}</span>
               )}
             </div>
-            <ChevronDown size={14} className="text-base-content/50" />
+            <ChevronDown size={14} className="text-content-subtle" />
           </div>
           <div tabIndex={0} className="menu-panel dropdown-content z-10 mt-2 w-56 p-2">
             <ThemePicker />

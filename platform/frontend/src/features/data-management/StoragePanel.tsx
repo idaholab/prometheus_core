@@ -104,7 +104,7 @@ export function StoragePanel({
       <div className="card min-w-0 bg-base-200 border border-base-300">
         <div className="card-body gap-2.5 p-4">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-base-content/60">ARTIFACT STORAGE PERSISTENCE</span>
+            <span className="text-xs font-semibold text-content-subtle">ARTIFACT STORAGE PERSISTENCE</span>
             <span className="font-mono text-xs text-base-content">
               {usedLabel} / {totalLabel} USED ({percent}%)
             </span>
@@ -120,7 +120,7 @@ export function StoragePanel({
 
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-base-content/60">GENERATED ARTIFACTS REGISTRY</span>
+          <span className="text-xs font-semibold text-content-subtle">GENERATED ARTIFACTS REGISTRY</span>
           <FilterChips chips={CHIPS} selected={selectedType} label="Artifact types" onSelect={onSelectType} />
         </div>
         <DataTable

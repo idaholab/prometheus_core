@@ -40,7 +40,7 @@ export function LayoutAgentRegistry({
 }: Props) {
   return (
     <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
-      {status === "loading" && <p className="m-0 text-sm text-base-content/60">Loading agents...</p>}
+      {status === "loading" && <p className="m-0 text-sm text-content-subtle">Loading agents...</p>}
       {status === "error" && (
         <div role="alert" className="alert alert-error">
           The agent registry is unavailable.

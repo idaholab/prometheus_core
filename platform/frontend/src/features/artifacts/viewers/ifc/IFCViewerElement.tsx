@@ -285,7 +285,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
       {!showViewer && (
         <div className="absolute inset-2 flex flex-col items-center justify-center gap-4 bg-base-100 rounded-md z-10">
           <span className="loading loading-spinner w-24 h-24 text-primary-text" />
-          <p className="text-lg text-base-content/70">Loading 3D viewer…</p>
+          <p className="text-lg text-content-muted">Loading 3D viewer…</p>
         </div>
       )}
 

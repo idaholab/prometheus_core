@@ -35,9 +35,9 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
  * `maxHeight` is set. Cells don't wrap: a table too wide for its container
  * scrolls sideways inside the card instead of squashing its columns. */
 const TH_CLASSES =
-  "sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-base-content/10 bg-base-100 px-5 text-[10px] font-medium uppercase tracking-[0.06em] text-base-content/60";
+  "sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-base-content/10 bg-base-100 px-5 text-[10px] font-medium uppercase tracking-[0.06em] text-content-subtle";
 const TR_CLASSES = "border-b border-base-content/10 last:border-b-0 hover:bg-base-content/[0.03]";
-const TD_CLASSES = "h-12 whitespace-nowrap px-5 text-[13px] text-base-content/70";
+const TD_CLASSES = "h-12 whitespace-nowrap px-5 text-[13px] text-content-muted";
 
 export type CellValue = string | number | null | undefined;
 
@@ -222,7 +222,7 @@ export function DataTable<T extends RowData>({
       {/* Outside the scroller, so it centres in the card rather than across a
           table that may be wider than the screen. */}
       {rows.length === 0 && (
-        <p className="m-0 px-5 py-8 text-center text-xs text-base-content/50">
+        <p className="m-0 px-5 py-8 text-center text-xs text-content-subtle">
           {data.length === 0 ? empty : noMatches}
         </p>
       )}

@@ -20,8 +20,8 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-4">
-        <h3 className="m-0 font-mono text-[11px] font-normal uppercase text-base-content/70">{title}</h3>
-        {note && <span className="text-[11px] text-base-content/50">{note}</span>}
+        <h3 className="m-0 font-mono text-[11px] font-normal uppercase text-content-muted">{title}</h3>
+        {note && <span className="text-[11px] text-content-subtle">{note}</span>}
       </div>
       <div className="overflow-hidden rounded-lg border border-base-content/10 bg-base-200">{children}</div>
     </section>
@@ -32,9 +32,9 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 function Row({ label, children, note }: { label: string; children: ReactNode; note?: ReactNode }) {
   return (
     <div className="flex items-center gap-3 border-b border-base-content/10 px-3.5 py-2.25 text-xs last:border-b-0">
-      <span className="w-42.5 shrink-0 font-mono text-xs text-base-content/70">{label}</span>
+      <span className="w-42.5 shrink-0 font-mono text-xs text-content-muted">{label}</span>
       <span className="min-w-0 flex-1 text-xs font-medium text-base-content">{children}</span>
-      {note && <span className="shrink-0 font-mono text-[11px] text-base-content/50">{note}</span>}
+      {note && <span className="shrink-0 font-mono text-[11px] text-content-subtle">{note}</span>}
     </div>
   );
 }
@@ -108,13 +108,11 @@ export function ProvenanceTab({ record, workflow, knownJobs, onOpenJob }: Proven
                 // A person's action stands out on the darkest row (Figma J.2).
                 className={`flex items-center gap-2.5 border-b border-base-content/10 px-3.5 py-2 last:border-b-0 ${person ? "bg-base-300" : ""}`}
               >
-                <span className="shrink-0 font-mono text-[11px] text-base-content/50">{event.time}</span>
-                <Icon aria-hidden="true" size={14} className="shrink-0 text-base-content/70" />
+                <span className="shrink-0 font-mono text-[11px] text-content-subtle">{event.time}</span>
+                <Icon aria-hidden="true" size={14} className="shrink-0 text-content-muted" />
                 <span className="sr-only">{person ? "Person" : "Agent"}: </span>
                 <span className="min-w-0 text-xs text-base-content">
-                  <span
-                    className={`text-xs ${person ? "font-semibold" : "font-medium text-base-content/70"}`}
-                  >
+                  <span className={`text-xs ${person ? "font-semibold" : "font-medium text-content-muted"}`}>
                     {event.actor.name}
                   </span>{" "}
                   {event.action}

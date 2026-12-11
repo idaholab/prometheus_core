@@ -28,6 +28,15 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "Gray text levels",
+    ticket: "PPLT-607",
+    summary:
+      "Gray text has two named levels: content-muted (70%) for body text, and content-subtle (60%) for labels, timestamps and hints, the lightest that passes contrast on every surface in both themes. Every screen uses them, so labels that were 30–50% read a little stronger.",
+    action:
+      "Use text-content-muted or text-content-subtle instead of an opacity of base-content of your own. Lighter is only for a disabled or hidden item.",
+  },
+  {
+    date: null,
     title: "Text colors for each tone",
     ticket: "PPLT-602",
     summary:

@@ -46,7 +46,7 @@ function EmptyCanvasPrompt() {
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-22 pb-10">
       <div className="flex w-60 flex-col items-center gap-1 rounded-md border border-dashed border-base-content/40 px-4 py-2">
         <p className="m-0 text-xs text-base-content">Drag a skill here to begin</p>
-        <p className="m-0 font-mono text-[9px] text-base-content/50">or</p>
+        <p className="m-0 font-mono text-[9px] text-content-subtle">or</p>
       </div>
       <button
         type="button"
@@ -88,7 +88,7 @@ export function BuilderCanvas({ nodes, wires, error, locked = false }: BuilderCa
         >
           {nodes.length === 0 ? (
             locked ? (
-              <p className="absolute inset-0 m-0 flex items-center justify-center text-xs text-base-content/50">
+              <p className="absolute inset-0 m-0 flex items-center justify-center text-xs text-content-subtle">
                 No steps yet. Switch to "the template" to add some.
               </p>
             ) : (
@@ -110,7 +110,7 @@ export function BuilderCanvas({ nodes, wires, error, locked = false }: BuilderCa
         className="absolute top-4 left-4 flex items-center gap-0.5 rounded-md border border-base-content/10 bg-base-200 p-0.5"
       >
         <Button variant="ghost" size="xs" icon={<Minus />} ariaLabel="Zoom out" tooltipPlacement="bottom" />
-        <span className="min-w-9 text-center font-mono text-[10px] text-base-content/70">100%</span>
+        <span className="min-w-9 text-center font-mono text-[10px] text-content-muted">100%</span>
         <Button variant="ghost" size="xs" icon={<Plus />} ariaLabel="Zoom in" tooltipPlacement="bottom" />
       </div>
       {error && (

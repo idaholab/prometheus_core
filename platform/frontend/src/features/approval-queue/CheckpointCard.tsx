@@ -54,11 +54,11 @@ export function CheckpointCard({ checkpoint, selected = false }: CheckpointCardP
         </span>
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="min-w-0 break-all font-mono text-[11px] text-base-content/70">
+        <span className="min-w-0 break-all font-mono text-[11px] text-content-muted">
           <span className="sr-only">Workflow </span>
           {workflow}
         </span>
-        <span className="shrink-0 text-[10px] text-base-content/40">{submitted}</span>
+        <span className="shrink-0 text-[10px] text-content-subtle">{submitted}</span>
       </div>
     </article>
   );

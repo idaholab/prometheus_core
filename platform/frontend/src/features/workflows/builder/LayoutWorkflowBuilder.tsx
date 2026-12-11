@@ -160,7 +160,7 @@ export function LayoutWorkflowBuilder({
               {locked && (
                 <>
                   {" "}
-                  <span className="ml-1 font-mono text-xs text-base-content/60">+ this run</span>
+                  <span className="ml-1 font-mono text-xs text-content-subtle">+ this run</span>
                 </>
               )}
             </button>

@@ -54,12 +54,12 @@ export function ArtifactPreview({ artifact }: ArtifactPreviewProps) {
               tooltipPlacement="left"
             />
           </div>
-          <Grid3x3 aria-hidden="true" size={56} strokeWidth={1} className="text-base-content/30" />
-          <figcaption className="text-sm text-base-content/50">{previewLabel}</figcaption>
+          <Grid3x3 aria-hidden="true" size={56} strokeWidth={1} className="text-content-subtle" />
+          <figcaption className="text-sm text-content-subtle">{previewLabel}</figcaption>
         </figure>
 
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <dl className="m-0 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-base-content/80">
+          <dl className="m-0 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-base-content">
             <div className="min-w-0">
               <dt className="sr-only">File</dt>
               <dd className="m-0 break-all">{fileName}</dd>
@@ -92,7 +92,7 @@ export function ArtifactPreview({ artifact }: ArtifactPreviewProps) {
           <span className="font-mono text-[11px] font-bold uppercase text-base-content">
             {requirement.id} ({requirement.version})
           </span>
-          <p className="m-0 wrap-break-word text-[13px] text-base-content/80">
+          <p className="m-0 wrap-break-word text-[13px] text-base-content">
             &ldquo;{requirement.text}&rdquo;
           </p>
         </blockquote>

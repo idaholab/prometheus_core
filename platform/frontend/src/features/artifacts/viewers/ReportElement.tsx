@@ -43,7 +43,7 @@ export function ReportElement({ element }: ViewerProps) {
     <div className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200/40 max-w-3xl">
       <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-base-200/60">
         <p className="m-0 text-sm font-medium text-base-content truncate flex items-center gap-1.5">
-          <FileText size={13} className="text-base-content/50 shrink-0" />
+          <FileText size={13} className="text-content-subtle shrink-0" />
           {name}
         </p>
         {url && (
@@ -59,7 +59,7 @@ export function ReportElement({ element }: ViewerProps) {
         )}
       </div>
       <div className="bg-base-100 px-4 py-3 text-sm [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-2 [&_a]:underline">
-        {loadState === "loading" && <span className="text-xs text-base-content/50">Loading report…</span>}
+        {loadState === "loading" && <span className="text-xs text-content-subtle">Loading report…</span>}
         {loadState === "error" && (
           <span className="text-xs text-error inline-flex items-center gap-1.5">
             <AlertCircle size={13} />

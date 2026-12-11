@@ -32,7 +32,7 @@ function FileCard({ element, subtitle }: { element: AnyElement; subtitle?: strin
     <div className="flex items-center gap-3 bg-base-200 border border-base-300 rounded-lg px-3 py-2.5 my-2 max-w-sm">
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-base-content line-clamp-2 break-words">{label}</p>
-        {subtitle && <p className="text-xs text-base-content/40 mt-0.5">{subtitle}</p>}
+        {subtitle && <p className="text-xs text-content-subtle mt-0.5">{subtitle}</p>}
       </div>
       <a
         href={url}

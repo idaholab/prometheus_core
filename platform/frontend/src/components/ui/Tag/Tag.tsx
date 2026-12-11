@@ -34,7 +34,7 @@ export function Tag({ label, icon: Icon, mono = false, className = "" }: TagProp
   // Padding is 1px less than Figma's because CSS borders sit outside the padding.
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-base-content/10 px-[5px] py-px text-[10px] uppercase leading-3 tracking-[0.02em] text-base-content/70 ${mono ? "font-mono" : ""} ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-base-content/10 px-[5px] py-px text-[10px] uppercase leading-3 tracking-[0.02em] text-content-muted ${mono ? "font-mono" : ""} ${className}`}
     >
       {Icon && <Icon aria-hidden="true" size={10} strokeWidth={2} className="shrink-0" />}
       {label}

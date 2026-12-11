@@ -53,13 +53,13 @@ export function Colorbar({
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-base-content">{variable}</span>
-        <span className="text-[10px] text-base-content/50">{PRESET_LABELS[preset]}</span>
+        <span className="text-[10px] text-content-subtle">{PRESET_LABELS[preset]}</span>
       </div>
       <div
         className="h-2.5 rounded-full border border-base-300"
         style={{ background: getColorbarGradient(preset) }}
       />
-      <div className="flex justify-between text-[9px] font-mono text-base-content/50">
+      <div className="flex justify-between text-[9px] font-mono text-content-subtle">
         <span>{formatValue(min)}</span>
         <span>{formatValue((min + max) / 2)}</span>
         <span>{formatValue(max)}</span>
@@ -151,7 +151,7 @@ const MeshViewerControls: React.FC<Props> = ({
           <div className="border-b border-base-300">
             <button
               type="button"
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-base-content/70 hover:bg-base-200"
+              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-content-muted hover:bg-base-200"
               onClick={() => setPlaybackOpen((v) => !v)}
             >
               <span>Playback</span>
@@ -197,7 +197,7 @@ const MeshViewerControls: React.FC<Props> = ({
                     <SkipForward size={13} />
                   </button>
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-mono text-base-content/60">
+                <div className="flex items-center justify-between text-[11px] font-mono text-content-subtle">
                   <span>
                     {currentTimestep + 1} / {numTimesteps}
                   </span>
@@ -212,7 +212,7 @@ const MeshViewerControls: React.FC<Props> = ({
           <div className="border-b border-base-300 last:border-b-0">
             <button
               type="button"
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-base-content/70 hover:bg-base-200"
+              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wide text-content-muted hover:bg-base-200"
               onClick={() => setAppearanceOpen((v) => !v)}
             >
               <span>Variable &amp; Color</span>
@@ -221,7 +221,7 @@ const MeshViewerControls: React.FC<Props> = ({
             {appearanceOpen && (
               <div className="p-3 flex flex-col gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-wide text-base-content/50 font-semibold">
+                  <span className="text-[10px] uppercase tracking-wide text-content-subtle font-semibold">
                     Variable
                   </span>
                   <select
@@ -257,7 +257,7 @@ const MeshViewerControls: React.FC<Props> = ({
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-wide text-base-content/50 font-semibold">
+                  <span className="text-[10px] uppercase tracking-wide text-content-subtle font-semibold">
                     Colors
                   </span>
                   <select
@@ -277,7 +277,7 @@ const MeshViewerControls: React.FC<Props> = ({
                 {currentVariable && (
                   <>
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase tracking-wide text-base-content/50 font-semibold">
+                      <span className="text-[10px] uppercase tracking-wide text-content-subtle font-semibold">
                         Range
                       </span>
                       <input
@@ -291,7 +291,7 @@ const MeshViewerControls: React.FC<Props> = ({
                         }}
                         disabled={disabled}
                       />
-                      <span className="text-base-content/40 text-xs">to</span>
+                      <span className="text-content-subtle text-xs">to</span>
                       <input
                         type="number"
                         className="input input-xs input-bordered w-20 font-mono"

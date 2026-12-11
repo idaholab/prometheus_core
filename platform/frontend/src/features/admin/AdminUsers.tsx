@@ -146,7 +146,7 @@ export function AdminUsers() {
           {loadError}
         </div>
       ) : users === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="table table-sm">
@@ -167,14 +167,14 @@ export function AdminUsers() {
                   <td>
                     <Tag label={user.role} icon={user.role === "admin" ? Shield : User} />
                   </td>
-                  <td className="text-base-content/60">{user.provider}</td>
+                  <td className="text-content-subtle">{user.provider}</td>
                   <td>
                     <StatusPill
                       label={user.is_active ? "active" : "inactive"}
                       tone={user.is_active ? "success" : "neutral"}
                     />
                   </td>
-                  <td className="text-base-content/60">
+                  <td className="text-content-subtle">
                     {user.last_login_at ? new Date(user.last_login_at).toLocaleString() : "never"}
                   </td>
                   <td className="flex gap-1 justify-end">
@@ -198,7 +198,7 @@ export function AdminUsers() {
               ))}
               {users.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="text-center text-base-content/50">
+                  <td colSpan={6} className="text-center text-content-subtle">
                     No users yet.
                   </td>
                 </tr>

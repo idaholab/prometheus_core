@@ -29,7 +29,7 @@ function metaText(line: UploadLine): string {
 }
 
 const META_CLASS: Record<UploadLine["status"], string> = {
-  saving: "text-base-content/50",
+  saving: "text-content-subtle",
   saved: "text-success-text",
   not_saved: "text-error",
   unknown: "text-warning-text",

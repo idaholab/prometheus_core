@@ -62,11 +62,11 @@ function ToolStep({ item }: { item: ToolItem }) {
   return (
     <div className="flex gap-2 justify-start">
       <div className="w-6 h-6 shrink-0 flex items-center justify-center">
-        <Wrench size={13} className={isDone ? "text-base-content/30" : "text-primary-text animate-pulse"} />
+        <Wrench size={13} className={isDone ? "text-content-subtle" : "text-primary-text animate-pulse"} />
       </div>
       <div className="flex flex-col gap-0.5 max-w-xl">
         <button
-          className="flex items-center gap-1 text-sm text-base-content/50 hover:text-base-content/70 transition-colors text-left"
+          className="flex items-center gap-1 text-sm text-content-subtle hover:text-content-muted transition-colors text-left"
           onClick={() => setOpen((v) => !v)}
           disabled={!hasHistory}
         >
@@ -82,7 +82,7 @@ function ToolStep({ item }: { item: ToolItem }) {
           <span className={isDone ? "" : "italic text-shimmer"}>{item.name || "Processing…"}</span>
         </button>
         {open && hasHistory && (
-          <pre className="text-xs text-base-content/40 bg-base-300 rounded p-2 whitespace-pre-wrap leading-5 mt-1">
+          <pre className="text-xs text-content-subtle bg-base-300 rounded p-2 whitespace-pre-wrap leading-5 mt-1">
             {history.join("\n")}
           </pre>
         )}
@@ -136,7 +136,7 @@ function PlanCard({
           <Button outline size="sm" label="Reject" disabled={disabled} onClick={() => onDecide(false)} />
         </div>
       ) : item.decided ? (
-        <p className="text-xs text-base-content/60">Plan {item.decided}.</p>
+        <p className="text-xs text-content-subtle">Plan {item.decided}.</p>
       ) : null}
     </div>
   );
@@ -646,7 +646,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 onSend={handleSend}
               />
               {item.recommendedMaterials.length > 0 && (
-                <p className="mt-2 text-sm text-base-content/70">
+                <p className="mt-2 text-sm text-content-muted">
                   Recommended materials: {item.recommendedMaterials.join(", ")}
                 </p>
               )}
@@ -676,7 +676,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
         {resuming ? (
           <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4" role="status">
             <span className="loading loading-spinner w-16 h-16 text-primary-text" />
-            <p className="text-lg text-base-content/70">Loading conversation&hellip;</p>
+            <p className="text-lg text-content-muted">Loading conversation&hellip;</p>
           </div>
         ) : !hasMessages && approvalEntries.length === 0 ? (
           // An approval card replaces the welcome screen, so a pending request is never hidden
@@ -791,7 +791,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                       <FileText size={12} />
                     )}
                     <span className="max-w-45 truncate">{a.file.name}</span>
-                    <span className="text-base-content/50">{formatBytes(a.file.size)}</span>
+                    <span className="text-content-subtle">{formatBytes(a.file.size)}</span>
                     <button
                       onClick={() => removeAttachment(a.localId)}
                       className="rounded-full p-0.5 hover:bg-base-100"
@@ -818,7 +818,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
               </div>
               <textarea
                 ref={textareaRef}
-                className="flex-1 bg-transparent resize-none outline-none pl-14 pr-14 py-4 text-base leading-6 placeholder:text-base-content/50 max-h-50"
+                className="flex-1 bg-transparent resize-none outline-none pl-14 pr-14 py-4 text-base leading-6 placeholder:text-content-subtle max-h-50"
                 rows={1}
                 value={input}
                 onChange={(e) => changeInput(e.target.value)}
@@ -858,7 +858,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
           </div>
         </div>
       </div>
-      <p className="text-center text-xs text-base-content/70 pb-2">
+      <p className="text-center text-xs text-content-muted pb-2">
         LLMs can make mistakes. Check important info.
       </p>
     </div>

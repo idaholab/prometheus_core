@@ -29,17 +29,17 @@ interface EmptyStateProps {
 const SIZE_CLASSES = {
   panel: {
     gap: "gap-4",
-    icon: "rounded-2xl border border-base-300 bg-base-200 p-4 text-base-content/40",
+    icon: "rounded-2xl border border-base-300 bg-base-200 p-4 text-content-subtle",
     text: "space-y-1.5",
     title: "font-semibold",
-    hint: "text-xs text-base-content/60",
+    hint: "text-xs text-content-subtle",
   },
   page: {
     gap: "gap-3",
     icon: "rounded-full bg-primary/12 p-3.5 text-accent",
     text: "flex max-w-110 flex-col gap-3",
     title: "text-lg font-bold",
-    hint: "text-[13px] text-base-content/70",
+    hint: "text-[13px] text-content-muted",
   },
 } as const;
 

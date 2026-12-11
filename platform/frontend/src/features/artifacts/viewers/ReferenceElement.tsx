@@ -44,7 +44,7 @@ export function ReferenceElement({ element }: ViewerProps) {
 
   return (
     <div className="flex gap-3 bg-base-200 border border-base-300 rounded-lg px-3 py-2.5 my-2 max-w-2xl">
-      <BookMarked size={15} className="text-base-content/50 mt-0.5 shrink-0" />
+      <BookMarked size={15} className="text-content-subtle mt-0.5 shrink-0" />
       <div className="min-w-0 flex-1">
         {uri ? (
           <a
@@ -59,8 +59,8 @@ export function ReferenceElement({ element }: ViewerProps) {
         ) : (
           <p className="text-sm font-medium text-base-content break-words">{title}</p>
         )}
-        {description && <p className="text-sm text-base-content/70 mt-0.5 break-words">{description}</p>}
-        {parts.length > 0 && <p className="text-xs text-base-content/50 mt-1">{parts.join(" · ")}</p>}
+        {description && <p className="text-sm text-content-muted mt-0.5 break-words">{description}</p>}
+        {parts.length > 0 && <p className="text-xs text-content-subtle mt-1">{parts.join(" · ")}</p>}
       </div>
     </div>
   );

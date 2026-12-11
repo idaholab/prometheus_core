@@ -155,7 +155,7 @@ function ArtifactCard({ artifact, onOpen }: { artifact: ArtifactMeta; onOpen: ()
           <Tag mono label={artifact.render_hint} />
         </div>
         {artifact.description && (
-          <p className="m-0 line-clamp-2 text-xs leading-snug text-base-content/60">{artifact.description}</p>
+          <p className="m-0 line-clamp-2 text-xs leading-snug text-content-subtle">{artifact.description}</p>
         )}
       </div>
     </ArtifactCardLink>
@@ -182,7 +182,7 @@ function UploadCard({ upload, onOpen }: { upload: ConversationUpload; onOpen: ()
           <span className="min-w-0 max-w-full truncate text-sm font-semibold text-base-content">
             {artifact.name}
           </span>
-          <span className="text-xs text-base-content/60">{meta.filter(Boolean).join(" · ")}</span>
+          <span className="text-xs text-content-subtle">{meta.filter(Boolean).join(" · ")}</span>
           <Tag label="Uploaded" />
         </div>
       </div>
@@ -215,7 +215,7 @@ function RailButton({
       } ${
         active
           ? "bg-primary/15 text-primary-text"
-          : "text-base-content/60 hover:bg-base-300 hover:text-base-content"
+          : "text-content-subtle hover:bg-base-300 hover:text-base-content"
       }`}
     >
       {children}
@@ -376,7 +376,7 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
               ))}
               <SectionLabel as="h3" className="mt-4">{`Generated · ${artifacts.length}`}</SectionLabel>
               {artifacts.length === 0 && (
-                <p className="m-0 text-xs text-base-content/60">No generated artifacts yet.</p>
+                <p className="m-0 text-xs text-content-subtle">No generated artifacts yet.</p>
               )}
             </>
           )}

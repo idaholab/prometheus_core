@@ -52,7 +52,7 @@ function renderBody({
   noMatches,
 }: ProjectManagementProps) {
   if (status === "loading") {
-    return <p className="m-0 px-6 py-6 text-sm text-base-content/60">Loading team...</p>;
+    return <p className="m-0 px-6 py-6 text-sm text-content-subtle">Loading team...</p>;
   }
   if (status === "error") {
     return (

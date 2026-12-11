@@ -106,7 +106,7 @@ export function TableElement({ element }: ViewerProps) {
       actions={toggle}
     >
       {tooLarge && (
-        <div className="bg-base-100 px-4 py-2 text-xs text-base-content/60 border-b border-base-300">
+        <div className="bg-base-100 px-4 py-2 text-xs text-content-subtle border-b border-base-300">
           Too large to show as a table — showing the raw text. Download the file to open it elsewhere.
         </div>
       )}
@@ -138,7 +138,7 @@ export function TableElement({ element }: ViewerProps) {
                           className="inline-flex items-center gap-1 font-semibold whitespace-nowrap hover:text-primary-text"
                           title="Sort by this column"
                         >
-                          {label || <span className="text-base-content/40">(blank)</span>}
+                          {label || <span className="text-content-subtle">(blank)</span>}
                           {active &&
                             (active.direction === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
                         </button>
@@ -164,12 +164,12 @@ export function TableElement({ element }: ViewerProps) {
             </table>
           </div>
           {parsed.rows.length === 0 && (
-            <div className="bg-base-100 px-4 py-2 text-xs text-base-content/50 border-t border-base-300">
+            <div className="bg-base-100 px-4 py-2 text-xs text-content-subtle border-t border-base-300">
               No rows
             </div>
           )}
           {parsed.rows.length > MAX_TABLE_ROWS && (
-            <div className="bg-base-100 px-4 py-2 text-xs text-base-content/60 border-t border-base-300">
+            <div className="bg-base-100 px-4 py-2 text-xs text-content-subtle border-t border-base-300">
               Showing {fmt.format(MAX_TABLE_ROWS)} of {fmt.format(parsed.rows.length)} rows — download for the
               full file.
             </div>

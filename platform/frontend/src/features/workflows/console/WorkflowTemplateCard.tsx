@@ -73,21 +73,21 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
         <dl className="m-0 flex flex-col gap-1 text-[11px]">
           {owner !== null && (
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Owner</dt>
+              <dt className="text-content-subtle">Owner</dt>
               <dd className="m-0 min-w-0 truncate text-base-content" title={owner}>
                 {owner}
               </dd>
             </div>
           )}
           <div className="flex justify-between gap-2">
-            <dt className="text-base-content/60">Agents Assigned</dt>
+            <dt className="text-content-subtle">Agents Assigned</dt>
             <dd className="m-0 text-base-content">
               {agents} {agents === 1 ? "Agent" : "Agents"}
             </dd>
           </div>
           {runtime !== null && (
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Est. Runtime</dt>
+              <dt className="text-content-subtle">Est. Runtime</dt>
               <dd className="m-0 text-base-content">{runtime}</dd>
             </div>
           )}
@@ -99,7 +99,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
               <Zap aria-hidden="true" size={10} className="fill-current text-warning-text" />
               {speedup} faster
             </span>
-            <span className="text-[10px] leading-3 text-base-content/40">vs baseline</span>
+            <span className="text-[10px] leading-3 text-content-subtle">vs baseline</span>
           </div>
         )}
 
