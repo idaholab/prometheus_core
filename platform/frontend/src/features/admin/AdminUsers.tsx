@@ -13,6 +13,7 @@
 import { useRef, useState } from "react";
 import { Pencil, Plus, Shield, Trash2, User } from "lucide-react";
 import type { AdminUser } from "@/lib/api/types";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
@@ -135,16 +136,10 @@ export function AdminUsers() {
         <Button variant="primary" size="sm" icon={<Plus />} label="New user" onClick={openCreate} />
       </div>
 
-      {deleteError && (
-        <div role="alert" className="alert alert-error text-xs">
-          {deleteError}
-        </div>
-      )}
+      {deleteError && <Alert tone="error">{deleteError}</Alert>}
 
       {loadError ? (
-        <div role="alert" className="alert alert-error text-xs">
-          {loadError}
-        </div>
+        <Alert tone="error">{loadError}</Alert>
       ) : users === null ? (
         <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
@@ -214,11 +209,7 @@ export function AdminUsers() {
             New user
           </h3>
           <div className="space-y-3">
-            {createError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {createError}
-              </div>
-            )}
+            {createError && <Alert tone="error">{createError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="admin-create-username">
                 <span className="label-text text-xs uppercase tracking-wider">Username</span>
@@ -283,11 +274,7 @@ export function AdminUsers() {
             Edit {editing?.username}
           </h3>
           <div className="space-y-3">
-            {editError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {editError}
-              </div>
-            )}
+            {editError && <Alert tone="error">{editError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="admin-edit-role">
                 <span className="label-text text-xs uppercase tracking-wider">Role</span>
