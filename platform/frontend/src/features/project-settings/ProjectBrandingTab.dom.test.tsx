@@ -15,7 +15,7 @@
  * Discard puts it back, Save writes the branding store (so the sidebar header
  * and the browser tab change), a chosen logo previews, the name and short
  * name are checked, and leaving with unsaved changes asks first. */
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -309,4 +309,23 @@ test("closing the tab frees an unsaved logo preview", async () => {
   await user.click(screen.getByRole("link", { name: "Jobs" }));
   expect(await screen.findByText("Jobs page")).toBeInTheDocument();
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
+});
+
+// Behavior: two logo changes in one batch (a drop, then "Use the org logo",
+// before React renders) leave no preview unfreed, because the draft updates
+// build on each other rather than on the draft the handlers first saw.
+test("a drop and Use the org logo in one batch free the dropped preview", () => {
+  renderTab();
+  const input = screen.getByTestId("file-drop-input");
+  const orgLogo = screen.getByRole("button", { name: "Use the org logo" });
+
+  act(() => {
+    Object.defineProperty(input, "files", { value: [svg()], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    orgLogo.click();
+  });
+
+  expect(createObjectURL).toHaveBeenCalledOnce();
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
+  expect(saveBar()).not.toBeInTheDocument();
 });

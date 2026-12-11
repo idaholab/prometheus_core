@@ -62,13 +62,8 @@ function validate({ projectName, projectShortName }: ProjectBrandingValues): Pro
   return errors;
 }
 
-/** A preview made from a chosen file, which this hook made and has to free. */
+/** A preview made from a chosen file, which has to be freed once nothing shows it. */
 const isObjectUrl = (url: string | null): url is string => !!url?.startsWith("blob:");
-
-/** Frees a preview unless it's `keep`, the one still shown. */
-function release(url: string | null, keep: string | null) {
-  if (isObjectUrl(url) && url !== keep) URL.revokeObjectURL(url);
-}
 
 /**
  * The edit state of Project settings › Branding & customization. The saved
@@ -81,9 +76,15 @@ function release(url: string | null, keep: string | null) {
  * Errors show once a Save is turned away, and follow the typing from then on
  * until the save goes through or the changes are discarded.
  *
- * A chosen logo previews through an object URL. It's freed once it's
- * replaced, discarded or the tab unmounts, unless it was saved: then the
- * sidebar shows it for the rest of the session.
+ * A chosen logo previews through an object URL. The hook keeps a list of
+ * the ones it knows (the saved logo, if it's one, and every file chosen
+ * here), and after each render frees any that neither the draft nor the saved
+ * branding shows: one replaced, discarded or saved over. Closing the tab frees
+ * all but the saved one, which the sidebar keeps showing for the session.
+ * Working from what was rendered, rather than from the draft an event
+ * handler saw, means two changes in one batch (a drop, then "Use the org
+ * logo") can't leave one unfreed. Every draft update is functional for the
+ * same reason.
  */
 export function useProjectBrandingDraft() {
   const branding = useBranding();
@@ -94,34 +95,55 @@ export function useProjectBrandingDraft() {
   const changedFields = FIELDS.filter(([key]) => draft[key] !== saved[key]).map(([, label]) => label);
   useLeaveGuard(changedFields.length > 0);
 
-  // The latest values, so unmounting frees an unsaved preview
-  const latest = useRef({ draft, saved });
-  useEffect(() => {
-    latest.current = { draft, saved };
-  });
-  useEffect(
-    () => () => {
-      const { draft, saved } = latest.current;
-      release(draft.projectLogoUrl, saved.projectLogoUrl);
-    },
-    [],
-  );
+  // The object URLs this hook may free: the saved logo it started with, and every file chosen here
+  const owned = useRef<Set<string> | null>(null);
+  owned.current ??= new Set(isObjectUrl(saved.projectLogoUrl) ? [saved.projectLogoUrl] : []);
 
-  const setLogo = (projectLogoUrl: string | null) => {
-    release(draft.projectLogoUrl, saved.projectLogoUrl);
-    setDraft({ ...draft, projectLogoUrl });
-  };
+  // After each change, free the previews nothing shows anymore
+  const shown = [draft.projectLogoUrl, saved.projectLogoUrl];
+  useEffect(() => {
+    const urls = owned.current!;
+    for (const url of urls) {
+      if (url !== shown[0] && url !== shown[1]) {
+        URL.revokeObjectURL(url);
+        urls.delete(url);
+      }
+    }
+  });
+
+  // The saved logo when the tab closes, which stays shown in the sidebar
+  const savedLogo = useRef(saved.projectLogoUrl);
+  useEffect(() => {
+    savedLogo.current = saved.projectLogoUrl;
+  });
+  useEffect(() => {
+    const urls = owned.current!;
+    return () => {
+      for (const url of urls) {
+        if (url !== savedLogo.current) {
+          URL.revokeObjectURL(url);
+          urls.delete(url);
+        }
+      }
+    };
+  }, []);
+
+  const setLogo = (projectLogoUrl: string | null) => setDraft((current) => ({ ...current, projectLogoUrl }));
 
   return {
     /** The draft over the rest of the branding: what the preview and the Logo card show. */
     branding: { ...branding, ...draft },
     changedFields,
     errors: showErrors ? validate(draft) : {},
-    onChange: (field: ProjectBrandingTextField, value: string) => setDraft({ ...draft, [field]: value }),
-    onLogoFile: (file: File) => setLogo(URL.createObjectURL(file)),
+    onChange: (field: ProjectBrandingTextField, value: string) =>
+      setDraft((current) => ({ ...current, [field]: value })),
+    onLogoFile: (file: File) => {
+      const url = URL.createObjectURL(file);
+      owned.current!.add(url);
+      setLogo(url);
+    },
     onUseOrgLogo: () => setLogo(null),
     onDiscard: () => {
-      release(draft.projectLogoUrl, saved.projectLogoUrl);
       setDraft(saved);
       setShowErrors(false);
     },
@@ -130,8 +152,6 @@ export function useProjectBrandingDraft() {
         setShowErrors(true);
         return;
       }
-      // The saved logo this replaces isn't shown anywhere anymore
-      release(saved.projectLogoUrl, draft.projectLogoUrl);
       const next = {
         ...draft,
         projectName: draft.projectName.trim(),
