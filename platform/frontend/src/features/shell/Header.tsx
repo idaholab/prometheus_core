@@ -46,7 +46,7 @@ function ThemePicker() {
   return (
     <fieldset className="m-0 border-0 p-0 px-1 pb-2">
       <legend className="px-2 pb-1.5 text-[10px] font-semibold uppercase text-content-subtle">Theme</legend>
-      <div className="grid grid-cols-3 gap-1 rounded-field bg-base-300/60 p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-field bg-base-300 p-1">
         {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
           <label
             key={value}
@@ -126,7 +126,7 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
             role="button"
             className="flex items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-base-300 cursor-pointer"
           >
-            <div className="flex size-8 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary-text">
+            <div className="flex size-8 items-center justify-center rounded-full bg-tint-primary-strong text-xs font-semibold text-base-content">
               {initials(user?.identifier)}
             </div>
             <div className="hidden flex-col text-left sm:flex">
