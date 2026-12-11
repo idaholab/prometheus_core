@@ -108,13 +108,13 @@ export function ThemeCard({
     <section
       id={id}
       aria-labelledby={titleId}
-      className="flex flex-col gap-[18px] rounded-xl border border-base-300 bg-base-200 p-5"
+      className="flex flex-col gap-[18px] rounded-xl border border-line bg-base-200 p-5"
     >
       <div className="flex flex-col gap-1">
         <h2 id={titleId} className="m-0 text-base leading-5 font-semibold text-base-content">
           Theme
         </h2>
-        <p className="m-0 text-xs leading-4 text-neutral-text">
+        <p className="m-0 text-xs leading-4 text-content-muted">
           The colors for this project. It starts from the org theme; pick a preset or set your own. People
           still choose System, Light or Dark for themselves.
         </p>
@@ -134,7 +134,7 @@ export function ThemeCard({
           value={mode}
           onChange={onModeChange}
         />
-        <p className="m-0 text-xs leading-4 text-neutral-text">Light and dark each get their own set.</p>
+        <p className="m-0 text-xs leading-4 text-content-subtle">Light and dark each get their own set.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -190,7 +190,7 @@ export function ThemeCard({
               disabled={linked}
             />
           </div>
-          <p className="m-0 text-[11px] leading-3.5 text-neutral-text">
+          <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
             Linked: set Page and the panel and border shades step from it. Turn off Linked to set all three.
             Text color is always worked out for you.
           </p>
@@ -203,7 +203,7 @@ export function ThemeCard({
               </span>
               <p className="m-0 text-xs leading-4 text-base-content">Status colors are fixed</p>
             </div>
-            <p className="m-0 text-[11px] leading-3.5 text-neutral-text">
+            <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
               Success, warning, error and info keep their meaning everywhere, so they can’t be changed.
             </p>
           </div>
