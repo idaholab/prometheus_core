@@ -25,6 +25,7 @@ import { ApprovalToasts } from "@/features/user-approval";
 import { Header, LeftPanel, navLabel, SettingsPanel } from "@/features/shell";
 import { endSession } from "@/app/endSession";
 import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
+import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
 import { PageHome } from "@/pages/PageHome";
 
 /**
@@ -67,7 +68,10 @@ export function LayoutApp() {
   useEffect(() => {
     if (!authLost) return;
     void endSession("lost", () =>
-      navigate(loginPathFor(location.pathname + location.search), { replace: true }),
+      navigate(loginPathFor(location.pathname + location.search), {
+        replace: true,
+        state: LEAVE_WITHOUT_ASKING,
+      }),
     );
   }, [authLost, navigate, location.pathname, location.search]);
 
@@ -80,7 +84,7 @@ export function LayoutApp() {
     // "logout", not "lost": also forgets this tab's remembered conversation
     // id, so signing in as someone else doesn't try to resume the previous
     // user's conversation.
-    await endSession("logout", () => navigate(PATHS.login, { replace: true }));
+    await endSession("logout", () => navigate(PATHS.login, { replace: true, state: LEAVE_WITHOUT_ASKING }));
   };
 
   // New chat: switch to Home, then a fresh conversation_id + cleared transcript
