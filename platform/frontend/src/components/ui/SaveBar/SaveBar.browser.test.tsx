@@ -82,7 +82,7 @@ for (const theme of THEMES) {
     const message = within(screen.getByRole("region", { name: "Save changes" })).getByText(
       "Fix the Org name to save.",
     );
-    expect(style(message).color).toBe(token("error-text"));
+    expect(style(message).color).toBe(token("error-ink"));
   });
 }
 

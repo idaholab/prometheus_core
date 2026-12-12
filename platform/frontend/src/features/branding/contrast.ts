@@ -16,7 +16,7 @@
  * the higher contrast.
  *
  * Primary and Secondary are also text themselves (links, labels, outline
- * buttons), as the app's primary-text and secondary-text are. The raw brand
+ * buttons), as the app's primary-ink and secondary-ink are. The raw brand
  * color often can't be (#4F46E5 on a dark Page is 2.8 : 1), so the text
  * color is worked out from it the way the app's are: the same hue, lightened
  * in dark and darkened in light until it reads on Page and Panels
