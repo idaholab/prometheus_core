@@ -476,8 +476,11 @@ test("a click on a row opens that conversation, and the row shows as active once
   serve(() => json(history(conversation("Old title"), conversation("Other chat", false, "c2"))));
   const { rerender } = renderHistory(createAppStore(), 1, onOpenConversation);
   await within(list(1)).findByRole("button", { name: "Other chat" });
-  // The row exposes no active state to assistive tech, so its highlight class stands in.
-  expect(rowOf(list(1), "Other chat")).not.toHaveClass("border-primary");
+  // The row exposes no active state to assistive tech, and jsdom has no CSS, so the active
+  // row's two surface tokens stand in; ChatHistoryItem.browser.test.tsx checks their colors.
+  const isActive = (row: HTMLElement) =>
+    row.classList.contains("border-primary-mark") || row.classList.contains("bg-tint-primary-strong");
+  expect(isActive(rowOf(list(1), "Other chat"))).toBe(false);
 
   await user.click(within(list(1)).getByRole("button", { name: "Other chat" }));
 
@@ -486,6 +489,6 @@ test("a click on a row opens that conversation, and the row shows as active once
 
   mocks.state = { ...mocks.state, conversationId: "c2" };
   rerender();
-  expect(rowOf(list(1), "Other chat")).toHaveClass("border-primary");
-  expect(rowOf(list(1), "Old title")).not.toHaveClass("border-primary");
+  expect(rowOf(list(1), "Other chat")).toHaveClass("border-primary-mark", "bg-tint-primary-strong");
+  expect(isActive(rowOf(list(1), "Old title"))).toBe(false);
 });
