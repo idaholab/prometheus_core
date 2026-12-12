@@ -62,7 +62,7 @@ for (const theme of THEMES) {
     const message = within(screen.getByRole("region", { name: "Save changes" })).getByText(
       "Couldn't save. Your changes are still here.",
     );
-    expect(style(message).color).toBe(token("error-text"));
+    expect(style(message).color).toBe(token("error-ink"));
   });
 
   // Behavior: a turned-away Save's reason reads in the error text color, with
@@ -144,7 +144,7 @@ test("a save that goes through says Changes saved, then hides and returns focus"
   expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
   expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
   expect(style(dot()).backgroundColor).toBe(token("success-mark"));
-  expect(style(within(bar).getByText("Changes saved")).color).toBe(token("success-text"));
+  expect(style(within(bar).getByText("Changes saved")).color).toBe(token("success-ink"));
 
   await vi.waitFor(
     () => expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument(),
