@@ -128,6 +128,23 @@ test("a question that fails keeps the user on the page without leaving it blocke
   expect(router.state.location.pathname).toBe("/settings");
 });
 
+// Behavior: a question that throws before it returns a promise (as
+// window.confirm can) also keeps the user on the page, unblocked.
+test("a question that throws keeps the user on the page without leaving it blocked", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.fn((): Promise<boolean> => {
+    throw new Error("confirm is blocked");
+  });
+  const router = renderSettings(true, { confirm });
+
+  await user.click(screen.getByRole("link", { name: "Jobs" }));
+
+  await vi.waitFor(() =>
+    expect([...router.state.blockers.values()].map((b) => b.state)).toEqual(["unblocked"]),
+  );
+  expect(router.state.location.pathname).toBe("/settings");
+});
+
 // Behavior: a jump within the page (an "On this page" link) isn't leaving it.
 test("a jump within the page doesn't ask", async () => {
   const user = userEvent.setup();

@@ -11,9 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 /* Setup for component tests: the jest-dom matchers (toBeInTheDocument, toHaveAttribute, ...)
- * and an unmount after each test, which RTL only does by itself when test globals are on. */
+ * and an unmount after each test, which RTL only does by itself when test globals are on. After
+ * each test the session state that stands in for server data is reset too (lib/sessionState). */
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { resetSessionState } from "@/lib/sessionState";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // Placeholder saves kept for the session, so no test leaks into the next
+  resetSessionState();
+});
