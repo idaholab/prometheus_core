@@ -262,7 +262,7 @@ Tests use [Vitest](https://vitest.dev) and sit next to the code they test, in th
 
 A test file named any other way never runs, so `src/test/testFiles.test.ts` fails if a file under `src/` imports Vitest or Testing Library without a `.test.ts` or `.test.tsx` name.
 
-`make test` and `make test-coverage` install the browser the browser tests need first (`make e2e-browsers`); plain `npm test` doesn't, so after a Playwright update run `make e2e-browsers` once. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits.
+`make test` and `make test-coverage` install the browser the browser tests need first (`make e2e-browsers`); plain `npm test` doesn't, so after a Playwright update run `make e2e-browsers` once. CI runs every test in `src/` through `npm run test:coverage`, wherever it sits. Coverage counts every file in `src/` except tests, Storybook stories, `src/test/` and `src/main.tsx`, which only starts the app. Each piece `main.tsx` calls has its own tests.
 
 If a browser test run logs "optimized dependencies changed. reloading", Vite found a package late and reloaded mid-run, which fails the test files loading at that moment ("Failed to import test file", "iframe did not become ready"). Add the packages from the "dependencies optimized:" line above it to `optimizeDeps.include` in `vite.config.ts`; the comment above that list explains why it is there. A test that asks for a missing file gets the app's index.html back and pulls in the whole app, which is the usual way a package turns up late. CI fails the frontend tests when its log has that line, even if every test passed, and prints the packages to add.
 
