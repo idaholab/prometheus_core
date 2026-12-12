@@ -162,7 +162,7 @@ export function OrgBranding({
                 onChange={(event) => onNameChange(event.target.value)}
               />
               {nameError && (
-                <p id={nameErrorId} role="alert" className="m-0 text-xs leading-4 text-error-text">
+                <p id={nameErrorId} role="alert" className="m-0 text-xs leading-4 text-error-ink">
                   {nameError}
                 </p>
               )}

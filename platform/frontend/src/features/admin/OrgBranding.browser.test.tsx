@@ -84,7 +84,7 @@ for (const theme of THEMES) {
     );
     const card = token("base-200");
     const error = screen.getByText("Enter the org's name.");
-    expect(colorOf(error)).toBe(token("error-text"));
+    expect(colorOf(error)).toBe(token("error-ink"));
     expect(contrastRatio(colorOf(error), card)).toBeGreaterThanOrEqual(4.5);
 
     const field = getComputedStyle(screen.getByRole("textbox", { name: "Name" }));
