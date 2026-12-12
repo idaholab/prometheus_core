@@ -16,7 +16,7 @@
  * stream refetches the list, the list polls only while a row is pending, the open
  * conversation gets a local pending row while it awaits, and a click opens a row. `fetch`
  * is stubbed and the store is real; the chat store's state comes from a mocked `useChatState`. */
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -138,15 +138,23 @@ function rowOf(scope: HTMLElement, name: string | RegExp): HTMLElement {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/** Rename the one row of `scope` to `title` through its options menu, ending with Enter. */
-async function renameRow(user: User, scope: HTMLElement, title: string) {
+/** Open the rename input of the one row of `scope` through its options menu. */
+async function openRename(user: User, scope: HTMLElement): Promise<HTMLElement> {
   // jsdom gives <summary> no button role, so the menu is found by its label.
   await user.click(within(scope).getByLabelText("Chat options"));
   await user.click(within(scope).getByRole("button", { name: "Rename" }));
-  const input = within(scope).getByRole("textbox");
+  return within(scope).getByRole("textbox");
+}
+
+/** Rename the one row of `scope` to `title` through its options menu, ending with Enter. */
+async function renameRow(user: User, scope: HTMLElement, title: string): Promise<HTMLElement> {
+  const input = await openRename(user, scope);
   await user.clear(input);
   await user.type(input, `${title}{Enter}`);
+  return input;
 }
+
+const patches = () => calls().filter((call) => call === "PATCH /api/conversations/c1").length;
 
 /** Open the options menu of the one row of `scope` and press Delete. */
 async function deleteRow(user: User, scope: HTMLElement) {
@@ -191,66 +199,169 @@ describe("rename and delete through the shared cache", () => {
     expect(await within(list(2)).findByRole("button", { name: "New title" })).toBeInTheDocument();
   });
 
-  test("a failed rename puts the old title back and shows the backend's message under the row", async () => {
+  test("the rename input stays open and busy until the PATCH answers, then closes on the new title", async () => {
     const user = userEvent.setup();
-    let loads = 0;
-    // The refetch after the failure stays open, so the row shows only the rollback.
+    const patch = heldOpen();
+    let server = recent;
     serve((call) => {
-      if (call === RECENT) return loads++ === 0 ? json(recent) : heldOpen().response;
-      return json({ detail: "Could not save the title" }, 500);
+      if (call === RECENT) return json(server);
+      server = history(conversation("New title"));
+      return patch.response;
     });
-    renderHistory(createAppStore());
+    renderHistory(createAppStore(), 2);
     await within(list(1)).findByRole("button", { name: "Old title" });
 
-    await renameRow(user, list(1), "New title");
+    const input = await renameRow(user, list(1), "New title");
 
-    const alert = await within(list(1)).findByRole("alert");
-    expect(alert).toHaveTextContent("Could not save the title");
-    await within(list(1)).findByRole("button", { name: "Old title" });
-    expect(rowOf(list(1), "Old title").nextElementSibling).toBe(alert);
-    expect(within(list(1)).queryByRole("button", { name: "New title" })).not.toBeInTheDocument();
+    // Busy: the same input, with the typed title, while the other list already shows it.
+    await within(list(2)).findByRole("button", { name: "New title" });
+    expect(within(list(1)).getByRole("textbox")).toBe(input);
+    expect(input).toHaveValue("New title");
+    expect(input).toBeDisabled();
+    expect(input).toHaveAttribute("aria-busy", "true");
+
+    patch.send(json(conversation("New title")));
+
+    await vi.waitFor(() => expect(within(list(1)).queryByRole("textbox")).not.toBeInTheDocument());
+    expect(within(list(1)).getByRole("button", { name: "New title" })).toBeInTheDocument();
+    expect(within(list(1)).queryByRole("alert")).not.toBeInTheDocument();
+    expect(patches()).toBe(1);
   });
 
-  test("a failed rename with no message from the backend shows `Failed to rename.` under the row", async () => {
+  const renameFailures: [string, unknown, string][] = [
+    ["the backend's message", { detail: "Could not save the title" }, "Could not save the title"],
+    // An empty detail leaves the error without a message, so the row falls back to its own text.
+    ["`Failed to rename.` when the backend sends no message", { detail: "" }, "Failed to rename."],
+  ];
+
+  test.each(renameFailures)(
+    "a failed rename keeps the typed title in the input with %s under it, and the old title in the other list",
+    async (_name, body, message) => {
+      const user = userEvent.setup();
+      let loads = 0;
+      // The refetch after the failure stays open, so the lists show only the rollback.
+      serve((call) => {
+        if (call === RECENT) return loads++ === 0 ? json(recent) : heldOpen().response;
+        return json(body, 500);
+      });
+      renderHistory(createAppStore(), 2);
+      await within(list(1)).findByRole("button", { name: "Old title" });
+
+      const input = await renameRow(user, list(1), "New title");
+
+      const alert = await within(list(1)).findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(input.nextElementSibling).toBe(alert);
+      expect(input).toHaveValue("New title");
+      expect(input).toBeEnabled();
+      expect(input).toHaveAttribute("aria-busy", "false");
+      expect(await within(list(2)).findByRole("button", { name: "Old title" })).toBeInTheDocument();
+      expect(within(list(2)).queryByRole("button", { name: "New title" })).not.toBeInTheDocument();
+      expect(patches()).toBe(1);
+    },
+  );
+
+  test("after a failed rename, an edit and Enter send one more PATCH, and its success closes the input", async () => {
     const user = userEvent.setup();
-    let loads = 0;
-    // The refetch after the failure stays open, so the row shows only the rollback. An empty
-    // detail leaves the error without a message, so the row falls back to its own text.
+    let server = recent;
     serve((call) => {
-      if (call === RECENT) return loads++ === 0 ? json(recent) : heldOpen().response;
-      return json({ detail: "" }, 500);
+      if (call === RECENT) return json(server);
+      if (patches() === 1) return json({ detail: "Could not save the title" }, 500);
+      server = history(conversation("Newer title"));
+      return json(conversation("Newer title"));
     });
     renderHistory(createAppStore());
     await within(list(1)).findByRole("button", { name: "Old title" });
-
-    await renameRow(user, list(1), "New title");
-
-    const alert = await within(list(1)).findByRole("alert");
-    expect(alert).toHaveTextContent("Failed to rename.");
-    await within(list(1)).findByRole("button", { name: "Old title" });
-    expect(rowOf(list(1), "Old title").nextElementSibling).toBe(alert);
-  });
-
-  test("reopening Rename after a failed rename shows the error under the input", async () => {
-    const user = userEvent.setup();
-    let loads = 0;
-    serve((call) => {
-      if (call === RECENT) return loads++ === 0 ? json(recent) : heldOpen().response;
-      return json({ detail: "Could not save the title" }, 500);
-    });
-    renderHistory(createAppStore());
-    await within(list(1)).findByRole("button", { name: "Old title" });
-    await renameRow(user, list(1), "New title");
+    const input = await renameRow(user, list(1), "New title");
     await within(list(1)).findByRole("alert");
+    await vi.waitFor(() => expect(input).toBeEnabled());
 
-    await user.click(within(list(1)).getByLabelText("Chat options"));
-    await user.click(within(list(1)).getByRole("button", { name: "Rename" }));
+    await user.clear(input);
+    await user.type(input, "Newer title{Enter}");
 
-    const input = within(list(1)).getByRole("textbox");
-    expect(input).toHaveValue("Old title");
-    const alert = within(list(1)).getByRole("alert");
-    expect(alert).toHaveTextContent("Could not save the title");
-    expect(input.nextElementSibling).toBe(alert);
+    await vi.waitFor(() => expect(within(list(1)).queryByRole("textbox")).not.toBeInTheDocument());
+    expect(await within(list(1)).findByRole("button", { name: "Newer title" })).toBeInTheDocument();
+    expect(within(list(1)).queryByRole("alert")).not.toBeInTheDocument();
+    expect(patches()).toBe(2);
+  });
+
+  test("Escape after a failed rename closes the input on the old title, with no error left", async () => {
+    const user = userEvent.setup();
+    let loads = 0;
+    serve((call) => {
+      if (call === RECENT) return loads++ === 0 ? json(recent) : heldOpen().response;
+      return json({ detail: "Could not save the title" }, 500);
+    });
+    renderHistory(createAppStore());
+    await within(list(1)).findByRole("button", { name: "Old title" });
+    const input = await renameRow(user, list(1), "New title");
+    await within(list(1)).findByRole("alert");
+    await vi.waitFor(() => expect(input).toBeEnabled());
+
+    await user.keyboard("{Escape}");
+
+    expect(within(list(1)).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(list(1)).getByRole("button", { name: "Old title" })).toBeInTheDocument();
+    expect(within(list(1)).queryByRole("alert")).not.toBeInTheDocument();
+    expect(patches()).toBe(1);
+  });
+
+  test("Enter followed at once by a blur sends one PATCH, and the input stays busy until it answers", async () => {
+    const user = userEvent.setup();
+    const patch = heldOpen();
+    let server = recent;
+    serve((call) => {
+      if (call === RECENT) return json(server);
+      server = history(conversation("New title"));
+      return patch.response;
+    });
+    renderHistory(createAppStore());
+    await within(list(1)).findByRole("button", { name: "Old title" });
+    const input = await openRename(user, list(1));
+    await user.clear(input);
+    await user.type(input, "New title");
+
+    // In the same tick, before the store tells the row about the new title: the blur
+    // that leaving the input (or disabling it) fires right after Enter.
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
+
+    await vi.waitFor(() => expect(input).toHaveAttribute("aria-busy", "true"));
+    expect(within(list(1)).getByRole("textbox")).toBe(input);
+    expect(input).toHaveValue("New title");
+    expect(patches()).toBe(1);
+
+    patch.send(json(conversation("New title")));
+    await vi.waitFor(() => expect(within(list(1)).queryByRole("textbox")).not.toBeInTheDocument());
+    expect(within(list(1)).getByRole("button", { name: "New title" })).toBeInTheDocument();
+    expect(patches()).toBe(1);
+  });
+
+  const noRename: [string, (user: User, input: HTMLElement) => Promise<void>][] = [
+    [
+      "Escape on an edited title",
+      async (user, input) => {
+        await user.clear(input);
+        await user.type(input, "New title{Escape}");
+      },
+    ],
+    ["Enter on the unchanged title", (user) => user.keyboard("{Enter}")],
+  ];
+
+  test.each(noRename)("%s, then a blur, closes the input with no PATCH", async (_name, finish) => {
+    const user = userEvent.setup();
+    serve(() => json(recent));
+    renderHistory(createAppStore());
+    await within(list(1)).findByRole("button", { name: "Old title" });
+    const input = await openRename(user, list(1));
+
+    await finish(user, input);
+    await user.click(within(list(1)).getByRole("heading", { name: "Chat History" }));
+
+    expect(within(list(1)).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(list(1)).getByRole("button", { name: "Old title" })).toBeInTheDocument();
+    expect(within(list(1)).queryByRole("alert")).not.toBeInTheDocument();
+    expect(calls()).toEqual([RECENT]);
   });
 
   test("a failed delete brings the row back with `Failed to delete.` under it", async () => {

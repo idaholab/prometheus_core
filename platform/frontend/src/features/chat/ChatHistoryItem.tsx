@@ -19,10 +19,12 @@
  * `dropdown`/`menu` classes are already loaded (see `index.css`), so this is
  * the lowest-friction idiomatic choice here.
  *
- * Rename and delete change the cached list at once (`chatApi.ts`), so the row
- * shows the new title, or drops out, before the server answers. Each row keeps its
- * mutation state under a `rename:<id>` and `delete:<id>` key, so a row that comes
- * back after a failed request still shows the error.
+ * Rename and delete change the cached list at once (`chatApi.ts`), so the list
+ * shows the new title, or drops the row, before the server answers. The rename
+ * input stays open and busy until the PATCH answers; a failure keeps the typed
+ * title in it with the error underneath. Each row keeps its mutation state under
+ * a `rename:<id>` and `delete:<id>` key, so a row that comes back after a failed
+ * request still shows the error.
  */
 
 import { useRef, useState } from "react";
@@ -76,23 +78,37 @@ export function ChatHistoryItem({ conversation, active, onSelect, onDeleted, onD
       ? removeState.error?.message || "Failed to delete."
       : null;
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  // Set while a PATCH runs, so the blur that disabling or closing the input fires
+  // cannot send a second one.
+  const renameInFlight = useRef(false);
 
   const closeMenu = () => detailsRef.current?.removeAttribute("open");
 
-  async function submitRename(): Promise<void> {
-    const next = title.trim();
+  function cancelRename(): void {
     setRenaming(false);
+    setTitle(label);
+    renameState.reset();
+  }
+
+  async function submitRename(): Promise<void> {
+    if (renameInFlight.current) return;
+    const next = title.trim();
     if (!next || next === label) {
-      setTitle(label);
+      cancelRename();
       return;
     }
+    renameInFlight.current = true;
     removeState.reset();
     try {
       await rename({ id, title: next }).unwrap();
+      setRenaming(false);
       // Only a failure needs to outlive the row; drop the stored result.
       renameState.reset();
     } catch {
-      // The cache puts the old title back; the row shows the error from `renameState`.
+      // The cache puts the old title back; the input keeps the typed one, with the
+      // error from `renameState` under it.
+    } finally {
+      renameInFlight.current = false;
     }
   }
 
@@ -117,13 +133,11 @@ export function ChatHistoryItem({ conversation, active, onSelect, onDeleted, onD
           value={title}
           autoFocus
           disabled={busy}
+          aria-busy={busy}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void submitRename();
-            if (e.key === "Escape") {
-              setRenaming(false);
-              setTitle(label);
-            }
+            if (e.key === "Escape") cancelRename();
           }}
           onBlur={() => void submitRename()}
         />

@@ -14,8 +14,9 @@
  * The stubs keep the conversation list on the "server" side, so the refetch
  * after a rename or delete reads back what the request left. Each PATCH and
  * DELETE is held until the test answers it, with success or a 500, so the test
- * sees the row change before the server answers and come back when it fails. */
-import type { Page, Route } from "@playwright/test";
+ * sees the row change before the server answers and come back when it fails.
+ * A rename keeps its input open and busy until the PATCH answers. */
+import type { Locator, Page, Route } from "@playwright/test";
 import type { ConversationHistoryResponse, ConversationSummary, User } from "../src/lib/api/types";
 import { expect, stubSignedInApp, test, type ErrorBody } from "./fixtures";
 
@@ -142,43 +143,57 @@ async function chooseOption(page: Page, title: string, option: "Rename" | "Delet
   await chatHistory(page).getByRole("button", { name: option }).click();
 }
 
+function renameInput(page: Page) {
+  return chatHistory(page).getByRole("textbox");
+}
+
+/** Rename a row and press Enter. The PATCH is held, so the input stays open:
+ * disabled and busy, holding the typed title. */
 async function renameTo(page: Page, title: string, next: string) {
   await chooseOption(page, title, "Rename");
-  const input = chatHistory(page).getByRole("textbox");
+  const input = renameInput(page);
   await expect(input).toBeFocused();
   await input.fill(next);
   await input.press("Enter");
-  await expect(input).toHaveCount(0);
+  await expect(input).toBeDisabled();
+  await expect(input).toHaveAttribute("aria-busy", "true");
+  await expect(input).toHaveValue(next);
 }
 
-/** The error shows below the row it belongs to. */
-async function expectErrorUnder(page: Page, title: string, message: string) {
+/** The error shows below the row, or the rename input, it belongs to. */
+async function expectErrorUnder(page: Page, above: Locator, message: string) {
   const alert = chatHistory(page).getByRole("alert");
   await expect(alert).toHaveText(message);
-  const rowBox = (await historyRow(page, title).boundingBox())!;
+  const aboveBox = (await above.boundingBox())!;
   const alertBox = (await alert.boundingBox())!;
-  expect(alertBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+  expect(alertBox.y).toBeGreaterThanOrEqual(aboveBox.y + aboveBox.height);
 }
 
 test.beforeEach(async ({ page }) => {
   await stubSignedInApp(page);
 });
 
-test("a rename shows the new title before its PATCH answers", async ({ page }) => {
+test("a rename keeps its input busy until its one PATCH answers, then shows the new title", async ({
+  page,
+}) => {
   const conversations = await stubConversations(page);
   const { server } = conversations;
   await openChatHistory(page, conversations);
 
+  // The cache already holds the new title, but this row shows its busy input,
+  // not its title, until the PATCH answers
   await renameTo(page, CREEP, RENAMED);
-
   await expect.poll(() => server.held.length).toBe(1);
-  await expect(historyRow(page, RENAMED)).toBeVisible();
   await expect(historyRow(page, CREEP)).toHaveCount(0);
+  await expect(historyRow(page, CORROSION)).toBeVisible();
 
   const listed = server.listGets;
   await conversations.succeed(server.held[0]);
+  await expect(renameInput(page)).toHaveCount(0);
+  await expect(historyRow(page, RENAMED)).toBeVisible();
   await conversations.refetchedAfter(listed);
   await expect(historyRow(page, RENAMED)).toBeVisible();
+  await expect(historyRow(page, CREEP)).toHaveCount(0);
   await expect(chatHistory(page).getByRole("alert")).toHaveCount(0);
   expect(
     server.held.map(({ method, id, body }) => ({ method, id, body })),
@@ -186,7 +201,7 @@ test("a rename shows the new title before its PATCH answers", async ({ page }) =
   ).toEqual([{ method: "PATCH", id: "conv-creep", body: { title: RENAMED } }]);
 });
 
-test("a rename the server refuses puts the old title back, with the error under the row", async ({
+test("a rename the server refuses keeps the typed title with the error, and Escape shows the old title", async ({
   page,
 }) => {
   const conversations = await stubConversations(page);
@@ -195,7 +210,6 @@ test("a rename the server refuses puts the old title back, with the error under 
 
   await renameTo(page, CREEP, RENAMED);
   await expect.poll(() => server.held.length).toBe(1);
-  await expect(historyRow(page, RENAMED)).toBeVisible();
 
   // The failed rename refetches the list. That refetch is held, so the old title
   // can only come back from the rollback of the cached list, not from the server
@@ -205,16 +219,32 @@ test("a rename the server refuses puts the old title back, with the error under 
   await expect.poll(() => server.listGets).toBe(listed + 1);
   expect(server.listAnswered).toBe(listed);
 
+  // The input stays open with what the user typed, enabled again, the error under it
+  const input = renameInput(page);
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue(RENAMED);
+  await expect(input).not.toHaveAttribute("aria-busy", "true");
+  await expectErrorUnder(page, input, "Could not save the title");
+
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
   await expect(historyRow(page, CREEP)).toBeVisible();
   await expect(historyRow(page, RENAMED)).toHaveCount(0);
-  await expectErrorUnder(page, CREEP, "Could not save the title");
+  await expect(chatHistory(page).getByRole("alert")).toHaveCount(0);
   expect(server.listAnswered, "the refetch is still held").toBe(listed);
-  // The refetch after the failure agrees, and the error stays
+
+  // Focus moves on; neither Escape, the blur of the closing input, nor moving
+  // focus sends another PATCH
+  await page.keyboard.press("Tab");
+  // The refetch after the failure agrees
   await conversations.releaseLists();
   await conversations.refetchedAfter(listed);
   await expect(historyRow(page, CREEP)).toBeVisible();
-  await expectErrorUnder(page, CREEP, "Could not save the title");
-  expect(server.held).toHaveLength(1);
+  await expect(historyRow(page, RENAMED)).toHaveCount(0);
+  expect(
+    server.held.map(({ method, id }) => ({ method, id })),
+    "exactly one PATCH, none after Escape",
+  ).toEqual([{ method: "PATCH", id: "conv-creep" }]);
 });
 
 test("a delete removes the row before its DELETE answers, and the refetch keeps it gone", async ({
@@ -259,12 +289,12 @@ test("a delete the server refuses puts the row back, with the error under it", a
   expect(server.listAnswered).toBe(listed);
 
   await expect(historyRow(page, CORROSION)).toBeVisible();
-  await expectErrorUnder(page, CORROSION, "Could not delete the chat");
+  await expectErrorUnder(page, historyRow(page, CORROSION), "Could not delete the chat");
   expect(server.listAnswered, "the refetch is still held").toBe(listed);
   // The refetch after the failure agrees, and the error stays
   await conversations.releaseLists();
   await conversations.refetchedAfter(listed);
   await expect(historyRow(page, CORROSION)).toBeVisible();
   await expect(historyRow(page, CREEP)).toBeVisible();
-  await expectErrorUnder(page, CORROSION, "Could not delete the chat");
+  await expectErrorUnder(page, historyRow(page, CORROSION), "Could not delete the chat");
 });
