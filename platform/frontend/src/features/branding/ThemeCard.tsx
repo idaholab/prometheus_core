@@ -32,7 +32,7 @@ const MODES: SegmentedChoiceOption<ThemeMode>[] = [
 export const THEME_CONTRAST_WARNING_ID = "branding-theme-contrast";
 
 /* Help under Secondary and Accent. G′.6 only has Primary's, so these follow its pattern. */
-export const SECONDARY_HELP = "Second buttons and highlights. Text on it is set for you.";
+export const SECONDARY_HELP = "Secondary buttons and highlights. Text on it is set for you.";
 export const ACCENT_HELP = "Small touches, like the icon beside a heading.";
 
 /** Says what the preview is for: until the server keeps a theme, the preview is all that changes. */
@@ -215,7 +215,7 @@ export function ThemeEditor({
             />
           </div>
           <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-            Linked: set Page and the panel and border shades step from it. Turn off Linked to set all three.
+            Linked: set Page, and the panel and border shades step from it. Turn off Linked to set all three.
             Text color is always worked out for you.
           </p>
           <div className="mt-1 flex flex-col gap-1.5">
