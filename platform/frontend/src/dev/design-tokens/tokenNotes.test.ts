@@ -20,7 +20,7 @@ const tokens = parseThemeTokens(readFileSync(new URL("../../index.css", import.m
 
 test("every_index_css_token_has_a_note_saying_what_it_is_for", () => {
   const colors = tokenNames(tokens, isColor);
-  // A -content, -text or -mark color is explained on its base color's row
+  // A -content, -ink or -mark color is explained on its base color's row
   const colorRows = colors.filter((name) => !isPairOf(colors, name));
   const shapes = tokenNames(tokens, (name) => !isColor(name));
 

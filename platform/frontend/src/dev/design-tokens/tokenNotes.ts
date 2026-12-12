@@ -74,7 +74,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-tint-primary": {
     use: "The primary tint: the fill behind a selected card or version, a drop target, an icon tile.",
     detail:
-      "primary at 10%. Gray text passes on it over every surface. primary-text passes over base-100 and base-200, not over light base-300.",
+      "primary at 10%. Gray text passes on it over every surface. primary-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-primary-strong": {
     use: "A selected or hovered control in primary: an active nav item, a selected chip or tab count, an active icon button.",
@@ -88,10 +88,10 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-tint-info": {
     use: "The info tint: the fill behind an informational notice or pill.",
     detail:
-      "info at 10%. Gray text passes on it over every surface. info-text passes over base-100 and base-200, not over light base-300.",
+      "info at 10%. Gray text passes on it over every surface. info-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-info-strong": {
-    use: "A selected or hovered control in info: a hovered info card or badge, a stronger info marker.",
+    use: "A hovered control in info: a hovered info card or badge. Never a status at rest, which uses the plain tint.",
     detail: "info at 15%.",
   },
   "--color-line-info": {
@@ -102,11 +102,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-tint-success": {
     use: "The success tint: the fill behind a passed or done state.",
     detail:
-      "success at 10%. Gray text passes on it over every surface. success-text passes over base-100 and base-200, not over light base-300.",
-  },
-  "--color-tint-success-strong": {
-    use: "A selected or hovered control in success: a hovered success card or badge, a stronger success marker.",
-    detail: "success at 15%.",
+      "success at 10%. Gray text passes on it over every surface. success-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-line-success": {
     use: "A soft border in success: a success notice, or a hover in the tone.",
@@ -116,10 +112,10 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-tint-warning": {
     use: "The warning tint: the fill behind a state that needs attention.",
     detail:
-      "warning at 10%. Gray text passes on it over every surface. warning-text passes over base-100 and base-200, not over light base-300.",
+      "warning at 10%. Gray text passes on it over every surface. warning-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-warning-strong": {
-    use: "A selected or hovered control in warning: a hovered warning card or badge, a stronger warning marker.",
+    use: "A hovered control in warning: a hovered warning card or badge. Never a status at rest, which uses the plain tint.",
     detail: "warning at 15%.",
   },
   "--color-line-warning": {
@@ -130,10 +126,10 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-tint-error": {
     use: "The error tint: the fill behind a failed state or an error notice.",
     detail:
-      "error at 10%. Gray text passes on it over every surface. error-text passes over base-100 and base-200, not over light base-300.",
+      "error at 10%. Gray text passes on it over every surface. error-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-error-strong": {
-    use: "A selected or hovered control in error: a hovered error card or badge, a stronger error marker.",
+    use: "A hovered control in error: a hovered error card or badge. Never a status at rest, which uses the plain tint.",
     detail: "error at 15%.",
   },
   "--color-line-error": {
@@ -144,41 +140,41 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",
     detail:
-      "Indigo, the same in both themes. For text, use primary-text, a lighter indigo in dark, where this one is too dark to read; for a dot or progress bar, primary-mark.",
+      "Indigo, the same in both themes. For text, use primary-ink, a lighter indigo in dark, where this one is too dark to read; for a dot or progress bar, primary-mark.",
   },
   "--color-secondary": {
     use: "Not used by the app yet.",
     detail:
-      "A spare color from the component library. Too light for text in the light theme; use secondary-text.",
+      "A spare color from the component library. Too light for text in the light theme; use secondary-ink.",
   },
   "--color-accent": {
     use: "Decorative accents: an icon beside its label, the logo mark.",
     detail:
-      "An alias of primary (the brand indigo), so a theme can give accents their own color in one place. Not for text or an icon that means something on its own; use primary-text.",
+      "An alias of primary (the brand indigo), so a theme can give accents their own color in one place. It has no -ink or -mark of its own: text or an icon that means something on its own uses primary-ink.",
   },
   "--color-neutral": {
     use: "Dark, quiet fills: the neutral button and badge.",
-    detail: "Barely used. Same value in both themes. For text, use neutral-text.",
+    detail: "Barely used. Same value in both themes. For text, use neutral-ink.",
   },
   "--color-info": {
     use: "Informational states: invited, notices, tips. Cyan.",
     detail:
-      "One of the status pill colors. A little too light for small text or a dot in the light theme; use info-text for text and info-mark for a dot.",
+      "One of the status pill colors. A little too light for small text or a dot in the light theme; use info-ink for text and info-mark for a dot.",
   },
   "--color-success": {
     use: "Something worked: active, online, finished.",
     detail:
-      "One of the status pill colors. Too light as text or a dot in the light theme; use success-text for text and success-mark for a dot or bar.",
+      "One of the status pill colors. Too light as text or a dot in the light theme; use success-ink for text and success-mark for a dot or bar.",
   },
   "--color-warning": {
     use: "Needs attention but isn't broken: inactive keys, warnings.",
     detail:
-      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-text for text and warning-mark for a dot or bar.",
+      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-ink for text and warning-mark for a dot or bar.",
   },
   "--color-error": {
     use: "Something failed or is destructive: errors, Delete, disconnected.",
     detail:
-      "Darker red in the light theme and brighter in dark, so red text stays readable in both. error-text is the same color.",
+      "Darker red in the light theme and brighter in dark, so red text stays readable in both. error-ink is the same color.",
   },
 };
 

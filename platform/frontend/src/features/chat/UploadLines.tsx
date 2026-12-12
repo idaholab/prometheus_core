@@ -30,9 +30,9 @@ function metaText(line: UploadLine): string {
 
 const META_CLASS: Record<UploadLine["status"], string> = {
   saving: "text-content-subtle",
-  saved: "text-success-text",
+  saved: "text-success-ink",
   not_saved: "text-error",
-  unknown: "text-warning-text",
+  unknown: "text-warning-ink",
 };
 
 /** The thumbnail or icon, the name and the meta line. Spans only, since a button holds
