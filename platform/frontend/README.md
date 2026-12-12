@@ -78,7 +78,7 @@ To add a screen:
 2. Add `pages/PageX.tsx` and the layout it renders (see "Every screen has a page and a layout" above).
 3. Add a route in `src/app/router.tsx`. Signed-in screens go under the `LayoutApp` route, which already requires sign-in. For extra access rules, give the route a `loader` from `src/app/guards.ts`, as Org settings uses `requireAdmin`.
 
-The sidebar pins Project settings and then Admin to its bottom (`features/shell/LeftPanel.tsx`). Project settings shows to every signed-in user for now, until project roles exist. Admin shows to admins only.
+The sidebar pins Project settings and then Org settings to its bottom (`features/shell/LeftPanel.tsx`). Project settings shows to every signed-in user for now, until project roles exist. Org settings shows to admins only.
 
 Notes:
 
