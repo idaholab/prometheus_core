@@ -19,6 +19,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Branding } from "@/features/shell";
 import {
+  ADVANCED_PREVIEW_LABEL,
+  ADVANCED_PREVIEW_NOTE,
   BRANDING_NOT_STORED_NOTE,
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_PROJECT_THEME,
@@ -27,9 +29,9 @@ import {
 import { BrandingTab } from "./BrandingTab";
 
 const BRANDING: Branding = {
-  projectName: "Reactor Design",
-  projectShortName: "RD",
-  projectTagline: "Core and plant design, microreactor",
+  projectName: "Prometheus",
+  projectShortName: "P",
+  projectTagline: "Agentic engineering analysis",
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
@@ -88,15 +90,13 @@ test("the Name card shows the three fields with their hints", () => {
   expect(name).toHaveTextContent(
     "Shown at the top of the sidebar and in the browser tab, inside this project.",
   );
-  expect(within(name).getByRole("textbox", { name: "Project name" })).toHaveValue("Reactor Design");
+  expect(within(name).getByRole("textbox", { name: "Project name" })).toHaveValue("Prometheus");
   expect(within(name).getByRole("textbox", { name: "Project name" })).not.toHaveAttribute("aria-describedby");
-  expect(within(name).getByRole("textbox", { name: "Short name" })).toHaveValue("RD");
+  expect(within(name).getByRole("textbox", { name: "Short name" })).toHaveValue("P");
   expect(within(name).getByRole("textbox", { name: "Short name" })).toHaveAccessibleDescription(
     "Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.",
   );
-  expect(within(name).getByRole("textbox", { name: "Tagline" })).toHaveValue(
-    "Core and plant design, microreactor",
-  );
+  expect(within(name).getByRole("textbox", { name: "Tagline" })).toHaveValue("Agentic engineering analysis");
   expect(within(name).getByRole("textbox", { name: "Tagline" })).toHaveAccessibleDescription(
     "One line under the name in the sidebar. Leave empty to hide it.",
   );
@@ -111,8 +111,8 @@ test("the preview shows the sidebar header without adding a heading", () => {
   expect(preview).toHaveTextContent(/^Preview/);
 
   expect(preview).toHaveTextContent("Demo Lab");
-  expect(preview).toHaveTextContent("Reactor Design");
-  expect(preview).toHaveTextContent("Core and plant design, microreactor");
+  expect(preview).toHaveTextContent("Prometheus");
+  expect(preview).toHaveTextContent("Agentic engineering analysis");
   expect(within(preview).queryByRole("heading")).not.toBeInTheDocument();
 });
 
@@ -123,7 +123,7 @@ test("the Logo card shows the current logo, the upload area and Use the org logo
   const logo = card("Logo");
 
   expect(logo).toHaveTextContent("Replaces the org logo inside this project.");
-  expect(within(logo).getByRole("img", { name: "Reactor Design" })).toHaveTextContent("RD");
+  expect(within(logo).getByRole("img", { name: "Prometheus" })).toHaveTextContent("P");
   expect(within(logo).getByRole("button", { name: "Upload" })).toHaveAccessibleDescription(
     "or drop an SVG or PNG Square, at least 64 × 64. Shown at 32 px in the sidebar.",
   );
@@ -133,7 +133,7 @@ test("the Logo card shows the current logo, the upload area and Use the org logo
 // Behavior: the current logo is the project's own, else the org's.
 test("the current logo is the project's, else the org's", () => {
   renderTab({ projectLogoUrl: "/project.svg", orgLogoUrl: "/org.svg" });
-  expect(within(card("Logo")).getByRole("img", { name: "Reactor Design" })).toHaveAttribute(
+  expect(within(card("Logo")).getByRole("img", { name: "Prometheus" })).toHaveAttribute(
     "src",
     "/project.svg",
   );
@@ -141,10 +141,7 @@ test("the current logo is the project's, else the org's", () => {
 
 test("without a project logo, the current logo is the org's", () => {
   renderTab({ orgLogoUrl: "/org.svg" });
-  expect(within(card("Logo")).getByRole("img", { name: "Reactor Design" })).toHaveAttribute(
-    "src",
-    "/org.svg",
-  );
+  expect(within(card("Logo")).getByRole("img", { name: "Prometheus" })).toHaveAttribute("src", "/org.svg");
 });
 
 // Behavior: a chosen SVG goes to the page, and so does "Use the org logo".
@@ -195,4 +192,12 @@ test("the save bar shows the changed fields and passes on Discard and Save", asy
 test("says saved branding is kept in this browser only, where it can be, until the server stores it", () => {
   renderTab();
   expect(screen.getByText(BRANDING_NOT_STORED_NOTE)).toBeInTheDocument();
+});
+
+// Behavior: the tab says it's an advanced preview, ahead of what the
+// project switcher needs, and where to switch projects (PPLT-627).
+test("is labeled an advanced preview, and says where to switch projects", () => {
+  renderTab();
+  expect(screen.getByText(ADVANCED_PREVIEW_LABEL)).toBeInTheDocument();
+  expect(screen.getByText(ADVANCED_PREVIEW_NOTE)).toBeInTheDocument();
 });

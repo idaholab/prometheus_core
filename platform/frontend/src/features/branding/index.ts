@@ -24,6 +24,7 @@ export {
   ThemeEditor,
 } from "./ThemeCard";
 export type { ThemeCardProps, ThemeEditorProps } from "./ThemeCard";
+export { ADVANCED_PREVIEW_LABEL, ADVANCED_PREVIEW_NOTE, BrandingPreviewNote } from "./BrandingPreviewNote";
 export { useProjectThemeDraft, useThemeDraft } from "./useProjectThemeDraft";
 export type { ThemeDraftSource } from "./useProjectThemeDraft";
 export { linkedBase } from "./linkedBase";
