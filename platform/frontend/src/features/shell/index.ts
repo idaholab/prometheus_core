@@ -12,11 +12,12 @@
 
 // What the rest of the app may import from features/shell. Anything else
 // in this folder is internal to it.
+export { BrandHeaderView } from "./BrandHeader";
 export { Header } from "./Header";
 export { LeftPanel } from "./LeftPanel";
 export { SettingsPanel } from "./SettingsPanel";
 export { navLabel } from "./nav";
 export type { NavId } from "./nav";
 export { usePageHeader } from "./store/pageHeader";
-export { setBranding, useBranding } from "./store/branding";
+export { restoreBranding, setBranding, useBranding } from "./store/branding";
 export type { Branding } from "./store/branding";

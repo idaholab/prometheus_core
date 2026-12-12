@@ -33,7 +33,7 @@ const KEY_STATUS_TONE: Record<"active" | "inactive" | "retired", StatusPillTone>
 };
 
 /**
- * Admin > Signing Keys. Generate/activate/retire RS256 keys for the identity
+ * Org settings > Signing keys. Generate/activate/retire RS256 keys for the identity
  * plane (app/identity.py::mint_for_user() -- see backend/app/routers/admin_keys.py).
  * No modal needed here (unlike AdminUsers) -- generate takes no input, and
  * activate/retire are one-click actions on an existing row.

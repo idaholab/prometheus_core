@@ -90,7 +90,7 @@ export const UnderlineFocused: Story = { args: Underline.args, play: focusTab };
 
 /** The shared focus ring on a pill tab. */
 export const PillFocused: Story = { args: Pill.args, play: focusTab };
-/** A divider before a group of tabs, as Org settings' PLATFORM group (Figma F′.4). */
+/** A divider before a group of tabs, as in Org settings' PLATFORM group (Figma F′.4). */
 export const WithDivider: Story = {
   args: {
     label: "Org settings",

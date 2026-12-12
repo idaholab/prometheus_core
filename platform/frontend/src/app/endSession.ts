@@ -32,6 +32,8 @@ export type SessionEnd = "logout" | "lost";
  * dropped either way, so the next user in this tab never sees the previous
  * one's lists. That happens after leaving: a reset makes every mounted query
  * fetch again, and on the old page that request would come back 401.
+ * Branding isn't reset: it belongs to the org and project, not to whoever
+ * signed in, so it stays as it was.
  */
 export async function endSession(how: SessionEnd, leave: () => void | Promise<void>): Promise<void> {
   if (how === "logout") chatStore.clear();

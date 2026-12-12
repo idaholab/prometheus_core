@@ -209,3 +209,54 @@ test("the old /admin address reaches Org settings at the tab it names", async ({
 
   await expect(page).toHaveURL("/org-settings/signing-keys");
 });
+
+/**
+ * Behavior: Org settings › Branding & customization opens from its own
+ * address with its three cards (Figma F′.4).
+ * - Given a signed-in admin,
+ * - when the browser loads /org-settings/branding,
+ * - then the Branding & customization tab is selected, and its panel shows
+ *   the Org name, Org logo and Default theme cards.
+ *
+ * Why end-to-end: like the other addresses here, it shows that the production
+ * nginx hands a tab's own address to the app, and that the tab's screen opens
+ * there.
+ */
+test("Org settings opens Branding & customization with its cards", async ({ page }) => {
+  const response = await page.goto("/org-settings/branding");
+  expect(response?.status(), "nginx's answer for /org-settings/branding").toBe(200);
+
+  await expect(page.getByRole("tab", { name: "Branding & customization" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+  for (const name of ["Org name", "Org logo", "Default theme"]) {
+    await expect(panel.getByRole("region", { name }), `the ${name} card`).toBeVisible();
+  }
+});
+
+/**
+ * Behavior: Project settings › Branding & customization opens from its own
+ * address with its cards (Figma G′.6).
+ * - Given a signed-in admin,
+ * - when the browser loads /project-settings/branding,
+ * - then nginx answers 200, the Branding & customization tab is selected,
+ *   and its panel shows the Name, Logo and Theme cards.
+ *
+ * Why end-to-end: it shows that the production nginx hands a tab's own
+ * address to the app, and that the tab's screen opens there.
+ */
+test("Project settings opens Branding & customization with its cards", async ({ page }) => {
+  const response = await page.goto("/project-settings/branding");
+  expect(response?.status(), "nginx's answer for /project-settings/branding").toBe(200);
+
+  await expect(page.getByRole("tab", { name: "Branding & customization" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+  for (const name of ["Name", "Logo", "Theme"]) {
+    await expect(panel.getByRole("region", { name, exact: true }), `the ${name} card`).toBeVisible();
+  }
+});
