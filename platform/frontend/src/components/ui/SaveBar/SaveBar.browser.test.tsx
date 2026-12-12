@@ -64,6 +64,26 @@ for (const theme of THEMES) {
     );
     expect(style(message).color).toBe(token("error-text"));
   });
+
+  // Behavior: a turned-away Save's reason reads in the error text color, with
+  // the error dot, like a failed save.
+  test(`a turned-away Save shows its reason in the error text color (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <SaveBar
+        changedFields={["Org name"]}
+        onDiscard={noop}
+        onSave={noop}
+        problem="Fix the Org name to save."
+      />,
+    );
+
+    expect(style(dot()).backgroundColor).toBe(token("error-mark"));
+    const message = within(screen.getByRole("region", { name: "Save changes" })).getByText(
+      "Fix the Org name to save.",
+    );
+    expect(style(message).color).toBe(token("error-text"));
+  });
 }
 
 // Behavior: last in a scrolling content area, the bar stays at its bottom

@@ -16,4 +16,6 @@ export { LayoutJobsConsole } from "./LayoutJobsConsole";
 export { inDateRange, sortJobs, tabCounts, tabOf, type DateRange, type JobTab } from "./jobProgress";
 export { cancelJob } from "./jobStatus";
 export { nextJobId, rerunJob } from "./jobRecord";
-export type { Job } from "./types";
+export type { Job, JobSegment } from "./types";
+// The step bar, for the job sample in Project settings' theme preview
+export { StepBar } from "./StepBar";

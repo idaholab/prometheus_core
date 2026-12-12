@@ -33,6 +33,8 @@ vi.mock("@/lib/api/store", () => ({
   appStore: { dispatch: (action: { type: string }) => calls.push(`dispatch(${action.type})`) },
 }));
 
+vi.mock("@/lib/sessionState", () => ({ resetSessionState: () => calls.push("resetSessionState") }));
+
 const { endSession } = await import("./endSession.ts");
 
 beforeEach(() => {

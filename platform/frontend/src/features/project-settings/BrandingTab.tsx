@@ -14,9 +14,9 @@ import { Fragment, type ReactNode } from "react";
 import { OnThisPage } from "@/components/ui/OnThisPage";
 import { SaveBar } from "@/components/ui/SaveBar";
 import type { Branding } from "@/features/shell";
+import { ThemeCard, type ThemeCardProps } from "@/features/branding";
 import { LogoCard } from "./LogoCard";
 import { NameCard } from "./NameCard";
-import { ThemeCardPlaceholder } from "./ThemeCardPlaceholder";
 import type { ProjectBrandingErrors, ProjectBrandingTextField } from "./useProjectBrandingDraft";
 
 /** What the Branding & customization tab shows, all from the page. */
@@ -31,8 +31,12 @@ export interface BrandingTabProps {
   onLogoFile: (file: File) => void;
   /** "Use the org logo" in the Logo card. */
   onUseOrgLogo: () => void;
-  /** The save bar's: the labels of the fields changed since the last save. Empty hides it. */
+  /** Everything the Theme card shows and reports, from useProjectThemeDraft. */
+  theme: Omit<ThemeCardProps, "id">;
+  /** The save bar's: the labels of the fields changed since the last save, on every card. Empty hides it. */
   changedFields: string[];
+  /** Why the last Save was turned away, for the save bar. */
+  saveProblem?: string;
   onDiscard: () => void;
   onSave: () => void;
 }
@@ -47,8 +51,7 @@ interface BrandingSection {
 
 /**
  * The tab's cards, top to bottom. On this page lists them in the same order.
- * Each card is one component that takes its section's id, so the Theme card
- * (PPLT-619) replaces ThemeCardPlaceholder here in one line.
+ * Each card is one component that takes its section's id.
  */
 const BRANDING_SECTIONS: BrandingSection[] = [
   {
@@ -59,18 +62,18 @@ const BRANDING_SECTIONS: BrandingSection[] = [
     ),
   },
   { id: "branding-logo", label: "Logo", render: (p) => <LogoCard {...p} /> },
-  { id: "branding-theme", label: "Theme", render: ({ id }) => <ThemeCardPlaceholder id={id} /> },
+  { id: "branding-theme", label: "Theme", render: ({ id, theme }) => <ThemeCard id={id} {...theme} /> },
 ];
 
 /**
  * Project settings › Branding & customization (Figma G′.6): the Name, Logo
  * and Theme cards in a column, On this page beside them, and the save bar
- * docked at the bottom of the scrolling panel. It shows only while
- * `changedFields` has any. Presentational: ProjectBrandingTab holds the
- * edit state (useProjectBrandingDraft) and passes it in.
+ * docked at the bottom of the scrolling panel: one bar for all three cards.
+ * It shows only while `changedFields` has any. Presentational:
+ * ProjectBrandingTab holds the edit state and passes it in.
  */
 export function BrandingTab(props: BrandingTabProps) {
-  const { changedFields, onDiscard, onSave } = props;
+  const { changedFields, saveProblem, onDiscard, onSave } = props;
   return (
     <>
       <div className="flex flex-1 items-start gap-10 p-6">
@@ -81,7 +84,7 @@ export function BrandingTab(props: BrandingTabProps) {
         </div>
         <OnThisPage sections={BRANDING_SECTIONS} className="sticky top-6" />
       </div>
-      <SaveBar changedFields={changedFields} onDiscard={onDiscard} onSave={onSave} />
+      <SaveBar changedFields={changedFields} problem={saveProblem} onDiscard={onDiscard} onSave={onSave} />
     </>
   );
 }

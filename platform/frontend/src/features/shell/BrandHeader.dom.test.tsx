@@ -15,16 +15,13 @@
  * write to. BrandHeader.browser.test.tsx covers the logo and how the rail
  * hides the name from sight. */
 import { act, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { BrandHeader } from "./BrandHeader";
-import { resetBranding, setBranding } from "./store/branding";
+import { resetSessionState } from "@/lib/sessionState";
+import { setBranding } from "./store/branding";
 
 beforeEach(() => {
   document.title = "Prometheus";
-});
-
-afterEach(() => {
-  resetBranding();
 });
 
 // Behavior: with the placeholder branding, the expanded sidebar shows the org,
@@ -76,4 +73,16 @@ test("unmounting puts the previous tab title back", () => {
 
   unmount();
   expect(document.title).toBe("Prometheus");
+});
+
+// Behavior: the shared reset between tests puts the header back to the
+// placeholder branding, so one test's saved name never shows in the next and
+// this file needs no reset of its own.
+test("the reset between tests puts the header back to the placeholder branding", () => {
+  render(<BrandHeader collapsed={false} />);
+  act(() => setBranding({ projectName: "Core Physics" }));
+  expect(screen.getByRole("heading", { level: 2, name: "Core Physics" })).toBeVisible();
+
+  act(() => resetSessionState());
+  expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeVisible();
 });
