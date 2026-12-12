@@ -179,9 +179,10 @@
   --color-overlay: color-mix(in oklab, var(--color-base-100) 90%, transparent);
   /* Each tone's tint (10%), the fill behind a status pill, notice or
      selected card. -strong (15%) is only for a selected or hovered control in
-     the tone: an active nav item, a selected chip, a hovered tinted card. A
-     status at rest (a pill, a badge, a toast) uses the plain tint, so a
-     status looks the same everywhere. Success has no -strong: nothing in
+     the tone (an active nav item, a selected chip, a hovered tinted card), or
+     a decorative brand fill in primary (the default logo mark, the initials
+     circle, the sign-in glow). A status at rest (a pill, a badge, a toast)
+     uses the plain tint, so a status looks the same everywhere. Success has no -strong: nothing in
      success is selected or hovered. line-<tone> (50%) is a soft border in
      the tone, for a notice or a hover; a border that carries meaning on its
      own uses the tone's -mark. Gray text reads on

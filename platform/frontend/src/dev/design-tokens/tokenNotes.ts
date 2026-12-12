@@ -77,7 +77,7 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
       "primary at 10%. Gray text passes on it over every surface. primary-ink passes over base-100 and base-200, not over light base-300.",
   },
   "--color-tint-primary-strong": {
-    use: "A selected or hovered control in primary: an active nav item, a selected chip or tab count, an active icon button.",
+    use: "A selected or hovered control in primary (an active nav item, a selected chip or tab count, an active icon button), or a decorative brand fill (the default logo mark, the initials circle, the sign-in glow). Never a status at rest.",
     detail: "primary at 15%.",
   },
   "--color-line-primary": {
