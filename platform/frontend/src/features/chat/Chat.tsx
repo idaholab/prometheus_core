@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
+import { logoCandidates, useBranding } from "@/features/shell";
 import { ApprovalCard, useApprovals, type ApprovalEntry } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
@@ -45,13 +46,21 @@ import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 // Sub-components
 // ---------------------------------------------------------------------------
 
-const AssistantAvatar = () => (
-  <img
-    src="/images/Prometheus_mark_white.png"
-    alt="Prometheus"
-    className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
-  />
-);
+/**
+ * The assistant's mark beside each reply: the picked project's logo, or the
+ * org's, or the Prometheus mark without either (PPLT-627).
+ */
+function AssistantAvatar() {
+  const branding = useBranding();
+  const logo = logoCandidates(branding)[0] ?? "/images/Prometheus_mark_white.png";
+  return (
+    <img
+      src={logo}
+      alt={branding.projectName}
+      className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
+    />
+  );
+}
 
 function ToolStep({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);

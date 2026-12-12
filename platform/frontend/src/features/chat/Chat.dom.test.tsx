@@ -35,6 +35,7 @@ import { ApiError } from "@/lib/api/client";
 import { approvalStore } from "@/features/user-approval";
 import { chatStore, useChatState, type ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
+import { selectProject } from "@/features/shell";
 
 /** The `turn_id` of the newest POST: the store settles only the turn it sent (PR #382). */
 const sentTurnId = (): string => mocks.sendMessage.mock.calls.at(-1)?.[0]?.turn_id ?? "";
@@ -899,6 +900,21 @@ describe("user_message_shows_upload_lines", () => {
     renderChat();
     await act(() => chatStore.loadConversation("c-1"));
   }
+
+  // Behavior: the assistant's mark beside a reply is the picked project's:
+  // the Prometheus mark by default, ONIQS's logo once it's picked (PPLT-627).
+  test("the assistant mark follows the picked project", async () => {
+    await reopen([], []);
+    expect(screen.getByRole("img", { name: "Prometheus" })).toHaveAttribute(
+      "src",
+      "/images/Prometheus_mark_white.png",
+    );
+    act(() => selectProject("oniqs"));
+    expect(screen.getByRole("img", { name: "ONIQS" })).toHaveAttribute(
+      "src",
+      "/brands/oniqs-placeholder.svg",
+    );
+  });
 
   test("a reopened conversation shows the same upload lines under the user bubble", async () => {
     await reopen([savedPng, failedTxt], [chart]);
