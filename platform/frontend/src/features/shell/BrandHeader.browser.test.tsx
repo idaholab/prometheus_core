@@ -148,7 +148,9 @@ test("an SVG logo's script never runs", async () => {
   render(<BrandHeader collapsed={false} />);
   const logo = screen.getByTestId("brand-logo") as HTMLImageElement;
   await waitFor(() => expect(logo.complete && logo.naturalWidth > 0).toBe(true));
-  // As long as the page took to run it, and then some
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  // decode() settles once the browser has fully parsed and drawn the SVG,
+  // which is when the root's onload would fire and after its script would
+  // have run. An image never runs either, so there's nothing later to wait for
+  await logo.decode();
   expect(ran()).toBe(false);
 });
