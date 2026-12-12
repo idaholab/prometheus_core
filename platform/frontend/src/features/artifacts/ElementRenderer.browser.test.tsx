@@ -22,7 +22,7 @@ const BROKEN_PLAN = { type: "custom", name: "PlanViewer", props: { plan: { steps
 afterEach(() => vi.restoreAllMocks());
 
 for (const theme of THEMES) {
-  // Behavior: a crashed viewer is replaced by a notice on the error tint, in error-text.
+  // Behavior: a crashed viewer is replaced by a notice on the error tint, in error-ink.
   test(`a crashed viewer shows its notice on the error tint (${theme} theme)`, () => {
     setTheme(theme);
     // React logs the caught error; keep the run's output clean
@@ -31,6 +31,6 @@ for (const theme of THEMES) {
     const notice = getComputedStyle(screen.getByText("Viewer crashed.").parentElement!);
 
     expect(notice.backgroundColor).toBe(token("tint-error"));
-    expect(notice.color).toBe(token("error-text"));
+    expect(notice.color).toBe(token("error-ink"));
   });
 }

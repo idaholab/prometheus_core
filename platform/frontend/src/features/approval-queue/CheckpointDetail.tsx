@@ -49,7 +49,7 @@ export function CheckpointDetail({ checkpoint }: CheckpointDetailProps) {
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
-            <span className="font-mono text-[11px] text-primary-text">{id}</span>
+            <span className="font-mono text-[11px] text-primary-ink">{id}</span>
             <h2 className="m-0 wrap-break-word text-lg font-bold text-base-content">{title}</h2>
           </div>
           <StatusPill label={priority} tone={priority === "urgent" ? "error" : "neutral"} className="mt-1" />
@@ -63,7 +63,7 @@ export function CheckpointDetail({ checkpoint }: CheckpointDetailProps) {
             <dt className="uppercase text-content-subtle">Producing agent:</dt>
             <dd className="m-0 wrap-break-word font-medium text-base-content">{agent}</dd>
           </div>
-          <div className="flex min-w-0 gap-1.5 rounded bg-tint-info px-2.5 py-1 font-bold uppercase text-info-text">
+          <div className="flex min-w-0 gap-1.5 rounded bg-tint-info px-2.5 py-1 font-bold uppercase text-info-ink">
             <dt>Confidence:</dt>
             <dd className="m-0">{confidence}</dd>
           </div>

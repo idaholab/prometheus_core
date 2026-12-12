@@ -278,9 +278,9 @@ export function SaveBar({
           <p
             className={`m-0 min-w-0 flex-1 text-[13px] leading-[17px] ${
               saved
-                ? "font-medium text-success-text"
+                ? "font-medium text-success-ink"
                 : message
-                  ? "text-error-text"
+                  ? "text-error-ink"
                   : "font-medium text-base-content"
             }`}
           >

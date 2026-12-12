@@ -15,9 +15,9 @@ import type { StepState } from "./types";
 
 /** Each step state's icon and color, the StatusPill tones (Figma J.1, J.4). */
 const ICONS = {
-  done: { Icon: CircleCheck, className: "text-success-text" },
-  running: { Icon: LoaderCircle, className: "text-primary-text motion-safe:animate-spin" },
-  paused: { Icon: CirclePause, className: "text-warning-text" },
+  done: { Icon: CircleCheck, className: "text-success-ink" },
+  running: { Icon: LoaderCircle, className: "text-primary-ink motion-safe:animate-spin" },
+  paused: { Icon: CirclePause, className: "text-warning-ink" },
   failed: { Icon: CircleX, className: "text-error" },
   // The canceled job's icon in the status strip, so the two agree.
   stopped: { Icon: Ban, className: "text-content-muted" },

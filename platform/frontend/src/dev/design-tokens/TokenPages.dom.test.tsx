@@ -23,8 +23,8 @@ const TOKENS = parseThemeTokens(`
     --color-base-100: #fff;
     --color-primary: #4f46e5;
     --color-primary-content: #fff;
-    --color-primary-text: #4f46e5;
-    --color-primary-mark: var(--color-primary-text);
+    --color-primary-ink: #4f46e5;
+    --color-primary-mark: var(--color-primary-ink);
     --color-only-light: red;
     --radius-box: 1rem;
     --border: 1px;
@@ -37,7 +37,7 @@ const TOKENS = parseThemeTokens(`
     --color-base-100: #000;
     --color-primary: #4f46e5;
     --color-primary-content: #fff;
-    --color-primary-text: #818cf8;
+    --color-primary-ink: #818cf8;
     --radius-box: 1rem;
   }
 `);
@@ -83,23 +83,23 @@ test("color page shows each color once, with its light and dark values side by s
   ).toBeInTheDocument();
 });
 
-// Behavior: a color's -text color sits on its row, beside the -content pair:
-// an "Aa" in the -text color on each theme's page, not a row of its own.
-test("color page shows each color's -text on its row, in each theme", () => {
+// Behavior: a color's -ink color sits on its row, beside the -content pair:
+// an "Aa" in the -ink color on each theme's page, not a row of its own.
+test("color page shows each color's -ink on its row, in each theme", () => {
   render(<ColorTokens tokens={TOKENS} />);
 
   const primary = colorRow("primary");
-  expect(within(primary).getByText("+ primary-text")).toBeInTheDocument();
-  expect(screen.queryByRole("group", { name: "primary-text" })).not.toBeInTheDocument();
+  expect(within(primary).getByText("+ primary-ink")).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "primary-ink" })).not.toBeInTheDocument();
   for (const theme of ["light", "dark"]) {
     const samples = within(themeValue(primary, theme)).getAllByText("Aa");
-    // The -content pair on the fill, then the -text sample on the page
+    // The -content pair on the fill, then the -ink sample on the page
     expect(samples.map((aa) => (aa as HTMLElement).style.color)).toEqual([
       "var(--color-primary-content)",
-      "var(--color-primary-text)",
+      "var(--color-primary-ink)",
     ]);
   }
-  // A color with no -text gets no sample
+  // A color with no -ink gets no sample
   expect(within(colorRow("base-100")).queryByText("Aa")).not.toBeInTheDocument();
 });
 
@@ -229,7 +229,7 @@ test("measures again once the web fonts have loaded", async () => {
   delete (document as { fonts?: unknown }).fonts;
 });
 
-test("color page shows a color's -text hex, and its -mark hex only where it differs", () => {
+test("color page shows a color's -ink hex, and its -mark hex only where it differs", () => {
   let mark = "rgb(129, 140, 248)";
   stubComputedStyle(() => ({ backgroundColor: mark, color: "rgb(79, 70, 229)" }));
   stubPaintingCanvas();
@@ -239,7 +239,7 @@ test("color page shows a color's -text hex, and its -mark hex only where it diff
   expect(within(light).getByText("mark #818cf8")).toBeInTheDocument();
   unmount();
 
-  // The mark is an alias of -text, so the same hex isn't shown twice
+  // The mark is an alias of -ink, so the same hex isn't shown twice
   mark = "rgb(79, 70, 229)";
   render(<ColorTokens tokens={TOKENS} />);
   expect(within(themeValue(colorRow("primary"), "light")).queryByText(/^mark /)).not.toBeInTheDocument();
