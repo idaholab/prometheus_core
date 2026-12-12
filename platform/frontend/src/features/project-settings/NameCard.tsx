@@ -32,7 +32,8 @@ interface NameCardProps {
 /**
  * The Name card (Figma G′.6): project name, short name and tagline, then a
  * preview of the sidebar header. The preview is the shell's own header view,
- * fed the draft, so it shows exactly what the sidebar will after Save.
+ * fed the draft at the sidebar's width, so it shows what the sidebar will after
+ * Save, long names truncated in the same place.
  */
 export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
   return (
@@ -66,9 +67,13 @@ export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
         <figcaption className="text-[10px] leading-[13px] font-semibold tracking-[0.15em] text-content-muted uppercase">
           Preview
         </figcaption>
-        {/* The sidebar header at the sidebar's width (208px inside its 16px padding) */}
-        <div data-testid="name-preview" className="w-56 rounded-lg border border-line bg-base-100 p-1">
-          <BrandHeaderView branding={branding} nameAs="p" />
+        {/* The sidebar header at the sidebar's exact width: LeftPanel's w-64
+            aside with its 1px right border, so a long name truncates where the
+            sidebar's does */}
+        <div className="w-fit max-w-full overflow-hidden rounded-lg border border-line bg-base-100">
+          <div className="w-64 border-r border-transparent">
+            <BrandHeaderView branding={branding} nameAs="p" />
+          </div>
         </div>
       </figure>
     </SettingsCard>

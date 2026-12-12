@@ -85,12 +85,24 @@ for (const theme of THEMES) {
     }
   });
 
+  // Behavior: the preview is the sidebar's width, so a name truncates in it
+  // where the sidebar's header does.
+  test(`the preview is as wide as the sidebar header (${theme} theme)`, () => {
+    setTheme(theme);
+    renderTab();
+    const box = screen.getByRole("figure").querySelector("figcaption + div") as HTMLElement;
+    const header = box.firstElementChild as HTMLElement;
+    // LeftPanel's w-64 aside, less its 1px right border
+    expect(header.clientWidth).toBe(255);
+  });
+
   // Behavior: the preview's org label and tagline read at 4.5:1 or better on
   // the preview's surface, as they do on the sidebar.
   test(`the preview's small text passes AA (${theme} theme)`, () => {
     setTheme(theme);
     renderTab();
-    const preview = screen.getByTestId("name-preview");
+    // The box inside the figure, under its caption, is what has the surface color
+    const preview = screen.getByRole("figure").querySelector("figcaption + div") as HTMLElement;
     const surface = getComputedStyle(preview).backgroundColor;
 
     for (const text of ["Demo Lab", "Core and plant design, microreactor"]) {
