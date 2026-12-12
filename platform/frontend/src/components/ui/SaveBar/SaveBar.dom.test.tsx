@@ -13,7 +13,7 @@
 /* SaveBar as a user meets it: when it shows, what it says, what its buttons
  * do in each state, and what screen readers hear. How it looks and where it
  * sits are in SaveBar.browser.test.tsx. */
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
@@ -434,6 +434,74 @@ test("an edit after the wait ends the save", async () => {
 
     rerender(settlesFirst([], "idle"));
     expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: after the wait, a page button that puts a field back to its
+// saved value ("Use the org logo", say) fires no input event, but it's still
+// a change, so the fields clearing then isn't reported as a save.
+test("a button that puts a field back after the wait doesn't say Changes saved", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (fields: string[], status: "idle" | "saving") => (
+      <>
+        <button type="button">Use the org logo</button>
+        <SaveBar changedFields={fields} onDiscard={noop} onSave={noop} status={status} />
+      </>
+    );
+    const { rerender } = render(page(["Project logo"], "saving"));
+    rerender(page(["Project logo"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    await user.click(screen.getByRole("button", { name: "Use the org logo" }));
+    rerender(page([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a file dropped on the page after the wait (on a FileDrop zone,
+// which fires no input event) is a change too. user-event can't drop files,
+// so this one uses fireEvent.
+test("a file dropped after the wait ends the save", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org logo"], "saving"));
+    rerender(settlesFirst(["Org logo"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    fireEvent.drop(screen.getByRole("textbox", { name: "Org name" }));
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a click that isn't on a control (on the page background, say)
+// isn't a change, so a save whose fields then clear still says Changes saved.
+test("a click on no control after the wait keeps the save", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (fields: string[], status: "idle" | "saving") => (
+      <>
+        <p>Some page text</p>
+        <SaveBar changedFields={fields} onDiscard={noop} onSave={noop} status={status} />
+      </>
+    );
+    const { rerender } = render(page(["Org name"], "saving"));
+    rerender(page(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    await user.click(screen.getByText("Some page text"));
+    rerender(page([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
   } finally {
     vi.useRealTimers();
   }
