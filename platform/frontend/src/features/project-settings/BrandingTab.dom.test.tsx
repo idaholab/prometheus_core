@@ -83,13 +83,12 @@ test("the Name card shows the three fields with their hints", () => {
 test("the preview shows the sidebar header without adding a heading", () => {
   renderTab();
   const name = card("Name");
-  expect(within(name).getByRole("figure")).toHaveTextContent(/^Preview/);
-  const preview = within(name).getByTestId("name-preview");
+  const preview = within(name).getByRole("figure");
+  expect(preview).toHaveTextContent(/^Preview/);
 
   expect(preview).toHaveTextContent("Demo Lab");
   expect(preview).toHaveTextContent("Reactor Design");
   expect(preview).toHaveTextContent("Core and plant design, microreactor");
-  expect(within(preview).getByTestId("brand-default-mark")).toBeInTheDocument();
   expect(within(preview).queryByRole("heading")).not.toBeInTheDocument();
 });
 

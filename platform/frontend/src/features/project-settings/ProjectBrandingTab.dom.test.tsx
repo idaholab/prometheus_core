@@ -60,11 +60,7 @@ afterEach(() => {
 });
 
 /** The app's own sidebar, whose header reads the branding store and sets the tab title. */
-const sidebarElement = (
-  <div data-testid="sidebar">
-    <LeftPanel isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />
-  </div>
-);
+const sidebarElement = <LeftPanel isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />;
 
 function renderTab() {
   const router = createMemoryRouter(
@@ -88,8 +84,8 @@ function renderTab() {
 }
 
 const field = (name: string) => screen.getByRole("textbox", { name });
-const preview = () => screen.getByTestId("name-preview");
-const sidebar = () => screen.getByTestId("sidebar");
+const preview = () => screen.getByRole("figure");
+const sidebar = () => screen.getByRole("complementary");
 const saveBar = () => screen.queryByRole("region", { name: "Save changes" });
 const svg = (name = "logo.svg") => new File(["<svg/>"], name, { type: "image/svg+xml" });
 
@@ -147,7 +143,7 @@ test("Discard changes puts everything back", async () => {
   expect(field("Project name")).toHaveValue("Reactor Design");
   expect(field("Short name")).toHaveValue("RD");
   expect(preview()).toHaveTextContent("Reactor Design");
-  expect(within(preview()).getByTestId("brand-default-mark")).toBeInTheDocument();
+  expect(within(preview()).queryByRole("presentation")).not.toBeInTheDocument();
   expect(screen.queryByText(EMPTY_NAME_ERROR)).not.toBeInTheDocument();
   expect(saveBar()).not.toBeInTheDocument();
   // The discarded preview's object URL is freed
@@ -175,7 +171,7 @@ test("Save updates the sidebar header and the browser tab", async () => {
   expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
   expect(within(sidebar()).getByRole("heading", { name: "Core Physics" })).toBeInTheDocument();
   expect(sidebar()).not.toHaveTextContent("Core and plant design");
-  expect(within(sidebar()).getByTestId("brand-logo")).toHaveAttribute("src", "blob:logo-1");
+  expect(within(sidebar()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
   expect(document.title).toBe("CP");
   // Trimmed on save
   expect(field("Project name")).toHaveValue("Core Physics");
@@ -198,8 +194,8 @@ test("a chosen logo previews before saving", async () => {
 
   await user.upload(screen.getByLabelText("Choose a file"), svg());
   expect(within(logoCard).getByRole("img", { name: "Reactor Design" })).toHaveAttribute("src", "blob:logo-1");
-  expect(within(preview()).getByTestId("brand-logo")).toHaveAttribute("src", "blob:logo-1");
-  expect(within(sidebar()).getByTestId("brand-default-mark")).toBeInTheDocument();
+  expect(within(preview()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
+  expect(within(sidebar()).queryByRole("presentation")).not.toBeInTheDocument();
   expect(saveBar()).toHaveTextContent("Unsaved changes · Logo");
 
   await user.upload(
@@ -207,7 +203,7 @@ test("a chosen logo previews before saving", async () => {
     new File(["png"], "logo.png", { type: "image/png" }),
   );
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
-  expect(within(preview()).getByTestId("brand-logo")).toHaveAttribute("src", "blob:logo-2");
+  expect(within(preview()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-2");
 });
 
 // Behavior: "Use the org logo" clears the project's own logo, so the org's
@@ -229,7 +225,7 @@ test("Use the org logo goes back to the org's logo", async () => {
   expect(revokeObjectURL).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(within(sidebar()).getByTestId("brand-logo")).toHaveAttribute("src", "/org.svg");
+  expect(within(sidebar()).getByRole("presentation")).toHaveAttribute("src", "/org.svg");
 });
 
 // Behavior: saving with an empty name or short name is turned away, with the
