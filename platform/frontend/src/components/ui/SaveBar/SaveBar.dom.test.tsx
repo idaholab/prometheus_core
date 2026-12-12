@@ -371,6 +371,72 @@ test("a save whose fields never clear gives Save back after a short wait", () =>
   }
 });
 
+// Behavior: a save whose fields clear after SETTLE_TIMEOUT_MS still went
+// through. Save comes back during the wait, but once the fields clear the
+// bar says "Changes saved" and then hands focus back, rather than vanishing
+// with focus in it.
+test("a save whose fields clear after the wait still says Changes saved and returns focus", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "idle"));
+    screen.getByRole("textbox", { name: "Org name" }).focus();
+    screen.getByRole("button", { name: "Save" }).focus();
+    rerender(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+    expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
+
+    act(() => vi.advanceTimersByTime(SAVED_DURATION_MS));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Org name" })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: after the wait, Discard changes still isn't a save, so the bar
+// hides without saying "Changes saved".
+test("discarding after the wait doesn't say Changes saved", () => {
+  vi.useFakeTimers();
+  try {
+    const page = (fields: string[], status: "idle" | "saving", onDiscard = noop) => (
+      <SaveBar changedFields={fields} onDiscard={onDiscard} onSave={noop} status={status} />
+    );
+    const { rerender } = render(page(["Org name"], "saving"));
+    rerender(page(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    rerender(page([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: an edit after the wait is a new change too, so fields that
+// clear later (a discard from elsewhere) don't say "Changes saved".
+test("an edit after the wait ends the save", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    fireEvent.input(screen.getByRole("textbox", { name: "Org name" }));
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // Behavior: an edit while waiting for the fields to clear is a new change,
 // so Save comes back and the bar doesn't later claim it was saved.
 test("an edit while the save settles brings Save back", () => {

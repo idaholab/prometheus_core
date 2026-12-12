@@ -34,7 +34,8 @@ export interface SaveBarProps {
    * the refetch); the bar stays busy until they do, for up to
    * `SETTLE_TIMEOUT_MS`. If they still haven't cleared by then (the refetch
    * failed, or the server stored a different value), Save and Discard changes
-   * come back so the user can try again or discard.
+   * come back so the user can try again or discard. Fields that clear after
+   * that, with no edit or discard in between, still say "Changes saved".
    */
   status?: SaveBarStatus;
   /** Layout only (margins). */
@@ -99,8 +100,9 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * stays in flight from `saving` until the fields clear, even if `status` is
  * `idle` in between, and the bar stays busy for it, for up to
  * SETTLE_TIMEOUT_MS. A failed save, an edit anywhere on the page or a
- * different set of changed fields ends it, since that's a new change, and so
- * does the wait running out.
+ * different set of changed fields ends it, since that's a new change. The
+ * wait running out gives Save back, but fields that clear after it still say
+ * "Changes saved".
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
  * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
@@ -122,6 +124,11 @@ export function SaveBar({
   // fields in between, and that's still the same save. Set while rendering,
   // so the bar never unmounts in between.
   const [pending, setPending] = useState(given === "saving");
+  // The save hasn't been confirmed or ended yet. Unlike `pending`, the
+  // SETTLE_TIMEOUT_MS wait doesn't end it: that only gives Save back. Fields
+  // that clear later are still this save going through. Only an edit,
+  // Discard changes, a different set of fields or a failed save end it.
+  const [awaiting, setAwaiting] = useState(given === "saving");
   // A save went through when the changes clear while it's in flight. The bar
   // stays for a moment to say so, rather than vanishing with focus in it.
   const [saved, setSaved] = useState(false);
@@ -137,13 +144,16 @@ export function SaveBar({
     setLast({ status: given, fields });
     const inFlight =
       given === "saving" ||
-      (given === "idle" && pending && (!dirty || fields === last.fields)) ||
+      (given === "idle" && (pending || awaiting) && (!dirty || fields === last.fields)) ||
       (pressed && !dirty);
     if (inFlight && !dirty && last.fields !== "") {
       setPending(false);
+      setAwaiting(false);
       setSaved(true);
     } else {
-      setPending(inFlight);
+      // Once the wait has run out, the bar stays not busy for the same save
+      setPending(inFlight && (pending || pressed || given !== "idle"));
+      setAwaiting(inFlight);
       if (dirty) setSaved(false);
     }
   }
@@ -154,18 +164,23 @@ export function SaveBar({
 
   // An edit while waiting for the fields to clear is a new change, so the
   // save is no longer in flight and Save comes back.
-  // So does waiting too long: fields that never clear (a refetch that failed,
-  // or a value the server stored differently) mustn't leave the bar busy.
+  // Waiting too long gives Save back too: fields that never clear (a refetch
+  // that failed, or a value the server stored differently) mustn't leave the
+  // bar busy. But the save isn't forgotten, so fields that clear after the
+  // wait still say "Changes saved".
+  const ended = () => {
+    setPending(false);
+    setAwaiting(false);
+  };
   useEffect(() => {
-    if (!pending || given !== "idle") return;
-    const edited = () => setPending(false);
-    document.addEventListener("input", edited);
-    const timeout = setTimeout(edited, SETTLE_TIMEOUT_MS);
+    if (!(pending || awaiting) || given !== "idle") return;
+    document.addEventListener("input", ended);
+    const timeout = pending ? setTimeout(() => setPending(false), SETTLE_TIMEOUT_MS) : undefined;
     return () => {
-      document.removeEventListener("input", edited);
+      document.removeEventListener("input", ended);
       clearTimeout(timeout);
     };
-  }, [pending, given]);
+  }, [pending, awaiting, given]);
 
   // The last thing focused outside the bar, to go back to once it hides
   const returnTo = useRef<HTMLElement | null>(null);
@@ -247,7 +262,16 @@ export function SaveBar({
           {/* No buttons once saved, so nothing can be pressed twice */}
           {!saved && (
             <div className="flex shrink-0 gap-2">
-              <Button label="Discard changes" variant="ghost" onClick={onDiscard} disabled={saving} />
+              <Button
+                label="Discard changes"
+                variant="ghost"
+                onClick={() => {
+                  // Fields cleared by a discard aren't a save going through
+                  ended();
+                  onDiscard();
+                }}
+                disabled={saving}
+              />
               {/* A wrapper for the ref, since Button doesn't pass one through */}
               <span ref={primary} className="contents">
                 <Button
