@@ -12,7 +12,7 @@
 
 /* DaisyUI components that show a tone as text, in a real browser with the
  * app's CSS: outline, dash and soft badges, and colored links. Each draws its
- * label in the tone's -text color, which passes on every surface, not the
+ * label in the tone's -ink color, which passes on every surface, not the
  * tone itself (index.css). Progress bars, ranges and checked toggles are
  * marks, drawn in the tone's -mark color, which passes 3:1 where the tone
  * itself doesn't. Button.browser.test.tsx covers buttons. */
@@ -21,12 +21,14 @@ import { expect, test } from "vitest";
 import { contrastRatio, cssColor, setTheme, THEMES, token } from "./browserColors";
 
 const TONES = ["primary", "secondary", "accent", "neutral", "info", "success", "warning", "error"];
+/** Accent is decorative, so it has no -ink or -mark of its own: its label or mark reads in primary's. */
+const own = (tone: string) => (tone === "accent" ? "primary" : tone);
 const color = (text: string) => getComputedStyle(screen.getByText(text)).color;
 
 for (const theme of THEMES) {
   // Behavior: outline, dash and soft badges and colored links use the
-  // tone's -text for their label; a solid badge keeps its -content text.
-  test(`badges and links show their tone as its -text color (${theme} theme)`, () => {
+  // tone's -ink for their label; a solid badge keeps its -content text.
+  test(`badges and links show their tone as its -ink color (${theme} theme)`, () => {
     setTheme(theme);
     render(
       <>
@@ -45,10 +47,10 @@ for (const theme of THEMES) {
     );
     for (const tone of TONES) {
       for (const style of ["outline", "dash", "soft"]) {
-        expect(color(`${tone} ${style}`), `${tone} ${style}`).toBe(token(`${tone}-text`));
+        expect(color(`${tone} ${style}`), `${tone} ${style}`).toBe(token(`${own(tone)}-ink`));
       }
       expect(color(`${tone} solid`), `${tone} solid`).toBe(token(`${tone}-content`));
-      expect(color(`${tone} link`), `${tone} link`).toBe(token(`${tone}-text`));
+      expect(color(`${tone} link`), `${tone} link`).toBe(token(`${own(tone)}-ink`));
     }
   });
 }
@@ -76,20 +78,23 @@ for (const theme of THEMES) {
               checked
               readOnly
             />
-            <span data-testid={`${tone} dot`} className={`bg-${tone}-mark`} />
+            {tone !== "accent" && <span data-testid={`${tone} dot`} className={`bg-${tone}-mark`} />}
           </div>
         ))}
       </>,
     );
     const style = (label: string) => getComputedStyle(screen.getByLabelText(label));
     for (const tone of TONES) {
-      const mark = token(`${tone}-mark`);
+      const mark = token(`${own(tone)}-mark`);
       expect(style(`${tone} progress`).color, `${tone} progress`).toBe(mark);
       expect(style(`${tone} range`).color, `${tone} range`).toBe(mark);
       expect(cssColor(style(`${tone} toggle`).getPropertyValue("--input-color")), `${tone} toggle`).toBe(
         mark,
       );
-      expect(getComputedStyle(screen.getByTestId(`${tone} dot`)).backgroundColor, `${tone} dot`).toBe(mark);
+      // Accent has no bg-accent-mark: a meaningful dot is never decorative
+      if (tone !== "accent") {
+        expect(getComputedStyle(screen.getByTestId(`${tone} dot`)).backgroundColor, `${tone} dot`).toBe(mark);
+      }
     }
   });
 }
@@ -111,8 +116,8 @@ for (const theme of THEMES) {
     for (const tone of TONES) {
       for (const [surface, color] of Object.entries(SURFACES)) {
         expect(
-          contrastRatio(token(`${tone}-mark`), color()),
-          `${tone}-mark on ${surface}`,
+          contrastRatio(token(`${own(tone)}-mark`), color()),
+          `${own(tone)}-mark (for ${tone}) on ${surface}`,
         ).toBeGreaterThanOrEqual(3);
       }
     }

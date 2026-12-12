@@ -51,10 +51,10 @@ export function AgentCard({ agent }: { agent: Agent }) {
         <div className="divider my-0" />
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs text-content-subtle">{formatVersion(agent.version)}</span>
-          <span className="text-xs text-primary-text">AVG: {formatRunTime(agent.avgRunSeconds)}</span>
+          <span className="text-xs text-primary-ink">AVG: {formatRunTime(agent.avgRunSeconds)}</span>
         </div>
         <div className="flex items-center justify-between rounded bg-base-300 px-3 py-1.5 text-xs">
-          <span className="flex items-center gap-1 text-success-text">
+          <span className="flex items-center gap-1 text-success-ink">
             <ArrowUp size={12} aria-hidden="true" />
             {formatUptime(agent.uptimePercent)}
           </span>

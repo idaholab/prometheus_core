@@ -126,9 +126,9 @@ test("the preview is a labeled image in the project's colors", () => {
   expect(stage.style.getPropertyValue("--color-accent-content")).toBe("#FFFFFF");
   // Primary and Secondary as text are worked out to read on Page and Panels
   const brandText = brandTextColors(PLACEHOLDER_PROJECT_THEME.dark, "dark");
-  expect(stage.style.getPropertyValue("--color-primary-text")).toBe(brandText.primary);
+  expect(stage.style.getPropertyValue("--color-primary-ink")).toBe(brandText.primary);
   expect(stage.style.getPropertyValue("--color-primary-mark")).toBe(brandText.primary);
-  expect(stage.style.getPropertyValue("--color-secondary-text")).toBe(brandText.secondary);
+  expect(stage.style.getPropertyValue("--color-secondary-ink")).toBe(brandText.secondary);
   expect(stage.style.getPropertyValue("--color-secondary-mark")).toBe(brandText.secondary);
 
   expect(within(stage).getByText(PLACEHOLDER_PREVIEW_JOB.id)).toBeInTheDocument();

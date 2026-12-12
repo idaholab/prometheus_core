@@ -118,7 +118,7 @@ const RULES: { rule: string; why: ReactNode }[] = [
       <>
         Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
         a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
-        -text class, such as text-primary-text, and for a status dot or bar its -mark class; a decorative icon
+        -ink class, such as text-primary-ink, and for a status dot or bar its -mark class; a decorative icon
         beside its label uses text-accent. Gray text is text-content-muted or text-content-subtle, and a
         border, fill, tint or shadow is a named token such as border-line, bg-tint-warning or shadow-overlay,
         never an opacity of your own. Automated checks catch only some problems, so also try your screen with
@@ -153,7 +153,7 @@ export function WelcomePage() {
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
-                    className="text-content-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary-text"
+                    className="text-content-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary-ink"
                   />
                 </span>
                 <h3 className="m-0 text-base">{name}</h3>
@@ -182,7 +182,7 @@ export function WelcomePage() {
                   <ArrowUpRight
                     aria-hidden="true"
                     size={16}
-                    className="text-content-subtle transition-colors group-hover:text-primary-text"
+                    className="text-content-subtle transition-colors group-hover:text-primary-ink"
                   />
                 </span>
                 <p className="m-0 text-sm text-content-muted">{body}</p>

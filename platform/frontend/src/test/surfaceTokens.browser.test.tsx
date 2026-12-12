@@ -40,7 +40,8 @@ const LEVELS: Record<string, [string, number]> = {
   ...Object.fromEntries(
     TONES.flatMap((tone) => [
       [`tint-${tone}`, [tone, 10]],
-      [`tint-${tone}-strong`, [tone, 15]],
+      // Success has no -strong: nothing in success is selected or hovered
+      ...(tone === "success" ? [] : [[`tint-${tone}-strong`, [tone, 15]]]),
       [`line-${tone}`, [tone, 50]],
     ]),
   ),
@@ -59,7 +60,11 @@ for (const theme of THEMES) {
   // over every surface.
   test(`gray text passes contrast on every tint over every surface (${theme} theme)`, () => {
     setTheme(theme);
-    const fills = ["fill-hover", "fill-selected", ...TONES.flatMap((t) => [`tint-${t}`, `tint-${t}-strong`])];
+    const fills = [
+      "fill-hover",
+      "fill-selected",
+      ...TONES.flatMap((t) => (t === "success" ? [`tint-${t}`] : [`tint-${t}`, `tint-${t}-strong`])),
+    ];
     for (const fill of fills) {
       for (const [surface, color] of Object.entries(SURFACES)) {
         const back = layered(color(), token(fill));
@@ -73,31 +78,31 @@ for (const theme of THEMES) {
     }
   });
 
-  // Behavior: a tone's -text passes on its own tint over base-100 and
+  // Behavior: a tone's -ink passes on its own tint over base-100 and
   // base-200, where a notice or a selected card sits.
-  test(`a tone's -text passes on its tint over base-100 and base-200 (${theme} theme)`, () => {
+  test(`a tone's -ink passes on its tint over base-100 and base-200 (${theme} theme)`, () => {
     setTheme(theme);
     for (const tone of TONES) {
       for (const surface of ["base-100", "base-200"]) {
         const back = layered(token(surface), token(`tint-${tone}`));
         expect(
-          contrastRatio(token(`${tone}-text`), back),
-          `${tone}-text over ${surface}`,
+          contrastRatio(token(`${tone}-ink`), back),
+          `${tone}-ink over ${surface}`,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
 }
 
-// Behavior: over the light theme's base-300 a tone's -text fails on its
+// Behavior: over the light theme's base-300 a tone's -ink fails on its
 // tint, which is why a notice there lays its tint over a solid base-100.
-test("over light base-300 a tone's -text fails on its tint, and passes over a base-100 underlay", () => {
+test("over light base-300 a tone's -ink fails on its tint, and passes over a base-100 underlay", () => {
   setTheme("light");
   const onBase300 = layered(token("base-300"), token("tint-primary"));
-  expect(contrastRatio(token("primary-text"), onBase300)).toBeLessThan(4.5);
+  expect(contrastRatio(token("primary-ink"), onBase300)).toBeLessThan(4.5);
   for (const tone of TONES) {
     const underlaid = layered(token("base-300"), token("base-100"), token(`tint-${tone}`));
-    expect(contrastRatio(token(`${tone}-text`), underlaid), tone).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(token(`${tone}-ink`), underlaid), tone).toBeGreaterThanOrEqual(4.5);
   }
 });
 

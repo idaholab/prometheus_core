@@ -67,7 +67,7 @@ export function DetailsPopover({ label, content }: DetailsPopoverProps) {
         aria-expanded={open}
         aria-controls={popoverId}
         onClick={() => setOpen((was) => !was)}
-        className="cursor-pointer text-xs font-semibold text-primary-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+        className="cursor-pointer text-xs font-semibold text-primary-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
       >
         {label}
       </button>

@@ -115,7 +115,7 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
           <button
             type="button"
             aria-describedby={describedBy}
-            className="cursor-pointer font-semibold text-primary-text hover:underline focus-visible:outline-none"
+            className="cursor-pointer font-semibold text-primary-ink hover:underline focus-visible:outline-none"
           >
             Upload
           </button>{" "}
@@ -145,7 +145,7 @@ export function FileDrop({ accept, label, hint, onFile }: FileDropProps) {
       />
       {/* Always in the page, empty until a file is turned away, so screen
           readers announce the message as it appears. Empty, it takes no room */}
-      <p id={errorId} role="alert" className="m-0 text-xs text-error-text">
+      <p id={errorId} role="alert" className="m-0 text-xs text-error-ink">
         {rejected && (
           <span key={rejections} className="mt-1.5 block text-xs leading-4">
             {rejected}

@@ -63,7 +63,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
           <div className="flex flex-wrap items-center gap-2">
             {complexity !== null && <Tag label={complexity} />}
             {requiresApproval && <Tag label="Needs approval" icon={ShieldCheck} />}
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase leading-3 text-primary-text">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase leading-3 text-primary-ink">
               <Diamond aria-hidden="true" size={9} className="fill-current" />
               {checkpoints} {checkpoints === 1 ? "checkpoint" : "checkpoints"}
             </span>
@@ -95,8 +95,8 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
 
         {speedup !== null && (
           <div className="flex items-center justify-between gap-2 rounded bg-fill-hover px-3 py-2">
-            <span className="inline-flex items-center gap-1 text-[10px] leading-3 text-info-text">
-              <Zap aria-hidden="true" size={10} className="fill-current text-warning-text" />
+            <span className="inline-flex items-center gap-1 text-[10px] leading-3 text-info-ink">
+              <Zap aria-hidden="true" size={10} className="fill-current text-warning-ink" />
               {speedup} faster
             </span>
             <span className="text-[10px] leading-3 text-content-subtle">vs baseline</span>

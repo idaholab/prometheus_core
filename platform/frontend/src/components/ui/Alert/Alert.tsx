@@ -23,24 +23,24 @@ import { Button } from "@/components/ui/Button";
 export type AlertTone = "info" | "success" | "warning" | "error";
 
 /** A faint tint and border of the tone, and the status icon and title in its
- * -text (4.5:1), as every status icon is. The border is decorative: the icon
+ * -ink (4.5:1), as every status icon is. The border is decorative: the icon
  * and title already say which tone it is. The tint sits on a solid base-100 layer, so
  * it reads the same on any page surface (straight over light base-300 it
  * drops the title below 4.5:1). The tint is tint-<tone> and the border
  * line-<tone>, the named tokens for a notice. */
 const TONE_CLASSES: Record<AlertTone, { box: string; icon: string; title: string }> = {
-  info: { box: "border-line-info bg-tint-info", icon: "text-info-text", title: "text-info-text" },
+  info: { box: "border-line-info bg-tint-info", icon: "text-info-ink", title: "text-info-ink" },
   success: {
     box: "border-line-success bg-tint-success",
-    icon: "text-success-text",
-    title: "text-success-text",
+    icon: "text-success-ink",
+    title: "text-success-ink",
   },
   warning: {
     box: "border-line-warning bg-tint-warning",
-    icon: "text-warning-text",
-    title: "text-warning-text",
+    icon: "text-warning-ink",
+    title: "text-warning-ink",
   },
-  error: { box: "border-line-error bg-tint-error", icon: "text-error-text", title: "text-error-text" },
+  error: { box: "border-line-error bg-tint-error", icon: "text-error-ink", title: "text-error-ink" },
 };
 
 /** Each tone has its own icon, so color is never the only signal. Error is

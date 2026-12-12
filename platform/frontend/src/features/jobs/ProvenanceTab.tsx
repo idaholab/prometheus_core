@@ -76,7 +76,7 @@ export function ProvenanceTab({ record, workflow, knownJobs, onOpenJob }: Proven
             }
           >
             {input.file ? (
-              <span className="text-xs font-medium text-primary-text">{input.value}</span>
+              <span className="text-xs font-medium text-primary-ink">{input.value}</span>
             ) : (
               input.value
             )}
@@ -87,7 +87,7 @@ export function ProvenanceTab({ record, workflow, knownJobs, onOpenJob }: Proven
       <Section title="Versions">
         {workflow && (
           <Row label="workflow">
-            <span className="text-xs font-medium text-primary-text">{workflow}</span>
+            <span className="text-xs font-medium text-primary-ink">{workflow}</span>
           </Row>
         )}
         {record.versions.map((version) => (

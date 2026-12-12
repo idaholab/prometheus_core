@@ -50,7 +50,7 @@ function ThemePicker() {
         {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
           <label
             key={value}
-            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-content-muted transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary-text has-focus-visible:outline-2 has-focus-visible:outline-primary-mark"
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-field px-1 py-1.5 text-xs text-content-muted transition-colors hover:text-base-content has-checked:bg-base-100 has-checked:font-semibold has-checked:text-primary-ink has-focus-visible:outline-2 has-focus-visible:outline-primary-mark"
           >
             <input
               type="radio"
@@ -95,7 +95,7 @@ export function Header({ title, onLogout, onToggleSettings }: Props) {
                 <Fragment key={i}>
                   <li aria-hidden="true">/</li>
                   <li
-                    className={current ? "text-primary-text" : undefined}
+                    className={current ? "text-primary-ink" : undefined}
                     aria-current={current ? "page" : undefined}
                   >
                     {crumb}

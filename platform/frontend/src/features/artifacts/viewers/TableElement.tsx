@@ -135,7 +135,7 @@ export function TableElement({ element }: ViewerProps) {
                       >
                         <button
                           onClick={() => cycleSort(column)}
-                          className="inline-flex items-center gap-1 font-semibold whitespace-nowrap hover:text-primary-text"
+                          className="inline-flex items-center gap-1 font-semibold whitespace-nowrap hover:text-primary-ink"
                           title="Sort by this column"
                         >
                           {label || <span className="text-content-subtle">(blank)</span>}
