@@ -13,8 +13,17 @@
 /* Org branding's saved preset and Custom… colors come back from what this
  * browser stored (PPLT-643), and anything that doesn't fit is ignored. How
  * the storage itself works is in lib/brandingStorage.browser.test.tsx. */
-import { expect, test } from "vitest";
-import { restoreOrgBranding, savedOrgBranding, savedOrgCustomTheme } from "./orgBrandingSession";
+import { afterEach, expect, test, vi } from "vitest";
+import { resetSessionState } from "@/lib/sessionState";
+
+// The shell's index also brings in the sidebar and, through it, the 3D
+// viewers, which need a browser window. Restoring never calls setBranding.
+vi.mock("@/features/shell", () => ({ setBranding: vi.fn() }));
+
+const { restoreOrgBranding, savedOrgBranding, savedOrgCustomTheme } = await import("./orgBrandingSession");
+
+// The Node project has no setup file, so reset what each test saved here.
+afterEach(resetSessionState);
 
 const orgBranding = { orgName: "Demo Lab", orgLogoUrl: null };
 
