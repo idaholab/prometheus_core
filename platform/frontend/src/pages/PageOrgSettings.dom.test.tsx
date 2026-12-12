@@ -13,7 +13,7 @@
 /* Org settings (Figma F′.4): the tab row, which tab is showing, and that the
  * tab lives in the URL. The existing admin screens are stand-ins here; their
  * own tests cover them. */
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -87,6 +87,19 @@ test("hides the PLATFORM tabs from anyone but a platform admin", async () => {
   expect(screen.queryByText("Platform")).not.toBeInTheDocument();
   expect(tab("Members & roles")).toHaveAttribute("aria-selected", "true");
   expect(panel()).toHaveTextContent("Users panel");
+});
+
+// Behavior: signing out (or the session ending) on a PLATFORM tab doesn't
+// redirect to Members & roles, which would override the navigation to Login
+// and send the user back to the wrong tab after signing in again.
+test("signing out on a PLATFORM tab leaves the URL for Login to replace", async () => {
+  const router = open("/org-settings/signing-keys");
+  expect(await screen.findByRole("tab", { name: "Signing keys" })).toHaveAttribute("aria-selected", "true");
+
+  act(() => setCurrentUser(null));
+
+  expect(router.state.location.pathname).toBe("/org-settings/signing-keys");
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
 });
 
 // Behavior: choosing a tab puts it in the URL, so a reload or a shared link
