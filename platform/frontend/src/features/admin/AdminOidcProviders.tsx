@@ -28,7 +28,7 @@ import {
 const DEFAULT_SCOPES = "openid profile email";
 
 /**
- * Admin > Identity Providers. CRUD for OIDC providers
+ * Org settings > Identity providers. CRUD for OIDC providers
  * (backend/app/routers/admin_oidc.py) -- client_secret is write-only, never
  * shown back; provider_id is immutable after creation (no field for it in
  * the edit dialog). Same table + native <dialog> pattern as AdminUsers.tsx.

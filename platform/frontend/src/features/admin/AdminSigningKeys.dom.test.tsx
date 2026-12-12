@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Admin > Signing Keys with the real RTK Query cache and a stubbed backend:
+/* Org settings > Signing keys with the real RTK Query cache and a stubbed backend:
  * the list and its states, and that generating, activating and retiring a key
  * each send their request, refetch the list, and show a failure in its own
  * banner. */
