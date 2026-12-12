@@ -55,7 +55,7 @@ type MeasuredProperty = "backgroundColor" | "color" | "fontSize" | "fontFamily" 
 
 /** A computed style of the element, read after render (it's empty in jsdom).
  * A layout effect runs after React sets refs; it reads nothing when the caller
- * didn't render the element (a color with no -text or -mark). */
+ * didn't render the element (a color with no -ink or -mark). */
 function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
@@ -101,7 +101,7 @@ const Mono = ({ children }: { children: ReactNode }) => (
 function Note({ note }: { note: TokenNote | undefined }) {
   const shown = note ?? MISSING_NOTE;
   return (
-    <span className={`grid gap-0.5 ${note ? "" : "text-warning-text"}`}>
+    <span className={`grid gap-0.5 ${note ? "" : "text-warning-ink"}`}>
       <span className="text-sm">{shown.use}</span>
       {shown.detail ? <span className="text-xs text-content-subtle">{shown.detail}</span> : null}
     </span>
@@ -121,7 +121,7 @@ const SURFACES = [
 const isLineOrFill = (name: string) => /^--color-(line|fill-|tint-|overlay)/.test(name);
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
- * -content text on it when it has one, and its -text color as text and its
+ * -content text on it when it has one, and its -ink color as text and its
  * -mark color as a dot on the page when it has them; its value as index.css
  * writes it; and each one's hex as rendered, to compare with Figma. */
 function Swatch({
@@ -178,9 +178,9 @@ function Swatch({
         {/* Skipped when index.css already writes the hex */}
         {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
         {textHex ? <Mono>text {textHex}</Mono> : null}
-        {/* The mark is an alias of -text today, so its hex shows only once they differ */}
+        {/* The mark is an alias of -ink today, so its hex shows only once they differ */}
         {markHex && markHex !== textHex ? <Mono>mark {markHex}</Mono> : null}
-        <span className={`break-all ${value ? "" : "text-warning-text"}`}>
+        <span className={`break-all ${value ? "" : "text-warning-ink"}`}>
           <Mono>{value ?? "not set in this theme"}</Mono>
         </span>
       </span>
@@ -242,7 +242,7 @@ function ColorRow({
 
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
-  // A -content, -text or -mark color is shown on its base color's row, not as its own
+  // A -content, -ink or -mark color is shown on its base color's row, not as its own
   const rows = colors.filter((name) => !isPairOf(colors, name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
@@ -269,7 +269,7 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
       <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
         <Rule title="Pairs">
           A fill and the text color made for it, shown as "Aa" on the swatch. Use the two together, as a
-          filled button or badge does. The "Aa" beside it is the color's -text, for the color as text on the
+          filled button or badge does. The "Aa" beside it is the color's -ink, for the color as text on the
           page: links, outline and soft buttons. The dot after it is the color's -mark, for a status dot or
           progress bar.
         </Rule>
@@ -279,8 +279,8 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
           and tints are line, fill-hover, fill-selected or a tone's tint. Never an opacity of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
-          As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -text, such as{" "}
-          <Code>text-success-text</Code>; for a dot or bar, its -mark, such as <Code>bg-success-mark</Code>.
+          As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -ink, such as{" "}
+          <Code>text-success-ink</Code>; for a dot or bar, its -mark, such as <Code>bg-success-mark</Code>.
           Both pass on every surface in both themes.
         </Rule>
       </ul>
@@ -558,7 +558,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                         {THEMES.map((theme) => {
                           const value = tokenValue(tokens, theme, name);
                           return (
-                            <span key={theme} className={value ? "" : "text-warning-text"}>
+                            <span key={theme} className={value ? "" : "text-warning-ink"}>
                               <span className="text-[10px] tracking-wide text-content-muted uppercase">
                                 {theme}{" "}
                               </span>

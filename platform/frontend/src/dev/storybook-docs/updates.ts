@@ -28,6 +28,33 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     date: null,
+    title: "The Theme card checks every color the app draws",
+    ticket: "PPLT-645",
+    summary:
+      "The Theme card's contrast check now covers every color token the app draws from a project's theme: gray text at each level, each tone's `-text` and `-mark` on every surface and its tint, and text on the buttons. Status colors are worked out for the theme and locked, with a switch to set one by hand. Each failure suggests the nearest passing color of the same hue, and Save stays blocked until every pair passes.",
+    action:
+      "Nothing, unless you add a color token to index.css: give it an entry in `TOKEN_CHECKS` (`features/branding/appColorPairs.ts`) saying how it's checked or why it's exempt, or `appColorPairs.test.ts` fails.",
+  },
+  {
+    date: null,
+    title: "Color tokens: -text is now -ink",
+    ticket: "PPLT-644",
+    summary:
+      "Each tone's text color is renamed from -text to -ink, so text-primary-text is now text-primary-ink and --color-primary-text is --color-primary-ink. -mark doesn't change. Accent no longer has an -ink or -mark of its own: it's decorative. A tint's -strong is now only for a selected or hovered control, so the error toast, the approval metric's warning pill and the workflow history's change markers use the plain tint, and tint-success-strong is gone. Every tone stays.",
+    action:
+      "Rename every -text tone class or variable to -ink (text-error-text to text-error-ink). Use primary-ink where you used accent-text or accent-mark. Use bg-tint-<tone>, not -strong, for a status at rest.",
+  },
+  {
+    date: null,
+    title: "SaveBar says why a Save was turned away",
+    ticket: "PPLT-622",
+    summary:
+      'SaveBar takes an optional `problem`, such as "Fix the Theme colors to save." While it\'s set, the bar shows it in the error color in place of the changed fields, with the error dot, and screen readers hear it. A failed save\'s message still wins, and so do a save in flight and "Changes saved" after a save goes through.',
+    action:
+      "Nothing for existing pages. When your Save refuses to go through, pass the reason as `problem` and move focus to what needs fixing.",
+  },
+  {
+    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:

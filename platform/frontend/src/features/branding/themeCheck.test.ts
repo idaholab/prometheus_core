@@ -1,0 +1,117 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* The whole-theme check (PPLT-645): problems grouped by the color to change,
+ * each with a suggestion that passes and breaks nothing else, and the
+ * messages the warning shows. */
+import { expect, test } from "vitest";
+import { hexToOklch } from "./linkedBase";
+import {
+  colorValue,
+  problemMessage,
+  setFailures,
+  suggestColor,
+  themeProblems,
+  withColor,
+} from "./themeCheck";
+import { shifted } from "./themeColors";
+import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
+import type { ProjectTheme } from "./themeTypes";
+
+const SAVED: ProjectTheme = {
+  preset: "custom",
+  linked: { dark: false, light: false },
+  colors: PLACEHOLDER_PROJECT_THEME,
+};
+
+// Behavior: a theme that passes has no problems.
+test("a passing theme has no problems", () => {
+  expect(themeProblems(SAVED, "dark")).toEqual([]);
+});
+
+// Behavior: problems come one per color to change, the set on screen first,
+// each with a suggestion that fixes all its pairs and breaks none.
+test("problems group by color, shown set first, each with a passing suggestion", () => {
+  const theme = withColor(withColor(SAVED, "dark", "panels", "#808080"), "light", "lines", "#5A5A5A");
+  const problems = themeProblems(theme, "light");
+  expect(problems.map((problem) => [problem.mode, problem.color])).toEqual([
+    ["light", "lines"],
+    ["dark", "panels"],
+  ]);
+  for (const problem of problems) {
+    expect(problem.suggestion, problem.color).toMatch(/^#[0-9A-F]{6}$/);
+    const fixed = withColor(theme, problem.mode, problem.color, problem.suggestion!);
+    expect(setFailures(fixed, problem.mode).filter((failure) => failure.color === problem.color)).toEqual([]);
+  }
+});
+
+// Behavior: a suggestion keeps the color's hue and only moves its lightness,
+// as near the current value as works: one step nearer doesn't pass.
+test("a suggestion keeps the hue and is the nearest lightness that passes", () => {
+  const theme = withColor(SAVED, "dark", "panels", "#3F6A75");
+  expect(setFailures(theme, "dark").length).toBeGreaterThan(0);
+  const suggestion = suggestColor(theme, "dark", "panels")!;
+  const [before, chroma, hue] = hexToOklch("#3F6A75");
+  const [after, afterChroma, afterHue] = hexToOklch(suggestion);
+  expect(after).toBeLessThan(before);
+  expect(Math.abs(afterHue - hue)).toBeLessThan(3);
+  expect(afterChroma).toBeCloseTo(chroma, 1);
+  const nearer = shifted("#3F6A75", "darker", (before - after) / before - 0.02);
+  expect(
+    setFailures(withColor(theme, "dark", "panels", nearer), "dark").some((f) => f.color === "panels"),
+  ).toBe(true);
+});
+
+// Behavior: an unlocked status color that fails gets a suggestion in its own hue.
+test("an unlocked status color gets a suggestion in its hue", () => {
+  const theme: ProjectTheme = { ...SAVED, status: { dark: { warning: "#5A4300" } } };
+  const [problem] = themeProblems(theme, "dark");
+  expect(problem).toMatchObject({ mode: "dark", color: "warning" });
+  expect(Math.abs(hexToOklch(problem.suggestion!)[2] - hexToOklch("#5A4300")[2])).toBeLessThan(3);
+  expect(colorValue(withColor(theme, "dark", "warning", problem.suggestion!), "dark", "warning")).toBe(
+    problem.suggestion,
+  );
+});
+
+// Behavior: when no one color can fix it, there's no suggestion: a black
+// Page with white Panels and Lines can't share one text color that reads.
+test("no suggestion when changing that one color can't fix it", () => {
+  const theme = withColor(
+    withColor(withColor(SAVED, "dark", "page", "#000000"), "dark", "panels", "#FFFFFF"),
+    "dark",
+    "lines",
+    "#FFFFFF",
+  );
+  const problems = themeProblems(theme, "dark");
+  expect(problems.length).toBeGreaterThan(0);
+  expect(problems.every((problem) => problem.suggestion === undefined)).toBe(true);
+  // A locked status color has no value of the person's own to suggest from
+  expect(suggestColor(SAVED, "dark", "success")).toBeUndefined();
+});
+
+// Behavior: the message names the first failing pair in plain words, the
+// color to change and which way, the ratio, how many others fail on it, and
+// the set when it isn't the one shown.
+test("the message is plain words first, then the ratio and the count", () => {
+  const theme = withColor(SAVED, "dark", "panels", "#808080");
+  const [problem] = themeProblems(theme, "dark");
+  expect(problemMessage(problem, "dark")).toMatch(
+    /^Text on Panels is hard to read\. Pick a darker Panels to save\. \(Contrast 3\.9 : 1, needs 4\.5 : 1\.\) \d+ other pairs fail on it too\.$/,
+  );
+  expect(problemMessage(problem, "light")).toMatch(/^In the dark colors, text on Panels is hard to read\./);
+  expect(problemMessage({ ...problem, failures: problem.failures.slice(0, 1) }, "dark")).toMatch(
+    /needs 4\.5 : 1\.\)$/,
+  );
+  expect(problemMessage({ ...problem, failures: problem.failures.slice(0, 2) }, "dark")).toMatch(
+    /1 other pair fails on it too\.$/,
+  );
+});

@@ -104,3 +104,8 @@ export const Saved: Story = {
     await waitFor(() => expect(bar).toHaveTextContent("Changes saved"));
   },
 };
+
+/** Save was turned away because something on the page is wrong: the bar says what to fix. */
+export const Blocked: Story = {
+  args: { changedFields: ["Theme (dark colors)"], problem: "Fix the Theme colors to save." },
+};
