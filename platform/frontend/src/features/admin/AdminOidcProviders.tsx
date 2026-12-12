@@ -167,7 +167,7 @@ export function AdminOidcProviders() {
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h3>Identity Providers</h3>
+          <h3>Identity providers</h3>
           <p className="text-xs text-content-subtle">
             Generic OIDC only. Redirect URI to register with the provider: this backend's{" "}
             <code>/api/auth/callback/&lt;provider_id&gt;</code>.

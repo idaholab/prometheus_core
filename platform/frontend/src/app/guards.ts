@@ -16,6 +16,7 @@
  * so they can be tested in Node.
  */
 import { redirect, type LoaderFunctionArgs } from "react-router";
+import { isPlatformAdmin } from "@/features/auth";
 import { loginPathFor, PATHS, safeNextPath } from "./paths";
 import { resolveSession } from "./session";
 
@@ -38,7 +39,7 @@ export async function requireUser({ request }: LoaderFunctionArgs) {
 export async function requireAdmin(args: LoaderFunctionArgs) {
   await requireUser(args);
   const session = await resolveSession();
-  if (session.kind === "authed" && session.user.role !== "admin") throw redirect(PATHS.home);
+  if (session.kind === "authed" && !isPlatformAdmin(session.user)) throw redirect(PATHS.home);
   return null;
 }
 

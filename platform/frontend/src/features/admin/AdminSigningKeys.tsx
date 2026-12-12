@@ -105,7 +105,7 @@ export function AdminSigningKeys() {
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h3>Signing Keys</h3>
+          <h3>Signing keys</h3>
           <p className="text-xs text-content-subtle">
             Point every agent's <code>JWKS_URL</code> at this backend's <code>/.well-known/jwks.json</code>{" "}
             instead of distributing a public key by hand.

@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Tabs in each variant, with counts and with keyboard focus (PPLT-615). The
+/* Tabs in each variant, with counts, keyboard focus and a divider (PPLT-615, PPLT-614). The
  * selection is held in the story, so clicking and the arrow keys work. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
@@ -90,3 +90,18 @@ export const UnderlineFocused: Story = { args: Underline.args, play: focusTab };
 
 /** The shared focus ring on a pill tab. */
 export const PillFocused: Story = { args: Pill.args, play: focusTab };
+/** A divider before a group of tabs, as Org settings' PLATFORM group (Figma F′.4). */
+export const WithDivider: Story = {
+  args: {
+    label: "Org settings",
+    tabs: [
+      { id: "members", label: "Members & roles" },
+      { id: "groups", label: "Groups" },
+      { id: "agents", label: "Agents & policies" },
+      { id: "branding", label: "Branding & customization" },
+      { id: "identity-providers", label: "Identity providers", divider: "Platform" },
+      { id: "signing-keys", label: "Signing keys" },
+      { id: "email", label: "Email (SMTP)" },
+    ],
+  },
+};

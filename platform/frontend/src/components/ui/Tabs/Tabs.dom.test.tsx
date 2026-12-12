@@ -140,3 +140,32 @@ test("shows a count beside the label when given one", () => {
   expect(tab("Active 0")).toBeInTheDocument();
   expect(tab("Notes")).toHaveTextContent(/^Notes$/);
 });
+
+// Behavior: a divider starts a labeled group (Org settings' PLATFORM tabs). The
+// label isn't a tab, so the arrow keys skip it, and every tab from the divider
+// on is described by the label, so a screen reader hears which group it's in.
+test("a divider labels the tabs after it without becoming a tab", async () => {
+  const user = userEvent.setup();
+  render(
+    <Tabs
+      tabs={[
+        { id: "members", label: "Members" },
+        { id: "keys", label: "Signing keys", divider: "Platform" },
+        { id: "email", label: "Email" },
+      ]}
+      selected="members"
+      onChange={() => {}}
+      label="Org settings"
+    />,
+  );
+
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
+  expect(screen.getByText("Platform")).toBeInTheDocument();
+  expect(tab("Members")).not.toHaveAccessibleDescription();
+  expect(tab("Signing keys")).toHaveAccessibleDescription("Platform");
+  expect(tab("Email")).toHaveAccessibleDescription("Platform");
+
+  await user.tab();
+  await user.keyboard("{ArrowRight}");
+  expect(tab("Signing keys")).toHaveFocus();
+});

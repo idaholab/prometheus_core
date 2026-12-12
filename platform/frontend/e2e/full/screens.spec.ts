@@ -23,15 +23,15 @@
  * What a screen shows is not checked here: each screen's own behavior belongs
  * in its component tests. These tests only prove the screen opened. Most
  * screens still show placeholder data, so each one is recognized by a part of
- * its layout that no other screen has, not by its data. Admin and Workflows are
- * the exceptions. Admin lists the real users, so seeing the e2e admin there also
+ * its layout that no other screen has, not by its data. Org settings and Workflows
+ * are the exceptions. Org settings lists the real users, so seeing the e2e admin there also
  * proves the screen reached the backend through nginx. Workflows is recognized
  * by its loaded plan: the e2e stub client-agent serves one template, so seeing
  * its plan proves the library reached the browser, and no request is cut by
  * the next navigation.
  *
  * Every test starts signed in as the e2e admin (global-setup.ts), who can see
- * every screen, Admin included. */
+ * every screen, Org settings included. */
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { E2E_ADMIN } from "./global-setup";
@@ -97,9 +97,10 @@ const SCREENS: Screen[] = [
     content: (main) => main.getByRole("tablist", { name: "Project settings" }),
   },
   {
-    link: "Admin",
-    path: "/admin",
-    title: "Admin",
+    link: "Org settings",
+    // The bare path goes to the default tab's own address
+    path: "/org-settings/members",
+    title: "Org settings",
     // Real data from the backend: the admin every test signs in as
     content: (main) => main.getByRole("cell", { name: E2E_ADMIN.username, exact: true }),
   },
@@ -191,4 +192,20 @@ test("ROUTE-3, ROUTE-5: loading an unknown address opens the app's page-not-foun
     page,
     SCREENS.find((screen) => screen.path === "/")!,
   );
+});
+
+/**
+ * Behavior: Admin's old address still works on the full stack.
+ * - Given a signed-in admin,
+ * - when the browser loads Admin's old address with a ?tab= in it,
+ * - then nginx answers it with the app (200),
+ * - and the app moves to that tab's address in Org settings
+ *   (/org-settings/<tab>).
+ * Which tab shows for an address is covered by PageOrgSettings.dom.test.tsx.
+ */
+test("the old /admin address reaches Org settings at the tab it names", async ({ page }) => {
+  const response = await page.goto("/admin?tab=signing-keys");
+  expect(response?.status(), "nginx's answer for /admin").toBe(200);
+
+  await expect(page).toHaveURL("/org-settings/signing-keys");
 });

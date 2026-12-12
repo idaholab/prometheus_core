@@ -10,9 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Feature: managing local users from Admin.
+/* Feature: managing local users from Org settings.
  *
- * An admin creates, edits and deletes local user accounts from Admin > Users.
+ * An admin creates, edits and deletes local user accounts from Org settings > Members & roles.
  * Each change goes through nginx to the backend, which writes it to Postgres
  * (the admin database), and the list shows the result. A reload proves the
  * change was saved, not just shown. This test stands in for the feature's
@@ -46,7 +46,7 @@ function userRow(page: Page, username: string) {
 
 /**
  * Behavior: an admin creates, edits and deletes a local user, and each change is saved.
- * - Given the e2e admin on Admin > Users,
+ * - Given the e2e admin on Org settings > Members & roles,
  * - when they create a user with a role of "user",
  * - then it appears in the list without a reload, as a user,
  * - and when they change its role to "admin",
@@ -57,7 +57,7 @@ function userRow(page: Page, username: string) {
  */
 test("an admin creates, edits and deletes a local user", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Admin", exact: true }).click();
+  await page.getByRole("link", { name: "Org settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
   // The list has loaded once the e2e admin's own row is there
   await expect(page.getByRole("cell", { name: "e2e-admin", exact: true })).toBeVisible();

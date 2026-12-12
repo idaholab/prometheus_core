@@ -67,7 +67,7 @@ vi.mock("@/pages/PageWorkflows", async () => {
     },
   };
 });
-vi.mock("@/pages/PageAdmin", () => ({ PageAdmin: () => <p>Admin page</p> }));
+vi.mock("@/pages/PageOrgSettings", () => ({ PageOrgSettings: () => <p>Org settings page</p> }));
 const admin = vi.hoisted(() => ({ prefetchAdminUsers: vi.fn() }));
 vi.mock("@/features/admin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/admin")>()),
@@ -144,20 +144,20 @@ test("a fresh install goes to Setup", async () => {
   expect(router.state.location.pathname).toBe("/setup");
 });
 
-test("a non-admin opening Admin is sent Home and never sees it", async () => {
+test("a non-admin opening Org settings is sent Home and never sees it", async () => {
   setCurrentUser(USER);
-  const router = open("/admin");
+  const router = open("/org-settings");
   expect(await screen.findByText("Home page")).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
-  expect(screen.queryByText("Admin page")).not.toBeInTheDocument();
+  expect(screen.queryByText("Org settings page")).not.toBeInTheDocument();
   // The users list is only loaded once the guard has let the visitor in
   expect(admin.prefetchAdminUsers).not.toHaveBeenCalled();
 });
 
-test("an admin can open Admin, and its users list starts loading before the page renders", async () => {
+test("an admin can open Org settings, and its users list starts loading before the page renders", async () => {
   setCurrentUser(ADMIN);
-  open("/admin");
-  expect(await screen.findByText("Admin page")).toBeVisible();
+  open("/org-settings");
+  expect(await screen.findByText("Org settings page")).toBeVisible();
   expect(admin.prefetchAdminUsers).toHaveBeenCalledTimes(1);
 });
 
@@ -166,8 +166,8 @@ test("every signed-in user sees Project settings in the sidebar, and it opens on
   setCurrentUser(USER);
   const router = open("/");
   await screen.findByText("Home page");
-  // Not an admin, so no Admin link, but Project settings is there
-  expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
+  // Not an admin, so no Org settings link, but Project settings is there
+  expect(screen.queryByRole("link", { name: "Org settings" })).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("link", { name: "Project settings" }));
   expect(await screen.findByRole("tab", { name: "Members & roles" })).toHaveAttribute(
@@ -179,13 +179,31 @@ test("every signed-in user sees Project settings in the sidebar, and it opens on
   expect(screen.getByRole("heading", { level: 1, name: "Project settings" })).toBeInTheDocument();
 });
 
-test("an admin sees Project settings just above Admin at the bottom of the sidebar", async () => {
+test("an admin sees Project settings just above Org settings at the bottom of the sidebar", async () => {
   setCurrentUser(ADMIN);
   open("/");
   await screen.findByText("Home page");
   const settings = screen.getByRole("link", { name: "Project settings" });
-  const adminLink = screen.getByRole("link", { name: "Admin" });
+  const adminLink = screen.getByRole("link", { name: "Org settings" });
   expect(settings.nextElementSibling).toBe(adminLink);
+});
+
+test.each([
+  ["/admin", "/org-settings"],
+  ["/admin?tab=signing-keys", "/org-settings/signing-keys"],
+])("an old %s link goes to Org settings (%s)", async (from, to) => {
+  setCurrentUser(ADMIN);
+  const router = open(from);
+  expect(await screen.findByText("Org settings page")).toBeVisible();
+  expect(router.state.location.pathname).toBe(to);
+  expect(router.state.location.search).toBe("");
+});
+
+test("a tab in Org settings' path opens Org settings", async () => {
+  setCurrentUser(ADMIN);
+  open("/org-settings/signing-keys");
+  expect(await screen.findByText("Org settings page")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Org settings" })).toHaveAttribute("aria-current", "page");
 });
 
 test("an unknown URL shows Not Found inside the shell", async () => {
@@ -246,7 +264,7 @@ const SECTIONS = [
     body: "Data Management page",
   },
   { url: "/jobs-console", link: "Jobs Console", title: "Jobs Console", body: "Jobs Console page" },
-  { url: "/admin", link: "Admin", title: "Admin", body: "Admin page" },
+  { url: "/org-settings", link: "Org settings", title: "Org settings", body: "Org settings page" },
 ];
 
 test.each(SECTIONS)(
