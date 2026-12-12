@@ -104,8 +104,8 @@ test("saving the org name updates the sidebar header", async ({ page }) => {
 });
 
 /**
- * Behavior: saved branding stays after a reload and after signing back in,
- * logo included, because it's kept in this browser (PPLT-643).
+ * Behavior: saved branding, logo included, stays after a reload, because it's
+ * kept in this browser (PPLT-643).
  * - Given a signed-in user on Project settings › Branding & customization,
  * - when they change the project name, choose a logo and click Save,
  * - and then reload the page,
@@ -144,7 +144,7 @@ test("saved branding, logo included, comes back after a reload", async ({ page }
   const logo = sidebar.getByTestId("brand-logo");
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("src", /^blob:/);
-  expect(await logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
 /** The project name IndexedDB holds for this browser, read in the page. */
