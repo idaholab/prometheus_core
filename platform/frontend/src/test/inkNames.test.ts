@@ -23,7 +23,9 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 const SRC_DIR = fileURLToPath(new URL("..", import.meta.url));
-const OLD_NAME = /\b(?:primary|secondary|accent|neutral|info|success|warning|error)-text(?![a-zA-Z0-9-])/g;
+// A tone's name, or a template that builds one (`--color-${tone}-text`)
+const OLD_NAME =
+  /(?:\b(?:primary|secondary|accent|neutral|info|success|warning|error)|\$\{\w+\})-text(?![a-zA-Z0-9-])/g;
 // History, not usage; and this file, which names what it looks for
 const SKIPPED = new Set(["dev/storybook-docs/updates.ts", "test/inkNames.test.ts"]);
 
