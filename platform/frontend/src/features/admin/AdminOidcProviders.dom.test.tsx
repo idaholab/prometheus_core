@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Admin > Identity Providers with the real RTK Query cache and a stubbed
+/* Org settings > Identity providers with the real RTK Query cache and a stubbed
  * backend: the list and its states, and creating, editing and deleting a
  * provider through the dialogs, each refetching the list, with a failure shown
  * where it happened. */

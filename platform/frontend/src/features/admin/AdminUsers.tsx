@@ -27,7 +27,7 @@ import {
 } from "./adminApi";
 
 /**
- * Admin > Users. First table component in this codebase -- plain DaisyUI
+ * Org settings > Members & roles. First table component in this codebase -- plain DaisyUI
  * `table`, no library. Create/edit use native <dialog class="modal">
  * (DaisyUI's modal pattern), also a first here; controlled via refs rather
  * than a boolean + conditional render so DaisyUI's open/close transition and
