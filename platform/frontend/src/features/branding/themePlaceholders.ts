@@ -58,7 +58,7 @@ export const PLACEHOLDER_PROJECT_THEME: Record<ThemeMode, ThemeColors> = {
 
 /** The preset chips, each with its primary, secondary and accent dots. */
 export const PLACEHOLDER_THEME_PRESETS: ThemePreset[] = [
-  { value: "org", label: "Org theme", swatches: ["#4F46E5", "#818CF8", "#1E1B4B"] },
+  { value: "org", label: "Org theme", swatches: ["#4F46E5", "#0EA5E9", "#4F46E5"] },
   { value: "graphite", label: "Graphite", swatches: ["#64748B", "#94A3B8", "#1E293B"] },
   { value: "lab-green", label: "Lab green", swatches: ["#0F766E", "#10B981", "#064E3B"] },
   { value: "custom", label: "Custom", swatches: ["#0E7490", "#F59E0B", "#164E63"] },
