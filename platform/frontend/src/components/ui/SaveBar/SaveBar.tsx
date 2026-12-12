@@ -152,7 +152,7 @@ export function SaveBar({
   const saving = status === "saving";
 
   // An edit while waiting for the fields to clear is a new change, so the
-  // save is no longer in flight and Save comes back
+  // save is no longer in flight and Save comes back.
   // So does waiting too long: fields that never clear (a refetch that failed,
   // or a value the server stored differently) mustn't leave the bar busy.
   useEffect(() => {
