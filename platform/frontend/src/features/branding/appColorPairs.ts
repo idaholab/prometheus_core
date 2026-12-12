@@ -119,7 +119,6 @@ export const TOKEN_CHECKS: Record<string, TokenCheck> = {
   "--color-tint-error": "tint",
   "--color-tint-primary-strong": "tint",
   "--color-tint-info-strong": "tint",
-  "--color-tint-success-strong": "tint",
   "--color-tint-warning-strong": "tint",
   "--color-tint-error-strong": "tint",
   "--color-fill-hover": "tint",
@@ -132,10 +131,9 @@ export const TOKEN_CHECKS: Record<string, TokenCheck> = {
   "--color-line-warning": SOFT_BORDER,
   "--color-line-error": SOFT_BORDER,
   "--color-overlay": { exempt: "a frosted control over a 3D view, read against the view, not the theme" },
-  // Each tone's text and mark colors, by both names so the list holds across the -ink rename (PPLT-644)
+  // Each tone's text and mark colors. Accent has neither: it's decorative (PPLT-644)
   ...Object.fromEntries(
-    ["primary", "secondary", "accent", "neutral", "info", "success", "warning", "error"].flatMap((tone) => [
-      [`--color-${tone}-text`, "tone text"],
+    ["primary", "secondary", "neutral", "info", "success", "warning", "error"].flatMap((tone) => [
       [`--color-${tone}-ink`, "tone text"],
       [`--color-${tone}-mark`, "tone mark"],
     ]),

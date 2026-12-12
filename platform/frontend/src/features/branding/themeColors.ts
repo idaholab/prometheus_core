@@ -40,13 +40,13 @@ export const STATUS_TONES: readonly StatusTone[] = ["info", "success", "warning"
 export const INK_TONES = ["primary", "secondary", "neutral", ...STATUS_TONES] as const;
 export type InkTone = (typeof INK_TONES)[number];
 
-/** The app's own status colors as text in each set (index.css's -text values), the start for a locked one. */
+/** The app's own status colors as text in each set (index.css's -ink values), the start for a locked one. */
 export const APP_STATUS_COLORS: Record<ThemeMode, Record<StatusTone, string>> = {
   dark: { info: "#00D3F2", success: "#30BD44", warning: "#FFC200", error: "#FF4B5C" },
   light: { info: "#006984", success: "#137336", warning: "#8A5A00", error: "#B60000" },
 };
 
-/** The app's neutral text color in each set (index.css's neutral-text). Neutral can't be picked. */
+/** The app's neutral text color in each set (index.css's neutral-ink). Neutral can't be picked. */
 export const APP_NEUTRAL_TEXT: Record<ThemeMode, string> = { dark: "#C8CACF", light: "#2B2E33" };
 
 /** The gray text levels as fractions of base-content (index.css: content-muted, content-subtle). */
