@@ -349,6 +349,26 @@ test("closing the tab frees an unsaved logo preview", async () => {
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-1");
 });
 
+// Behavior: a Save turned away by an error, then Discard changes, frees the
+// unsaved logo but keeps the saved one, which the sidebar still shows.
+test("Discard after a blocked Save keeps the saved logo and frees the unsaved one", async () => {
+  const user = userEvent.setup();
+  renderTab();
+  const input = screen.getByLabelText("Choose a file");
+
+  await user.upload(input, svg());
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await user.upload(input, svg("other.svg"));
+  await user.clear(field("Project name"));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(field("Project name")).toHaveAttribute("aria-invalid", "true");
+
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(within(sidebar()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:logo-2");
+  expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:logo-1");
+});
+
 // Behavior: two logo changes in one batch (a drop, then "Use the org logo",
 // before React renders) leave no preview unfreed, because the draft updates
 // build on each other rather than on the draft the handlers first saw.
