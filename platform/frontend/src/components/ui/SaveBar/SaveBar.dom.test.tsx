@@ -507,6 +507,24 @@ test("a click on no control after the wait keeps the save", async () => {
   }
 });
 
+// Behavior: a click sent to the document itself (no element under it, as some
+// scripts and assistive tools do) isn't a change either, so the save still
+// says Changes saved.
+test("a click on the document after the wait keeps the save", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    fireEvent.click(document);
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // Behavior: an edit while waiting for the fields to clear is a new change,
 // so Save comes back and the bar doesn't later claim it was saved.
 test("an edit while the save settles brings Save back", async () => {
