@@ -140,6 +140,8 @@ export interface ContrastPair {
   color: keyof ThemeColors;
   /** Which way to move `color` to fix it. */
   fix: "lighter" | "darker";
+  /** Linked is on and the pair is on Panels or Lines, which Page sets: `color` is Page, and turning off Linked is the other fix. */
+  linked?: boolean;
   text: string;
   background: string;
 }
@@ -161,9 +163,12 @@ export function contrastFailures(pairs: readonly ContrastPair[]): ContrastFailur
  * on the three buttons, then Primary and Secondary as text on Page and
  * Panels. Black text needs a lighter color behind it and white a darker one.
  * Brand text that can't read means the surface is too close to white (dark)
- * or black (light), so the fix is a darker or lighter surface.
+ * or black (light), so the fix is a darker or lighter surface. With `linked`
+ * on, Panels and Lines can't be set, since they step from Page by a fixed
+ * lightness, so a pair on either names Page as the color to change, the same
+ * way, and says Linked can be turned off instead.
  */
-export function themeContrastPairs(colors: ThemeColors, mode: ThemeMode): ContrastPair[] {
+export function themeContrastPairs(colors: ThemeColors, mode: ThemeMode, linked = false): ContrastPair[] {
   const text = themeTextColors(colors);
   const fill = (key: keyof ThemeColors): ContrastPair => ({
     name: `Text on ${THEME_COLOR_NAMES[key]}`,
@@ -180,12 +185,16 @@ export function themeContrastPairs(colors: ThemeColors, mode: ThemeMode): Contra
     text: brandText[brand],
     background: colors[surface],
   });
-  return [
+  const pairs = [
     ...(Object.keys(THEME_COLOR_NAMES) as (keyof ThemeColors)[]).map(fill),
     ...(["primary", "secondary"] as const).flatMap((brand) =>
       TEXT_SURFACES.map((surface) => asText(brand, surface)),
     ),
   ];
+  if (!linked) return pairs;
+  return pairs.map((pair) =>
+    pair.color === "panels" || pair.color === "lines" ? { ...pair, color: "page", linked: true } : pair,
+  );
 }
 
 /**
@@ -206,5 +215,6 @@ export function contrastFailureMessage(failure: ContrastFailure, mode?: ThemeMod
   const subject = mode
     ? `In the ${mode} colors, ${failure.name.charAt(0).toLowerCase()}${failure.name.slice(1)}`
     : failure.name;
-  return `${subject} is hard to read. Pick a ${failure.fix} ${THEME_COLOR_NAMES[failure.color]} to save. (Contrast ${formatRatio(failure.ratio)} : 1, needs ${AA_TEXT_RATIO} : 1.)`;
+  const pick = `Pick a ${failure.fix} ${THEME_COLOR_NAMES[failure.color]}${failure.linked ? " or turn off Linked" : ""}`;
+  return `${subject} is hard to read. ${pick} to save. (Contrast ${formatRatio(failure.ratio)} : 1, needs ${AA_TEXT_RATIO} : 1.)`;
 }

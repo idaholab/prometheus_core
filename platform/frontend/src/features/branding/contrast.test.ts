@@ -27,7 +27,7 @@ import {
   themeContrastPairs,
   themeTextColors,
 } from "./contrast.ts";
-import { hexToOklch } from "./linkedBase.ts";
+import { hexToOklch, withLinkedBase } from "./linkedBase.ts";
 import {
   PLACEHOLDER_ORG_THEME,
   PLACEHOLDER_PRESET_COLORS,
@@ -214,3 +214,24 @@ test("a Panels far from Page fails on the text the surfaces share", () => {
   // Page itself is fine; only pairs on the gray Panels fail
   expect(failures.every((failure) => failure.background === "#808080")).toBe(true);
 });
+
+// Behavior: with Linked on, Panels and Lines can't be set, so a failure on
+// either names Page, the color that sets them, and says Linked can go off.
+// Max's example: Page #7F7F7F gives a Lines black text can't read on.
+for (const mode of ["dark", "light"] as const) {
+  test(`with Linked on, a Lines failure says to change Page (${mode})`, () => {
+    const colors = withLinkedBase({ ...PLACEHOLDER_PROJECT_THEME[mode], page: "#7F7F7F" }, mode);
+    const linked = contrastFailures(themeContrastPairs(colors, mode, true));
+    const lines = linked.find((failure) => failure.name === "Text on Lines")!;
+    expect(lines.color).toBe("page");
+    expect(contrastFailureMessage(lines)).toMatch(
+      /^Text on Lines is hard to read\. Pick a lighter Page or turn off Linked to save\. \(Contrast 4\.\d : 1, needs 4\.5 : 1\.\)$/,
+    );
+    // Nothing points at a color the person can't set
+    expect(linked.every((failure) => failure.color !== "panels" && failure.color !== "lines")).toBe(true);
+
+    // With Linked off the same colors name Lines itself
+    const unlinked = contrastFailures(themeContrastPairs(colors, mode));
+    expect(unlinked.find((failure) => failure.name === "Text on Lines")!.color).toBe("lines");
+  });
+}
