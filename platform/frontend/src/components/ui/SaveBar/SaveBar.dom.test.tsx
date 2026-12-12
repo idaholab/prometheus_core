@@ -507,6 +507,35 @@ test("a click on no control after the wait keeps the save", async () => {
   }
 });
 
+// Behavior: a click that only focuses a field, or follows a link, changes
+// nothing, so a save whose fields then clear still says Changes saved.
+test("a click on a field or a link after the wait keeps the save", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (fields: string[], status: "idle" | "saving") => (
+      <>
+        <label>
+          Org name <input />
+        </label>
+        <a href="#logo">Logo</a>
+        <SaveBar changedFields={fields} onDiscard={noop} onSave={noop} status={status} />
+      </>
+    );
+    const { rerender } = render(page(["Org name"], "saving"));
+    rerender(page(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    await user.click(screen.getByRole("textbox", { name: "Org name" }));
+    await user.click(screen.getByText("Org name"));
+    await user.click(screen.getByRole("link", { name: "Logo" }));
+    rerender(page([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // Behavior: a click sent to the document itself (no element under it, as some
 // scripts and assistive tools do) isn't a change either, so the save still
 // says Changes saved.

@@ -51,8 +51,11 @@ export const SAVED_DURATION_MS = 1500;
  * before Save comes back. A refetch normally lands well inside this. */
 export const SETTLE_TIMEOUT_MS = 3000;
 
-/** What counts as a page control: a click on one outside the bar is a change. */
-const PAGE_CONTROL = "button, a[href], input, select, textarea, label, [role='button'], [role='option']";
+/**
+ * What counts as a page control: a click on one outside the bar is a change. Fields, labels and
+ * links are left out, since what they change fires `input` and a click that only focuses is none.
+ */
+const PAGE_CONTROL = "button, [role='button'], [role='option']";
 
 /** Focuses an element, and says whether it took focus (a hidden one can't). */
 function tryFocus(element: HTMLElement) {
