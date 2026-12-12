@@ -10,9 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* What a project theme is made of, for the Theme card (Figma G′.6). The card
- * and its placeholder content share these, and the theme editor (PPLT-622)
- * and the branding API will too. */
+/* What a project theme is made of, for the color editor (Figma G′.6). The
+ * editor, its draft and its placeholder content share these, and the
+ * branding API will too. */
 import type { SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import type { JobSegment } from "@/features/jobs";
 

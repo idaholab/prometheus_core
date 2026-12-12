@@ -12,7 +12,7 @@
 
 /* The project Theme card (Figma G′.6) from its props: what it shows, that
  * the preview is painted in the project's colors, and that each control
- * reports through its prop. ProjectThemeSection.dom.test.tsx covers what the
+ * reports through its prop. ProjectBrandingTab.theme.dom.test.tsx covers what the
  * controls do. */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
