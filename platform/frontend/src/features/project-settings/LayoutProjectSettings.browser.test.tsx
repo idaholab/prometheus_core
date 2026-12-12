@@ -13,18 +13,27 @@
 /* Project settings in a real browser, with the app's CSS: the tab panel's
  * focus ring. PageProjectSettings.dom.test.tsx covers the tabs and the URL. */
 import { render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
 // The real keyboard and pointer (Playwright), so CSS :focus-visible applies.
 import { userEvent } from "vitest/browser";
 import { setTheme, THEMES, token } from "@/test/browserColors";
 import { LayoutProjectSettings } from "./LayoutProjectSettings.tsx";
 
+/** The layout in a data router, since the Branding tab guards leaving with unsaved changes. */
+function renderLayout() {
+  const router = createMemoryRouter([
+    { path: "/", element: <LayoutProjectSettings tab="branding" onTabChange={() => {}} /> },
+  ]);
+  return render(<RouterProvider router={router} />);
+}
+
 for (const theme of THEMES) {
   // Behavior: tabbing from the tab row into the panel draws the primary-mark
   // ring around it, so keyboard users see where focus went.
   test(`keyboard focus on the tab panel draws the primary-mark ring (${theme} theme)`, async () => {
     setTheme(theme);
-    render(<LayoutProjectSettings tab="branding" onTabChange={() => {}} />);
+    renderLayout();
 
     await userEvent.keyboard("{Tab}{Tab}");
     const panel = screen.getByRole("tabpanel");
@@ -39,7 +48,7 @@ for (const theme of THEMES) {
 
 // Behavior: clicking the panel focuses it without a ring.
 test("mouse focus on the tab panel draws no ring", async () => {
-  render(<LayoutProjectSettings tab="branding" onTabChange={() => {}} />);
+  renderLayout();
 
   const panel = screen.getByRole("tabpanel");
   await userEvent.click(panel);

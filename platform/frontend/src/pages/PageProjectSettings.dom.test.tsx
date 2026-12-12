@@ -10,9 +10,10 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Project settings: the tab row, the selected tab in the URL, and an empty
- * state on every tab until it has a screen. */
-import { render, screen } from "@testing-library/react";
+/* Project settings: the tab row, the selected tab in the URL, an empty state
+ * on every tab until it has a screen, and Branding & customization's screen.
+ * features/project-settings/BrandingTab.dom.test.tsx covers that screen. */
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
@@ -68,15 +69,33 @@ test("opens on Members & roles and puts it in the URL", async () => {
 // Behavior: a link to a tab opens that tab, and its panel says the tab has no
 // screen yet and what it will hold.
 test("a link to a tab opens it, with an empty state that says what it will hold", async () => {
+  open("/project-settings/data-sources");
+
+  expect(await screen.findByRole("tab", { name: "Data sources" })).toHaveAttribute("aria-selected", "true");
+  const panel = screen.getByRole("tabpanel", { name: "Data sources" });
+  expect(panel).toHaveTextContent("Data sources isn't here yet");
+  expect(panel).toHaveTextContent("This tab will hold the data sources this project reads from");
+});
+
+// Behavior: Branding & customization has its screen: the Name, Logo and Theme
+// cards, filled from the project's current branding, with On this page beside them.
+test("Branding & customization shows the project's name and logo cards", async () => {
   open("/project-settings/branding");
 
-  expect(await screen.findByRole("tab", { name: "Branding & customization" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  const panel = screen.getByRole("tabpanel", { name: "Branding & customization" });
-  expect(panel).toHaveTextContent("Branding & customization isn't here yet");
-  expect(panel).toHaveTextContent("This tab will hold the project's name, logo and theme");
+  const panel = await screen.findByRole("tabpanel", { name: "Branding & customization" });
+  expect(within(panel).getByRole("heading", { level: 2, name: "Name" })).toBeInTheDocument();
+  expect(within(panel).getByLabelText("Project name")).toHaveValue("Reactor Design");
+  expect(within(panel).getByRole("heading", { level: 2, name: "Logo" })).toBeInTheDocument();
+  expect(within(panel).getByRole("navigation", { name: "On this page" })).toBeInTheDocument();
+  expect(panel).not.toHaveTextContent("isn't here yet");
+
+  // The fields work (PPLT-620): typing shows the save bar, and Discard puts it back.
+  // features/project-settings/ProjectBrandingTab.dom.test.tsx covers the rest.
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  await userEvent.type(within(panel).getByLabelText("Tagline"), "!");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Unsaved changes · Tagline");
+  await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
 });
 
 // Behavior: a tab the page doesn't know goes to the first tab instead of an

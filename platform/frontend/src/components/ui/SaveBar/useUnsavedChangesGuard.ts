@@ -61,8 +61,9 @@ export function useUnsavedChangesGuard(
   useEffect(() => {
     if (blocker.state !== "blocked") return;
     // A question that fails (a dialog that unmounts, say) counts as staying,
-    // so navigation never stays blocked
-    void ask.current.confirm(ask.current.message).then(
+    // so navigation never stays blocked. Asked inside a promise, so a confirm
+    // that throws right away is a failure too, not an error that escapes.
+    void new Promise<boolean>((resolve) => resolve(ask.current.confirm(ask.current.message))).then(
       (leave) => {
         if (leave) blocker.proceed();
         else blocker.reset();

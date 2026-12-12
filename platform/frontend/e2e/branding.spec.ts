@@ -1,0 +1,73 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* Branding in a real browser, in the built app: what a settings page saves
+ * reaches the sidebar header and the browser tab, which is the only effect a
+ * user sees until the branding API lands. The cards' own behavior is in
+ * their component tests (ProjectBrandingTab.dom.test.tsx). */
+import type { Page } from "@playwright/test";
+import type { User } from "../src/lib/api/types";
+import { expect, stubSignedInApp, test } from "./fixtures";
+
+const USER: User = { identifier: "someone", role: "user", provider: "local" };
+
+async function openSignedIn(page: Page, path: string) {
+  await stubSignedInApp(page);
+  await page.route("/api/auth/me", (route) => route.fulfill({ json: USER }));
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/**
+ * Records any prompt the page shows and dismisses it, so a prompt that
+ * shouldn't appear fails the test with its message rather than hanging it.
+ */
+function recordPrompts(page: Page) {
+  const prompts: string[] = [];
+  page.on("dialog", (dialog) => {
+    prompts.push(dialog.message());
+    void dialog.dismiss();
+  });
+  return prompts;
+}
+
+/**
+ * Behavior: saving the project's name and short name shows them in the
+ * sidebar header and the browser tab, and leaving afterwards doesn't ask.
+ * - Given a signed-in user on Project settings › Branding & customization,
+ * - when they change the project name and short name and click Save,
+ * - then the sidebar header shows the new name, the browser tab shows the
+ *   new short name, the save bar goes away,
+ * - and moving to another page doesn't ask about unsaved changes.
+ */
+test("saving the project name and short name updates the sidebar and the browser tab", async ({ page }) => {
+  await openSignedIn(page, "/project-settings/branding");
+  const sidebar = page.getByRole("complementary");
+  await expect(sidebar.getByRole("heading", { name: "Reactor Design" })).toBeVisible();
+  await expect(page).toHaveTitle("RD");
+
+  const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
+  await panel.getByRole("textbox", { name: "Project name" }).fill("Core Physics");
+  await panel.getByRole("textbox", { name: "Short name" }).fill("CP");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(page).toHaveTitle("CP");
+  await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
+
+  const prompts = recordPrompts(page);
+  await page.getByRole("link", { name: "Approval Queue", exact: true }).click();
+  await expect(page).toHaveURL("/approval-queue");
+  expect(prompts).toEqual([]);
+  // Still saved for the session after leaving the page
+  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+});

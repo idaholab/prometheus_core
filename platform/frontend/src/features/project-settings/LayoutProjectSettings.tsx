@@ -12,6 +12,7 @@
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Tabs } from "@/components/ui/Tabs";
+import { ProjectBrandingTab } from "./ProjectBrandingTab";
 import { PROJECT_SETTINGS_TABS, type ProjectSettingsTab } from "./tabs";
 
 const PANEL_ID = "project-settings-panel";
@@ -23,8 +24,9 @@ interface LayoutProjectSettingsProps {
 
 /**
  * Project settings layout (Figma G′.6): the tab row under the header, then the
- * selected tab's panel. No tab has a screen yet, so each shows an empty state
- * that says what it will hold. PageProjectSettings owns which tab is showing.
+ * selected tab's panel. Branding & customization has its screen; the other
+ * tabs show an empty state that says what they will hold. PageProjectSettings
+ * owns which tab is showing.
  */
 export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSettingsProps) {
   const selected = PROJECT_SETTINGS_TABS.find((t) => t.id === tab)!;
@@ -42,16 +44,22 @@ export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSetting
         id={PANEL_ID}
         role="tabpanel"
         aria-label={selected.label}
-        // Nothing inside takes focus yet, so the panel itself does (WAI-ARIA tabs).
+        // The panel itself takes focus (WAI-ARIA tabs), as most tabs have nothing focusable yet.
         tabIndex={0}
-        className="flex flex-1 flex-col overflow-y-auto p-6 outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
+        className="flex flex-1 flex-col overflow-y-auto outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
       >
-        <EmptyState
-          size="page"
-          icon={selected.icon}
-          title={`${selected.label} isn't here yet`}
-          hint={`This tab will hold ${selected.holds}.`}
-        />
+        {tab === "branding" ? (
+          <ProjectBrandingTab />
+        ) : (
+          <div className="flex flex-1 flex-col p-6">
+            <EmptyState
+              size="page"
+              icon={selected.icon}
+              title={`${selected.label} isn't here yet`}
+              hint={`This tab will hold ${selected.holds}.`}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
