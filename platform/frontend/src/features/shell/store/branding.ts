@@ -68,18 +68,22 @@ const LOGO_FIELDS = ["projectLogoUrl", "orgLogoUrl"] as const;
 
 /**
  * Change some or all of the branding, and keep it in this browser. Called by
- * the settings pages. Only the fields in `patch` change in what's stored, so
- * a save made before the stored branding loaded (a slow IndexedDB) can't
- * write the placeholder content over the rest.
+ * the settings pages. Only the fields whose value this save changes are
+ * stored, whatever `patch` passes, so a save made before the stored branding
+ * loaded (a slow IndexedDB) can't write the placeholder content over the
+ * rest. The settings drafts pass every field, and an untouched one still
+ * holds the value it had, so it's left as stored.
  */
 export function setBranding(patch: Partial<Branding>): void {
+  const before = state;
   update({ ...state, ...patch });
   const saved = state;
+  const edited = (Object.keys(patch) as (keyof Branding)[]).filter((field) => saved[field] !== before[field]);
   // Read now, not when the write runs, while the URLs are surely still alive
   const files = Promise.all(LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const));
   void storeBranding(BRANDING_STORAGE_KEY, async (current) => {
     // With nothing stored yet, all of it; otherwise only what this save changed
-    const changed = current ? Object.keys(patch) : Object.keys(saved);
+    const changed: string[] = current ? edited : Object.keys(saved);
     const values: Record<string, unknown> = { ...current?.values };
     const logos: Record<string, Blob> = { ...current?.logos };
     for (const field of changed) {

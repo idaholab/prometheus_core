@@ -125,7 +125,9 @@ test("a save before the stored branding loaded keeps the rest of it", async () =
   });
   expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="green"');
 
-  // Choosing "Use the org logo" removes the stored one
+  // Once the stored logo is showing, choosing "Use the org logo" is an edit
+  // and removes the stored one
+  restoreBranding((await loadStoredBranding()).shell);
   setBranding({ projectLogoUrl: null });
   await storeBranding("flush", { values: {}, logos: {} });
   expect((await loadStoredBranding()).shell?.logos).toEqual({});
@@ -314,4 +316,32 @@ test("no IndexedDB at all makes every call a quiet no-op", async () => {
 
   expect(await loadStoredBranding()).toEqual({});
   await expect(storeBranding("shell", { values: {}, logos: {} })).resolves.toBeUndefined();
+});
+
+// Behavior: the settings drafts pass every field on Save. After a slow load
+// left the placeholder showing, a Save that edits only the tagline stores
+// only the tagline: the stored name, short name and logo stay.
+test("a tagline-only Save after a slow load keeps the stored name and logo", async () => {
+  await storeBranding("shell", {
+    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "", orgName: "Lab" },
+    logos: { projectLogoUrl: svg("green") },
+  });
+
+  // What useProjectBrandingDraft's Save passes: every project field, here
+  // the placeholder's the tab is showing, with only the tagline edited
+  setBranding({
+    projectName: "Reactor Design",
+    projectShortName: "RD",
+    projectTagline: "New tagline",
+    projectLogoUrl: null,
+  });
+  await storeBranding("flush", { values: {}, logos: {} });
+
+  const stored = await loadStoredBranding();
+  expect(stored.shell?.values).toMatchObject({
+    projectName: "Core Physics",
+    projectShortName: "CP",
+    projectTagline: "New tagline",
+  });
+  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="green"');
 });

@@ -84,8 +84,10 @@ export function savedOrgBranding(branding: Pick<Branding, "orgName" | "orgLogoUr
 
 /** Keeps the preset for the session, and writes the name and logo to the branding store for the sidebar. */
 export function saveOrgBranding(values: OrgBrandingValues): void {
+  // Only a preset this save changed, so a name-only Save after a slow load
+  // leaves the stored one
+  if (values.preset !== savedPreset) store({ preset: values.preset });
   savedPreset = values.preset;
-  store({ preset: values.preset });
   setBranding({ orgName: values.name, orgLogoUrl: values.logoUrl ?? null });
 }
 
