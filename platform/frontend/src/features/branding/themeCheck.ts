@@ -41,6 +41,12 @@ export interface ThemeProblem {
   failures: AppColorFailure[];
   /** The nearest color that passes every pair, or undefined when none does. */
   suggestion?: string;
+  /**
+   * Linked is on and the color is Panels or Lines, whose tiles are disabled:
+   * the fix is a different Page or turning Linked off (applying the
+   * suggestion turns it off).
+   */
+  linked?: boolean;
 }
 
 const isStatus = (color: FixableColor): color is StatusTone =>
@@ -114,6 +120,7 @@ export function themeProblems(theme: ProjectTheme, shown: ThemeMode): ThemeProbl
       color,
       failures,
       suggestion: suggestColor(theme, mode, color),
+      ...(theme.linked[mode] && (color === "panels" || color === "lines") ? { linked: true } : {}),
     })),
   );
 }
@@ -122,7 +129,9 @@ export function themeProblems(theme: ProjectTheme, shown: ThemeMode): ThemeProbl
  * What the warning says about a problem, in plain words first: "Text on
  * Panels is hard to read. Pick a darker Panels to save. (Contrast 3.9 : 1,
  * needs 4.5 : 1.)" A color with more than one failing pair adds how many
- * others, and a problem off screen says which set it's in.
+ * others, and a problem off screen says which set it's in. With Linked on,
+ * Panels and Lines can't be set, so a problem on either says to change Page
+ * or turn off Linked.
  */
 export function problemMessage(problem: ThemeProblem, shown: ThemeMode): string {
   const [worst, ...rest] = problem.failures;
@@ -134,5 +143,8 @@ export function problemMessage(problem: ThemeProblem, shown: ThemeMode): string 
     rest.length === 0
       ? ""
       : ` ${rest.length} other ${rest.length === 1 ? "pair fails" : "pairs fail"} on it too.`;
-  return `${subject} is hard to read. Pick a ${worst.fix} ${FIXABLE_NAMES[problem.color]} to save. (Contrast ${formatRatio(worst.actual)} : 1, needs ${worst.ratio} : 1.)${others}`;
+  const pick = problem.linked
+    ? `Change Page, or turn off Linked and pick a ${worst.fix} ${FIXABLE_NAMES[problem.color]},`
+    : `Pick a ${worst.fix} ${FIXABLE_NAMES[problem.color]}`;
+  return `${subject} is hard to read. ${pick} to save. (Contrast ${formatRatio(worst.actual)} : 1, needs ${worst.ratio} : 1.)${others}`;
 }
