@@ -46,7 +46,7 @@ const PLACEHOLDER_BRANDING = {
 
 /** The saved project name, as the sidebar would show it. */
 function SavedName() {
-  return <p data-testid="saved-name">{useBranding().projectName}</p>;
+  return <h2>{useBranding().projectName}</h2>;
 }
 
 function renderSection() {
@@ -70,7 +70,7 @@ function renderSection() {
   return router;
 }
 
-const preview = () => screen.getByTestId("theme-preview");
+const preview = () => screen.getByRole("img", { name: /^Preview of the/ }).firstElementChild as HTMLElement;
 const colorButton = (label: string) =>
   within(themeCard())
     .getAllByRole("button")
@@ -405,13 +405,13 @@ test("Save keeps neither draft while either is wrong, and both once they pass", 
   await user.click(screen.getByRole("switch", { name: "Linked" }));
   await setColor(user, "Panels", "#808080");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByTestId("saved-name")).toHaveTextContent("Reactor Design");
+  expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeInTheDocument();
   expect(savedProjectTheme().colors.dark.primary).toBe(PLACEHOLDER_PROJECT_THEME.dark.primary);
 
   await setColor(user, "Panels", "#1E293B");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toHaveTextContent("Changes saved");
-  expect(screen.getByTestId("saved-name")).toHaveTextContent("Core Physics");
+  expect(screen.getByRole("heading", { level: 2, name: "Core Physics" })).toBeInTheDocument();
   expect(savedProjectTheme().colors.dark.primary).toBe("#1D4ED8");
 });
 

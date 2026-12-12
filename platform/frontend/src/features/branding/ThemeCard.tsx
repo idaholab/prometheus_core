@@ -220,7 +220,7 @@ export function ThemeEditor({
           </p>
           <div className="mt-1 flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="flex gap-1.5" data-testid="status-dots">
+              <span aria-hidden="true" className="flex gap-1.5">
                 {STATUS_DOTS.map((dot) => (
                   <span key={dot} className={`size-3 rounded-full ${dot}`} />
                 ))}
@@ -246,7 +246,6 @@ export function ThemeEditor({
           <div
             inert
             data-theme={mode}
-            data-testid="theme-preview"
             style={previewStyle(colors, mode)}
             className="flex flex-col gap-3 rounded-lg border border-base-300 bg-base-100 p-4 sm:flex-row sm:items-center"
           >
