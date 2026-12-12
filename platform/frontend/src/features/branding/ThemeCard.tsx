@@ -81,7 +81,7 @@ function previewStyle(colors: ThemeColors, mode: ThemeMode, status?: ThemeStatus
   const statusVars = Object.fromEntries(
     STATUS_TONES.flatMap((tone) => [
       [`--color-${tone}`, worked.tone[tone]],
-      [`--color-${tone}-text`, worked.ink[tone]],
+      [`--color-${tone}-ink`, worked.ink[tone]],
       [`--color-${tone}-mark`, worked.ink[tone]],
     ]),
   );
@@ -93,11 +93,11 @@ function previewStyle(colors: ThemeColors, mode: ThemeMode, status?: ThemeStatus
     "--color-base-content": text.page,
     "--color-primary": colors.primary,
     "--color-primary-content": text.primary,
-    "--color-primary-text": brandText.primary,
+    "--color-primary-ink": brandText.primary,
     "--color-primary-mark": brandText.primary,
     "--color-secondary": colors.secondary,
     "--color-secondary-content": text.secondary,
-    "--color-secondary-text": brandText.secondary,
+    "--color-secondary-ink": brandText.secondary,
     "--color-secondary-mark": brandText.secondary,
     "--color-accent": colors.accent,
     "--color-accent-content": text.accent,
@@ -352,7 +352,7 @@ export function ThemeEditor({
           </div>
         ) : (
           <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
-            <Check size={14} aria-hidden="true" className="shrink-0 text-success-text" />
+            <Check size={14} aria-hidden="true" className="shrink-0 text-success-ink" />
             Every color the app draws passes WCAG AA, in both sets
           </p>
         )}

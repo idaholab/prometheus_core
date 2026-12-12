@@ -50,7 +50,7 @@ export function TextField({ id: givenId, label, value, onChange, hint, error }: 
         className={`input h-9 w-full text-[13px] ${error ? "input-error" : ""}`}
       />
       {error && (
-        <p id={errorId} className="m-0 text-xs leading-4 text-error-text">
+        <p id={errorId} className="m-0 text-xs leading-4 text-error-ink">
           {error}
         </p>
       )}

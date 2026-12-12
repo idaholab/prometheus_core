@@ -137,7 +137,7 @@ test("the preview is a labeled image in the project's colors", () => {
   // Each tone's text and mark colors are the ones the contrast check tested
   const { ink } = workedOutColors(PLACEHOLDER_PROJECT_THEME.dark, "dark");
   for (const tone of ["primary", "secondary", "info", "success", "warning", "error"] as const) {
-    expect(stage.style.getPropertyValue(`--color-${tone}-text`), tone).toBe(ink[tone]);
+    expect(stage.style.getPropertyValue(`--color-${tone}-ink`), tone).toBe(ink[tone]);
     expect(stage.style.getPropertyValue(`--color-${tone}-mark`), tone).toBe(ink[tone]);
   }
 
