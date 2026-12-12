@@ -20,7 +20,7 @@ import { StatusPill, type StatusPillTone } from "./StatusPill.tsx";
 const TONE_COLORS: Record<StatusPillTone, { pill: string; dot: string }> = {
   success: { pill: "tint-success", dot: "success-mark" },
   info: { pill: "tint-info", dot: "info-mark" },
-  progress: { pill: "tint-primary-strong", dot: "primary-mark" },
+  progress: { pill: "tint-primary", dot: "primary-mark" },
   warning: { pill: "tint-warning", dot: "warning-mark" },
   error: { pill: "tint-error", dot: "error-mark" },
   neutral: { pill: "fill-selected", dot: "content-subtle" },

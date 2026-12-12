@@ -25,7 +25,7 @@ export type StatusPillTone = "success" | "info" | "progress" | "warning" | "erro
 const TONE_CLASSES: Record<StatusPillTone, { pill: string; dot: string }> = {
   success: { pill: "bg-tint-success", dot: "bg-success-mark" },
   info: { pill: "bg-tint-info", dot: "bg-info-mark" },
-  progress: { pill: "bg-tint-primary-strong", dot: "bg-primary-mark" },
+  progress: { pill: "bg-tint-primary", dot: "bg-primary-mark" },
   warning: { pill: "bg-tint-warning", dot: "bg-warning-mark" },
   error: { pill: "bg-tint-error", dot: "bg-error-mark" },
   neutral: { pill: "bg-fill-selected", dot: "bg-content-subtle" },
