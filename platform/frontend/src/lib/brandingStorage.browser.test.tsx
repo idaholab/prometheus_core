@@ -60,10 +60,7 @@ test("a stored entry and its logo come back from IndexedDB", async () => {
 test("writes land in the order they were asked for", async () => {
   let release!: () => void;
   const slow = new Promise<void>((resolve) => (release = resolve));
-  const first = storeBranding("shell", async () => {
-    await slow;
-    return { values: { projectName: "First" }, logos: {} };
-  });
+  const first = storeBranding("shell", () => ({ values: { projectName: "First" }, logos: {} }), slow);
   const second = storeBranding("shell", { values: { projectName: "Second" }, logos: {} });
   release();
   await Promise.all([first, second]);

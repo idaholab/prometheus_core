@@ -144,29 +144,44 @@ export async function loadStoredBranding(): Promise<StoredBranding> {
 // read can't let an older save land after a newer one
 let writes: Promise<void> = Promise.resolve();
 
-/** Builds an entry to store from what's stored under its key now, if anything. */
-export type BuildEntry = (
+/**
+ * Builds an entry to store from what's stored under its key now, if anything.
+ * It runs inside the write's transaction, so it can't wait on anything: pass
+ * slow work, such as reading logo files, to storeBranding as `prepare`.
+ */
+export type BuildEntry<T = void> = (
   current: StoredBrandingEntry | undefined,
-) => StoredBrandingEntry | Promise<StoredBrandingEntry>;
+  prepared: T,
+) => StoredBrandingEntry;
 
 /**
  * Keeps one entry, replacing what was stored under its key. `entry` can be a
  * function that builds it from what's stored now, called only when the write
  * runs: a part of the app that saved only some of its fields on this page
  * keeps the rest as stored, even if the app started before they loaded.
- * Writes land in the order asked.
+ * Writes land in the order asked. The read and the write share one readwrite
+ * transaction, so two tabs saving the same entry at once are run one after
+ * the other by IndexedDB, and neither drops the other's change. `prepare`
+ * (reading logo files, say) finishes first, outside the transaction, which
+ * would close if the builder waited on anything.
  */
-export function storeBranding(key: string, entry: StoredBrandingEntry | BuildEntry): Promise<void> {
+export function storeBranding<T = void>(
+  key: string,
+  entry: StoredBrandingEntry | BuildEntry<T>,
+  prepare?: Promise<T>,
+): Promise<void> {
   writes = writes.then(async () => {
     try {
+      const prepared = (await prepare) as T;
       const db = await open();
       if (!db) return;
+      const store = db.transaction(STORE, "readwrite").objectStore(STORE);
       let value = entry;
       if (typeof value === "function") {
-        const stored: unknown = await done(db.transaction(STORE, "readonly").objectStore(STORE).get(key));
-        value = await value(isEntry(stored) ? stored : undefined);
+        const stored: unknown = await done(store.get(key));
+        value = value(isEntry(stored) ? stored : undefined, prepared);
       }
-      await done(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, key));
+      await done(store.put(value, key));
     } catch {
       // Storage full or blocked: the save still lasts until the page closes
     }

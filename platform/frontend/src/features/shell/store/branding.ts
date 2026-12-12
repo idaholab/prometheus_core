@@ -81,22 +81,27 @@ export function setBranding(patch: Partial<Branding>): void {
   const edited = (Object.keys(patch) as (keyof Branding)[]).filter((field) => saved[field] !== before[field]);
   // Read now, not when the write runs, while the URLs are surely still alive
   const files = Promise.all(LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const));
-  void storeBranding(BRANDING_STORAGE_KEY, async (current) => {
-    // With nothing stored yet, all of it; otherwise only what this save changed
-    const changed: string[] = current ? edited : Object.keys(saved);
-    const values: Record<string, unknown> = { ...current?.values };
-    const logos: Record<string, Blob> = { ...current?.logos };
-    for (const field of changed) {
-      if (!(LOGO_FIELDS as readonly string[]).includes(field)) values[field] = saved[field as keyof Branding];
-    }
-    for (const [field, blob] of await files) {
-      values[field] = null;
-      if (!changed.includes(field)) continue;
-      if (blob) logos[field] = blob;
-      else delete logos[field];
-    }
-    return { values, logos };
-  });
+  void storeBranding(
+    BRANDING_STORAGE_KEY,
+    (current, logoFiles) => {
+      // With nothing stored yet, all of it; otherwise only what this save changed
+      const changed: string[] = current ? edited : Object.keys(saved);
+      const values: Record<string, unknown> = { ...current?.values };
+      const logos: Record<string, Blob> = { ...current?.logos };
+      for (const field of changed) {
+        if (!(LOGO_FIELDS as readonly string[]).includes(field))
+          values[field] = saved[field as keyof Branding];
+      }
+      for (const [field, blob] of logoFiles) {
+        values[field] = null;
+        if (!changed.includes(field)) continue;
+        if (blob) logos[field] = blob;
+        else delete logos[field];
+      }
+      return { values, logos };
+    },
+    files,
+  );
 }
 
 /** The key the branding store's entry has in lib/brandingStorage. */
