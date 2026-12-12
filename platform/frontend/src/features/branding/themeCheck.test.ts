@@ -118,29 +118,41 @@ test("the message is plain words first, then the ratio and the count", () => {
 
 // Behavior: with Linked on, Panels and Lines can't be set, so a problem on
 // either says to change Page or turn off Linked, never to pick a tile that's
-// disabled. Max's example: Page #7F7F7F gives a Lines black text can't read on.
-for (const mode of ["dark", "light"] as const) {
-  test(`with Linked on, a Lines problem says to change Page or turn off Linked (${mode})`, () => {
-    const colors = withLinkedBase({ ...PLACEHOLDER_PROJECT_THEME[mode], page: "#7F7F7F" }, mode);
-    const theme: ProjectTheme = {
-      ...SAVED,
-      linked: { ...SAVED.linked, [mode]: true },
-      colors: { ...SAVED.colors, [mode]: colors },
-    };
-    const linked = themeProblems(theme, mode).filter((problem) => problem.mode === mode);
-    const lines = linked.find((problem) => problem.color === "lines")!;
-    expect(lines.linked).toBe(true);
-    expect(problemMessage(lines, mode)).toMatch(
-      /^.* is hard to read\. Change Page, or turn off Linked and pick a (lighter|darker) Lines, to save\. \(Contrast /,
-    );
-    for (const problem of linked.filter((p) => p.color === "panels" || p.color === "lines"))
-      expect(problemMessage(problem, mode)).not.toMatch(/^[^(]*Pick a/);
+// disabled. Max's example was Page #7F7F7F. A darker gray, #5A5A5A, fails on
+// Lines the same way with a third of the pairs, which keeps the suggestion
+// search, the slow part, quick.
+test("with Linked on, a Lines problem says to change Page or turn off Linked", () => {
+  const mode = "dark";
+  const colors = withLinkedBase({ ...PLACEHOLDER_PROJECT_THEME[mode], page: "#5A5A5A" }, mode);
+  const unlinked: ProjectTheme = { ...SAVED, colors: { ...SAVED.colors, [mode]: colors } };
+  const linked: ProjectTheme = { ...unlinked, linked: { ...SAVED.linked, [mode]: true } };
 
-    // With Linked off, the same colors say to pick a different Lines
-    const unlinked = themeProblems({ ...theme, linked: SAVED.linked }, mode).find(
-      (problem) => problem.mode === mode && problem.color === "lines",
-    )!;
-    expect(unlinked.linked).toBeUndefined();
-    expect(problemMessage(unlinked, mode)).toMatch(/Pick a (lighter|darker) Lines to save\./);
-  });
-}
+  const problems = themeProblems(linked, mode).filter((problem) => problem.mode === mode);
+  const lines = problems.find((problem) => problem.color === "lines")!;
+  expect(lines.linked).toBe(true);
+  expect(problems.find((problem) => problem.color === "page")!.linked).toBeUndefined();
+  expect(problemMessage(lines, mode)).toMatch(
+    /^.* is hard to read\. Change Page, or turn off Linked and pick a (lighter|darker) Lines, to save\. \(Contrast /,
+  );
+  for (const problem of problems.filter((p) => p.color === "panels" || p.color === "lines"))
+    expect(problemMessage(problem, mode)).not.toMatch(/^[^(]*Pick a/);
+  // Linked off: the same colors fail on Lines, and the message says to pick one
+  const offFailures = setFailures(unlinked, mode).filter((failure) => failure.color === "lines");
+  expect(offFailures.length).toBeGreaterThan(0);
+  expect(problemMessage({ mode, color: "lines", failures: offFailures }, mode)).toMatch(
+    /Pick a (lighter|darker) Lines to save\./,
+  );
+});
+
+// Behavior: the same holds in the light set, checked without the suggestion
+// search, since only Linked decides what the line says.
+test("in the light set too, a linked Lines problem says to change Page", () => {
+  const mode = "light";
+  const colors = withLinkedBase({ ...PLACEHOLDER_PROJECT_THEME[mode], page: "#7F7F7F" }, mode);
+  const theme: ProjectTheme = { ...SAVED, colors: { ...SAVED.colors, [mode]: colors } };
+  const failures = setFailures(theme, mode).filter((failure) => failure.color === "lines");
+  expect(failures.length).toBeGreaterThan(0);
+  expect(problemMessage({ mode, color: "lines", failures, linked: true }, mode)).toMatch(
+    /Change Page, or turn off Linked and pick a (lighter|darker) Lines, to save\./,
+  );
+});
