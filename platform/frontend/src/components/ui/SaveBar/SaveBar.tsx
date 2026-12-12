@@ -97,9 +97,10 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * "Changes saved", without buttons, for SAVED_DURATION_MS, then the bar hides
  * and focus that was in it goes back to where it was before the bar. A save
  * stays in flight from `saving` until the fields clear, even if `status` is
- * `idle` in between, and the bar stays busy for it. A failed save, an edit
- * anywhere on the page or a different set of changed fields ends it, since
- * that's a new change.
+ * `idle` in between, and the bar stays busy for it, for up to
+ * SETTLE_TIMEOUT_MS. A failed save, an edit anywhere on the page or a
+ * different set of changed fields ends it, since that's a new change, and so
+ * does the wait running out.
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
  * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
