@@ -401,9 +401,10 @@ test("a save whose fields clear after the wait still says Changes saved and retu
 
 // Behavior: after the wait, Discard changes still isn't a save, so the bar
 // hides without saying "Changes saved".
-test("discarding after the wait doesn't say Changes saved", () => {
-  vi.useFakeTimers();
+test("discarding after the wait doesn't say Changes saved", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const page = (fields: string[], status: "idle" | "saving", onDiscard = noop) => (
       <SaveBar changedFields={fields} onDiscard={onDiscard} onSave={noop} status={status} />
     );
@@ -411,7 +412,7 @@ test("discarding after the wait doesn't say Changes saved", () => {
     rerender(page(["Org name"], "idle"));
     act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
 
-    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
     rerender(page([], "idle"));
     expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -422,13 +423,14 @@ test("discarding after the wait doesn't say Changes saved", () => {
 
 // Behavior: an edit after the wait is a new change too, so fields that
 // clear later (a discard from elsewhere) don't say "Changes saved".
-test("an edit after the wait ends the save", () => {
-  vi.useFakeTimers();
+test("an edit after the wait ends the save", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { rerender } = render(settlesFirst(["Org name"], "saving"));
     rerender(settlesFirst(["Org name"], "idle"));
     act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
-    fireEvent.input(screen.getByRole("textbox", { name: "Org name" }));
+    await user.type(screen.getByRole("textbox", { name: "Org name" }), "x");
 
     rerender(settlesFirst([], "idle"));
     expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
@@ -437,12 +439,99 @@ test("an edit after the wait ends the save", () => {
   }
 });
 
+// Behavior: after the wait, a page button that puts a field back to its
+// saved value ("Use the org logo", say) fires no input event, but it's still
+// a change, so the fields clearing then isn't reported as a save.
+test("a button that puts a field back after the wait doesn't say Changes saved", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (fields: string[], status: "idle" | "saving") => (
+      <>
+        <button type="button">Use the org logo</button>
+        <SaveBar changedFields={fields} onDiscard={noop} onSave={noop} status={status} />
+      </>
+    );
+    const { rerender } = render(page(["Project logo"], "saving"));
+    rerender(page(["Project logo"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    await user.click(screen.getByRole("button", { name: "Use the org logo" }));
+    rerender(page([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a file dropped on the page after the wait (on a FileDrop zone,
+// which fires no input event) is a change too. user-event can't drop files,
+// so this one uses fireEvent.
+test("a file dropped after the wait ends the save", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org logo"], "saving"));
+    rerender(settlesFirst(["Org logo"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    fireEvent.drop(screen.getByRole("textbox", { name: "Org name" }));
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a click that isn't on a control (on the page background, say)
+// isn't a change, so a save whose fields then clear still says Changes saved.
+test("a click on no control after the wait keeps the save", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (fields: string[], status: "idle" | "saving") => (
+      <>
+        <p>Some page text</p>
+        <SaveBar changedFields={fields} onDiscard={noop} onSave={noop} status={status} />
+      </>
+    );
+    const { rerender } = render(page(["Org name"], "saving"));
+    rerender(page(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+
+    await user.click(screen.getByText("Some page text"));
+    rerender(page([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Behavior: a click sent to the document itself (no element under it, as some
+// scripts and assistive tools do) isn't a change either, so the save still
+// says Changes saved.
+test("a click on the document after the wait keeps the save", () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(settlesFirst(["Org name"], "saving"));
+    rerender(settlesFirst(["Org name"], "idle"));
+    act(() => vi.advanceTimersByTime(SETTLE_TIMEOUT_MS));
+    fireEvent.click(document);
+
+    rerender(settlesFirst([], "idle"));
+    expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Changes saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // Behavior: an edit while waiting for the fields to clear is a new change,
 // so Save comes back and the bar doesn't later claim it was saved.
-test("an edit while the save settles brings Save back", () => {
+test("an edit while the save settles brings Save back", async () => {
+  const user = userEvent.setup();
   const { rerender } = render(settlesFirst(["Org name"], "saving"));
   rerender(settlesFirst(["Org name"], "idle"));
-  fireEvent.input(screen.getByRole("textbox", { name: "Org name" }));
+  await user.type(screen.getByRole("textbox", { name: "Org name" }), "x");
 
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");

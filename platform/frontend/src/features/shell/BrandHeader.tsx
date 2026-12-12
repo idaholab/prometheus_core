@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { Atom } from "lucide-react";
-import { logoCandidates, useBranding, useBrandingDocumentTitle } from "./store/branding";
+import { logoCandidates, useBranding, useBrandingDocumentTitle, type Branding } from "./store/branding";
 
 /**
  * The logo: the project's, else the org's, else the default mark. A logo that
@@ -45,15 +45,25 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
   );
 }
 
+interface BrandHeaderViewProps {
+  branding: Branding;
+  collapsed?: boolean;
+  /**
+   * What the project name is in the page outline. The sidebar's is an h2. A
+   * preview of the header on another page passes "p", so it doesn't add a
+   * heading to that page.
+   */
+  nameAs?: "h2" | "p";
+}
+
 /**
- * The top of the sidebar (Figma G′.6): logo, org name, project name and
- * tagline, all from the branding store. The collapsed rail shows only the
- * logo and keeps the name for screen readers. Also keeps the browser tab's
- * title in step with the branding.
+ * What the top of the sidebar shows for a given branding: logo, org name,
+ * project name and tagline. BrandHeader fills it from the branding store, and
+ * Project settings shows it as the preview of the header (Figma G′.6), so the
+ * preview can't drift from the real thing. The collapsed rail shows only the
+ * logo and keeps the name for screen readers.
  */
-export function BrandHeader({ collapsed }: { collapsed: boolean }) {
-  const branding = useBranding();
-  useBrandingDocumentTitle();
+export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h2" }: BrandHeaderViewProps) {
   const candidates = logoCandidates(branding);
 
   return (
@@ -65,9 +75,9 @@ export function BrandHeader({ collapsed }: { collapsed: boolean }) {
           <p className="m-0 truncate text-[10px] font-bold tracking-widest text-content-subtle">
             {branding.orgName}
           </p>
-          <h2 className="m-0 truncate text-base font-bold leading-tight text-base-content">
+          <Name className="m-0 truncate text-base font-bold leading-tight text-base-content">
             {branding.projectName}
-          </h2>
+          </Name>
         </div>
       </div>
       {!collapsed && branding.projectTagline.trim() && (
@@ -78,4 +88,13 @@ export function BrandHeader({ collapsed }: { collapsed: boolean }) {
       )}
     </>
   );
+}
+
+/**
+ * The top of the sidebar (Figma G′.6): BrandHeaderView with the branding from
+ * the store. Also keeps the browser tab's title in step with the branding.
+ */
+export function BrandHeader({ collapsed }: { collapsed: boolean }) {
+  useBrandingDocumentTitle();
+  return <BrandHeaderView branding={useBranding()} collapsed={collapsed} />;
 }
