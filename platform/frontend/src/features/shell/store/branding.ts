@@ -18,6 +18,7 @@
  * as store/pageHeader.ts.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { registerSessionReset } from "@/lib/sessionState";
 
 export interface Branding {
   /** Shown at the top of the sidebar. */
@@ -53,10 +54,14 @@ export function setBranding(patch: Partial<Branding>): void {
   for (const l of listeners) l();
 }
 
-/** Back to the placeholder content. For tests. */
+/**
+ * Back to the placeholder content. Runs after each test (lib/sessionState),
+ * so no test sees another's saved name or logo.
+ */
 export function resetBranding(): void {
   setBranding(PLACEHOLDER_BRANDING);
 }
+registerSessionReset(resetBranding);
 
 function subscribe(cb: () => void): () => void {
   listeners.add(cb);

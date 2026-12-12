@@ -11,12 +11,13 @@
 // SPDX-License-Identifier: MIT
 
 import type { ReactNode } from "react";
-import { Bot, Mail, Palette, UsersRound } from "lucide-react";
+import { Bot, Mail, UsersRound } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Tabs } from "@/components/ui/Tabs";
 import { AdminOidcProviders } from "./AdminOidcProviders";
 import { AdminSigningKeys } from "./AdminSigningKeys";
 import { AdminUsers } from "./AdminUsers";
+import { OrgBrandingTab } from "./OrgBrandingTab";
 import { orgSettingsTabs, type OrgSettingsTab } from "./orgSettingsTabs";
 
 const PANEL_ID = "org-settings-panel";
@@ -44,11 +45,8 @@ const PANELS: Record<OrgSettingsTab, Panel> = {
     icon: <Bot size={24} />,
     hint: "Which agents the org's projects can use, and what they're allowed to do.",
   },
-  // Filled by Org settings 2/3 (PPLT-616)
-  branding: {
-    icon: <Palette size={24} />,
-    hint: "The org's name and logo, and the default theme its projects start with.",
-  },
+  // Placeholder content; Save keeps the changes for the session until the API lands
+  branding: () => <OrgBrandingTab />,
   "identity-providers": () => <AdminOidcProviders />,
   "signing-keys": () => <AdminSigningKeys />,
   email: {

@@ -35,9 +35,16 @@ export interface SaveBarProps {
    * `SETTLE_TIMEOUT_MS`. If they still haven't cleared by then (the refetch
    * failed, or the server stored a different value), Save and Discard changes
    * come back so the user can try again or discard. Fields that clear after
-   * that, with no edit or discard in between, still say "Changes saved".
+   * that, with no change on the page or discard in between, still say
+   * "Changes saved".
    */
   status?: SaveBarStatus;
+  /**
+   * Why the last Save was turned away, e.g. "Fix the Theme colors to save."
+   * Shown in place of the changed fields, in the error color, and announced.
+   * Leave it out once the reason is fixed. A failed save's message wins.
+   */
+  problem?: string;
   /** Layout only (margins). */
   className?: string;
 }
@@ -49,6 +56,9 @@ export const SAVED_DURATION_MS = 1500;
 /** How long a save that reported `idle` waits for its changed fields to clear
  * before Save comes back. A refetch normally lands well inside this. */
 export const SETTLE_TIMEOUT_MS = 3000;
+
+/** What counts as a page control: a click on one outside the bar is a change. */
+const PAGE_CONTROL = "button, a[href], input, select, textarea, label, [role='button'], [role='option']";
 
 /** Focuses an element, and says whether it took focus (a hidden one can't). */
 function tryFocus(element: HTMLElement) {
@@ -93,25 +103,29 @@ const ANNOUNCEMENT: Record<SaveBarStatus, string> = {
  * bottom of that area and takes up its own space, so it never covers the last
  * field. It shows only while `changedFields` has any. A failed save keeps the
  * changes and offers Try again, and focus that was in the bar moves to it.
+ * A Save the page turned away (a field is wrong) can say why with `problem`.
  * A save that went through (`changedFields` cleared after `saving`, or by
  * `onSave` itself) shows
  * "Changes saved", without buttons, for SAVED_DURATION_MS, then the bar hides
  * and focus that was in it goes back to where it was before the bar. A save
  * stays in flight from `saving` until the fields clear, even if `status` is
  * `idle` in between, and the bar stays busy for it, for up to
- * SETTLE_TIMEOUT_MS. A failed save, an edit anywhere on the page or a
- * different set of changed fields ends it, since that's a new change. The
+ * SETTLE_TIMEOUT_MS. A failed save, a change anywhere on the page (an
+ * `input` event, a file dropped, or a click on a control outside the bar),
+ * Discard changes or a different set of changed fields ends it, since that's
+ * a new change. The
  * wait running out gives Save back, but fields that clear after it still say
  * "Changes saved".
  *
  * Actions on one item (deleting a row, sending a test email) stay with that
- * item, not here. Pair it with useUnsavedChangesGuard so leaving asks first.
+ * item, not here. Pair it with useLeaveGuard (@/lib/useLeaveGuard) so leaving asks first.
  */
 export function SaveBar({
   changedFields,
   onDiscard,
   onSave,
   status: given = "idle",
+  problem,
   className = "",
 }: SaveBarProps) {
   const dirty = changedFields.length > 0;
@@ -126,8 +140,8 @@ export function SaveBar({
   const [pending, setPending] = useState(given === "saving");
   // The save hasn't been confirmed or ended yet. Unlike `pending`, the
   // SETTLE_TIMEOUT_MS wait doesn't end it: that only gives Save back. Fields
-  // that clear later are still this save going through. Only an edit,
-  // Discard changes, a different set of fields or a failed save end it.
+  // that clear later are still this save going through. Only a change on the
+  // page, Discard changes, a different set of fields or a failed save end it.
   const [awaiting, setAwaiting] = useState(given === "saving");
   // A save went through when the changes clear while it's in flight. The bar
   // stays for a moment to say so, rather than vanishing with focus in it.
@@ -162,8 +176,12 @@ export function SaveBar({
   const failed = status === "failed";
   const saving = status === "saving";
 
-  // An edit while waiting for the fields to clear is a new change, so the
-  // save is no longer in flight and Save comes back.
+  // A change on the page while waiting for the fields to clear is a new
+  // change, so the save is no longer in flight and Save comes back. That's an
+  // `input` event (typing), a file dropped, or a click on a control outside
+  // the bar, such as a button that puts a field back to its saved value,
+  // which fires no `input`. Otherwise fields that a button cleared would be
+  // reported as saved.
   // Waiting too long gives Save back too: fields that never clear (a refetch
   // that failed, or a value the server stored differently) mustn't leave the
   // bar busy. But the save isn't forgotten, so fields that clear after the
@@ -174,10 +192,18 @@ export function SaveBar({
   };
   useEffect(() => {
     if (!(pending || awaiting) || given !== "idle") return;
+    const clicked = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest(PAGE_CONTROL) && !bar.current?.contains(target)) ended();
+    };
     document.addEventListener("input", ended);
+    document.addEventListener("drop", ended);
+    document.addEventListener("click", clicked);
     const timeout = pending ? setTimeout(() => setPending(false), SETTLE_TIMEOUT_MS) : undefined;
     return () => {
       document.removeEventListener("input", ended);
+      document.removeEventListener("drop", ended);
+      document.removeEventListener("click", clicked);
       clearTimeout(timeout);
     };
   }, [pending, awaiting, given]);
@@ -223,11 +249,16 @@ export function SaveBar({
     }
   }, [status]);
 
+  // A save that failed, or a Save turned away: either way the bar says why in
+  // the error color. A save in flight or just saved wins over a problem, as
+  // there's nothing to fix then.
+  const message = failed ? FAILED_MESSAGE : status === "idle" ? problem : undefined;
+
   return (
     <>
       {/* Always in the page, so screen readers announce its text when the bar appears */}
       <p role="status" className="sr-only">
-        {saved ? SAVED_MESSAGE : dirty ? ANNOUNCEMENT[status] : ""}
+        {saved ? SAVED_MESSAGE : dirty ? (message ?? ANNOUNCEMENT[status]) : ""}
       </p>
       {(dirty || saved) && (
         <div
@@ -241,23 +272,19 @@ export function SaveBar({
           <span
             aria-hidden
             className={`size-2 shrink-0 rounded-full ${
-              saved ? "bg-success-mark" : failed ? "bg-error-mark" : "bg-warning-mark"
+              saved ? "bg-success-mark" : message ? "bg-error-mark" : "bg-warning-mark"
             }`}
           />
           <p
             className={`m-0 min-w-0 flex-1 text-[13px] leading-[17px] ${
               saved
                 ? "font-medium text-success-text"
-                : failed
+                : message
                   ? "text-error-text"
                   : "font-medium text-base-content"
             }`}
           >
-            {saved
-              ? SAVED_MESSAGE
-              : failed
-                ? FAILED_MESSAGE
-                : `Unsaved changes · ${changedFields.join(", ")}`}
+            {saved ? SAVED_MESSAGE : (message ?? `Unsaved changes · ${changedFields.join(", ")}`)}
           </p>
           {/* No buttons once saved, so nothing can be pressed twice */}
           {!saved && (

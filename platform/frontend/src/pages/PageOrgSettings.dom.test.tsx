@@ -13,7 +13,7 @@
 /* Org settings (Figma F′.4): the tab row, which tab is showing, and that the
  * tab lives in the URL. The existing admin screens are stand-ins here; their
  * own tests cover them. */
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -89,6 +89,19 @@ test("hides the PLATFORM tabs from anyone but a platform admin", async () => {
   expect(panel()).toHaveTextContent("Users panel");
 });
 
+// Behavior: signing out (or the session ending) on a PLATFORM tab doesn't
+// redirect to Members & roles, which would override the navigation to Login
+// and send the user back to the wrong tab after signing in again.
+test("signing out on a PLATFORM tab leaves the URL for Login to replace", async () => {
+  const router = open("/org-settings/signing-keys");
+  expect(await screen.findByRole("tab", { name: "Signing keys" })).toHaveAttribute("aria-selected", "true");
+
+  act(() => setCurrentUser(null));
+
+  expect(router.state.location.pathname).toBe("/org-settings/signing-keys");
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+});
+
 // Behavior: choosing a tab puts it in the URL, so a reload or a shared link
 // opens the same tab. Switching replaces the history entry, so Back leaves
 // the page instead of stepping through the tabs.
@@ -124,18 +137,44 @@ test.each([
 });
 
 // Behavior: a tab without a screen yet says so, rather than showing nothing.
-test.each(["Groups", "Agents & policies", "Branding & customization", "Email (SMTP)"])(
-  "%s says it isn't built yet",
-  async (name) => {
-    const user = userEvent.setup();
-    open("/org-settings/members");
+test.each(["Groups", "Agents & policies", "Email (SMTP)"])("%s says it isn't built yet", async (name) => {
+  const user = userEvent.setup();
+  open("/org-settings/members");
 
-    await user.click(tab(name));
+  await user.click(tab(name));
 
-    expect(within(panel()).getByText("Not built yet")).toBeInTheDocument();
-    expect(within(panel()).getByText(/This tab doesn't have a screen yet\./)).toBeInTheDocument();
-  },
-);
+  expect(within(panel()).getByText("Not built yet")).toBeInTheDocument();
+  expect(within(panel()).getByText(/This tab doesn't have a screen yet\./)).toBeInTheDocument();
+});
+
+// Behavior: Branding & customization shows its three cards (Figma F′.4) with
+// placeholder content, and an edit shows the save bar. The edit lives in the
+// tab, so switching to another tab with it unsaved asks first, and staying
+// keeps the tab and the edit. OrgBrandingTab.dom.test.tsx covers the rest.
+test("Branding & customization shows its cards, and switching tabs with an unsaved edit asks first", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const router = open("/org-settings/members");
+
+  await user.click(tab("Branding & customization"));
+
+  for (const name of ["Org name", "Org logo", "Default theme"]) {
+    expect(within(panel()).getByRole("region", { name })).toBeInTheDocument();
+  }
+  const name = within(panel()).getByRole("textbox", { name: "Name" });
+  expect(name).toHaveValue("Demo Lab");
+
+  await user.type(name, "!");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent(
+    "Unsaved changes · Org name",
+  );
+
+  await user.click(tab("Groups"));
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+  expect(router.state.location.pathname).toBe("/org-settings/branding");
+  expect(within(panel()).getByRole("textbox", { name: "Name" })).toHaveValue("Demo Lab!");
+  confirm.mockRestore();
+});
 
 // Behavior: the page is never labeled "Admin" or "App settings"; those names
 // are gone (settings live at the org and project levels only).
