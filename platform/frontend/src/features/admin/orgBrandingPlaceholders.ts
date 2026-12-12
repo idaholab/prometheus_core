@@ -20,7 +20,7 @@ export type OrgThemePreset = "prometheus" | "graphite" | "lab-green" | "custom";
 export interface OrgBrandingContent {
   /** The org's name, shown on sign-in, in emails and in the org switcher. */
   name: string;
-  /** The org's own logo. Without one, the Avatar shows the name's initials. */
+  /** The org's own logo. Without one, the logo box shows the Prometheus logo (the atom mark). */
   logoUrl?: string;
   /** The presets to pick from, each with its own color dots. */
   presets: readonly SegmentedChoiceOption<OrgThemePreset>[];
