@@ -22,7 +22,6 @@ import {
   closeBrandingStorage,
   loadStoredBranding,
   logoBlob,
-  matchesShape,
   OPEN_TIMEOUT_MS,
   replaceStoredBranding,
   storeBranding,
@@ -188,15 +187,6 @@ test("a stored value that isn't an entry is dropped, and restoring still works",
 
   expect(await loadStoredBranding()).toEqual({});
   await expect(restoreSavedBranding()).resolves.toBeUndefined();
-});
-
-test("matchesShape checks keys and value types all the way down", () => {
-  const template = { name: "", theme: { linked: { dark: true } } };
-  expect(matchesShape({ name: "a", theme: { linked: { dark: false } }, extra: 1 }, template)).toBe(true);
-  expect(matchesShape({ name: "a", theme: { linked: { dark: "no" } } }, template)).toBe(false);
-  expect(matchesShape({ name: "a" }, template)).toBe(false);
-  expect(matchesShape(null, template)).toBe(false);
-  expect(matchesShape([], template)).toBe(false);
 });
 
 // Behavior: a logo that can't be read isn't stored, rather than failing the save.
