@@ -53,15 +53,15 @@ function recordPrompts(page: Page) {
 test("saving the project name and short name updates the sidebar and the browser tab", async ({ page }) => {
   await openSignedIn(page, "/project-settings/branding");
   const sidebar = page.getByRole("complementary");
-  await expect(sidebar.getByRole("heading", { name: "Reactor Design" })).toBeVisible();
-  await expect(page).toHaveTitle("RD");
+  await expect(sidebar.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ })).toBeVisible();
+  await expect(page).toHaveTitle("P");
 
   const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
   await panel.getByRole("textbox", { name: "Project name" }).fill("Core Physics");
   await panel.getByRole("textbox", { name: "Short name" }).fill("CP");
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
-  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
   await expect(page).toHaveTitle("CP");
   await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
 
@@ -70,7 +70,7 @@ test("saving the project name and short name updates the sidebar and the browser
   await expect(page).toHaveURL("/approval-queue");
   expect(prompts).toEqual([]);
   // Still saved for the session after leaving the page
-  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
 });
 
 /**
@@ -130,15 +130,17 @@ test("saved branding, logo included, comes back after a reload", async ({ page }
     ),
   });
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
   await expect(sidebar.getByTestId("brand-logo")).toBeVisible();
 
   // The save is written to IndexedDB as it happens; give it a moment to land
-  await expect.poll(() => page.evaluate(storedProjectName)).toBe("Core Physics");
+  await expect
+    .poll(() => page.evaluate(storedValue, ["project:prometheus", "projectName"]))
+    .toBe("Core Physics");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-  await expect(sidebar.getByRole("heading", { name: "Core Physics" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
   await expect(page).toHaveTitle("CP");
   await expect(panel.getByRole("textbox", { name: "Project name" })).toHaveValue("Core Physics");
   const logo = sidebar.getByTestId("brand-logo");
@@ -147,17 +149,56 @@ test("saved branding, logo included, comes back after a reload", async ({ page }
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
-/** The project name IndexedDB holds for this browser, read in the page. */
-function storedProjectName(): Promise<unknown> {
+/**
+ * One stored value IndexedDB holds for this browser, read in the page:
+ * `field` of the entry under `key` ("project:prometheus" for a project's
+ * branding, "shell" for the org's and the picked project).
+ */
+function storedValue([key, field]: string[]): Promise<unknown> {
   return new Promise((resolve) => {
     const open = indexedDB.open("prometheus-branding", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("branding");
     open.onsuccess = () => {
-      const get = open.result.transaction("branding").objectStore("branding").get("shell");
+      const get = open.result.transaction("branding").objectStore("branding").get(key);
       get.onsuccess = () =>
-        resolve((get.result as { values?: { projectName?: unknown } } | undefined)?.values?.projectName);
+        resolve((get.result as { values?: Record<string, unknown> } | undefined)?.values?.[field]);
       get.onerror = () => resolve(undefined);
     };
     open.onerror = () => resolve(undefined);
   });
 }
+
+/**
+ * Behavior: picking a project in the sidebar swaps the branding across the
+ * app with no reload, and the pick stays after a reload (PPLT-627).
+ * - Given a signed-in user on the Approval Queue,
+ * - when they open the project switcher and pick ONIQS,
+ * - then the sidebar, the browser tab's title and icon show ONIQS,
+ * - and after a reload ONIQS is still picked.
+ * Why end-to-end: only a real reload shows the pick is kept in this browser.
+ */
+test("picking a project swaps the branding, and the pick survives a reload", async ({ page }) => {
+  await openSignedIn(page, "/approval-queue");
+  const sidebar = page.getByRole("complementary");
+  const icon = page.locator('link[rel="icon"]');
+  await expect(page).toHaveTitle("P");
+  await expect(icon).toHaveAttribute("href", "/favicon.png");
+
+  await sidebar.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ }).click();
+  const menu = page.getByRole("menu", { name: "Projects" });
+  await expect(menu.getByRole("menuitemradio", { name: "Prometheus" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await menu.getByRole("menuitemradio", { name: "ONIQS" }).click();
+
+  await expect(sidebar.getByRole("button", { name: /\bONIQS\b.*Switch project$/ })).toBeFocused();
+  await expect(page).toHaveTitle("O");
+  await expect(icon).toHaveAttribute("href", "/brands/oniqs-placeholder.svg");
+
+  // The pick is written to IndexedDB as it happens; give it a moment to land
+  await expect.poll(() => page.evaluate(storedValue, ["shell", "projectId"])).toBe("oniqs");
+  await page.reload();
+  await expect(sidebar.getByRole("button", { name: /\bONIQS\b.*Switch project$/ })).toBeVisible();
+  await expect(page).toHaveTitle("O");
+});

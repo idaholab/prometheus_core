@@ -19,5 +19,12 @@ export { SettingsPanel } from "./SettingsPanel";
 export { navLabel } from "./nav";
 export type { NavId } from "./nav";
 export { usePageHeader } from "./store/pageHeader";
-export { restoreBranding, setBranding, useBranding } from "./store/branding";
-export type { Branding } from "./store/branding";
+export {
+  logoCandidates,
+  restoreBranding,
+  selectProject,
+  setBranding,
+  useBranding,
+  useProjects,
+} from "./store/branding";
+export type { Branding, ProjectId } from "./store/branding";

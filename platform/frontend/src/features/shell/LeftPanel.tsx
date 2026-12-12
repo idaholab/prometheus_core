@@ -15,7 +15,7 @@ import { NavLink } from "react-router";
 import { MessageSquarePlus, PanelLeft } from "lucide-react";
 import { isPlatformAdmin, useCurrentUser } from "@/features/auth";
 import { Button } from "@/components/ui/Button";
-import { BrandHeader } from "./BrandHeader";
+import { ProjectSwitcher } from "./ProjectSwitcher";
 import { NAV_ITEMS, ADMIN_NAV_ITEM, PROJECT_SETTINGS_NAV_ITEM, type NavId, type NavItem } from "./nav";
 
 interface Props {
@@ -83,7 +83,9 @@ export function LeftPanel({ isOpen, onToggle, navPaths, onNavSelect, onNewChat, 
     <aside
       className={`${isOpen ? "w-64 overflow-hidden" : "w-16 overflow-visible"} flex flex-col border-r border-base-300 bg-base-200 transition-[width] duration-200`}
     >
-      <BrandHeader collapsed={collapsed} />
+      <div className="p-2 pb-0">
+        <ProjectSwitcher collapsed={collapsed} />
+      </div>
 
       {/* Collapse toggle */}
       <div className={`flex px-2 pb-2 ${collapsed ? "justify-center" : "justify-end"}`}>

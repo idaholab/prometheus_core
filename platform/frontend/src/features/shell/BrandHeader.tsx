@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { Atom } from "lucide-react";
-import { logoCandidates, useBranding, useBrandingDocumentTitle, type Branding } from "./store/branding";
+import { logoCandidates, type Branding } from "./store/branding";
 
 /**
  * The logo: the project's, else the org's, else the default mark. A logo that
@@ -58,7 +58,7 @@ interface BrandHeaderViewProps {
 
 /**
  * What the top of the sidebar shows for a given branding: logo, org name,
- * project name and tagline. BrandHeader fills it from the branding store, and
+ * project name and tagline. ProjectSwitcher fills it from the branding store, and
  * Project settings shows it as the preview of the header (Figma G′.6), so the
  * preview can't drift from the real thing. The collapsed rail shows only the
  * logo and keeps the name for screen readers.
@@ -88,13 +88,4 @@ export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h
       )}
     </>
   );
-}
-
-/**
- * The top of the sidebar (Figma G′.6): BrandHeaderView with the branding from
- * the store. Also keeps the browser tab's title in step with the branding.
- */
-export function BrandHeader({ collapsed }: { collapsed: boolean }) {
-  useBrandingDocumentTitle();
-  return <BrandHeaderView branding={useBranding()} collapsed={collapsed} />;
 }

@@ -84,7 +84,7 @@ test("Branding & customization shows the project's name and logo cards", async (
 
   const panel = await screen.findByRole("tabpanel", { name: "Branding & customization" });
   expect(within(panel).getByRole("heading", { level: 2, name: "Name" })).toBeInTheDocument();
-  expect(within(panel).getByLabelText("Project name")).toHaveValue("Reactor Design");
+  expect(within(panel).getByLabelText("Project name")).toHaveValue("Prometheus");
   expect(within(panel).getByRole("heading", { level: 2, name: "Logo" })).toBeInTheDocument();
   expect(within(panel).getByRole("navigation", { name: "On this page" })).toBeInTheDocument();
   expect(panel).not.toHaveTextContent("isn't here yet");
