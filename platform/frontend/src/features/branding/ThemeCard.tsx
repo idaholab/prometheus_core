@@ -22,7 +22,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
 import { themeTextColors } from "./contrast";
 import { FIXABLE_NAMES } from "./appColorPairs";
-import type { ThemeProblem } from "./themeCheck";
+import { problemMessage, type ThemeProblem } from "./themeCheck";
 import { isLocked, STATUS_TONES, workedOutColors } from "./themeColors";
 import type {
   StatusTone,
@@ -134,18 +134,14 @@ export interface ThemeEditorProps {
   onStatusLockChange?: (tone: StatusTone, locked: boolean) => void;
   onStatusChange?: (tone: StatusTone, value: string) => void;
   /**
-   * The contrast check's problems, one per color to change, each with a
-   * suggested color. When given, each warning line offers its suggestion.
+   * The contrast check's problems, one per color to change, grouping the
+   * pairs it fails, each with a suggested color when one works. Empty or left
+   * out when every pair passes. Each becomes a line in the warning.
    */
   problems?: ThemeProblem[];
   onApplySuggestion?: (problem: ThemeProblem) => void;
   /** The sample job in the preview. */
   previewJob: ThemePreviewJob;
-  /**
-   * One line per text-on-color pair that fails WCAG AA, naming the color and
-   * the ratio. Empty or left out when everything passes.
-   */
-  contrastProblems?: string[];
   /** "Reset to preset" beside the contrast warning: back to colors that pass. */
   onResetToPreset: () => void;
   /** The contrast warning's id, so a turned-away Save can move focus to it. */
@@ -185,10 +181,9 @@ export function ThemeEditor({
   status = {},
   onStatusLockChange,
   onStatusChange,
-  problems,
+  problems = [],
   onApplySuggestion,
   previewJob,
-  contrastProblems = [],
   onResetToPreset,
   warningId = THEME_CONTRAST_WARNING_ID,
   showPresets = true,
@@ -313,7 +308,7 @@ export function ThemeEditor({
           </div>
         </div>
         {/* It appears after an edit, so it's announced (Alert's default for a warning) */}
-        {contrastProblems.length > 0 ? (
+        {problems.length > 0 ? (
           // Focusable from script only, so a turned-away Save can land on it
           <div
             id={warningId}
@@ -321,41 +316,30 @@ export function ThemeEditor({
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
             <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
-              {problems && problems.length === contrastProblems.length ? (
-                <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                  {problems.map((problem, index) => (
-                    <li
-                      key={`${problem.mode}-${problem.color}`}
-                      className="flex flex-col items-start gap-1.5"
-                    >
-                      <p className="m-0">{contrastProblems[index]}</p>
-                      {problem.suggestion ? (
-                        <Button
-                          label={`Use ${problem.suggestion} for ${FIXABLE_NAMES[problem.color]}`}
-                          size="sm"
-                          soft
-                          onClick={() => onApplySuggestion?.(problem)}
-                          icon={
-                            <span
-                              aria-hidden="true"
-                              className="block size-3 rounded-sm border border-line-strong"
-                              style={{ backgroundColor: problem.suggestion }}
-                            />
-                          }
-                        />
-                      ) : (
-                        <p className="m-0 text-xs leading-4 text-content-muted">{NO_SUGGESTION_NOTE}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                contrastProblems.map((problem) => (
-                  <p key={problem} className="m-0">
-                    {problem}
-                  </p>
-                ))
-              )}
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {problems.map((problem) => (
+                  <li key={`${problem.mode}-${problem.color}`} className="flex flex-col items-start gap-1.5">
+                    <p className="m-0">{problemMessage(problem, mode)}</p>
+                    {problem.suggestion ? (
+                      <Button
+                        label={`Use ${problem.suggestion} for ${FIXABLE_NAMES[problem.color]}`}
+                        size="sm"
+                        soft
+                        onClick={() => onApplySuggestion?.(problem)}
+                        icon={
+                          <span
+                            aria-hidden="true"
+                            className="block size-3 rounded-sm border border-line-strong"
+                            style={{ backgroundColor: problem.suggestion }}
+                          />
+                        }
+                      />
+                    ) : (
+                      <p className="m-0 text-xs leading-4 text-content-muted">{NO_SUGGESTION_NOTE}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </Alert>
           </div>
         ) : (

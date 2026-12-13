@@ -13,7 +13,7 @@
 import { useMemo, useReducer } from "react";
 import { useTheme } from "@/lib/useTheme";
 import type { FixableColor } from "./appColorPairs";
-import { problemMessage, themeProblems, type ThemeProblem } from "./themeCheck";
+import { themeProblems, type ThemeProblem } from "./themeCheck";
 import { saveProjectTheme, savedProjectTheme } from "./projectThemeSession";
 import { changedThemeFields, themeDraftReducer, type ThemeDraftState } from "./themeDraft";
 import { PLACEHOLDER_ORG_THEME, PLACEHOLDER_PRESET_COLORS } from "./themePlaceholders";
@@ -57,10 +57,6 @@ export function useThemeDraft({ load, save, presetColors }: ThemeDraftSource) {
   // failing color searches for a suggestion, so this runs only when the
   // draft or the set on screen changes, not on every render.
   const problems = useMemo(() => themeProblems(draft, mode), [draft, mode]);
-  const contrastProblems = useMemo(
-    () => problems.map((problem) => problemMessage(problem, mode)),
-    [problems, mode],
-  );
 
   return {
     preset: draft.preset,
@@ -69,7 +65,6 @@ export function useThemeDraft({ load, save, presetColors }: ThemeDraftSource) {
     linked: draft.linked[mode],
     status: draft.status?.[mode] ?? {},
     changedFields,
-    contrastProblems,
     problems,
     onPresetChange: (preset: string) => dispatch({ type: "preset", preset, colors: presetColors[preset] }),
     onModeChange: (next: ThemeMode) => dispatch({ type: "mode", mode: next }),
@@ -93,7 +88,7 @@ export function useThemeDraft({ load, save, presetColors }: ThemeDraftSource) {
     onResetToPreset: () => dispatch({ type: "reset" }),
     onDiscard: () => dispatch({ type: "discard" }),
     onSave: () => {
-      if (contrastProblems.length > 0) return;
+      if (problems.length > 0) return;
       save(draft);
       dispatch({ type: "saved" });
     },

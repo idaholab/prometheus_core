@@ -167,6 +167,29 @@ test("says the preview shows how saved colors will look", () => {
   expect(screen.getByText(THEME_APPLIES_NOTE)).toBeInTheDocument();
 });
 
+/** One failing pair on `color`, for a warning line: "Text on Panels is hard to read. Pick a darker Panels to save. (Contrast 3.9 : 1, needs 4.5 : 1.)" */
+const failure = (color: ThemeProblem["color"], name: string, actual: number) => ({
+  name,
+  text: "#FFFFFF",
+  background: "#808080",
+  ratio: 4.5,
+  actual,
+  color,
+  fix: "darker" as const,
+});
+
+const PROBLEM: ThemeProblem = {
+  mode: "dark",
+  color: "panels",
+  failures: [failure("panels", "Text on Panels", 3.9)],
+  suggestion: "#1E293B",
+};
+const ACCENT_PROBLEM: ThemeProblem = {
+  mode: "dark",
+  color: "accent",
+  failures: [failure("accent", "Text on Accent", 2.1)],
+};
+
 // Behavior: with no contrast problems the pass line shows and there's no warning.
 test("shows the pass line when nothing fails", () => {
   renderCard();
@@ -176,17 +199,17 @@ test("shows the pass line when nothing fails", () => {
 
 // Behavior: with problems, a warning lists each one and the pass line goes.
 test("lists each contrast problem in an announced warning", () => {
-  renderCard({ contrastProblems: ["Text on Panels is 3.9 : 1.", "Text on Lines is 2.1 : 1."] });
+  renderCard({ problems: [PROBLEM, ACCENT_PROBLEM] });
   const alert = screen.getByRole("alert");
-  expect(within(alert).getByText("Text on Panels is 3.9 : 1.")).toBeInTheDocument();
-  expect(within(alert).getByText("Text on Lines is 2.1 : 1.")).toBeInTheDocument();
+  expect(within(alert).getByText(/^Text on Panels is hard to read\. .*3\.9 : 1/)).toBeInTheDocument();
+  expect(within(alert).getByText(/^Text on Accent is hard to read\. .*2\.1 : 1/)).toBeInTheDocument();
   expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
 });
 
 // Behavior: the warning offers "Reset to preset", a way back to colors that pass.
 test("the warning offers Reset to preset", async () => {
   const user = userEvent.setup();
-  const props = renderCard({ contrastProblems: ["Text on Panels is hard to read."] });
+  const props = renderCard({ problems: [PROBLEM] });
   await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Reset to preset" }));
   expect(props.onResetToPreset).toHaveBeenCalled();
 });
@@ -271,20 +294,12 @@ test("a status color's switch unlocks it to set by hand, and locks it again", as
   expect(props.onStatusLockChange).toHaveBeenCalledWith("success", false);
 });
 
-const PROBLEM: ThemeProblem = {
-  mode: "dark",
-  color: "panels",
-  failures: [],
-  suggestion: "#1E293B",
-};
-
 // Behavior: each problem offers its suggested color as a button, and one
 // with no color that passes says so and points to Reset to preset.
 test("each problem offers its suggestion, or says there's none", async () => {
   const user = userEvent.setup();
   const props = renderCard({
-    contrastProblems: ["Text on Panels is hard to read.", "Text on Accent is hard to read."],
-    problems: [PROBLEM, { ...PROBLEM, color: "accent", suggestion: undefined }],
+    problems: [PROBLEM, ACCENT_PROBLEM],
   });
   const alert = screen.getByRole("alert");
 

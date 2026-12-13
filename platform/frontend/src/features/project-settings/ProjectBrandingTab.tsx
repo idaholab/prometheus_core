@@ -49,7 +49,7 @@ export function ProjectBrandingTab() {
   const changedFields = [...name.changedFields, ...themeFields];
   useLeaveGuard(changedFields.length > 0);
 
-  const contrastFails = theme.contrastProblems.length > 0;
+  const contrastFails = theme.problems.length > 0;
   // Set by a Save turned away on contrast; a new object each time, so each one moves focus
   const [contrastRejected, setContrastRejected] = useState<object>();
   useEffect(() => {
