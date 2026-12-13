@@ -76,8 +76,8 @@ test("the list has every kind of pair at its ratio", () => {
   for (const fill of ["hover", "selected"])
     for (const surface of ["Page", "Panels"])
       expect(ratio(`Subtle text on the ${fill} fill over ${surface}`)).toBe(AA_TEXT_RATIO);
-  for (const brand of ["Primary", "Secondary", "Accent"])
-    expect(ratio(`Text on ${brand}`)).toBe(AA_TEXT_RATIO);
+  for (const fill of ["Primary", "Secondary", "Accent", "Info", "Success", "Warning", "Error"])
+    expect(ratio(`Text on ${fill}`), fill).toBe(AA_TEXT_RATIO);
   // Accent is decorative, so it isn't checked on the surfaces
   expect(pairs.some((pair) => pair.name.startsWith("Accent on"))).toBe(false);
 });

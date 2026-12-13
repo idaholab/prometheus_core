@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { themeTextColors } from "./contrast";
+import { readableTextOn, themeTextColors } from "./contrast";
 import { FIXABLE_NAMES } from "./appColorPairs";
 import { problemMessage, type ThemeProblem } from "./themeCheck";
 import { isLocked, STATUS_TONES, workedOutColors } from "./themeColors";
@@ -90,6 +90,7 @@ function previewStyle(colors: ThemeColors, mode: ThemeMode, status?: ThemeStatus
   const statusVars = Object.fromEntries(
     STATUS_TONES.flatMap((tone) => [
       [`--color-${tone}`, worked.tone[tone]],
+      [`--color-${tone}-content`, readableTextOn(worked.tone[tone])],
       [`--color-${tone}-ink`, worked.ink[tone]],
       [`--color-${tone}-mark`, worked.ink[tone]],
     ]),

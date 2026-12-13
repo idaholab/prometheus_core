@@ -24,7 +24,8 @@
  * - Text (4.5 : 1): gray text (base-content, muted, subtle) on each surface
  *   and subtle text on each tint and on the hover and selected fills, each
  *   tone's text color on each surface and
- *   on its own tint, and black or white text on each brand color.
+ *   on its own tint, and black or white text on each brand and status color
+ *   (a solid button such as "Review in Approval Queue").
  * - Marks (3 : 1): each tone's mark on each surface.
  *
  * Accent isn't checked on the surfaces: it's decorative (the logo mark, an
@@ -40,6 +41,7 @@ import {
   GRAY_LEVELS,
   INK_TONES,
   mix,
+  STATUS_TONES,
   SURFACE_KEYS,
   TINT_LEVELS,
   TINT_SURFACES,
@@ -77,9 +79,6 @@ export type TokenCheck =
   | "text on color"
   | { exempt: string };
 
-const STATUS_FILL_TEXT = {
-  exempt: "text on a solid status fill: the app fills only small dots and bars in status colors",
-};
 const SOFT_BORDER = { exempt: "a soft border beside text or an icon that carries the meaning" };
 
 /**
@@ -111,10 +110,10 @@ export const TOKEN_CHECKS: Record<string, TokenCheck> = {
   "--color-neutral-content": {
     exempt: "neutral's fill and text are the app's own grays, the same in every theme",
   },
-  "--color-info-content": STATUS_FILL_TEXT,
-  "--color-success-content": STATUS_FILL_TEXT,
-  "--color-warning-content": STATUS_FILL_TEXT,
-  "--color-error-content": STATUS_FILL_TEXT,
+  "--color-info-content": "text on color",
+  "--color-success-content": "text on color",
+  "--color-warning-content": "text on color",
+  "--color-error-content": "text on color",
   "--color-tint-primary": "tint",
   "--color-tint-info": "tint",
   "--color-tint-success": "tint",
@@ -276,15 +275,21 @@ export function appColorPairs(
     }
   }
 
-  // Black or white text on each brand color
-  for (const brand of ["primary", "secondary", "accent"] as const) {
-    const text = readableTextOn(colors[brand]);
+  // Black or white text on each brand color and each status color's fill
+  const fills: [FixableColor, string][] = [
+    ...(["primary", "secondary", "accent"] as const).map(
+      (brand) => [brand, colors[brand]] as [FixableColor, string],
+    ),
+    ...STATUS_TONES.map((tone) => [tone, worked.tone[tone]] as [FixableColor, string]),
+  ];
+  for (const [color, fill] of fills) {
+    const text = readableTextOn(fill);
     pairs.push({
-      name: `Text on ${THEME_COLOR_NAMES[brand]}`,
+      name: `Text on ${FIXABLE_NAMES[color]}`,
       text,
-      background: colors[brand],
+      background: fill,
       ratio: AA_TEXT_RATIO,
-      color: brand,
+      color,
       fix: awayFrom(text),
     });
   }
