@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useReducer } from "react";
+import { useMemo, useReducer } from "react";
 import { useTheme } from "@/lib/useTheme";
 import type { FixableColor } from "./appColorPairs";
 import { problemMessage, themeProblems, type ThemeProblem } from "./themeCheck";
@@ -53,9 +53,14 @@ export function useThemeDraft({ load, save, presetColors }: ThemeDraftSource) {
 
   const changedFields = changedThemeFields(state);
 
-  // Every pair the app draws, in both sets, the one on screen first
-  const problems = themeProblems(draft, mode);
-  const contrastProblems = problems.map((problem) => problemMessage(problem, mode));
+  // Every pair the app draws, in both sets, the one on screen first. Each
+  // failing color searches for a suggestion, so this runs only when the
+  // draft or the set on screen changes, not on every render.
+  const problems = useMemo(() => themeProblems(draft, mode), [draft, mode]);
+  const contrastProblems = useMemo(
+    () => problems.map((problem) => problemMessage(problem, mode)),
+    [problems, mode],
+  );
 
   return {
     preset: draft.preset,
