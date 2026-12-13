@@ -118,7 +118,7 @@ test("the message is plain words first, then the ratio and the count", () => {
 
 // Behavior: with Linked on, Panels and Lines can't be set, so a problem on
 // either says to change Page or turn off Linked, never to pick a tile that's
-// disabled. Max's example was Page #7F7F7F. A darker gray, #5A5A5A, fails on
+// disabled. A Page of #7F7F7F is one such case. A darker gray, #5A5A5A, fails on
 // Lines the same way with a third of the pairs, which keeps the suggestion
 // search, the slow part, quick.
 test("with Linked on, a Lines problem says to change Page or turn off Linked", () => {
