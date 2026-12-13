@@ -46,12 +46,14 @@ for (const theme of THEMES) {
   });
 }
 
-// Behavior: clicking the panel focuses it without a ring.
+// Behavior: clicking the panel focuses it without a ring. The click is in
+// the panel's corner, its padding, so it lands on the panel rather than on
+// whichever field happens to sit in the middle.
 test("mouse focus on the tab panel draws no ring", async () => {
   renderLayout();
 
   const panel = screen.getByRole("tabpanel");
-  await userEvent.click(panel);
+  await userEvent.click(panel, { position: { x: 2, y: 2 } });
   expect(document.activeElement).toBe(panel);
 
   expect(getComputedStyle(panel).outlineStyle).toBe("none");

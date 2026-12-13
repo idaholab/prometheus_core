@@ -121,3 +121,36 @@ test("a broken org logo falls through to the default mark", async () => {
   expect(await screen.findByTestId("brand-default-mark")).toBeVisible();
   expect(screen.queryByTestId("brand-logo")).not.toBeInTheDocument();
 });
+
+// Behavior: a logo is only ever drawn as an image, so an SVG with a script
+// in it, chosen as a logo or brought back from this browser's storage, is
+// shown without the script running.
+test("an SVG logo's script never runs", async () => {
+  const flag = "__brandLogoScriptRan";
+  const hostile = new Blob(
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" onload="parent.${flag}=1"><script>parent.${flag}=1</script><rect width="1" height="1" fill="red"/></svg>`,
+    ],
+    { type: "image/svg+xml" },
+  );
+  const url = URL.createObjectURL(hostile);
+  const ran = () => (window as unknown as Record<string, unknown>)[flag] === 1;
+
+  // The check works: opened as a page, the same file's script does run
+  const frame = document.createElement("iframe");
+  frame.src = url;
+  document.body.append(frame);
+  await waitFor(() => expect(ran()).toBe(true));
+  frame.remove();
+  delete (window as unknown as Record<string, unknown>)[flag];
+
+  act(() => setBranding({ projectLogoUrl: url }));
+  render(<BrandHeader collapsed={false} />);
+  const logo = screen.getByTestId("brand-logo") as HTMLImageElement;
+  await waitFor(() => expect(logo.complete && logo.naturalWidth > 0).toBe(true));
+  // decode() settles once the browser has fully parsed and drawn the SVG,
+  // which is when the root's onload would fire and after its script would
+  // have run. An image never runs either, so there's nothing later to wait for
+  await logo.decode();
+  expect(ran()).toBe(false);
+});

@@ -13,11 +13,13 @@
 /**
  * The current project's and org's branding: the one source the sidebar
  * header, the collapsed rail and the browser tab read. Project settings and
- * Org settings write to it with `setBranding` (PPLT-620). Holds placeholder
- * content until the branding API loads it. Same useSyncExternalStore pattern
+ * Org settings write to it with `setBranding` (PPLT-620). Starts with
+ * placeholder content, or what this browser last saved (lib/brandingStorage,
+ * restored as the app starts), until the branding API loads it. Same useSyncExternalStore pattern
  * as store/pageHeader.ts.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { logoBlob, matchesShape, storeBranding, type StoredBrandingEntry } from "@/lib/brandingStorage";
 import { registerSessionReset } from "@/lib/sessionState";
 
 export interface Branding {
@@ -45,21 +47,87 @@ export const PLACEHOLDER_BRANDING: Branding = {
   orgLogoUrl: null,
 };
 
+/** The text fields' types, which a stored entry must match to be used. */
+const PLACEHOLDER_BRANDING_TEXT = {
+  projectName: "",
+  projectShortName: "",
+  projectTagline: "",
+  orgName: "",
+};
+
 let state: Branding = PLACEHOLDER_BRANDING;
 const listeners = new Set<() => void>();
 
-/** Change some or all of the branding. Called by the settings pages. */
-export function setBranding(patch: Partial<Branding>): void {
-  state = { ...state, ...patch };
+function update(next: Branding): void {
+  state = next;
   for (const l of listeners) l();
 }
 
+/** The logo fields, which are stored as files rather than URLs. */
+const LOGO_FIELDS = ["projectLogoUrl", "orgLogoUrl"] as const;
+
 /**
- * Back to the placeholder content. Runs after each test (lib/sessionState),
- * so no test sees another's saved name or logo.
+ * Change some or all of the branding, and keep it in this browser. Called by
+ * the settings pages. Only the fields whose value this save changes are
+ * stored, whatever `patch` passes, so a save made before the stored branding
+ * loaded (a slow IndexedDB) can't write the placeholder content over the
+ * rest. The settings drafts pass every field, and an untouched one still
+ * holds the value it had, so it's left as stored.
+ */
+export function setBranding(patch: Partial<Branding>): void {
+  const before = state;
+  update({ ...state, ...patch });
+  const saved = state;
+  const edited = (Object.keys(patch) as (keyof Branding)[]).filter((field) => saved[field] !== before[field]);
+  // Read now, not when the write runs, while the URLs are surely still alive
+  const files = Promise.all(LOGO_FIELDS.map(async (field) => [field, await logoBlob(saved[field])] as const));
+  void storeBranding(
+    BRANDING_STORAGE_KEY,
+    (current, logoFiles) => {
+      // With nothing stored yet, all of it; otherwise only what this save changed
+      const changed: string[] = current ? edited : Object.keys(saved);
+      const values: Record<string, unknown> = { ...current?.values };
+      const logos: Record<string, Blob> = { ...current?.logos };
+      for (const field of changed) {
+        if (!(LOGO_FIELDS as readonly string[]).includes(field))
+          values[field] = saved[field as keyof Branding];
+      }
+      for (const [field, blob] of logoFiles) {
+        values[field] = null;
+        if (!changed.includes(field)) continue;
+        if (blob) logos[field] = blob;
+        else delete logos[field];
+      }
+      return { values, logos };
+    },
+    files,
+  );
+}
+
+/** The key the branding store's entry has in lib/brandingStorage. */
+export const BRANDING_STORAGE_KEY = "shell";
+
+/**
+ * Puts back what this browser last stored (lib/brandingStorage), as the app
+ * starts. Logos come back as new object URLs. An entry that doesn't look like
+ * this store's is ignored, so the placeholder content stays.
+ */
+export function restoreBranding(entry: StoredBrandingEntry | undefined): void {
+  if (!entry || !matchesShape(entry.values, PLACEHOLDER_BRANDING_TEXT)) return;
+  const restored: Branding = { ...PLACEHOLDER_BRANDING, ...entry.values };
+  for (const field of LOGO_FIELDS) {
+    const blob = entry.logos[field];
+    restored[field] = blob ? URL.createObjectURL(blob) : null;
+  }
+  update(restored);
+}
+
+/**
+ * Back to the placeholder content, without storing it. Runs after each test
+ * (lib/sessionState), so no test sees another's saved name or logo.
  */
 export function resetBranding(): void {
-  setBranding(PLACEHOLDER_BRANDING);
+  update(PLACEHOLDER_BRANDING);
 }
 registerSessionReset(resetBranding);
 

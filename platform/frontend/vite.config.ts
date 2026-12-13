@@ -55,11 +55,19 @@ export default defineConfig({
   },
   test: {
     // Off by default; `npm run test:coverage` turns it on. Every source file
-    // counts, tested or not, so the total reflects the whole app
+    // counts, tested or not, so the total reflects the whole app. main.tsx is
+    // the exception: it only starts the app, no unit test can load it, and
+    // each piece it calls is tested on its own
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/**/*.stories.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/*.stories.{ts,tsx}",
+        "src/test/**",
+        "src/**/*.d.ts",
+        "src/main.tsx",
+      ],
       reporter: ["text-summary", "json-summary", "cobertura"],
     },
     // Logic tests (*.test.ts) run in Node; component tests (*.test.tsx) get a DOM

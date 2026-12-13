@@ -10,10 +10,11 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* What the project Theme card last saved, kept for the session until the
- * branding API stores it. Nothing outside the card reads it until then. It's
- * reset after each test (lib/sessionState), not on sign-out, and
- * goes when the API lands. */
+/* What the project Theme card last saved, kept in this browser
+ * (lib/brandingStorage) until the branding API stores it. Nothing outside the
+ * card reads it until then. It's reset after each test (lib/sessionState),
+ * not on sign-out, and goes when the API lands. */
+import { matchesShape, storeBranding, type StoredBrandingEntry } from "@/lib/brandingStorage";
 import { registerSessionReset } from "@/lib/sessionState";
 import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
 import type { ProjectTheme } from "./themeTypes";
@@ -32,9 +33,33 @@ export function savedProjectTheme(): ProjectTheme {
   return saved;
 }
 
-/** Keeps the theme for the session. */
+/** The key the project theme's entry has in lib/brandingStorage. */
+export const PROJECT_THEME_STORAGE_KEY = "projectTheme";
+
+/** Keeps the theme, in this browser too. */
 export function saveProjectTheme(theme: ProjectTheme): void {
   saved = theme;
+  void storeBranding(PROJECT_THEME_STORAGE_KEY, { values: { theme }, logos: {} });
+}
+
+const HEX = /^#[0-9A-F]{6}$/i;
+
+/**
+ * Whether a stored value is a theme: the right shape, and every color six hex
+ * digits ("#RRGGBB"). Colors go into CSS and the contrast math, so a value
+ * from an older app or edited by hand that isn't one is turned away.
+ */
+export function isStoredTheme(value: unknown): value is ProjectTheme {
+  return (
+    matchesShape(value, PLACEHOLDER_SAVED) &&
+    Object.values(value.colors).every((set) => Object.values(set).every((color) => HEX.test(color)))
+  );
+}
+
+/** Puts back the theme this browser last stored, as the app starts. One that doesn't look like a theme is ignored. */
+export function restoreProjectTheme(entry: StoredBrandingEntry | undefined): void {
+  const theme = entry?.values.theme;
+  if (isStoredTheme(theme)) saved = theme;
 }
 
 /** Back to the placeholder project's theme: after each test, and before each story. */
