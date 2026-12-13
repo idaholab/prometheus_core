@@ -29,8 +29,10 @@
  *   failing edit always has a way back to colors that pass. A preset locks
  *   every status color again; Reset keeps the saved theme's.
  * - Status colors are locked until unlocked. Unlocking starts from the app's
- *   own color, so nothing changes until one is picked, and locking again goes
- *   back to the worked-out color. Picking one switches the preset to Custom.
+ *   own color, drawn as is rather than worked out for the theme, so the
+ *   preview can change and a warning can appear at once. Unlocking or picking
+ *   one switches the preset to Custom, and locking again goes back to the
+ *   worked-out color.
  * - Applying a suggestion is a color edit in the set it's for. For Panels or
  *   Lines it turns Linked off in that set, since they can't be set while it's
  *   on, and for Page with Linked on, Panels and Lines follow it. */
@@ -118,7 +120,7 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
       };
     }
     case "unlock":
-      // Starts from the app's own color, so unlocking changes nothing until a color is picked
+      // Starts from the app's own color, drawn as is, not worked out for the theme
       if (draft.status?.[mode]?.[action.tone]) return state;
       return {
         ...state,
