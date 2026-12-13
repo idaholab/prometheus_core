@@ -23,6 +23,7 @@
  *
  * src/test/browserColors.ts has its own luminance math because it reads
  * colors the browser paints, with alpha, rather than "#RRGGBB" data. */
+import { remembered } from "./remembered";
 import type { ThemeColors } from "./themeTypes";
 
 /** WCAG 2.1 AA's minimum for normal-size text. */
@@ -30,8 +31,13 @@ export const AA_TEXT_RATIO = 4.5;
 
 export type TextColor = "#000000" | "#FFFFFF";
 
-/** WCAG relative luminance of a "#RRGGBB" color. */
-export function luminance(hex: string): number {
+/**
+ * WCAG relative luminance of a "#RRGGBB" color. Kept per color, since the
+ * theme check measures the same few hundred colors over and over.
+ */
+export const luminance = remembered(relativeLuminance, 50_000);
+
+function relativeLuminance(hex: string): number {
   const channel = (offset: number) => {
     const c = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;

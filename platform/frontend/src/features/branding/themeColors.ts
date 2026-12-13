@@ -32,6 +32,7 @@
  *   on it like any other color they picked. */
 import { AA_TEXT_RATIO, contrastRatio, readableTextOnAll, type TextColor } from "./contrast";
 import { hexToOklch, oklchToHex } from "./linkedBase";
+import { remembered } from "./remembered";
 import type { StatusTone, ThemeColors, ThemeMode, ThemeStatusColors } from "./themeTypes";
 
 export const STATUS_TONES: readonly StatusTone[] = ["info", "success", "warning", "error"];
@@ -122,6 +123,21 @@ export function inkBackgrounds(colors: ThemeColors, tone: string): string[] {
   ];
 }
 
+/**
+ * A tone's text color: its own color moved until it reads on the three
+ * surfaces and its tint. The key is "mode tone page panels lines". Kept per
+ * key, since a suggestion's search moves one color at a time, so the other
+ * tones keep the same answer at every step.
+ */
+const workedOutInk = remembered((key) => {
+  const [mode, tone, page, panels, lines] = key.split(" ") as [ThemeMode, string, string, string, string];
+  return nearestPassing(
+    tone,
+    () => inkBackgrounds({ page, panels, lines } as ThemeColors, tone),
+    inkDirection(mode),
+  );
+}, 10_000);
+
 /** Every color worked out for one set of a theme. */
 export interface WorkedOutColors {
   /** Text on the three surfaces. */
@@ -157,7 +173,7 @@ export function workedOutColors(
       key,
       key !== "primary" && key !== "secondary" && key !== "neutral" && status?.[key]
         ? status[key]
-        : nearestPassing(tone[key], () => inkBackgrounds(colors, tone[key]), inkDirection(mode)),
+        : workedOutInk(`${mode} ${tone[key]} ${colors.page} ${colors.panels} ${colors.lines}`),
     ]),
   ) as Record<InkTone, string>;
   return { baseContent: readableTextOnAll(SURFACE_KEYS.map((key) => colors[key])), tone, ink };

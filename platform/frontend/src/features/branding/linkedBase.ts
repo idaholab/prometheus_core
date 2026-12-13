@@ -21,6 +21,7 @@
  * In both themes base-200 and base-300 are darker than base-100, so Panels
  * and Lines are too. A step that would go below black stops at black, and a
  * color outside sRGB is clipped to it. */
+import { remembered } from "./remembered";
 import type { ThemeColors, ThemeMode } from "./themeTypes";
 
 /** How far Panels and Lines sit below Page in OKLCH lightness (0–1), per mode, from index.css. */
@@ -36,8 +37,15 @@ const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055
 const toGamma = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
 const clip = (c: number) => Math.min(1, Math.max(0, c));
 
-/** A "#RRGGBB" color in OKLCH (Björn Ottosson's matrices, as CSS Color 4 uses). */
-export function hexToOklch(hex: string): Oklch {
+/**
+ * A "#RRGGBB" color in OKLCH (Björn Ottosson's matrices, as CSS Color 4 uses).
+ * Kept per color, since the theme check converts
+ * the same colors over and over while it searches. Treat the result as read
+ * only: it's shared between callers.
+ */
+export const hexToOklch = remembered(toOklch, 50_000);
+
+function toOklch(hex: string): Oklch {
   const [r, g, b] = [1, 3, 5].map((offset) =>
     toLinear(Number.parseInt(hex.slice(offset, offset + 2), 16) / 255),
   );
