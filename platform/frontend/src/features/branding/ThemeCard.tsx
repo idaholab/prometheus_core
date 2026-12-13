@@ -162,9 +162,10 @@ export interface ThemeCardProps extends ThemeEditorProps {
 /**
  * The color editor (Figma G′.6's Theme card, and F′.4's "Custom…", which
  * opens the same editor for the org default): the preset row, the Dark |
- * Light switch, the brand and surface colors, the fixed status colors, a
- * preview in the theme's colors, the contrast result with "Reset to preset",
- * and a line on when a saved theme applies. Props only: the page holds the
+ * Light switch, the brand and surface colors, the status colors (locked to
+ * the worked-out color, each with a switch to set it by hand), a preview in
+ * the theme's colors, the contrast warning with a suggested color for each
+ * problem and "Reset to preset", and a line on when a saved theme applies. Props only: the page holds the
  * theme (useThemeDraft) and decides what each control does. It has no card
  * of its own, so a page puts it in its own.
  */
