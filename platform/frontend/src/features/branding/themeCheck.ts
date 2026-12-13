@@ -99,8 +99,10 @@ export function suggestColor(theme: ProjectTheme, mode: ThemeMode, color: Fixabl
     // Nothing left for this color, and nothing new failing for any other
     return after.every((failure) => failure.color !== color && before.has(failure.name));
   };
+  // The way the warning says to move it first, so the button agrees with the message
+  const fix = setFailures(theme, mode).find((failure) => failure.color === color)?.fix ?? "lighter";
   for (let step = 1; step <= STEPS; step++) {
-    for (const direction of ["lighter", "darker"] as const) {
+    for (const direction of [fix, fix === "lighter" ? "darker" : "lighter"] as const) {
       const candidate = shifted(current, direction, step / STEPS);
       if (candidate !== current && passes(candidate)) return candidate;
     }

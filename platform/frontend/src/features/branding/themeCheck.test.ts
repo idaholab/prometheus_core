@@ -71,6 +71,23 @@ test("a suggestion keeps the hue and is the nearest lightness that passes", () =
   ).toBe(true);
 });
 
+// Behavior: a suggestion moves the way its warning says ("Pick a darker
+// Panels"), so the button never offers the opposite of the message above it.
+test("a suggestion moves the way its message says", () => {
+  // A Panels too light for the dark set's text, and one too dark for the
+  // light set's, so the two fixes go opposite ways
+  for (const [mode, hex, fix] of [
+    ["dark", "#D0D0D0", "darker"],
+    ["light", "#2A2A2A", "lighter"],
+  ] as const) {
+    const theme = withColor(SAVED, mode, "panels", hex);
+    const [problem] = themeProblems(theme, mode);
+    expect(problem.failures[0].fix, mode).toBe(fix);
+    const moved = hexToOklch(problem.suggestion!)[0] > hexToOklch(hex)[0] ? "lighter" : "darker";
+    expect(moved, mode).toBe(fix);
+  }
+});
+
 // Behavior: an unlocked status color that fails gets a suggestion in its own hue.
 test("an unlocked status color gets a suggestion in its hue", () => {
   const theme: ProjectTheme = { ...SAVED, status: { dark: { warning: "#5A4300" } } };
