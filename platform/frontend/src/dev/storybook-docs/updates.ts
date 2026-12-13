@@ -31,7 +31,7 @@ export const UPDATES: Update[] = [
     title: "The Theme card checks every color the app draws",
     ticket: "PPLT-645",
     summary:
-      "The Theme card's contrast check now covers every color token the app draws from a project's theme: gray text at each level, each tone's `-text` and `-mark` on every surface and its tint, and text on the buttons. Status colors are worked out for the theme and locked, with a switch to set one by hand. Each failure suggests the nearest passing color of the same hue, and Save stays blocked until every pair passes.",
+      "The Theme card's contrast check now covers every color token the app draws from a project's theme: gray text at each level, each tone's `-ink` and `-mark` on every surface and its tint, and text on the buttons. Status colors are worked out for the theme and locked, with a switch to set one by hand. Each failure suggests the nearest passing color of the same hue, and Save stays blocked until every pair passes.",
     action:
       "Nothing, unless you add a color token to index.css: give it an entry in `TOKEN_CHECKS` (`features/branding/appColorPairs.ts`) saying how it's checked or why it's exempt, or `appColorPairs.test.ts` fails.",
   },
