@@ -22,7 +22,8 @@
  * past the picker.
  *
  * - Text (4.5 : 1): gray text (base-content, muted, subtle) on each surface
- *   and subtle text on each tint, each tone's text color on each surface and
+ *   and subtle text on each tint and on the hover and selected fills, each
+ *   tone's text color on each surface and
  *   on its own tint, and black or white text on each brand color.
  * - Marks (3 : 1): each tone's mark on each surface.
  *
@@ -35,6 +36,7 @@
  * A locked status color and neutral are worked out, so they're never it. */
 import { AA_TEXT_RATIO, contrastRatio, readableTextOn, THEME_COLOR_NAMES } from "./contrast";
 import {
+  FILL_LEVELS,
   GRAY_LEVELS,
   INK_TONES,
   mix,
@@ -71,6 +73,7 @@ export type TokenCheck =
   | "tone text"
   | "tone mark"
   | "tint"
+  | "fill"
   | "text on color"
   | { exempt: string };
 
@@ -121,8 +124,8 @@ export const TOKEN_CHECKS: Record<string, TokenCheck> = {
   "--color-tint-info-strong": "tint",
   "--color-tint-warning-strong": "tint",
   "--color-tint-error-strong": "tint",
-  "--color-fill-hover": "tint",
-  "--color-fill-selected": "tint",
+  "--color-fill-hover": "fill",
+  "--color-fill-selected": "fill",
   "--color-line": { exempt: "a divider, which WCAG doesn't require to contrast" },
   "--color-line-strong": { exempt: "a hovered divider, which WCAG doesn't require to contrast" },
   "--color-line-primary": SOFT_BORDER,
@@ -207,6 +210,25 @@ export function appColorPairs(
       const background = mix(worked.tone[tone], colors[surface], TINT_LEVELS.strong);
       pairs.push({
         name: `Subtle text on the ${TONE_NAMES[tone].toLowerCase()} tint over ${THEME_COLOR_NAMES[surface]}`,
+        text: mix(worked.baseContent, background, GRAY_LEVELS.subtle),
+        background,
+        ratio: AA_TEXT_RATIO,
+        color: surface,
+        fix: awayFrom(worked.baseContent),
+      });
+    }
+  }
+
+  // Subtle text on the hover and selected fills (a hovered row, a selected
+  // tab, a count), base-content laid over Page and Panels
+  for (const [fill, level] of [
+    ["hover", FILL_LEVELS.hover],
+    ["selected", FILL_LEVELS.selected],
+  ] as const) {
+    for (const surface of TINT_SURFACES) {
+      const background = mix(worked.baseContent, colors[surface], level);
+      pairs.push({
+        name: `Subtle text on the ${fill} fill over ${THEME_COLOR_NAMES[surface]}`,
         text: mix(worked.baseContent, background, GRAY_LEVELS.subtle),
         background,
         ratio: AA_TEXT_RATIO,

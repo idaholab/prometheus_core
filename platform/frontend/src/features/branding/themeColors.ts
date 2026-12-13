@@ -56,6 +56,9 @@ export const GRAY_LEVELS = { muted: 0.7, subtle: 0.6 } as const;
 /** A tone's tint, the fill behind a status pill or a selected item (index.css: tint-<tone> 10%, -strong 15%). */
 export const TINT_LEVELS = { tint: 0.1, strong: 0.15 } as const;
 
+/** The hover and selected fills as fractions of base-content (index.css: fill-hover 5%, fill-selected 10%). */
+export const FILL_LEVELS = { hover: 0.05, selected: 0.1 } as const;
+
 /** How many lightness steps a search tries between a color and white or black. */
 const STEPS = 200;
 
