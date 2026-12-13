@@ -27,6 +27,7 @@ import {
   type AppColorFailure,
   type FixableColor,
 } from "./appColorPairs";
+import { withLinkedBase } from "./linkedBase";
 import { shifted, STATUS_TONES } from "./themeColors";
 import type { ProjectTheme, StatusTone, ThemeColors, ThemeMode } from "./themeTypes";
 
@@ -73,6 +74,30 @@ export function withColor(
   };
 }
 
+/**
+ * `theme` with a suggestion applied, as the editor applies it: with Linked
+ * on, a new Page works out Panels and Lines from it, and a new Panels or
+ * Lines turns Linked off for that set, since those tiles can't be set while
+ * it's on. The search checks this theme, so what it suggests is what the
+ * person gets.
+ */
+export function withSuggestion(
+  theme: ProjectTheme,
+  mode: ThemeMode,
+  color: FixableColor,
+  value: string,
+): ProjectTheme {
+  const next = withColor(theme, mode, color, value);
+  if (!theme.linked[mode]) return next;
+  if (color === "page") {
+    return { ...next, colors: { ...next.colors, [mode]: withLinkedBase(next.colors[mode], mode) } };
+  }
+  if (color === "panels" || color === "lines") {
+    return { ...next, linked: { ...next.linked, [mode]: false } };
+  }
+  return next;
+}
+
 /** Every failing pair in one set of a theme. */
 export function setFailures(theme: ProjectTheme, mode: ThemeMode): AppColorFailure[] {
   return appColorFailures(appColorPairs(theme.colors[mode], mode, theme.status?.[mode]));
@@ -95,7 +120,7 @@ export function suggestColor(theme: ProjectTheme, mode: ThemeMode, color: Fixabl
   if (!current) return undefined;
   const before = new Set(setFailures(theme, mode).map((failure) => failure.name));
   const passes = (candidate: string) => {
-    const after = setFailures(withColor(theme, mode, color, candidate), mode);
+    const after = setFailures(withSuggestion(theme, mode, color, candidate), mode);
     // Nothing left for this color, and nothing new failing for any other
     return after.every((failure) => failure.color !== color && before.has(failure.name));
   };

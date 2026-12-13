@@ -23,6 +23,7 @@ import {
   themeProblems,
   withColor,
 } from "./themeCheck";
+import { themeDraftReducer } from "./themeDraft";
 import { shifted } from "./themeColors";
 import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
 import type { ProjectTheme } from "./themeTypes";
@@ -86,6 +87,25 @@ test("a suggestion moves the way its message says", () => {
     const moved = hexToOklch(problem.suggestion!)[0] > hexToOklch(hex)[0] ? "lighter" : "darker";
     expect(moved, mode).toBe(fix);
   }
+});
+
+// Behavior: with Linked on, a Page suggestion is checked with Panels and Lines
+// worked out from it, as applying it does, so it never leaves a failure on
+// them. This light theme's Panels doesn't follow its Page yet (kept from a
+// preset): checked against the old Panels, the suggestion left "Subtle text
+// on the error tint over Panels" failing once applied.
+test("a linked Page suggestion passes once applied, Panels and Lines included", () => {
+  const theme: ProjectTheme = {
+    ...SAVED,
+    linked: { dark: false, light: true },
+    colors: { ...SAVED.colors, light: { ...SAVED.colors.light, page: "#7F7F7F", panels: "#E0E0E0" } },
+  };
+  const page = themeProblems(theme, "light").find((p) => p.mode === "light" && p.color === "page")!;
+  const applied = themeDraftReducer(
+    { saved: theme, draft: theme, mode: "light" },
+    { type: "suggestion", mode: "light", color: "page", value: page.suggestion! },
+  );
+  expect(setFailures(applied.draft, "light")).toEqual([]);
 });
 
 // Behavior: an unlocked status color that fails gets a suggestion in its own hue.

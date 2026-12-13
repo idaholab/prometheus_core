@@ -39,7 +39,7 @@
 import { followsLinkedRule, withLinkedBase } from "./linkedBase";
 import type { FixableColor } from "./appColorPairs";
 import { APP_STATUS_COLORS } from "./themeColors";
-import { withColor } from "./themeCheck";
+import { withColor, withSuggestion } from "./themeCheck";
 import type { ProjectTheme, StatusTone, ThemeColors, ThemeMode } from "./themeTypes";
 
 export const THEME_MODES: readonly ThemeMode[] = ["dark", "light"];
@@ -141,14 +141,7 @@ export function themeDraftReducer(state: ThemeDraftState, action: ThemeDraftActi
       return { ...state, draft: { ...withColor(draft, mode, action.tone, action.value), preset: "custom" } };
     case "suggestion": {
       // For the set it names, which may not be the one shown
-      const set = action.mode;
-      const next = withColor(draft, set, action.color, action.value);
-      const isLinked = draft.linked[set];
-      if (isLinked && action.color === "page") {
-        next.colors = { ...next.colors, [set]: withLinkedBase(next.colors[set], set) };
-      } else if (isLinked && (action.color === "panels" || action.color === "lines")) {
-        next.linked = { ...next.linked, [set]: false };
-      }
+      const next = withSuggestion(draft, action.mode, action.color, action.value);
       return { ...state, draft: { ...next, preset: "custom" } };
     }
     case "discard":
