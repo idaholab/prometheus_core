@@ -32,7 +32,7 @@ test("onSave keeps nothing while a color fails contrast", () => {
   const { result } = renderHook(() => useProjectThemeDraft());
   act(() => result.current.onLinkedChange(false));
   act(() => result.current.onColorChange("panels", "#808080"));
-  expect(result.current.contrastProblems).not.toHaveLength(0);
+  expect(result.current.problems).not.toHaveLength(0);
 
   act(() => result.current.onSave());
   expect(savedProjectTheme().colors.dark.panels).toBe(PLACEHOLDER_PROJECT_THEME.dark.panels);

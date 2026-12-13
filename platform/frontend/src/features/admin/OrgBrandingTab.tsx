@@ -63,7 +63,7 @@ export function OrgBrandingTab() {
   const changedFields = [...draft.changedFields, ...colorFields];
   useLeaveGuard(changedFields.length > 0);
 
-  const contrastFails = custom && theme.contrastProblems.length > 0;
+  const contrastFails = custom && theme.problems.length > 0;
   // Which field a turned-away Save sends focus to; a new object each time, so each Save moves it
   const [rejected, setRejected] = useState<{ target: string }>();
   useEffect(() => {

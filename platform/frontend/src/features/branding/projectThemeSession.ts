@@ -17,7 +17,8 @@
 import { matchesShape, storeBranding, type StoredBrandingEntry } from "@/lib/brandingStorage";
 import { registerSessionReset } from "@/lib/sessionState";
 import { PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
-import type { ProjectTheme } from "./themeTypes";
+import { STATUS_TONES } from "./themeColors";
+import type { ProjectTheme, ThemeMode } from "./themeTypes";
 
 /** G′.6's project: a Custom theme with Linked on in both sets. */
 const PLACEHOLDER_SAVED: ProjectTheme = {
@@ -46,13 +47,31 @@ const HEX = /^#[0-9A-F]{6}$/i;
 
 /**
  * Whether a stored value is a theme: the right shape, and every color six hex
- * digits ("#RRGGBB"). Colors go into CSS and the contrast math, so a value
- * from an older app or edited by hand that isn't one is turned away.
+ * digits ("#RRGGBB"), the unlocked status colors included. Colors go into CSS
+ * and the contrast math, so a value from an older app or edited by hand that
+ * isn't one is turned away, whole.
  */
 export function isStoredTheme(value: unknown): value is ProjectTheme {
   return (
     matchesShape(value, PLACEHOLDER_SAVED) &&
-    Object.values(value.colors).every((set) => Object.values(set).every((color) => HEX.test(color)))
+    Object.values(value.colors).every((set) => Object.values(set).every((color) => HEX.test(color))) &&
+    isStoredStatus((value as { status?: unknown }).status)
+  );
+}
+
+/** Left out, or for each set a map from a status tone to a "#RRGGBB" color. */
+function isStoredStatus(status: unknown): boolean {
+  if (status === undefined) return true;
+  if (typeof status !== "object" || status === null) return false;
+  return Object.entries(status).every(
+    ([mode, set]) =>
+      (["dark", "light"] as ThemeMode[]).includes(mode as ThemeMode) &&
+      typeof set === "object" &&
+      set !== null &&
+      Object.entries(set).every(
+        ([tone, color]) =>
+          (STATUS_TONES as readonly string[]).includes(tone) && typeof color === "string" && HEX.test(color),
+      ),
   );
 }
 

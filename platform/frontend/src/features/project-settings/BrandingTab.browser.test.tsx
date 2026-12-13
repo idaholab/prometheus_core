@@ -47,7 +47,7 @@ const THEME = {
   colors: PLACEHOLDER_PROJECT_THEME.dark,
   linked: true,
   previewJob: PLACEHOLDER_PREVIEW_JOB,
-  contrastProblems: [],
+  problems: [],
   onPresetChange: () => {},
   onModeChange: () => {},
   onColorChange: () => {},

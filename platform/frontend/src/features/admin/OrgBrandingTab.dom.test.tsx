@@ -359,13 +359,15 @@ test("a failing Custom… color or an empty name blocks the whole save", async (
   renderTab();
   await user.click(preset("Custom…"));
   await user.click(screen.getByRole("switch", { name: "Linked" }));
-  await setColor(user, "Panels", "#808080");
+  // A darker gray than #808080 fails the same way with fewer pairs, so the
+  // suggestion search behind each check stays quick enough for CI
+  await setColor(user, "Panels", "#5A5A5A");
   await user.type(nameField(), "!");
 
   await user.click(screen.getByRole("button", { name: "Save" }));
   const warning = within(card("Default theme")).getByRole("alert");
   expect(warning.parentElement).toHaveFocus();
-  expect(warning).toHaveTextContent("Text on Panels is hard to read.");
+  expect(warning).toHaveTextContent("Muted text on Panels is hard to read.");
   expect(saveBar()).toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
   expect(screen.getByTestId("sidebar-brand")).toHaveTextContent("Demo Lab |");
 
@@ -373,7 +375,7 @@ test("a failing Custom… color or an empty name blocks the whole save", async (
   // doesn't say why until another Save
   await setColor(user, "Panels", "#1E293B");
   expect(saveBar()).not.toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
-  await setColor(user, "Panels", "#808080");
+  await setColor(user, "Panels", "#5A5A5A");
   expect(saveBar()).toHaveTextContent("Unsaved changes");
   expect(saveBar()).not.toHaveTextContent(ORG_THEME_SAVE_PROBLEM);
 
