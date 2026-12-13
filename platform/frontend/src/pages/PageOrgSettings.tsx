@@ -25,9 +25,13 @@ import { isPlatformAdmin, useCurrentUser } from "@/features/auth";
 export function PageOrgSettings() {
   const { tab: param } = useParams();
   const navigate = useNavigate();
-  const showPlatform = isPlatformAdmin(useCurrentUser());
+  const user = useCurrentUser();
+  const showPlatform = isPlatformAdmin(user);
   const tab = orgSettingsTabFrom(param, showPlatform);
 
+  // Signed out: endSession clears the user before it navigates to Login, so render nothing
+  // here rather than redirect to Members & roles and override that navigation
+  if (user === null) return null;
   if (tab === null) return <Navigate to={orgSettingsPath(DEFAULT_ORG_SETTINGS_TAB)} replace />;
   return (
     <LayoutOrgSettings

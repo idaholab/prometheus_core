@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Admin > Users with the real RTK Query cache and a stubbed fetch: its loading,
+/* Org settings > Members & roles with the real RTK Query cache and a stubbed fetch: its loading,
  * error and empty states, editing and deleting a user (and each being
  * rejected), a create the backend rejects, how often it fetches (the /admin loader's prefetch is
  * not fetched again, a list older than LIST_MAX_AGE_SECONDS is), and that

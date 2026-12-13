@@ -16,6 +16,7 @@
 // else in this folder is internal to it.
 export {
   ACCENT_HELP,
+  BRANDING_NOT_STORED_NOTE,
   SECONDARY_HELP,
   THEME_APPLIES_NOTE,
   THEME_CONTRAST_WARNING_ID,
