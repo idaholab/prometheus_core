@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useId, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties } from "react";
 import { Check } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -190,6 +190,22 @@ export function ThemeEditor({
   showPresets = true,
 }: ThemeEditorProps) {
   const modeName = mode === "dark" ? "dark" : "light";
+  // Applying a suggestion removes the button that was clicked (its problem
+  // is fixed), so focus moves to what's there after: the warning while
+  // problems remain, or the pass line once none do. Otherwise a keyboard or
+  // screen reader user is left on nothing.
+  const warningRef = useRef<HTMLDivElement>(null);
+  const passRef = useRef<HTMLParagraphElement>(null);
+  const applied = useRef(false);
+  useEffect(() => {
+    if (!applied.current) return;
+    applied.current = false;
+    (warningRef.current ?? passRef.current)?.focus();
+  });
+  const applySuggestion = (problem: ThemeProblem) => {
+    applied.current = true;
+    onApplySuggestion?.(problem);
+  };
 
   return (
     <>
@@ -312,6 +328,7 @@ export function ThemeEditor({
         {problems.length > 0 ? (
           // Focusable from script only, so a turned-away Save can land on it
           <div
+            ref={warningRef}
             id={warningId}
             tabIndex={-1}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
@@ -326,7 +343,7 @@ export function ThemeEditor({
                         label={`Use ${problem.suggestion} for ${FIXABLE_NAMES[problem.color]}`}
                         size="sm"
                         soft
-                        onClick={() => onApplySuggestion?.(problem)}
+                        onClick={() => applySuggestion(problem)}
                         icon={
                           <span
                             aria-hidden="true"
@@ -344,7 +361,12 @@ export function ThemeEditor({
             </Alert>
           </div>
         ) : (
-          <p className="m-0 flex items-center gap-2 text-xs leading-4 text-base-content">
+          // Focusable from script only, so applying the last suggestion can land here
+          <p
+            ref={passRef}
+            tabIndex={-1}
+            className="m-0 flex items-center gap-2 rounded text-xs leading-4 text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+          >
             <Check size={14} aria-hidden="true" className="shrink-0 text-success-ink" />
             Every color the app draws passes WCAG AA, in both sets
           </p>

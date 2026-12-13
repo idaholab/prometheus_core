@@ -486,10 +486,27 @@ test("a suggested color applies in one click, the check passes and Save works", 
   await user.click(use);
 
   expect(alert()).not.toBeInTheDocument();
+  // The button that was clicked is gone, so focus lands on the pass line
+  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toHaveFocus();
   expect(colorButton("Panels")).toHaveTextContent(suggested.slice(1));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedProjectTheme().colors.dark.panels).toBe(suggested);
+});
+
+// Behavior: applying one suggestion while another problem is left moves
+// focus to the warning, not onto nothing, so the next one is a Tab away.
+test("applying a suggestion with problems left moves focus to the warning", async () => {
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(screen.getByRole("switch", { name: "Set Warning myself" }));
+  await setColor(user, "Warning", "#5A4300");
+  await user.click(screen.getByRole("switch", { name: "Linked" }));
+  await setColor(user, "Panels", "#808080");
+
+  await user.click(within(alert()!).getByRole("button", { name: /^Use #[0-9A-F]{6} for Panels$/ }));
+  expect(alert()).toHaveTextContent("Warning text");
+  expect(alert()!.closest("[tabindex='-1']")).toHaveFocus();
 });
 
 // Behavior: an unlocked status color starts as the app's, is checked like
