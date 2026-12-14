@@ -25,6 +25,7 @@ import {
   isLocked,
   mix,
   nearestPassing,
+  STATUS_TONES,
   workedOutColors,
 } from "./themeColors";
 import { PLACEHOLDER_ORG_THEME, PLACEHOLDER_PROJECT_THEME } from "./themePlaceholders";
@@ -100,4 +101,63 @@ test("nearestPassing keeps a passing color, and returns the end when none passes
 test("mix lays a color over another", () => {
   expect(mix("#FFFFFF", "#000000", 0.5)).toBe("#808080");
   expect(mix("#FF0000", "#0000FF", 0.1)).toBe("#1A00E6");
+});
+
+// Behavior (PPLT-678): on a mid-gray Panels no color of a status hue reads
+// everywhere, so a worked-out status names Panels and is worked out for Page
+// and Lines instead: it keeps its hue and reads there, in Light and in Dark.
+// It never ends on the near-black or near-white the search runs out at.
+test.each([
+  ["light", "#5A5A5A"],
+  ["dark", "#808080"],
+] as const)("a status a surface blocks names it and still reads on the others in %s", (mode, panels) => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME[mode], panels };
+  const worked = workedOutColors(colors, mode);
+  for (const tone of STATUS_TONES) {
+    const ink = worked.ink[tone];
+    expect(worked.blockedBy[tone], `${mode} ${tone}`).toBe("panels");
+    const [lightness, chroma, hue] = hexToOklch(ink);
+    expect(lightness, `${mode} ${tone} ${ink}`).toBeGreaterThan(0.2);
+    expect(lightness, `${mode} ${tone} ${ink}`).toBeLessThan(0.95);
+    expect(chroma, `${mode} ${tone} ${ink}`).toBeGreaterThan(0.05);
+    expect(Math.abs(hue - hexToOklch(APP_STATUS_COLORS[mode][tone])[2]), `${mode} ${tone}`).toBeLessThan(5);
+    for (const back of [colors.page, colors.lines, mix(ink, colors.page, 0.1)]) {
+      expect(contrastRatio(ink, back), `${mode} ${tone} on ${back}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+// Behavior: a tone that reads, or one moved until it does, isn't blocked.
+test("a status that reads names no surface", () => {
+  for (const mode of ["dark", "light"] as const) {
+    expect(workedOutColors(PLACEHOLDER_PROJECT_THEME[mode], mode).blockedBy).toEqual({});
+  }
+  expect(
+    workedOutColors({ ...PLACEHOLDER_PROJECT_THEME.light, lines: "#B8C8CC" }, "light").blockedBy,
+  ).toEqual({});
+});
+
+// Behavior: the blocked surface is the one that stops the hue, so a mid-gray Lines is named, not Panels.
+test("a blocked status names the surface it reads worst on", () => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME.light, lines: "#5A5A5A" };
+  expect(workedOutColors(colors, "light").blockedBy.success).toBe("lines");
+});
+
+// Behavior: when two surfaces each stop the hue, the tone keeps its own color
+// and names the one it reads worst on.
+test("a status two surfaces block keeps its own color", () => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME.light, panels: "#5A5A5A", lines: "#6A6A6A" };
+  const worked = workedOutColors(colors, "light");
+  expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
+  expect(worked.blockedBy.success).toMatch(/^(panels|lines)$/);
+});
+
+// Behavior: when the search's end fails on one surface but the hue still can't
+// read on the rest without it, the tone keeps its own color (a dark gray Page
+// and Panels under a light Lines).
+test("a status that can't read on the rest either keeps its own color", () => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME.light, page: "#3A3A3A", panels: "#3A3A3A" };
+  const worked = workedOutColors(colors, "light");
+  expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
+  expect(worked.blockedBy.success).toBe("page");
 });

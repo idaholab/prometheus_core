@@ -24,6 +24,7 @@ import {
   NO_SUGGESTION_NOTE,
   SECONDARY_HELP,
   STATUS_LOCKED_NOTE,
+  STATUS_BLOCKED_NOTE,
   THEME_APPLIES_NOTE,
   ThemeCard,
   ThemeEditor,
@@ -307,4 +308,19 @@ test("each problem offers its suggestion, or says there's none", async () => {
   expect(props.onApplySuggestion).toHaveBeenCalledWith(PROBLEM);
   expect(within(alert).getByText(NO_SUGGESTION_NOTE)).toBeInTheDocument();
   expect(within(alert).getByRole("button", { name: "Reset to preset" })).toBeInTheDocument();
+});
+
+// Behavior (PPLT-678): on a mid-gray Panels no color of a status hue reads on
+// every surface, so each locked status shows a color of its hue (not black)
+// and says which surface to change.
+test("a locked status no color of its hue can make read names the surface to change", () => {
+  renderCard({
+    mode: "light",
+    colors: { ...PLACEHOLDER_PROJECT_THEME.light, panels: "#5A5A5A" },
+    linked: false,
+  });
+  expect(screen.getAllByText(STATUS_BLOCKED_NOTE.replaceAll("{surface}", "Panels"))).toHaveLength(4);
+  expect(screen.queryByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).not.toBeInTheDocument();
+  expect(screen.getByTestId("status-success")).not.toHaveTextContent("#000100");
+  expect(screen.getByTestId("status-error")).not.toHaveTextContent("#080000");
 });

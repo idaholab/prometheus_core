@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { readableTextOn, themeTextColors } from "./contrast";
+import { readableTextOn, THEME_COLOR_NAMES, themeTextColors } from "./contrast";
 import { FIXABLE_NAMES } from "./appColorPairs";
 import { problemMessage, type ThemeProblem } from "./themeCheck";
 import { isLocked, STATUS_TONES, workedOutColors } from "./themeColors";
@@ -62,6 +62,12 @@ const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "inf
 
 /** Under a locked status color: the app works it out for the theme's surfaces. */
 export const STATUS_LOCKED_NOTE = "Worked out for this theme";
+
+/**
+ * Under a locked status color that no color of its hue can make read: it keeps
+ * its own color, so it keeps its meaning, and names the surface to change.
+ */
+export const STATUS_BLOCKED_NOTE = "Can't read on {surface}. Change {surface} to fix it";
 
 /** What each status's lock switch is called. */
 const STATUS_LOCK_LABELS: Record<StatusTone, string> = {
@@ -389,9 +395,10 @@ interface StatusColorsProps {
 
 /**
  * The status colors (success, warning, error, info). Each is locked by
- * default and worked out for the theme's surfaces, so it always reads and
- * keeps its meaning. Its switch unlocks it to set by hand, and the contrast
- * check then covers it like any other color.
+ * default and worked out for the theme's surfaces, so it reads and keeps its
+ * meaning. When no color of its hue can read there, it keeps its own color and
+ * names the surface to change. Its switch unlocks it to set by hand, and the
+ * contrast check then covers it like any other color.
  */
 function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {
   const worked = workedOutColors(colors, mode, status);
@@ -400,8 +407,7 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
       <div className="flex flex-col gap-0.5">
         <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-          Worked out for this theme so they always read, and keep their meaning. Set one yourself if you need
-          to.
+          Worked out for this theme so they read and keep their meaning. Set one yourself if you need to.
         </p>
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -421,7 +427,17 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
                       {FIXABLE_NAMES[tone]}
                     </span>
                     <span className="text-[11px] leading-3.5 text-content-subtle">
-                      <span className="font-mono">{worked.ink[tone]}</span> · {STATUS_LOCKED_NOTE}
+                      <span className="font-mono">{worked.ink[tone]}</span> ·{" "}
+                      {worked.blockedBy[tone] ? (
+                        <span className="text-error-ink">
+                          {STATUS_BLOCKED_NOTE.replaceAll(
+                            "{surface}",
+                            THEME_COLOR_NAMES[worked.blockedBy[tone]],
+                          )}
+                        </span>
+                      ) : (
+                        STATUS_LOCKED_NOTE
+                      )}
                     </span>
                   </div>
                 </div>
