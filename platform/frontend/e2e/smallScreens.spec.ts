@@ -381,3 +381,32 @@ test("at 1024px the sidebar docks and the drawers are gone", async ({ page }) =>
   await noSidewaysScroll(page);
   await shot(page, "laptop-home");
 });
+
+// review-panel CI-3: in a real browser, not only by class name in jsdom
+test("at 1024px a collapsed sidebar stays collapsed after a reload", async ({ page }) => {
+  await openHome(page, 1024);
+  const sidebar = page.getByRole("complementary", { name: "Navigation" });
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  // The rail animates its width, so wait for it to settle
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(64);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  // The rail animates its width, so wait for it to settle
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(64);
+});
+
+test("at 375px with both drawers closed, Tab never reaches inside them", async ({ page }) => {
+  await openHome(page, 375);
+  await expect(nav(page)).toBeHidden();
+  // More stops than the header and the Home page have, so Tab goes round the page
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const where = await page.evaluate(
+      () => document.activeElement?.closest("#app-nav, #home-status-panel")?.id ?? null,
+    );
+    expect(where, `Tab ×${i + 1} reached inside #${where}`).toBeNull();
+  }
+});
