@@ -122,6 +122,9 @@ interface DrawerProps {
 function drawerClassName(side: DrawerProps["side"], open: boolean, widthClass: string): string {
   const closed = side === "left" ? "-translate-x-full" : "translate-x-full";
   return [
+    // z-40, under the approval toasts' z-50 on purpose (review-panel FE-6): an
+    // approval waiting on the user stays in sight over an open drawer. A toast
+    // is a polite live region and takes no focus, so the drawer's trap holds.
     "fixed inset-y-0 z-40 flex w-full flex-col overflow-hidden border-base-300 bg-base-200 duration-200 motion-reduce:transition-none",
     widthClass,
     side === "left" ? "left-0 md:border-r" : "right-0 md:border-l",
