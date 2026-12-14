@@ -237,7 +237,8 @@ async def post_message(
             claims.sid,
             turn_id=turn_id,
             query=query,
-            followup_answers=body.workflow_inputs or body.followup_answers,
+            # `workflow_inputs` and `followup_answers` never come together (422 above).
+            followup_answers=body.workflow_inputs if body.workflow_inputs is not None else body.followup_answers,
             plan_approved=body.plan_approved,
             plan_rejected=body.plan_rejected,
             workflow_id=body.workflow_id,

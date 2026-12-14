@@ -864,6 +864,7 @@ def test_post_message_rejects_invalid_workflow_inputs_before_the_turn(monkeypatc
     [
         pytest.param({"query": "", "workflow_id": "w"}, id="workflow-id-only"),
         pytest.param({"query": "", "workflow_id": "w", "workflow_inputs": {}}, id="empty-inputs"),
+        pytest.param({"query": "   ", "workflow_id": "w"}, id="whitespace-query"),
     ],
 )
 def test_post_message_starts_a_workflow_with_no_query(monkeypatch, body):
@@ -875,6 +876,9 @@ def test_post_message_starts_a_workflow_with_no_query(monkeypatch, body):
     assert resp.status_code == 200
     assert len(calls) == 1
     assert calls[0]["workflow_id"] == "w"
+    assert calls[0]["query"] == ""
+    # Sent inputs are forwarded as sent, `{}` included; none sent forwards none.
+    assert calls[0]["followup_answers"] == body.get("workflow_inputs")
 
 
 def test_post_message_rejects_an_empty_request_with_its_detail(monkeypatch):
