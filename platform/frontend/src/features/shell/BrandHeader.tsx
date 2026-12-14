@@ -10,9 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useState } from "react";
 import { Atom } from "lucide-react";
-import { logoCandidates, useBranding, useBrandingDocumentTitle, type Branding } from "./store/branding";
+import { logoCandidates, type Branding } from "./store/branding";
+import { useLogoFallback } from "./useLogoFallback";
 
 /**
  * The logo: the project's, else the org's, else the default mark. A logo that
@@ -21,8 +21,7 @@ import { logoCandidates, useBranding, useBrandingDocumentTitle, type Branding } 
  * PPLT-592's Avatar replaces the plain img once it's built.
  */
 function BrandLogo({ candidates }: { candidates: string[] }) {
-  const [failed, setFailed] = useState<string[]>([]);
-  const src = candidates.find((url) => !failed.includes(url));
+  const { src, onError } = useLogoFallback(candidates);
 
   if (src) {
     return (
@@ -31,7 +30,7 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
         alt=""
         data-testid="brand-logo"
         className="size-8 shrink-0 rounded-md object-contain"
-        onError={() => setFailed((f) => [...f, src])}
+        onError={onError}
       />
     );
   }
@@ -48,22 +47,16 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
 interface BrandHeaderViewProps {
   branding: Branding;
   collapsed?: boolean;
-  /**
-   * What the project name is in the page outline. The sidebar's is an h2. A
-   * preview of the header on another page passes "p", so it doesn't add a
-   * heading to that page.
-   */
-  nameAs?: "h2" | "p";
 }
 
 /**
  * What the top of the sidebar shows for a given branding: logo, org name,
- * project name and tagline. BrandHeader fills it from the branding store, and
+ * project name and tagline. ProjectSwitcher fills it from the branding store, and
  * Project settings shows it as the preview of the header (Figma G′.6), so the
  * preview can't drift from the real thing. The collapsed rail shows only the
  * logo and keeps the name for screen readers.
  */
-export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h2" }: BrandHeaderViewProps) {
+export function BrandHeaderView({ branding, collapsed = false }: BrandHeaderViewProps) {
   const candidates = logoCandidates(branding);
 
   return (
@@ -75,9 +68,9 @@ export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h
           <p className="m-0 truncate text-[10px] font-bold tracking-widest text-content-subtle">
             {branding.orgName}
           </p>
-          <Name className="m-0 truncate text-base font-bold leading-tight text-base-content">
+          <p className="m-0 truncate text-base font-bold leading-tight text-base-content">
             {branding.projectName}
-          </Name>
+          </p>
         </div>
       </div>
       {!collapsed && branding.projectTagline.trim() && (
@@ -88,13 +81,4 @@ export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h
       )}
     </>
   );
-}
-
-/**
- * The top of the sidebar (Figma G′.6): BrandHeaderView with the branding from
- * the store. Also keeps the browser tab's title in step with the branding.
- */
-export function BrandHeader({ collapsed }: { collapsed: boolean }) {
-  useBrandingDocumentTitle();
-  return <BrandHeaderView branding={useBranding()} collapsed={collapsed} />;
 }

@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 /* The branding store's pure helpers: which logo to show and the tab title.
- * BrandHeader.dom.test.tsx covers what the sidebar and tab show. */
+ * ProjectSwitcher.dom.test.tsx covers what the sidebar and tab show. */
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { documentTitleFor, logoCandidates, PLACEHOLDER_BRANDING } from "./branding.ts";
@@ -31,6 +31,6 @@ test("a missing or empty logo is skipped, and no logos means the default mark", 
 });
 
 test("the tab title is the short name, or the project name when there's no short name", () => {
-  assert.equal(documentTitleFor(branding({ projectShortName: "RD" })), "RD");
-  assert.equal(documentTitleFor(branding({ projectShortName: "  " })), "Reactor Design");
+  assert.equal(documentTitleFor(branding({ projectShortName: "P" })), "P");
+  assert.equal(documentTitleFor(branding({ projectShortName: "  " })), "Prometheus");
 });

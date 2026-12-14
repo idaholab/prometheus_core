@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useEffect, useState } from "react";
-import { useLeaveGuard } from "@/lib/useLeaveGuard";
+import { useLeaveGuard, useProjectSwitchGuard } from "@/lib/useLeaveGuard";
 import {
   PLACEHOLDER_PREVIEW_JOB,
   PLACEHOLDER_THEME_PRESETS,
@@ -48,6 +48,7 @@ export function ProjectBrandingTab() {
   } = useProjectThemeDraft();
   const changedFields = [...name.changedFields, ...themeFields];
   useLeaveGuard(changedFields.length > 0);
+  useProjectSwitchGuard(changedFields.length > 0);
 
   const contrastFails = theme.problems.length > 0;
   // Set by a Save turned away on contrast; a new object each time, so each one moves focus

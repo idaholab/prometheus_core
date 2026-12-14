@@ -72,7 +72,7 @@ export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
             sidebar's does */}
         <div className="w-fit max-w-full overflow-hidden rounded-lg border border-line bg-base-100">
           <div className="w-64 border-r border-transparent">
-            <BrandHeaderView branding={branding} nameAs="p" />
+            <BrandHeaderView branding={branding} />
           </div>
         </div>
       </figure>
