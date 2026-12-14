@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 /* The branding store's pure helpers: which logo to show and the tab title.
- * BrandHeader.dom.test.tsx covers what the sidebar and tab show. */
+ * ProjectSwitcher.dom.test.tsx covers what the sidebar and tab show. */
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { documentTitleFor, logoCandidates, PLACEHOLDER_BRANDING } from "./branding.ts";

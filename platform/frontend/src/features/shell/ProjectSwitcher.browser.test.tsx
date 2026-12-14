@@ -14,7 +14,7 @@
  * label and tagline pass WCAG AA on the sidebar in both themes, and the logo
  * falls back from project to org to the default mark, also when one fails to
  * load, and the collapsed rail hides the name from sight. The logo is decorative (alt=""), so these find it by test id.
- * BrandHeader.dom.test.tsx covers the text and the tab title. */
+ * ProjectSwitcher.dom.test.tsx covers the text and the tab title. */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
