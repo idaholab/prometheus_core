@@ -204,11 +204,14 @@ export const Failed: Story = { args: { label: "Failed", tone: "error" } };
 
 ### Accessibility checks
 
-Every story is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
+Every story, and every main screen of the app, is checked for accessibility problems with [axe](https://github.com/dequelabs/axe-core), against WCAG 2.1 AA, the level the platform must meet.
 
 ```bash
 make test-storybook   # every story in Chromium, once in the light theme and once in dark
+make test-e2e-full    # every main screen, in both themes, against the e2e stack (see "Screen scans" below)
 ```
+
+**What's checked, and how, is set in one place:** `src/test/a11yConfig.ts` holds the WCAG tags axe runs, any rules turned off (each with its reason), and the themes. The Storybook checks and the screen scans both read it, and nothing else sets them, so a rule or theme added there is checked everywhere. `vitest.storybook.config.ts` can't import from `src`, so it spells the themes out, and `src/test/storyProjects.test.ts` fails if they differ. Turn a rule off only when it can't be right for this app, never to hide a real problem: that goes in the known issues below, with a backlog item.
 
 A passing run is not the same as accessible: problems are warnings, and automated checks catch only some of them (see "What these checks can't catch" below).
 
@@ -244,8 +247,27 @@ It also works on a whole file's `meta`. Don't use `"off"`, which hides the probl
 - a screen reader announces things in a way that makes sense, including live updates and errors
 - text alternatives and labels are actually meaningful, not just present
 - the page still works zoomed to 200% or at phone width
+- a control that's out of sight can't be reached with Tab. axe only checks what's in the page, not whether it shows: the closed settings drawer is still reachable today (see the known issues), and `e2e/full/chat.spec.ts` checks the chat's scroll-to-latest button by tabbing past it
 
-Those need a person to test by hand with a keyboard and a screen reader. Scanning whole screens in the end-to-end tests is still to come (PPLT-318).
+Those need a person to test by hand with a keyboard and a screen reader, so a manual keyboard and screen reader audit is still needed before a release. Passing scans don't replace it.
+
+#### Screen scans
+
+`e2e/full/a11y.spec.ts` opens every main screen (the list in `e2e/full/screens.ts`, which the routing tests in `screens.spec.ts` share) and scans the whole page with axe, once in each theme. These catch what one story can't: real contrast with the app's CSS and fonts, and how a screen fits together, such as a closed drawer that's still in the page. They run with the other full-platform tests, so they need the e2e stack ("Against the full platform" below):
+
+```bash
+make up-e2e                                        # in platform/
+npx playwright test -c playwright.full.config.ts e2e/full/a11y.spec.ts   # in frontend/: only the scans
+```
+
+Unlike the story checks, **a serious or critical violation fails the run**, unless `e2e/full/a11y.known-issues.ts` lists it. Each entry there is a problem that's already there, with the backlog item that fixes it, the screens and themes it's on, and how many elements break the rule. Moderate and minor violations don't fail; every scan attaches what axe found (`axe-violations.json`) to its result in the HTML report.
+
+- **A new problem fails** its screen's test, with the elements axe found. Fix it in the same change. A problem that was already there but isn't listed gets a backlog item and an entry.
+- **A fixed problem fails too,** with "no longer happens here" or "fewer than the N known", until you take its entry out or lower its count. So the list only holds problems that are really there, and a fixed one can't come back unnoticed.
+- **The list itself is checked:** every entry needs a ticket like `PPLT-123`, a screen that exists, and no rule listed twice for the same screen and theme.
+
+How a scan is judged is in `src/test/a11yScan.ts`, with its tests beside it.
+
 
 ## Testing
 
