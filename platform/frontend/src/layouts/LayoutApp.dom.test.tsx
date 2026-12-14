@@ -194,6 +194,27 @@ test("below lg Escape closes the nav", async () => {
   expect(menuButton()).toHaveFocus();
 });
 
+// The project switcher's menu sits in the nav drawer: its Escape is the menu's,
+// as a chat's options menu's is (review-panel FE-2), so the drawer stays open.
+test("below lg Escape on the open project menu closes only the menu, back to the switcher", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  await user.click(menuButton());
+  const switcher = within(navDrawer()).getByRole("button", { name: /Switch project$/ });
+  await user.click(switcher);
+  expect(screen.getByRole("menu", { name: "Projects" })).toBeInTheDocument();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu", { name: "Projects" })).not.toBeInTheDocument();
+  expect(switcher).toHaveFocus();
+  expect(isOpen(navDrawer())).toBe(true);
+
+  // With the menu shut, Escape is the drawer's again
+  await user.keyboard("{Escape}");
+  expect(isOpen(navDrawer())).toBe(false);
+});
+
 test("below lg choosing a nav item closes the nav and goes there", async () => {
   const user = userEvent.setup();
   viewport.width = 375;

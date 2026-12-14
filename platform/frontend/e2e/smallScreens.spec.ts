@@ -156,7 +156,7 @@ for (const [device, width] of [
       await expect(nav(page)).toBeVisible();
       await expect(menuButton(page)).toHaveAttribute("aria-expanded", "true");
       await expect(nav(page).getByRole("link", { name: "Home" })).toBeFocused();
-      await expect(nav(page).getByText("Core and plant design, microreactor")).toBeVisible();
+      await expect(nav(page).getByText("Agentic engineering analysis")).toBeVisible();
       await expect(nav(page).getByText("Chat History")).toBeVisible();
       await expect(nav(page).getByRole("link", { name: "Org settings" })).toBeVisible();
       expect(await main(page).boundingBox()).toEqual(before);
