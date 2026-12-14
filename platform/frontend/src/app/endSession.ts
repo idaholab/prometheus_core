@@ -17,7 +17,7 @@
 import { setCurrentUser } from "@/features/auth";
 import { chatStore } from "@/features/chat";
 import { approvalStore } from "@/features/user-approval";
-import { baseApi } from "@/lib/api/baseApi";
+import { baseApi, newSessionEpoch } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
 
@@ -37,8 +37,13 @@ export type SessionEnd = "logout" | "lost";
  * happens when `leave` throws, whose error still reaches the caller.
  * Branding isn't reset: it belongs to the org and project, not to whoever
  * signed in, so it stays as it was.
+ *
+ * A request of this session that answers 401 later must not end the next one,
+ * so the session epoch moves on at the start and again after the reset: the old
+ * page stays mounted while `leave` waits for Login, and can still send one.
  */
 export async function endSession(how: SessionEnd, leave: () => void | Promise<void>): Promise<void> {
+  newSessionEpoch();
   // The stream belongs to the session, so it closes with it; the next sign-in opens a new one.
   eventStream.stop();
   // Approvals go with it either way: the next sign-in may be another user, and the
@@ -52,5 +57,6 @@ export async function endSession(how: SessionEnd, leave: () => void | Promise<vo
     await leave();
   } finally {
     appStore.dispatch(baseApi.util.resetApiState());
+    newSessionEpoch();
   }
 }

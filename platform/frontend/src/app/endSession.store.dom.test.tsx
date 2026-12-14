@@ -19,10 +19,11 @@
  * neither `chatApi` nor the sidebar's poll interval. So the list is reached through
  * `baseApi.endpoints`, which holds `chatApi`'s endpoints once `endSession` has loaded chat. */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { baseApi } from "@/lib/api/baseApi";
+import { getCurrentUser, setCurrentUser } from "@/features/auth";
+import { baseApi, onUnauthorized } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
-import type { ConversationHistoryResponse } from "@/lib/api/types";
+import type { ConversationHistoryResponse, User } from "@/lib/api/types";
 import { endSession } from "./endSession.ts";
 
 const RECENT = "/api/conversations/recent";
@@ -44,8 +45,8 @@ const userA: ConversationHistoryResponse = {
   ],
 };
 
-function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
 /** The list GETs, each answered when the test says so. */
@@ -70,9 +71,9 @@ const recentList = () =>
   (baseApi.endpoints as Record<string, RecentListEndpoint | undefined>).getRecentConversations;
 const cachedList = () => recentList()!.select()(appStore.getState());
 
-/** Subscribe the list as the sidebar does while a row is pending. */
-function subscribeList(): { unsubscribe: () => void } {
-  const initiate = recentList()!.initiate(undefined, { subscriptionOptions: { pollingInterval: POLL_MS } });
+/** Subscribe the list as the sidebar does: polling while a row is pending, else not. */
+function subscribeList(pollingInterval = POLL_MS): { unsubscribe: () => void } {
+  const initiate = recentList()!.initiate(undefined, { subscriptionOptions: { pollingInterval } });
   return appStore.dispatch(initiate) as unknown as { unsubscribe: () => void };
 }
 
@@ -83,6 +84,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
+  onUnauthorized(null);
+  setCurrentUser(null);
   eventStream.stop();
   appStore.dispatch(baseApi.util.resetApiState());
   vi.useRealTimers();
@@ -116,3 +119,52 @@ test.each(["logout", "lost"] as const)(
     expect(cachedList().data).toBeUndefined();
   },
 );
+
+// Review SEC-3: a request sent in user A's session that answers 401 after sign-out is that
+// old session's answer; it must not send user B, who has signed in since, back to Login.
+test("a 401 to user A's request that answers after sign-out and sign-in does not end user B's session", async () => {
+  const userB: User = { identifier: "user-b", role: "user", provider: "local" };
+  const sessionEnded = vi.fn();
+  onUnauthorized(sessionEnded);
+  setCurrentUser({ identifier: "user-a", role: "user", provider: "local" });
+
+  // A's sidebar sends its list request, and it is still out when A signs out.
+  const sidebarA = subscribeList(0);
+  await vi.waitFor(() => expect(listRequests).toHaveLength(1));
+  await endSession("logout", () => sidebarA.unsubscribe());
+  setCurrentUser(userB); // B signs in; signing in moves no epoch
+
+  listRequests[0](json({ detail: "Not authenticated" }, 401));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sessionEnded).not.toHaveBeenCalled();
+  expect(getCurrentUser()).toEqual(userB);
+
+  // A 401 to B's own request still ends B's session.
+  subscribeList(0);
+  await vi.waitFor(() => expect(listRequests).toHaveLength(2));
+  listRequests[1](json({ detail: "Not authenticated" }, 401));
+  await vi.waitFor(() => expect(sessionEnded).toHaveBeenCalledTimes(1));
+});
+
+// Review SEC-3: the old page stays mounted while `leave` waits for Login, so a request of
+// user A's can answer 401 before endSession has reset the cache. The epoch moves on before
+// `leave`, so that answer is A's, not a reason to end a session again.
+test("a 401 to user A's request that answers while endSession is still leaving does not call the handler", async () => {
+  const sessionEnded = vi.fn();
+  onUnauthorized(sessionEnded);
+  setCurrentUser({ identifier: "user-a", role: "user", provider: "local" });
+
+  const sidebarA = appStore.dispatch(
+    recentList()!.initiate(undefined, { subscriptionOptions: { pollingInterval: 0 } }),
+  ) as unknown as PromiseLike<unknown> & { unsubscribe: () => void };
+  await vi.waitFor(() => expect(listRequests).toHaveLength(1));
+
+  await endSession("logout", async () => {
+    // Still on A's page: A's request answers 401 and settles before Login shows.
+    listRequests[0](json({ detail: "Not authenticated" }, 401));
+    await sidebarA;
+    sidebarA.unsubscribe();
+  });
+
+  expect(sessionEnded).not.toHaveBeenCalled();
+});

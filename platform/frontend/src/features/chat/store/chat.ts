@@ -453,7 +453,8 @@ async function applyResume(conversationId: string, seq: number): Promise<void> {
 let bootstrapping = false;
 /** Bumped by `suspendForReauth()` and `clear()`. A bootstrap captures it on entry
  * and writes no more state once it has changed: the session it was binding is
- * gone, and a stale `ready: true` would make the next `bootstrap()` return at once. */
+ * gone, and a stale `ready: true` would make the next `bootstrap()` return at once.
+ * The stream-error probe (`onStreamError`) captures it too. */
 let bootstrapGen = 0;
 /** The bootstrap in flight, which a send made before the session exists waits for (see
  * `post()`). Never rejects. Dropped by `suspendForReauth()` and `clear()`. */
@@ -560,10 +561,15 @@ async function onStreamError({ closed }: { closed: boolean }): Promise<void> {
   // restarting backend. Probe before declaring the session dead: bouncing
   // someone to Login over a momentary proxy failure is the bug that made this
   // whole area feel flaky in the first place.
+  // A session that ended while the probe was out makes its answer stale: its 401
+  // must not end the next user's session, nor its error show in their chat.
+  const gen = bootstrapGen;
   try {
     await api.me();
+    if (gen !== bootstrapGen) return;
     appendError("Live updates stopped. Reload the page to reconnect.");
   } catch (err) {
+    if (gen !== bootstrapGen) return;
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
       set({ authLost: true });
     } else {

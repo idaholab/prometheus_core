@@ -1650,3 +1650,67 @@ test("disconnect() after connect() twice stops every stream event reaching chat"
   assert.deepEqual(kinds(), ["user:q"], "no reply and no progress step");
   assert.equal(readState().awaiting, true, "the turn still waits for its POST");
 });
+
+/* --- the stream-error probe belongs to the session it was sent in (Review SEC-3) ------ */
+
+/** Close the stream for good with `me()` held, as a 401 or a proxy 5xx does: the store
+ * probes the session. Returns the held probe's answer. */
+async function closeStreamWithHeldProbe(): Promise<ReturnType<typeof deferred<unknown>>> {
+  const probe = deferred<unknown>();
+  let probes = 0;
+  g.__chatTestApi.me = () => {
+    probes += 1;
+    return probe.promise;
+  };
+  const source = openSource();
+  source.readyState = FakeEventSource.CLOSED;
+  source.emit("error");
+  await vi.waitFor(() => assert.equal(probes, 1, "the closed stream probes the session"));
+  return probe;
+}
+
+test("a stream-error probe that reads 401 marks this session's auth lost", async () => {
+  const probe = await closeStreamWithHeldProbe();
+  probe.reject(new ApiError(401, "Not authenticated"));
+  await vi.waitFor(() => assert.equal(readState().authLost, true));
+  assert.deepEqual(kinds(), []);
+});
+
+test.each([
+  ["clear (logout)", "logout"],
+  ["suspendForReauth (lost session)", "lost"],
+] as const)(
+  "a stream-error probe from before a sign-out does not mark the next session's auth lost: %s",
+  async (_name, how) => {
+    const probe = await closeStreamWithHeldProbe();
+    // As endSession() and the next sign-in do: chat.clear() or suspendForReauth(), then a
+    // bootstrap with the stream restarted.
+    await signInAgain(how);
+    assert.equal(readState().ready, true);
+
+    probe.reject(new ApiError(401, "Not authenticated"));
+    // The next probe's verdict is the only one that may count: wait for a fresh one's to land.
+    const fresh = await closeStreamWithHeldProbe();
+    fresh.resolve({ identifier: "user-b", role: "user", provider: "local" });
+    await vi.waitFor(() => assert.deepEqual(kinds(), ["error"], "the fresh probe's verdict"));
+    assert.equal(readState().authLost, false, "the stale 401 changed nothing");
+  },
+);
+
+test.each([
+  ["clear (logout)", "logout"],
+  ["suspendForReauth (lost session)", "lost"],
+] as const)(
+  "a stream-error probe from before a sign-out that finds a live session adds no error to the next: %s",
+  async (_name, how) => {
+    const probe = await closeStreamWithHeldProbe();
+    await signInAgain(how);
+
+    probe.resolve({ identifier: "user-a", role: "user", provider: "local" });
+    // A fresh probe that reads 401 lands after the stale one: only its verdict shows.
+    const fresh = await closeStreamWithHeldProbe();
+    fresh.reject(new ApiError(401, "Not authenticated"));
+    await vi.waitFor(() => assert.equal(readState().authLost, true, "the fresh probe's verdict"));
+    assert.deepEqual(kinds(), [], "no 'Live updates stopped' error from the stale probe");
+  },
+);

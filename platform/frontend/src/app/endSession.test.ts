@@ -10,7 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Every way a session ends: that the event stream closes first, then approvals go
+/* Every way a session ends: that the session epoch moves on first and again after the
+ * cache reset (Review SEC-3: an old request's late 401 must not end the next session),
+ * that the event stream closes, then approvals go
  * (Review TECH-4: both kinds of end disconnect and clear them, as the next user may
  * differ), what chat keeps, that the user is forgotten, and that the server-data cache
  * is dropped only after the caller has navigated away (a reset refetches every mounted
@@ -36,6 +38,7 @@ vi.mock("@/features/chat", () => ({
 
 vi.mock("@/lib/api/baseApi", () => ({
   baseApi: { util: { resetApiState: () => ({ type: "api/resetApiState" }) } },
+  newSessionEpoch: () => calls.push("session.newEpoch"),
 }));
 vi.mock("@/lib/api/store", () => ({
   appStore: { dispatch: (action: { type: string }) => calls.push(`dispatch(${action.type})`) },
@@ -55,6 +58,7 @@ beforeEach(() => {
 test("logging out stops the stream, drops approvals, forgets chat's conversation and the user, leaves, then drops the cache", async () => {
   await endSession("logout", () => void calls.push("leave"));
   expect(calls).toEqual([
+    "session.newEpoch",
     "stream.stop",
     "approvals.disconnect",
     "approvals.clear",
@@ -62,12 +66,14 @@ test("logging out stops the stream, drops approvals, forgets chat's conversation
     "setCurrentUser(null)",
     "leave",
     "dispatch(api/resetApiState)",
+    "session.newEpoch",
   ]);
 });
 
 test("a lost session stops the stream, drops approvals, keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
   await endSession("lost", () => void calls.push("leave"));
   expect(calls).toEqual([
+    "session.newEpoch",
     "stream.stop",
     "approvals.disconnect",
     "approvals.clear",
@@ -75,6 +81,7 @@ test("a lost session stops the stream, drops approvals, keeps chat's conversatio
     "setCurrentUser(null)",
     "leave",
     "dispatch(api/resetApiState)",
+    "session.newEpoch",
   ]);
 });
 
@@ -83,7 +90,7 @@ test("drops the cache only once the navigation has finished", async () => {
     await Promise.resolve();
     calls.push("left");
   });
-  expect(calls.slice(-2)).toEqual(["left", "dispatch(api/resetApiState)"]);
+  expect(calls.slice(-3)).toEqual(["left", "dispatch(api/resetApiState)", "session.newEpoch"]);
 });
 
 // Review SEC-1: a navigation that fails must not leave the previous user's lists cached.
@@ -97,6 +104,6 @@ test.each(["logout", "lost"] as const)(
         throw failure;
       }),
     ).rejects.toBe(failure);
-    expect(calls.slice(-2)).toEqual(["leave", "dispatch(api/resetApiState)"]);
+    expect(calls.slice(-3)).toEqual(["leave", "dispatch(api/resetApiState)", "session.newEpoch"]);
   },
 );
