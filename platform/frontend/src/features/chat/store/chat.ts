@@ -16,9 +16,12 @@
  * A minimal `useSyncExternalStore`-backed store (Decision A: drop Recoil) that owns
  * conversation state and the network layer:
  *
- * - `bootstrap()` loads `/api/config` + creates a session; a send made before the session
- *   exists waits for it (see `post()`).
- * - `connect()` subscribes to the app's `/api/events` stream (`lib/api/stream.ts`);
+ * - `bootstrap()` loads `/api/config` into the RTK Query cache
+ *   (`chatApi.endpoints.getConfig`; screens read it with `useGetConfigQuery`), then
+ *   resumes this tab's open conversation or creates a session, through `chatApi`; a send
+ *   made before the session exists waits for it (see `post()`).
+ * - `connect()` subscribes chat alone to the app's `/api/events` stream
+ *   (`lib/api/stream.ts`); approvals subscribe on their own (`LayoutApp`).
  *   `disconnect()` unsubscribes. Neither opens or closes the stream itself.
  * - `sendTurn` / `submitFollowup` / `decidePlan` POST `/api/chat/messages` and reduce
  *   the `ChatMessageResponse` into `ChatItem`s.
