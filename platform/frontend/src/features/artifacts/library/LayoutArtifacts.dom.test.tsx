@@ -11,18 +11,20 @@
 // SPDX-License-Identifier: MIT
 
 /* The Artifacts page as a user meets it (Figma K.1, K.4): the artifact list,
- * picking one, its header, and the empty page. */
+ * picking one, its header, its Artifact and Provenance tabs, and the empty page. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
+import type { ArtifactTab } from "./ArtifactTabs";
 import { LayoutArtifacts } from "./LayoutArtifacts";
 import type { LibraryArtifact } from "./types";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 60 * 60 * 1000;
-const PATHS = { conversation: "/chat", workflows: "/flows" };
+const PATHS = { conversation: "/chat", workflows: "/flows", jobsConsole: "/jobs" };
+const DETAILS = { scope: "Project · MARVEL", stored_in: "DeepLynx · MARVEL files" };
 
 const ARTIFACTS: LibraryArtifact[] = [
   {
@@ -35,6 +37,15 @@ const ARTIFACTS: LibraryArtifact[] = [
     origin: { kind: "job", jobId: "JOB-4033", agent: "BIM & Layout Agent v1.2" },
     started_by: "Dr. A. Vance",
     created_at: new Date(NOW - 2 * HOUR).toISOString(),
+    details: { format: "IFC 4 · building model", checksum: "sha256 7c1e…a04f", ...DETAILS },
+    lineage: {
+      made_from: [
+        { artifact_id: "ART-1", name: "sizing.json" },
+        { artifact_id: "ART-9", name: "facility_requirements.pdf" },
+      ],
+      used_by: [{ jobId: "JOB-4034", label: "Structural Analysis" }],
+      produced: [{ artifact_id: "ART-3", name: "modal_results.json", pending: true }],
+    },
   },
   {
     artifact_id: "ART-1",
@@ -46,17 +57,39 @@ const ARTIFACTS: LibraryArtifact[] = [
     origin: { kind: "upload", by: "M. Ortiz" },
     started_by: "M. Ortiz",
     created_at: new Date(NOW - 3 * HOUR).toISOString(),
+    details: { format: "JSON · system sizing", checksum: "sha256 e85f…12ab", ...DETAILS },
+    lineage: { made_from: [], used_by: [], produced: [] },
+  },
+  {
+    artifact_id: "ART-4",
+    name: "geometry_report.json",
+    description: "Geometry check",
+    tags: [],
+    render_hint: "json",
+    size_bytes: 38 * 1024,
+    origin: { kind: "job", jobId: "JOB-4028", agent: "Geometry Validator v1.1" },
+    started_by: "Dr. A. Vance",
+    created_at: new Date(NOW - 4 * HOUR).toISOString(),
+    details: { format: "JSON · geometry check", checksum: "sha256 c03b…7f18", ...DETAILS },
+    lineage: {
+      made_from: [{ artifact_id: "ART-2", name: "plant_rc7.ifc" }],
+      used_by: [],
+      produced: [{ artifact_id: "ART-1", name: "sizing.json" }],
+    },
   },
 ];
 
-/** The layout with the page's selection state, so clicking a card selects it. */
+/** The layout with the page's selection and tab state, so clicking a card or a tab works. */
 function Harness({ artifacts }: { artifacts: LibraryArtifact[] }) {
   const [selectedId, setSelectedId] = useState<string | undefined>(artifacts[0]?.artifact_id);
+  const [tab, setTab] = useState<ArtifactTab>("artifact");
   return (
     <LayoutArtifacts
       artifacts={artifacts}
       selectedId={selectedId}
       onSelect={setSelectedId}
+      tab={tab}
+      onTabChange={setTab}
       now={NOW}
       paths={PATHS}
     />
@@ -70,6 +103,7 @@ function renderLayout(artifacts = ARTIFACTS) {
       { path: "/", element },
       { path: "/chat", element: <p>Chat page</p> },
       { path: "/flows", element: <p>Workflows page</p> },
+      { path: "/jobs", element: <p>Jobs page</p> },
     ],
     { initialEntries: ["/"] },
   );
@@ -121,13 +155,91 @@ test("picking another card shows that artifact, and an upload names who uploaded
   expect(within(details()).queryByRole("definition", { name: "Job" })).not.toBeInTheDocument();
 });
 
+const tab = (name: string) => within(details()).getByRole("tab", { name });
+const panel = () => within(details()).getByRole("tabpanel");
+const row = (label: string) => within(panel()).getByRole("definition", { name: label });
+
+test("every artifact opens on its Artifact tab, with the Details card", () => {
+  renderLayout();
+
+  expect(
+    within(details())
+      .getAllByRole("tab")
+      .map((t) => t.textContent),
+  ).toEqual(["Artifact", "Provenance"]);
+  expect(tab("Artifact")).toHaveAttribute("aria-selected", "true");
+  expect(panel()).toHaveAccessibleName("Artifact");
+  expect(row("type")).toHaveTextContent("IFC 4 · building model");
+  expect(row("size")).toHaveTextContent("24.8 MB");
+  expect(row("checksum")).toHaveTextContent("sha256 7c1e…a04f");
+  expect(row("scope")).toHaveTextContent("Project · MARVEL");
+  expect(row("stored in")).toHaveTextContent("DeepLynx · MARVEL files");
+});
+
+test("Provenance lists what it was made from, what used it and what that produced", async () => {
+  const user = userEvent.setup();
+  const router = renderLayout();
+
+  await user.click(tab("Provenance"));
+
+  expect(panel()).toHaveAccessibleName("Provenance");
+  expect(row("made from")).toHaveTextContent("2 inputs · sizing.json, facility_requirements.pdf");
+  expect(row("produced")).toHaveTextContent("modal_results.json");
+  expect(row("produced")).toHaveTextContent("pending");
+
+  await user.click(within(row("used by")).getByRole("link", { name: "JOB-4034 · Structural Analysis" }));
+  expect(router.state.location.pathname).toBe("/jobs");
+});
+
+test("an artifact named in the lineage opens, and the open tab stays the same", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+
+  await user.click(tab("Provenance"));
+  await user.click(within(row("made from")).getByRole("button", { name: "sizing.json" }));
+
+  expect(screen.getByRole("button", { name: /sizing\.json/ })).toHaveAttribute("aria-current", "true");
+  expect(within(details()).getByRole("heading", { name: "sizing.json" })).toBeInTheDocument();
+  expect(tab("Provenance")).toHaveAttribute("aria-selected", "true");
+  // An upload: no inputs, and nothing has used it yet.
+  expect(row("made from")).toHaveTextContent("Uploaded by M. Ortiz");
+  expect(row("used by")).toHaveTextContent("Not used by a job yet");
+  expect(row("produced")).toHaveTextContent("Nothing yet");
+
+  await user.click(screen.getByRole("button", { name: /geometry_report\.json/ }));
+  expect(tab("Provenance")).toHaveAttribute("aria-selected", "true");
+  expect(row("made from")).toHaveTextContent("1 input · plant_rc7.ifc");
+  expect(row("produced")).not.toHaveTextContent("pending");
+
+  await user.click(tab("Artifact"));
+  expect(row("type")).toHaveTextContent("JSON · geometry check");
+});
+
+test("a job's output with no recorded inputs says so", async () => {
+  const user = userEvent.setup();
+  const [plant] = ARTIFACTS;
+  renderLayout([{ ...plant, lineage: { made_from: [], used_by: [], produced: [] } }]);
+
+  await user.click(tab("Provenance"));
+  expect(row("made from")).toHaveTextContent("No recorded inputs");
+});
+
 test("with nothing selected, the panel asks for a pick", () => {
   render(
     <RouterProvider
       router={createMemoryRouter([
         {
           path: "/",
-          element: <LayoutArtifacts artifacts={ARTIFACTS} onSelect={() => {}} now={NOW} paths={PATHS} />,
+          element: (
+            <LayoutArtifacts
+              artifacts={ARTIFACTS}
+              onSelect={() => {}}
+              tab="artifact"
+              onTabChange={() => {}}
+              now={NOW}
+              paths={PATHS}
+            />
+          ),
         },
       ])}
     />,

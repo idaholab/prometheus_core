@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactHeader } from "./ArtifactHeader";
+import { ArtifactTabs, type ArtifactTab } from "./ArtifactTabs";
 import type { LibraryArtifact } from "./types";
 
 interface LayoutArtifactsProps {
@@ -23,18 +24,29 @@ interface LayoutArtifactsProps {
   artifacts: readonly LibraryArtifact[];
   selectedId?: string;
   onSelect: (id: string) => void;
+  /** The open tab, kept as the selection changes: every artifact has both tabs. */
+  tab: ArtifactTab;
+  onTabChange: (tab: ArtifactTab) => void;
   /** The time the cards' ages count back from. */
   now: number;
   /** Where the empty page's buttons go. */
-  paths: { conversation: string; workflows: string };
+  paths: { conversation: string; workflows: string; jobsConsole: string };
 }
 
 /**
  * Artifacts layout (Figma K.1, K.4): the artifact list on the left, the
- * selected artifact on the right; or, with no artifacts, the empty page.
+ * selected artifact's header and its Artifact and Provenance tabs on the right; or, with no artifacts, the empty page.
  * Display only; PageArtifacts supplies the data and state.
  */
-export function LayoutArtifacts({ artifacts, selectedId, onSelect, now, paths }: LayoutArtifactsProps) {
+export function LayoutArtifacts({
+  artifacts,
+  selectedId,
+  onSelect,
+  tab,
+  onTabChange,
+  now,
+  paths,
+}: LayoutArtifactsProps) {
   if (artifacts.length === 0) {
     return (
       <EmptyState
@@ -74,7 +86,20 @@ export function LayoutArtifacts({ artifacts, selectedId, onSelect, now, paths }:
           ))}
         </ul>
       }
-      detail={selected && <ArtifactHeader artifact={selected} />}
+      detail={
+        selected && (
+          <div className="flex min-w-0 flex-col gap-5">
+            <ArtifactHeader artifact={selected} />
+            <ArtifactTabs
+              artifact={selected}
+              tab={tab}
+              onTabChange={onTabChange}
+              onOpen={onSelect}
+              jobsPath={paths.jobsConsole}
+            />
+          </div>
+        )
+      }
     />
   );
 }

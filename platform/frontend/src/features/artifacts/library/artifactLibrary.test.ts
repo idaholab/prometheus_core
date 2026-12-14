@@ -30,6 +30,8 @@ const artifact = (over: Partial<LibraryArtifact> = {}): LibraryArtifact => ({
   origin: { kind: "job", jobId: "JOB-4033", agent: "BIM & Layout Agent v1.2" },
   started_by: "Dr. A. Vance",
   created_at: new Date(NOW - 2 * HOUR).toISOString(),
+  details: { format: "IFC 4", checksum: "sha256 7c1e…a04f", scope: "Project", stored_in: "DeepLynx" },
+  lineage: { made_from: [], used_by: [], produced: [] },
   ...over,
 });
 

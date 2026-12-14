@@ -11,9 +11,10 @@
 // SPDX-License-Identifier: MIT
 
 /* PageArtifacts: the page's own wiring (the placeholder artifacts, newest
- * first, the first one open, the header title). LayoutArtifacts.dom.test.tsx
+ * first, the first one open, the open tab, the header title). LayoutArtifacts.dom.test.tsx
  * covers the list's behavior. */
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
 import { PageArtifacts } from "./PageArtifacts.tsx";
@@ -38,6 +39,19 @@ test("lists the placeholder artifacts newest first and opens the first", () => {
   ).toBeInTheDocument();
 });
 
+test("the open tab stays as another artifact is picked, and a lineage link opens that artifact", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const details = screen.getByRole("region", { name: "Artifact details" });
+
+  await user.click(within(details).getByRole("tab", { name: "Provenance" }));
+  await user.click(within(details).getByRole("button", { name: "plant_rc7.ifc" }));
+
+  expect(within(details).getByRole("heading", { name: "plant_rc7.ifc" })).toBeInTheDocument();
+  expect(within(details).getByRole("tab", { name: "Provenance" })).toHaveAttribute("aria-selected", "true");
+  expect(within(details).getByRole("tabpanel")).toHaveTextContent("facility_requirements.pdf");
+});
+
 test("given artifacts are sorted newest first too", () => {
   const base = {
     description: "d",
@@ -46,6 +60,8 @@ test("given artifacts are sorted newest first too", () => {
     size_bytes: 10,
     origin: { kind: "upload" as const, by: "Me" },
     started_by: "Me",
+    details: { format: "JSON", checksum: "sha256 0", scope: "Project", stored_in: "DeepLynx" },
+    lineage: { made_from: [], used_by: [], produced: [] },
   };
   renderPage(
     <PageArtifacts

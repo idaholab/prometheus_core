@@ -12,7 +12,12 @@
 
 import { useMemo, useState } from "react";
 import { PATHS } from "@/app/paths";
-import { LayoutArtifacts, sortNewestFirst, type LibraryArtifact } from "@/features/artifacts";
+import {
+  LayoutArtifacts,
+  sortNewestFirst,
+  type ArtifactTab,
+  type LibraryArtifact,
+} from "@/features/artifacts";
 import { usePageHeader } from "@/features/shell";
 import { placeholderArtifacts } from "./artifactsPlaceholders";
 
@@ -24,8 +29,8 @@ interface PageArtifactsProps {
 }
 
 /**
- * Artifacts section page: owns the artifacts, their order and the selection,
- * and the page header. Layout lives in LayoutArtifacts; the placeholder
+ * Artifacts section page: owns the artifacts, their order, the selection and
+ * the open tab, and the page header. Layout lives in LayoutArtifacts; the placeholder
  * artifacts in artifactsPlaceholders.ts.
  */
 export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifactsProps) {
@@ -35,14 +40,17 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
   const [now] = useState(() => givenNow ?? Date.now());
   const artifacts = useMemo(() => sortNewestFirst(given ?? placeholderArtifacts(now)), [given, now]);
   const [selectedId, setSelectedId] = useState<string | undefined>(() => artifacts[0]?.artifact_id);
+  const [tab, setTab] = useState<ArtifactTab>("artifact");
 
   return (
     <LayoutArtifacts
       artifacts={artifacts}
       selectedId={selectedId}
       onSelect={setSelectedId}
+      tab={tab}
+      onTabChange={setTab}
       now={now}
-      paths={{ conversation: PATHS.home, workflows: PATHS.workflows }}
+      paths={{ conversation: PATHS.home, workflows: PATHS.workflows, jobsConsole: PATHS.jobsConsole }}
     />
   );
 }
