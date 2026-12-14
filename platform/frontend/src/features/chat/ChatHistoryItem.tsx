@@ -108,6 +108,9 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
           onKeyDown={(e) => {
             if (e.key === "Enter") void submitRename();
             if (e.key === "Escape") {
+              // Cancels the rename only: a drawer around the list leaves an
+              // Escape it sees prevented alone, rather than closing too
+              e.preventDefault();
               setRenaming(false);
               setTitle(label);
             }
@@ -154,6 +157,14 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
         <details
           ref={detailsRef}
           className="dropdown dropdown-end hidden group-hover:block group-focus-within:block"
+          onKeyDown={(e) => {
+            // Escape closes an open menu, back to its button, and nothing
+            // else: not the drawer the list sits in
+            if (e.key !== "Escape" || !e.currentTarget.open) return;
+            e.preventDefault();
+            closeMenu();
+            (e.currentTarget.firstElementChild as HTMLElement).focus();
+          }}
         >
           <summary className="btn btn-ghost btn-xs btn-square" aria-label="Chat options">
             <MoreVertical size={14} />
