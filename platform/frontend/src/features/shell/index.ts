@@ -16,6 +16,7 @@ export { BrandHeaderView } from "./BrandHeader";
 export { useLogoFallback } from "./useLogoFallback";
 export { Header } from "./Header";
 export { LeftPanel } from "./LeftPanel";
+export { ProjectSwitcher } from "./ProjectSwitcher";
 export { SettingsPanel } from "./SettingsPanel";
 export { navLabel } from "./nav";
 export type { NavId } from "./nav";

@@ -17,7 +17,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
-import { Header } from "@/features/shell";
+import { Header, ProjectSwitcher } from "@/features/shell";
 import { PageProjectSettings } from "./PageProjectSettings.tsx";
 
 // jsdom has no matchMedia; the header's theme picker reads it.
@@ -39,6 +39,7 @@ function open(url: string) {
         element: (
           <>
             <Header title="Project settings" onLogout={() => {}} />
+            <ProjectSwitcher collapsed={false} />
             <PageProjectSettings />
           </>
         ),
@@ -96,6 +97,42 @@ test("Branding & customization shows the project's name and logo cards", async (
   expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Unsaved changes · Tagline");
   await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+});
+
+// Behavior: switching projects with unsaved Branding edits asks first, as
+// leaving the page does. Staying keeps the edits; switching starts the tab
+// from the new project's saved branding, so its Save can't write the old
+// project's values into the new one (PPLT-627).
+test("switching projects with unsaved Branding edits asks, and the tab follows the switch", async () => {
+  const user = userEvent.setup();
+  open("/project-settings/branding");
+  const panel = await screen.findByRole("tabpanel", { name: "Branding & customization" });
+  const picked = () => screen.getByRole("button", { name: /Switch project$/ });
+  const switchTo = async (name: string) => {
+    await user.click(picked());
+    await user.click(screen.getByRole("menuitemradio", { name }));
+  };
+  await user.type(within(panel).getByLabelText("Tagline"), "!");
+
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await switchTo("ONIQS");
+  expect(confirm).toHaveBeenCalledWith("You have unsaved changes. Switch projects and lose them?");
+  expect(picked()).toHaveAccessibleName(/\bPrometheus\b/);
+  expect(within(panel).getByLabelText("Project name")).toHaveValue("Prometheus");
+  expect(screen.getByRole("region", { name: "Save changes" })).toHaveTextContent("Tagline");
+
+  confirm.mockReturnValue(true);
+  await switchTo("ONIQS");
+  await vi.waitFor(() => expect(picked()).toHaveAccessibleName(/\bONIQS\b/));
+  expect(within(panel).getByLabelText("Project name")).toHaveValue("ONIQS");
+  expect(screen.queryByRole("region", { name: "Save changes" })).not.toBeInTheDocument();
+
+  // With nothing unsaved, a switch doesn't ask
+  confirm.mockClear();
+  await switchTo("Prometheus");
+  await vi.waitFor(() => expect(picked()).toHaveAccessibleName(/\bPrometheus\b/));
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore();
 });
 
 // Behavior: a tab the page doesn't know goes to the first tab instead of an

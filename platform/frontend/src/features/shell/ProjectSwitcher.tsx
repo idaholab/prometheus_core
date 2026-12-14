@@ -13,6 +13,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
+import { confirmProjectSwitch } from "@/lib/useLeaveGuard";
 import { BrandHeaderView } from "./BrandHeader";
 import {
   PROJECT_IDS,
@@ -119,9 +120,10 @@ export function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
     action();
   };
 
-  const choose = (id: ProjectId) => {
-    selectProject(id);
+  // A project's unsaved settings draft asks first, as leaving its page does
+  const choose = async (id: ProjectId) => {
     close(true);
+    if (id === projectId || (await confirmProjectSwitch())) selectProject(id);
   };
 
   return (

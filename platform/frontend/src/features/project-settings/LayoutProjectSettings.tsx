@@ -12,6 +12,7 @@
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Tabs } from "@/components/ui/Tabs";
+import { useProjects } from "@/features/shell";
 import { ProjectBrandingTab } from "./ProjectBrandingTab";
 import { PROJECT_SETTINGS_TABS, type ProjectSettingsTab } from "./tabs";
 
@@ -30,6 +31,7 @@ interface LayoutProjectSettingsProps {
  */
 export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSettingsProps) {
   const selected = PROJECT_SETTINGS_TABS.find((t) => t.id === tab)!;
+  const { projectId } = useProjects();
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <Tabs
@@ -49,7 +51,8 @@ export function LayoutProjectSettings({ tab, onTabChange }: LayoutProjectSetting
         className="flex flex-1 flex-col overflow-y-auto outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-mark"
       >
         {tab === "branding" ? (
-          <ProjectBrandingTab />
+          // Keyed by the picked project, so a switch starts the drafts from its saved branding
+          <ProjectBrandingTab key={projectId} />
         ) : (
           <div className="flex flex-1 flex-col p-6">
             <EmptyState
