@@ -41,8 +41,10 @@ function toggleFor(id: string): HTMLElement | null {
 /**
  * While open: focus moves into the drawer (to the first focusable inside
  * `[data-drawer-focus]`, else the first in the drawer), Tab and Shift+Tab wrap
- * inside it, and Escape closes it. On close, focus goes back to its toggle if
- * it was still in the drawer (or nowhere), so a click elsewhere keeps its focus.
+ * inside it, and Escape closes it. On close, if focus was still in the drawer
+ * (or nowhere), it goes back to what had it when the drawer opened, usually the
+ * toggle, or to the toggle if that is gone (review-panel FE-3). A click
+ * elsewhere keeps its focus.
  */
 function useDrawerFocus(ref: RefObject<HTMLElement | null>, id: string, open: boolean, onClose: () => void) {
   const onCloseRef = useRef(onClose);
@@ -53,6 +55,7 @@ function useDrawerFocus(ref: RefObject<HTMLElement | null>, id: string, open: bo
   useEffect(() => {
     const drawer = ref.current;
     if (!open || !drawer) return;
+    const opener = document.activeElement;
     const start = drawer.querySelector<HTMLElement>("[data-drawer-focus]") ?? drawer;
     (focusables(start)[0] ?? focusables(drawer)[0])?.focus();
 
@@ -81,7 +84,17 @@ function useDrawerFocus(ref: RefObject<HTMLElement | null>, id: string, open: bo
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       const active = document.activeElement;
-      if (!active || active === document.body || drawer.contains(active)) toggleFor(id)?.focus();
+      if (active && active !== document.body && !drawer.contains(active)) return;
+      // The opener, unless it's gone, inside the drawer, or the page itself
+      // (focus was nowhere, or its control was removed as the drawer opened)
+      const back =
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected &&
+        !drawer.contains(opener)
+          ? opener
+          : toggleFor(id);
+      back?.focus();
     };
   }, [ref, id, open]);
 }

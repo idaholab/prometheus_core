@@ -90,6 +90,81 @@ test("a close button inside also returns focus to the toggle", async () => {
   expect(screen.getByRole("button", { name: "Toggle" })).toHaveFocus();
 });
 
+// review-panel FE-3: focus goes back to what opened the drawer, not to the
+// first element on the page that names it.
+describe("on close, focus returns to what opened the drawer", () => {
+  function TwoOpeners({ removeSecond = false }: { removeSecond?: boolean }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button aria-controls="d" onClick={() => setOpen(true)}>
+          Header toggle
+        </button>
+        {!(removeSecond && open) && (
+          <button aria-controls="d" onClick={() => setOpen(true)}>
+            Open plot.png
+          </button>
+        )}
+        <Drawer
+          id="d"
+          label="Things"
+          side="left"
+          open={open}
+          onClose={() => setOpen(false)}
+          widthClass="md:w-64"
+        >
+          <button onClick={() => setOpen(false)}>Close</button>
+        </Drawer>
+      </>
+    );
+  }
+
+  test("a second element naming the drawer gets focus back when it opened it", async () => {
+    const user = userEvent.setup();
+    render(<TwoOpeners />);
+    await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Open plot.png" })).toHaveFocus();
+  });
+
+  test("an opener that has left the page gives way to the toggle", async () => {
+    const user = userEvent.setup();
+    render(<TwoOpeners removeSecond />);
+    await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+    expect(screen.queryByRole("button", { name: "Open plot.png" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Header toggle" })).toHaveFocus();
+  });
+
+  test("a drawer opened with focus already inside it gives way to the toggle", async () => {
+    const user = userEvent.setup();
+    function OpenedFromInside() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button aria-controls="d">Header toggle</button>
+          <Drawer
+            id="d"
+            label="Things"
+            side="left"
+            open={open}
+            onClose={() => setOpen(false)}
+            widthClass="md:w-64"
+          >
+            <button onClick={() => setOpen(true)}>Show</button>
+            <button onClick={() => setOpen(false)}>Close</button>
+          </Drawer>
+        </>
+      );
+    }
+    render(<OpenedFromInside />);
+    // While closed it's invisible to a browser; jsdom still lets the click through
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Header toggle" })).toHaveFocus();
+  });
+});
+
 test("Escape that a field inside handles itself leaves the drawer open", async () => {
   const user = userEvent.setup();
   render(<Harness />);
