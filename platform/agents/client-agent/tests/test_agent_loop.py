@@ -646,6 +646,27 @@ def test_coerce_answer_keeps_integers_exact_and_never_raises(value, kind, expect
     assert agent_loop.coerce_answer(value, kind) == expected
 
 
+@pytest.mark.parametrize("answer", [True, "2.5"])
+def test_skill_follow_up_asks_again_for_a_value_that_is_not_an_integer(harness, answer) -> None:
+    # coerce_answer serves every follow-up form, not only workflow starts.
+    harness.capabilities.append(
+        _capability(
+            "count_cycles",
+            {"type": "object", "properties": {"cycles": {"type": "integer"}}, "required": ["cycles"]},
+        )
+    )
+    harness.script([reply(calls=[tool_call("count_cycles", {}, "c1")])])
+
+    send(query="Count the cycles")
+    response = send(followup_answers={"cycles": answer})
+
+    assert response.status == "needs_info"
+    assert [q["field"] for q in response.followup_questions] == ["cycles"]
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["status"] == "needs_args"
+    assert harness.invocations == []
+
+
 def test_resume_sends_a_bounded_transcript(harness) -> None:
     harness.results.update(analyze_thermal=lambda params: {"result": {"answer": "OK."}})
     llm = harness.script(
