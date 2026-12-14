@@ -328,3 +328,46 @@ test.each(["lost", "logout"] as const)(
     expect(toast(OLD)).not.toBeInTheDocument();
   },
 );
+
+const recentGets = () =>
+  fetchMock.mock.calls.filter(([input, init]) =>
+    callOf(input, init).startsWith("GET /api/conversations/recent"),
+  ).length;
+
+// Review CI-3: the shell starts the stream, and the app store's bridge refetches the sidebar
+// list only on an open that follows a drop (Review TECH-2), since the stream does not replay.
+test("the shell's first stream open does not refetch the conversation list", async () => {
+  server.pending = [OLD];
+  mountShell();
+  const source = await sourceAfter(0);
+  // The session's bind refetches the list; wait until that has landed.
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
+  );
+  await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
+  const before = recentGets();
+
+  act(() => source.onOpen?.());
+
+  // The open's approval reload has answered and rendered, so any refetch it started has been sent.
+  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+  expect(recentGets()).toBe(before);
+});
+
+test("after a stream drop, the reopen refetches the conversation list once", async () => {
+  mountShell();
+  const source = await sourceAfter(0);
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
+  );
+  act(() => source.onOpen?.());
+  await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
+  const before = recentGets();
+
+  // A transient drop: EventSource reconnects by itself on the same source.
+  act(() => source.onError?.({ closed: false, event: new Event("error") }));
+  act(() => source.onOpen?.());
+
+  await waitFor(() => expect(recentGets()).toBe(before + 1));
+  expect(screen.getByText("Home page")).toBeInTheDocument();
+});
