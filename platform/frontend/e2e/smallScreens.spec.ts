@@ -21,6 +21,7 @@ import type {
   Interaction,
   SessionResponse,
   User,
+  WorkflowListResponse,
 } from "../src/lib/api/types";
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
@@ -267,6 +268,51 @@ test("at 375px clicking an upload line in the chat opens the status panel on it"
   await expect(statusPanel(page)).toBeVisible();
   await expect(statusPanel(page).getByRole("tab", { name: /Artifacts/ })).toHaveClass(/tab-active/);
   await expect(panelButton(page)).toHaveAttribute("aria-expanded", "true");
+});
+
+// review-panel CI-2: browser Back leaves Home without a nav click, so only the
+// shell's reset closes the status drawer. Without it the drawer stays open
+// while hidden off Home, its key listener still running, and is still open
+// when the user comes back.
+test("at 768px leaving Home with Back closes the status drawer, so it's closed on the way back", async ({
+  page,
+}) => {
+  await page.route("/api/workflows", (route) =>
+    route.fulfill({ json: { available: true, workflows: [] } satisfies WorkflowListResponse }),
+  );
+  await openHome(page, 768);
+  // Workflows, then Home again, so Back from Home lands on Workflows
+  await menuButton(page).click();
+  await nav(page).getByRole("link", { name: "Workflows" }).click();
+  await expect(page).toHaveURL("/workflows");
+  await menuButton(page).click();
+  await nav(page).getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL("/");
+
+  await panelButton(page).click();
+  await expect(statusPanel(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("/workflows");
+  await expect(page.getByRole("heading", { level: 1, name: "Workflow Console" })).toBeVisible();
+  await expect(statusPanel(page)).toBeHidden();
+
+  // No trap is left holding Tab: it moves through the page and never into a
+  // closed drawer, and Shift+Tab gets back to the header's menu button
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(false);
+  }
+  await menuButton(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(menuButton(page)).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menuButton(page)).toBeFocused();
+
+  // Forward to Home again: the drawer was closed on the way out, so it starts closed
+  await page.goForward();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(statusPanel(page)).toBeHidden();
+  await expect(panelButton(page)).toHaveAttribute("aria-expanded", "false");
 });
 
 test("on a tablet a backdrop tap closes the drawer", async ({ page }) => {
