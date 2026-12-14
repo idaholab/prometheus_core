@@ -47,14 +47,14 @@ function recordPrompts(page: Page) {
  * - Given a signed-in user on Project settings › Branding & customization,
  * - when they change the project name and short name and click Save,
  * - then the sidebar header shows the new name, the browser tab shows the
- *   new short name, the save bar goes away,
+ *   new name, the save bar goes away,
  * - and moving to another page doesn't ask about unsaved changes.
  */
 test("saving the project name and short name updates the sidebar and the browser tab", async ({ page }) => {
   await openSignedIn(page, "/project-settings/branding");
   const sidebar = page.getByRole("complementary");
   await expect(sidebar.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ })).toBeVisible();
-  await expect(page).toHaveTitle("P");
+  await expect(page).toHaveTitle("Prometheus");
 
   const panel = page.getByRole("tabpanel", { name: "Branding & customization" });
   await panel.getByRole("textbox", { name: "Project name" }).fill("Core Physics");
@@ -62,7 +62,7 @@ test("saving the project name and short name updates the sidebar and the browser
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
-  await expect(page).toHaveTitle("CP");
+  await expect(page).toHaveTitle("Core Physics");
   await expect(page.getByRole("region", { name: "Save changes" })).toBeHidden();
 
   const prompts = recordPrompts(page);
@@ -141,7 +141,7 @@ test("saved branding, logo included, comes back after a reload", async ({ page }
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
   await expect(sidebar.getByRole("button", { name: /\bCore Physics\b.*Switch project$/ })).toBeVisible();
-  await expect(page).toHaveTitle("CP");
+  await expect(page).toHaveTitle("Core Physics");
   await expect(panel.getByRole("textbox", { name: "Project name" })).toHaveValue("Core Physics");
   const logo = sidebar.getByTestId("brand-logo");
   await expect(logo).toBeVisible();
@@ -186,6 +186,6 @@ test("the picked project survives a reload", async ({ page }) => {
   await expect.poll(() => page.evaluate(storedValue, ["shell", "projectId"])).toBe("oniqs");
   await page.reload();
   await expect(sidebar.getByRole("button", { name: /\bONIQS\b.*Switch project$/ })).toBeVisible();
-  await expect(page).toHaveTitle("O");
+  await expect(page).toHaveTitle("ONIQS");
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/brands/oniqs-placeholder.svg");
 });

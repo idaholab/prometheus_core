@@ -30,7 +30,7 @@ test("a missing or empty logo is skipped, and no logos means the default mark", 
   assert.deepEqual(logoCandidates(branding({ projectLogoUrl: null, orgLogoUrl: null })), []);
 });
 
-test("the tab title is the short name, or the project name when there's no short name", () => {
-  assert.equal(documentTitleFor(branding({ projectShortName: "P" })), "P");
+test("the tab title is the project name, not the short name", () => {
+  assert.equal(documentTitleFor(branding({ projectName: "ONIQS", projectShortName: "O" })), "ONIQS");
   assert.equal(documentTitleFor(branding({ projectShortName: "  " })), "Prometheus");
 });

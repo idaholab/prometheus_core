@@ -151,12 +151,12 @@ test("Discard changes puts everything back", async () => {
 });
 
 // Behavior: Save keeps the changes for the session: the sidebar header and
-// the browser tab show the new name, short name, tagline and logo, the bar
+// the browser tab show the new name and the sidebar the new tagline and logo, the bar
 // goes away, and the saved values stay after the tab is closed and opened.
 test("Save updates the sidebar header and the browser tab", async () => {
   const user = userEvent.setup();
   const { unmount } = renderTab();
-  expect(document.title).toBe("P");
+  expect(document.title).toBe("Prometheus");
 
   await user.clear(field("Project name"));
   await user.type(field("Project name"), "  Core Physics ");
@@ -174,7 +174,7 @@ test("Save updates the sidebar header and the browser tab", async () => {
   ).toBeInTheDocument();
   expect(sidebar()).not.toHaveTextContent("Core and plant design");
   expect(within(sidebar()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
-  expect(document.title).toBe("CP");
+  expect(document.title).toBe("Core Physics");
   // Trimmed on save
   expect(field("Project name")).toHaveValue("Core Physics");
   // A saved logo stays shown, so it isn't freed
@@ -246,7 +246,7 @@ test("an empty project name or short name blocks saving with an inline error", a
   expect(field("Project name")).toHaveAccessibleDescription(EMPTY_NAME_ERROR);
   expect(field("Short name")).toHaveAttribute("aria-invalid", "true");
   expect(field("Short name")).toHaveAccessibleDescription(
-    `${EMPTY_SHORT_NAME_ERROR} Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.`,
+    `${EMPTY_SHORT_NAME_ERROR} Up to 6 characters. Used where space is tight: the collapsed rail.`,
   );
 
   await user.type(field("Project name"), "Core Physics");

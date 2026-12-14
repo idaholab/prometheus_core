@@ -32,14 +32,14 @@ const menu = () => screen.queryByRole("menu", { name: "Projects" });
 const item = (name: string) => screen.getByRole("menuitemradio", { name });
 
 // Behavior: with the placeholder branding, the expanded sidebar shows the org,
-// the project name and the tagline, and the tab shows the short name.
+// the project name and the tagline, and the tab shows the project name.
 test("the expanded header shows the placeholder project, org and tagline", () => {
   render(<BrandHeader collapsed={false} />);
 
   expect(screen.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ })).toBeVisible();
   expect(screen.getByText("Demo Lab")).toBeInTheDocument();
   expect(screen.getByText("Agentic engineering analysis")).toBeInTheDocument();
-  expect(document.title).toBe("P");
+  expect(document.title).toBe("Prometheus");
 });
 
 // Behavior: on the collapsed rail the name stays for screen readers and the
@@ -68,14 +68,14 @@ test("the header and tab follow setBranding", () => {
   expect(screen.getByRole("button", { name: /\bSafety Analysis\b.*Switch project$/ })).toBeInTheDocument();
   expect(screen.getByText("Example Lab")).toBeInTheDocument();
   expect(screen.queryByText("Agentic engineering analysis")).not.toBeInTheDocument();
-  expect(document.title).toBe("SA");
+  expect(document.title).toBe("Safety Analysis");
 });
 
 // Behavior: leaving the app (the shell unmounts, as on sign-out) puts the
 // tab back to the title it had before.
 test("unmounting puts the previous tab title back", () => {
   const { unmount } = render(<BrandHeader collapsed={false} />);
-  expect(document.title).toBe("P");
+  expect(document.title).toBe("Prometheus");
 
   unmount();
   expect(document.title).toBe("Prometheus");
@@ -125,13 +125,13 @@ test("picking a project swaps the branding without a reload", async () => {
   expect(switcher("ONIQS")).toHaveFocus();
   expect(screen.queryByText("Agentic engineering analysis")).not.toBeInTheDocument();
   expect(screen.getByText("Demo Lab")).toBeInTheDocument();
-  expect(document.title).toBe("O");
+  expect(document.title).toBe("ONIQS");
 
   await user.click(switcher("ONIQS"));
   expect(item("ONIQS")).toHaveAttribute("aria-checked", "true");
   await user.click(item("Prometheus"));
   expect(switcher()).toBeInTheDocument();
-  expect(document.title).toBe("P");
+  expect(document.title).toBe("Prometheus");
 });
 
 // Behavior: the menu works from the keyboard. Arrow Down opens it on the
