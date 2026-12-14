@@ -42,8 +42,8 @@ export const PROJECT_SWITCH_NOTE =
  * too. On the collapsed rail the button shows only the logo, and the menu
  * opens beside the rail.
  *
- * The full switcher (find, new, all projects) is PPLT-649. This keeps
- * BrandHeader's job of keeping the tab's title and icon in step.
+ * The full switcher (find, new, all projects) is PPLT-649. It also keeps the
+ * browser tab's title and icon in step with the branding.
  */
 export function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
   useBrandingDocumentTitle();
