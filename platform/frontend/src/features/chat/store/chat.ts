@@ -244,8 +244,9 @@ function finalizeTurnProgress(turnId: string): void {
   );
 }
 
-/** Append the item(s) a terminal ChatMessageResponse maps to. The list refresh is
- * `settle()`'s, so a task's reply through `onTaskDone` relies on the bridge's `task_done` rule. */
+/** Append the item(s) a terminal ChatMessageResponse maps to. The list refresh is not
+ * done here: `settle()` and the bridge's `turn_done` rule refresh it for a turn, and the
+ * bridge's `task_done` rule for a task's reply through `onTaskDone`. */
 function applyResponse(res: ChatMessageResponse): void {
   finalizeTurnProgress(res.turn_id);
 
@@ -636,19 +637,24 @@ function endAllWaits(): void {
   for (const turn of [...turns.values()]) endWait(turn);
 }
 
-/** End turn `turnId` with `res`, once, and refresh the conversation list. Returns whether
- * it was a turn being waited on; a turn that was not (stopped, already settled, another
- * tab's) changes nothing. */
-function settle(turnId: string, res: ChatMessageResponse): boolean {
+/** End turn `turnId` with `res`, once. `via` says how its result arrived: `"stream"` for a
+ * `turn_done` event, `"reply"` for its POST reply, a POST error or a lookup; a reply also
+ * refreshes the conversation list. Returns whether it was a turn being waited on; a turn
+ * that was not (stopped, already settled, another tab's) changes nothing. */
+function settle(turnId: string, res: ChatMessageResponse, via: "stream" | "reply" = "reply"): boolean {
   const turn = findTurn(turnId);
   if (!turn) return false;
   // Ended before applyResponse: an auto-approved plan starts the next turn from inside
   // it, and that turn must find its conversation's slot free.
   endWait(turn);
   // A finished turn may have given its conversation a title or a new status, whichever
-  // conversation is on screen. The bridge's `turn_done` rule refreshes the list too, but
-  // a reply by POST or lookup while the stream is closed reaches only this path.
-  appStore.dispatch(chatApi.util.invalidateTags([{ type: "Conversation", id: "LIST" }]));
+  // conversation is on screen. A turn ended by `turn_done` is refreshed by the bridge's
+  // `turn_done` rule, so it is not refreshed a second time here. Any other settle refreshes
+  // the list: that turn's `turn_done` may never reach this tab (it was published before the
+  // stream connected, or the stream dropped), so the POST reply or the lookup is the only
+  // signal. When the POST reply wins and `turn_done` arrives later, the list refetches
+  // twice; that is accepted.
+  if (via === "reply") appStore.dispatch(chatApi.util.invalidateTags([{ type: "Conversation", id: "LIST" }]));
   // When its conversation isn't on screen, the reply is persisted and shows when it is reopened.
   if (state.conversationId === turn.conversationId) {
     // Every way a turn ends comes through here (its POST reply, `turn_done`, a lookup, an
@@ -807,7 +813,7 @@ async function post(body: ChatMessageRequest, uploadItemId?: string, userItem?: 
 
 /** A finished turn announced over the event stream (see `turns`). */
 function onTurnDone(e: TurnDoneEvent): void {
-  settle(e.turn_id, e.response);
+  settle(e.turn_id, e.response, "stream");
 }
 
 /** Send a user turn (optionally with staged uploads). */

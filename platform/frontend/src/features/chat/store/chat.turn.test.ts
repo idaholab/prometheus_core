@@ -1265,6 +1265,41 @@ test.each([
   assert.deepEqual(kinds(), ["user:q", "assistant:re q", "user:q2", "assistant:re q2"]);
 });
 
+// Review TECH-1: a turn that turn_done settles is refreshed by the bridge's turn_done rule
+// alone, so settle() adds no second refetch for it; every other way a turn settles still
+// refreshes the list, because its turn_done may never reach this tab.
+
+test("a turn settled by turn_done refetches the conversation list once", async () => {
+  await watchList();
+  const id = await send("q");
+  stream().onTurnDone({ type: "turn_done", turn_id: id, response: answer(id, "a") });
+  assert.deepEqual(kinds(), ["user:q", "assistant:a"]);
+  assert.equal(await settledListFetches(2), 2, "one refetch, from the bridge's rule");
+
+  sends[0].reply.resolve(answer(id, "a")); // the second copy settles nothing
+  // The next turn's own refetch is the only one after it: the late POST reply added none.
+  assert.equal(await settleByPost("q2"), 3);
+  assert.deepEqual(kinds(), ["user:q", "assistant:a", "user:q2", "assistant:re q2"]);
+});
+
+test("a turn settled by its POST reply refetches the conversation list, with the stream live", async () => {
+  await watchList();
+  assert.equal(openSources().length, 1, "the stream is open");
+  assert.equal(await settleByPost("q"), 2, "one refetch, with no turn_done");
+  assert.deepEqual(kinds(), ["user:q", "assistant:re q"]);
+});
+
+test("a turn settled by a lookup with the stream closed for good refetches the conversation list", async () => {
+  const dead = await killStream();
+  await watchList();
+  const id = await send("q");
+  getTurn = async () => ({ turn_id: id, state: "done", response: answer(id, "a") });
+  sends[0].reply.reject(new TypeError("Failed to fetch"));
+  await vi.waitFor(() => assert.deepEqual(kinds(), ["error", "user:q", "assistant:a"]));
+  assert.equal(await settledListFetches(2), 2);
+  assert.deepEqual(FakeEventSource.all, [dead], "no source was reopened");
+});
+
 describe("send during bootstrap", () => {
   const SESSIONS = "POST /api/sessions";
   const upload = { upload_id: "u-1", name: "status.png", mime_type: "image/png", size_bytes: 147456 };
