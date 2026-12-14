@@ -39,7 +39,7 @@ import { chatStore, useChatState } from "./store/chat";
 import { withPendingRow } from "./store/pendingHistoryRow";
 import { ChatHistoryItem } from "./ChatHistoryItem";
 
-const PENDING_POLL_MS = 8000;
+export const PENDING_POLL_MS = 8000;
 
 interface Props {
   onNewChat: () => void;

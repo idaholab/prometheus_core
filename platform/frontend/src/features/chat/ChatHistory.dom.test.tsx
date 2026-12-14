@@ -31,7 +31,7 @@ import type {
 } from "@/lib/api/types";
 import { chatApi } from "./chatApi.ts";
 import { chatStore, type ChatState } from "./store/chat";
-import { ChatHistory } from "./ChatHistory.tsx";
+import { ChatHistory, PENDING_POLL_MS } from "./ChatHistory.tsx";
 
 type HistoryState = Pick<ChatState, "conversationId" | "resumingConversationId" | "items" | "awaiting">;
 
@@ -539,7 +539,7 @@ describe("refreshing the list", () => {
       await act(() => vi.advanceTimersByTimeAsync(ms));
     }
 
-    test("a pending row refetches the list after 8000 ms", async () => {
+    test(`a pending row refetches the list every PENDING_POLL_MS (${PENDING_POLL_MS} ms)`, async () => {
       serve(() => json(history(conversation("Running chat", true))));
       renderHistory(createAppStore());
       // The poll starts when the pending row renders, one animation frame after the load.
@@ -547,7 +547,8 @@ describe("refreshing the list", () => {
       expect(within(list(1)).getByLabelText("Response in progress")).toBeInTheDocument();
       expect(listLoads()).toBe(1);
 
-      await advance(7_800);
+      // The poll started within that first 100 ms: still short of one interval, then past it.
+      await advance(PENDING_POLL_MS - 200);
       expect(listLoads()).toBe(1);
       await advance(200);
       expect(listLoads()).toBe(2);
