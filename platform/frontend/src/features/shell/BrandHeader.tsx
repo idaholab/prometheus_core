@@ -10,9 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useState } from "react";
 import { Atom } from "lucide-react";
 import { logoCandidates, type Branding } from "./store/branding";
+import { useLogoFallback } from "./useLogoFallback";
 
 /**
  * The logo: the project's, else the org's, else the default mark. A logo that
@@ -21,8 +21,7 @@ import { logoCandidates, type Branding } from "./store/branding";
  * PPLT-592's Avatar replaces the plain img once it's built.
  */
 function BrandLogo({ candidates }: { candidates: string[] }) {
-  const [failed, setFailed] = useState<string[]>([]);
-  const src = candidates.find((url) => !failed.includes(url));
+  const { src, onError } = useLogoFallback(candidates);
 
   if (src) {
     return (
@@ -31,7 +30,7 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
         alt=""
         data-testid="brand-logo"
         className="size-8 shrink-0 rounded-md object-contain"
-        onError={() => setFailed((f) => [...f, src])}
+        onError={onError}
       />
     );
   }

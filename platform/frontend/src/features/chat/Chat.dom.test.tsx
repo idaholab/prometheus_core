@@ -916,6 +916,20 @@ describe("user_message_shows_upload_lines", () => {
     );
   });
 
+  // Behavior: a logo that fails to load falls through to the next, then to
+  // the Prometheus mark, as the sidebar's does, so no reply shows a broken image.
+  test("an assistant mark that fails to load falls through to the default mark", async () => {
+    await reopen([], []);
+    act(() => selectProject("oniqs"));
+    const mark = screen.getByRole("img", { name: "ONIQS" });
+    expect(mark).toHaveAttribute("src", "/brands/oniqs-placeholder.svg");
+    fireEvent.error(mark);
+    expect(screen.getByRole("img", { name: "ONIQS" })).toHaveAttribute(
+      "src",
+      "/images/Prometheus_mark_white.png",
+    );
+  });
+
   test("a reopened conversation shows the same upload lines under the user bubble", async () => {
     await reopen([savedPng, failedTxt], [chart]);
     expectSettledLines();
