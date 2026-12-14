@@ -108,6 +108,9 @@ export function ChatHistoryItem({ conversation, active, onSelect, onRenamed, onD
           onKeyDown={(e) => {
             if (e.key === "Enter") void submitRename();
             if (e.key === "Escape") {
+              // Cancels the rename only: a drawer around the list leaves an
+              // Escape it sees prevented alone, rather than closing too
+              e.preventDefault();
               setRenaming(false);
               setTitle(label);
             }

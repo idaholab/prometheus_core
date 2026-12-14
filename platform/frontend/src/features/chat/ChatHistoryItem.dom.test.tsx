@@ -1,0 +1,85 @@
+// This file is part of Prometheus
+// https://inl.gov/super-intelligence/prometheus/
+//
+// Copyright 2026 Battelle Energy Alliance, LLC
+// All rights reserved, see NOTICE.txt for full restrictions
+// https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+//
+// Licensed under the MIT License, please see LICENSE for details
+// https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+//
+// SPDX-License-Identifier: MIT
+
+/* A chat-history row's keyboard handling inside the nav drawer, which closes
+ * on any Escape that nothing inside it has handled. The row is the real one,
+ * in a real Drawer, so a handler that forgets to claim its Escape shows up
+ * as the drawer closing (review-panel FE-1). */
+import { useState } from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import type { ConversationSummary } from "@/lib/api/types";
+
+const api = vi.hoisted(() => ({ renameConversation: vi.fn(), deleteConversation: vi.fn() }));
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/client")>()),
+  api,
+}));
+
+const { ChatHistoryItem } = await import("./ChatHistoryItem");
+const { Drawer } = await import("@/components/ui/Drawer");
+
+const CHAT: ConversationSummary = {
+  conversation_id: "c-1",
+  title: "Thermal Analysis RC-7",
+  query: "",
+  status: "done",
+  timestamp: "",
+  pending: false,
+};
+
+/** The row in an open nav drawer; closing the drawer is visible as its class. */
+function RowInDrawer() {
+  const [open, setOpen] = useState(true);
+  return (
+    <Drawer
+      id="app-nav"
+      label="Navigation"
+      side="left"
+      open={open}
+      onClose={() => setOpen(false)}
+      widthClass="md:w-64"
+    >
+      <ChatHistoryItem
+        conversation={CHAT}
+        active={false}
+        onSelect={() => {}}
+        onRenamed={() => {}}
+        onDeleted={() => {}}
+      />
+    </Drawer>
+  );
+}
+
+const drawer = () => screen.getByRole("dialog", { hidden: true, name: "Navigation" });
+
+test("Escape while renaming cancels the rename and leaves the drawer open", async () => {
+  const user = userEvent.setup();
+  render(<RowInDrawer />);
+  // jsdom gives <summary> no button role, as a browser does; find it by its label
+  await user.click(screen.getByLabelText("Chat options"));
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  const field = screen.getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "Coolant loop");
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Thermal Analysis RC-7" })).toBeInTheDocument();
+  expect(api.renameConversation).not.toHaveBeenCalled();
+  expect(drawer()).toHaveClass("visible");
+
+  // With nothing left to cancel, the next Escape closes the drawer as usual
+  await user.keyboard("{Escape}");
+  expect(drawer()).toHaveClass("invisible");
+});
