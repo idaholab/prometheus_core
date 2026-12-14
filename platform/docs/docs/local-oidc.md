@@ -82,7 +82,7 @@ If the platform is already up, you can enable OIDC without a full rebuild:
 
 ### 2. Register the provider
 
-Sign in as an admin, go to **Admin → Identity Providers**, add a provider, and
+Sign in as an admin, go to **Org settings → Identity providers**, add a **New provider**, and
 fill in:
 
 | Field | Value |
