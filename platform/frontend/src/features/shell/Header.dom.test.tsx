@@ -123,3 +123,12 @@ test("the tab shows the page title and the app name, or the app name alone with 
   rerender(<Header title="" onLogout={() => {}} />);
   expect(document.title).toBe("Prometheus");
 });
+
+// review-panel TECH-4: signed out there is no header to set the title
+test("leaving the app (the header unmounts, as on logout) puts the tab back to the app's name", () => {
+  const { rerender, unmount } = render(<Header title="Approval Queue" onLogout={() => {}} />);
+  rerender(<Header title="Workflows" onLogout={() => {}} />);
+  expect(document.title).toBe("Workflows · Prometheus");
+  unmount();
+  expect(document.title).toBe("Prometheus");
+});
