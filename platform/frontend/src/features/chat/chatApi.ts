@@ -38,6 +38,22 @@ const CONVERSATION_LIST = { type: "Conversation", id: "LIST" } as const;
 /** How many conversations the sidebar lists. */
 const RECENT_LIMIT = 20;
 
+/**
+ * Undo an optimistic list patch when its request fails, then refetch the list. The undo
+ * puts back the whole list as it was before the edit, so a list that arrived while the
+ * request ran (a turn ending, the pending poll) is lost until the refetch answers.
+ */
+function undoOnFailure(
+  queryFulfilled: Promise<unknown>,
+  patch: { undo: () => void },
+  dispatch: (action: ReturnType<typeof chatApi.util.invalidateTags>) => unknown,
+): void {
+  queryFulfilled.catch(() => {
+    patch.undo();
+    dispatch(chatApi.util.invalidateTags([CONVERSATION_LIST]));
+  });
+}
+
 export const chatApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getConfig: build.query<ConfigResponse, void>({
@@ -68,10 +84,10 @@ export const chatApi = baseApi.injectEndpoints({
       },
       invalidatesTags: [CONVERSATION_LIST],
     }),
-    // Rename and delete patch the cached list at once and undo the patch on failure.
-    // A list request already in flight when the edit starts was read before it, so its
-    // answer can briefly show the old row again; the refetch the edit's invalidation
-    // starts replaces it. We accept that flicker rather than track pending edits.
+    // Rename and delete patch the cached list at once. A list request already in flight
+    // when the edit starts was read before it, so its answer can briefly show the old row
+    // again; the refetch the edit's invalidation starts replaces it. We accept that
+    // flicker rather than track pending edits.
     renameConversation: build.mutation<ConversationSummary, { id: string; title: string }>({
       query: ({ id, title }) => ({
         url: `/conversations/${encodeURIComponent(id)}`,
@@ -85,9 +101,10 @@ export const chatApi = baseApi.injectEndpoints({
             if (row) row.title = title;
           }),
         );
-        queryFulfilled.catch(patch.undo);
+        undoOnFailure(queryFulfilled, patch, dispatch);
       },
-      invalidatesTags: [CONVERSATION_LIST],
+      // A failure refetches in `undoOnFailure`, after the undo.
+      invalidatesTags: (_result, error) => (error ? [] : [CONVERSATION_LIST]),
     }),
     /** Soft delete: the conversation drops out of `getRecentConversations`. */
     deleteConversation: build.mutation<void, string>({
@@ -98,9 +115,10 @@ export const chatApi = baseApi.injectEndpoints({
             draft.conversations = draft.conversations.filter((c) => c.conversation_id !== id);
           }),
         );
-        queryFulfilled.catch(patch.undo);
+        undoOnFailure(queryFulfilled, patch, dispatch);
       },
-      invalidatesTags: [CONVERSATION_LIST],
+      // A failure refetches in `undoOnFailure`, after the undo.
+      invalidatesTags: (_result, error) => (error ? [] : [CONVERSATION_LIST]),
     }),
 
     uploadFile: build.mutation<UploadDescriptor, File>({

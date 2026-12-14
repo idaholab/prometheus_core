@@ -414,6 +414,49 @@ describe("rename and delete through the shared cache", () => {
     expect(within(list(1)).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  // The undo puts back the list from before the edit, so a list
+  // that arrived while the request ran is lost until the refetch after the undo answers.
+  test.each(["rename", "delete"] as const)(
+    "a failed %s after a newer list arrived refetches the list once, and the newer row comes back",
+    async (edit) => {
+      const user = userEvent.setup();
+      const request = heldOpen();
+      const refetch = heldOpen();
+      let server = history(conversation("Old title"));
+      serve((call) => {
+        if (call !== RECENT) return request.response;
+        // The list before the edit, the newer list, then the refetch after the failure.
+        return [json(server), json(server)][listLoads() - 1] ?? refetch.response;
+      });
+      const store = createAppStore();
+      renderHistory(store);
+      await within(list(1)).findByRole("button", { name: "Old title" });
+
+      if (edit === "rename") await renameRow(user, list(1), "New title");
+      else await deleteRow(user, list(1));
+      // A turn ends elsewhere while the request runs: the list gains a newer chat.
+      server = history(conversation("Newer chat", false, "c2"), conversation("Old title"));
+      await act(() =>
+        store.dispatch(chatApi.endpoints.getRecentConversations.initiate(undefined, { forceRefetch: true })),
+      );
+      expect(await within(list(1)).findByRole("button", { name: "Newer chat" })).toBeInTheDocument();
+
+      request.send(json({ detail: "" }, 500));
+      await within(list(1)).findByRole("alert");
+      // The undo dropped the newer row; the one refetch after it is still open.
+      expect(within(list(1)).queryByRole("button", { name: "Newer chat" })).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(listLoads()).toBe(3));
+
+      refetch.send(json(server));
+      expect(await within(list(1)).findByRole("button", { name: "Newer chat" })).toBeInTheDocument();
+      // A failed rename keeps its input open on the typed title; a failed delete shows the row.
+      if (edit === "delete")
+        expect(within(list(1)).getByRole("button", { name: "Old title" })).toBeInTheDocument();
+      else expect(within(list(1)).getByRole("textbox")).toHaveValue("New title");
+      expect(listLoads()).toBe(3);
+    },
+  );
+
   test("a failed delete of the open conversation while its turn awaits brings back the server row alone", async () => {
     mocks.state = awaitingIn("c1", "mesh the bracket");
     const user = userEvent.setup();
