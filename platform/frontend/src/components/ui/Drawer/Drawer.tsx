@@ -139,6 +139,13 @@ function drawerClassName(side: DrawerProps["side"], open: boolean, widthClass: s
  * a backdrop that closes it when tapped. The page under it never resizes. A
  * modal dialog while open; closed, it is `invisible`, so neither Tab nor a
  * screen reader reaches it.
+ *
+ * Why not a native <dialog> with showModal(), as the app's other dialogs are
+ * (review-panel TECH-3): a modal <dialog> renders in the browser's top layer,
+ * outside the page's layout, so it can't also dock in the page from lg up.
+ * The drawer has to be the same element in both, so that the Chat History
+ * and the status panel inside it keep their state when the window crosses
+ * lg. That leaves the focus trap and Escape to this component.
  */
 export function Drawer({
   id,
