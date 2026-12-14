@@ -752,15 +752,21 @@ def coerce_answer(value: Any, value_type: Any) -> Any:
             # treat as absent so the form asks again.
             if isinstance(value, bool):
                 return None
+            if kind == "integer":
+                if isinstance(value, int):
+                    return value
+                if isinstance(value, str):
+                    try:
+                        return int(value.strip())  # exact, even past 2**53
+                    except ValueError:
+                        pass  # "3.0" and "1e3" are parsed below
             number = float(value)
             if not math.isfinite(number):
                 return None
             if kind != "integer":
                 return number
-            if isinstance(value, int):
-                return value
             return int(number) if number.is_integer() else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None  # unparseable: treat as absent so the form asks again
     if kind in {"boolean", "checkbox"} and not isinstance(value, bool):
         return str(value).strip().lower() in {"true", "yes", "1", "on"}

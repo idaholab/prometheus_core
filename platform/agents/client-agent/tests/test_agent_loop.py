@@ -629,6 +629,23 @@ def test_coerce_answer_treats_unparseable_values_as_absent() -> None:
     assert agent_loop.coerce_answer("3", "integer") == 3
 
 
+@pytest.mark.parametrize(
+    ("value", "kind", "expected"),
+    [
+        pytest.param(10**400, "number", None, id="int-too-large-for-float"),
+        pytest.param(10**400, "integer", 10**400, id="large-int-kept"),
+        pytest.param("9007199254740993", "integer", 9007199254740993, id="integer-string-past-2**53"),
+        pytest.param(" 42 ", "integer", 42, id="integer-string-padded"),
+        pytest.param("3.0", "integer", 3, id="whole-float-string"),
+        pytest.param("1" + "0" * 400, "number", None, id="number-string-overflows-to-inf"),
+        pytest.param("nan", "number", None, id="nan"),
+        pytest.param(True, "integer", None, id="bool"),
+    ],
+)
+def test_coerce_answer_keeps_integers_exact_and_never_raises(value, kind, expected) -> None:
+    assert agent_loop.coerce_answer(value, kind) == expected
+
+
 def test_resume_sends_a_bounded_transcript(harness) -> None:
     harness.results.update(analyze_thermal=lambda params: {"result": {"answer": "OK."}})
     llm = harness.script(
