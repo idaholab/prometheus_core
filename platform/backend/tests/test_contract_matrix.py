@@ -210,6 +210,12 @@ _ARTIFACT_MATRIX = [
     ("citation", {"artifact_id": "ref2", "tags": ["citation"]}, "reference"),
     ("thermal", {"artifact_id": "t1", "json_type": "prometheus.thermal_analysis.result.v1"}, "thermal"),
     ("image", {"artifact_id": "img1", "mime_type": "image/png"}, "image"),
+    # html_render_hint_classified: an HTML page routes to the sandboxed HTML viewer, not unknown.
+    ("html-mime", {"artifact_id": "h1", "mime_type": "text/html"}, "html"),
+    ("html-mime-params", {"artifact_id": "h2", "mime_type": "text/html; charset=utf-8"}, "html"),
+    ("html-xhtml-mime", {"artifact_id": "h3", "mime_type": "application/xhtml+xml"}, "html"),
+    ("html-ext", {"artifact_id": "h4", "name": "brief.html"}, "html"),
+    ("html-htm-ext", {"artifact_id": "h5", "name": "brief.htm"}, "html"),
     ("unknown", {"artifact_id": "u1", "mime_type": "application/x-proprietary"}, "unknown"),
     ("empty", {"artifact_id": "u2"}, "unknown"),
 ]

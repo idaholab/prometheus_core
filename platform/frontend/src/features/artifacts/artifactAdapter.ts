@@ -172,6 +172,19 @@ function buildElement(artifact: ArtifactMeta): AnyElement {
         },
       };
 
+    case "html":
+      return {
+        ...base,
+        type: "custom",
+        name: "HtmlViewer",
+        // Inline body when present; otherwise HtmlViewerElement fetches the page from `url`.
+        props: {
+          source: typeof artifact.json_body === "string" ? artifact.json_body : "",
+          title: artifact.name,
+          url,
+        },
+      };
+
     case "table":
       return {
         ...base,
@@ -218,7 +231,7 @@ export function isPanelOnly(artifact: Pick<ArtifactMeta, "display">): boolean {
 }
 
 /** Render hints with an in-panel viewer; others open the raw file in a tab. */
-const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf"]);
+const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf", "html"]);
 
 /** True when the artifact's `render_hint` has a viewer in the side panel. */
 export function canOpenInPanel(artifact: ArtifactMeta): boolean {

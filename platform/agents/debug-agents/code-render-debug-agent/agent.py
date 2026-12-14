@@ -61,6 +61,8 @@ class SampleSpec:
     filename: str  # extension (or well-known basename) that routes it to the code viewer
     mime_type: Optional[str]  # None when no MIME type routes this language to `code`
     pad: str  # filler line in this language's comment syntax; takes ``{n}``
+    viewer: str = "code"  # the viewer the artifact description names
+    tag: str = "code"  # the artifact's viewer tag, between "debug" and the language
 
     @property
     def skill_id(self) -> str:
@@ -97,6 +99,7 @@ _SPECS = (
     SampleSpec("diff", "sample.diff", "text/x-diff", " padding line {n:05d}"),
     SampleSpec("log", "sample.log", None, "2026-10-07T00:00:00Z DEBUG padding line {n:05d}"),
     SampleSpec("text", "sample.txt", None, "padding line {n:05d}"),
+    SampleSpec("html", "sample.html", "text/html", "<!-- padding line {n:05d} -->", viewer="HTML", tag="html"),
 )
 
 SAMPLES: Dict[str, SampleSpec] = {spec.skill_id: spec for spec in _SPECS}
@@ -237,11 +240,11 @@ class CodeRenderDebugAgent(PrometheusAgent):
                 artifact_id=artifact_id,
                 conversation_id="",
                 name=name,
-                description=f"Deterministic {spec.language} sample for code viewer testing ({line_count} lines).",
+                description=f"Deterministic {spec.language} sample for {spec.viewer} viewer testing ({line_count} lines).",
                 mime_type=mime_type,
                 text_body=body,
                 size_bytes=len(encoded),
-                tags=["debug", "code", spec.language],
+                tags=["debug", spec.tag, spec.language],
                 metadata={"display": "panel"} if display == "panel" else {},
             ),
         )

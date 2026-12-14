@@ -193,6 +193,7 @@ RenderHint = Literal[
     "mermaid",  # Mermaid diagram → MermaidViewer
     "thermal",  # prometheus.thermal_analysis.result.v1 → ThermalAnalysisViewer
     "report",  # markdown / plain-text report → markdown renderer (rendered inline, not downloaded)
+    "html",  # self-contained HTML page → HtmlViewer (sandboxed, no scripts)
     "code",  # source / config text (YAML, MOOSE .i, Python, ...) → CodeViewer (syntax-highlighted inline, not Markdown)
     "table",  # CSV / TSV → TableViewer (sortable table, raw-text toggle)
     "reference",  # citation / external reference (frontend formats from ``ArtifactMeta.citation``)

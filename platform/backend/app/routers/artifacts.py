@@ -55,7 +55,7 @@ from app.api_responses import AUTH_RESPONSES, error
 from app.conversation_state import ConversationStateClient, shared_client
 from app.openapi import SESSION_COOKIE, TAG_ARTIFACTS
 from app.security import TokenClaims, current_claims
-from app.services.artifacts import artifact_download_payload, artifact_identity, classify_render_hint
+from app.services.artifacts import artifact_download_payload, artifact_identity, classify_render_hint, is_html_mime
 from app.services.mesh.service import mesh_cache_root, mesh_props
 from app.sessions import SessionState, get_store
 
@@ -65,6 +65,17 @@ router = APIRouter(prefix="/api", tags=[TAG_ARTIFACTS], responses=AUTH_RESPONSES
 
 # Render hints served as a browser download rather than viewed inline.
 _DOWNLOAD_HINTS = {"file", "unknown"}
+
+# Agent HTML is untrusted: an opaque-origin sandbox with scripts off, so the page (in the
+# viewer frame or opened in a new tab) can't run code with the user's session. Inline
+# styles and ``data:`` images and fonts are allowed; every remote load is blocked.
+_HTML_SANDBOX_HEADERS = {
+    "Content-Security-Policy": (
+        "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; "
+        "style-src 'unsafe-inline'; font-src data:; form-action 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+}
 
 # One safe path segment (no separators; `..` additionally rejected below). Guards the
 # dataset_id/filename the browser sends to the mesh VTP route.
@@ -267,8 +278,13 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
     name = str(artifact.get("name") or "artifact")
     mime_type = artifact.get("mime_type") or ""
     uri = artifact.get("uri") or ""
+    hint = classify_render_hint(artifact)
+    if hint == "html" and not is_html_mime(mime_type):
+        # The hint came from a .html/.htm name (no MIME type, application/octet-stream or
+        # one the classifier doesn't know; text/plain classifies as report): serve HTML.
+        mime_type = "text/html"
     # Downloads (file/unknown) get `attachment`; viewer/browser-renderable get `inline`.
-    disposition = "attachment" if classify_render_hint(artifact) in _DOWNLOAD_HINTS else "inline"
+    disposition = "attachment" if hint in _DOWNLOAD_HINTS else "inline"
 
     # 1. Resolvable URI → stream the local/downloaded file.
     if uri:
@@ -295,7 +311,10 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         return FileResponse(
             path=str(local_path),
             media_type=effective_mime,
-            headers=_content_disposition(_download_filename(name, Path(local_path).suffix), disposition),
+            headers={
+                **_content_disposition(_download_filename(name, Path(local_path).suffix), disposition),
+                **_html_sandbox_headers(hint, effective_mime),
+            },
             background=BackgroundTask(shutil.rmtree, str(cache_dir), ignore_errors=True),
         )
 
@@ -307,7 +326,7 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         return Response(
             content=content,
             media_type=effective_mime,
-            headers=_content_disposition(filename, disposition),
+            headers={**_content_disposition(filename, disposition), **_html_sandbox_headers(hint, effective_mime)},
         )
 
     # 3. In catalog but nothing servable.
@@ -315,6 +334,13 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         status_code=http_status.HTTP_404_NOT_FOUND,
         detail=f"Artifact {artifact_id!r} has no downloadable content.",
     )
+
+
+def _html_sandbox_headers(hint: str, mime_type: str) -> dict[str, str]:
+    """The sandbox headers for an HTML response (by hint or MIME); none for any other."""
+    if hint == "html" or is_html_mime(mime_type):
+        return _HTML_SANDBOX_HEADERS
+    return {}
 
 
 def _reject_unsafe_segment(value: str) -> None:

@@ -620,6 +620,92 @@ async def test_conversation_content_streams_a_file_uri(monkeypatch, session_stor
     assert resp.content == b"%PDF-1.4 fake"
 
 
+def _assert_html_sandbox(headers) -> None:
+    csp = headers["content-security-policy"]
+    sandbox, _, rest = csp.partition(";")
+    # Scripts stay off and the origin stays opaque: the sandbox grants popups only.
+    assert set(sandbox.split()) == {"sandbox", "allow-popups", "allow-popups-to-escape-sandbox"}
+    assert "allow-scripts" not in csp and "allow-same-origin" not in csp
+    assert "default-src 'none'" in rest
+    assert headers["x-content-type-options"] == "nosniff"
+
+
+def _html_entry(name: str, mime: str | None, **content) -> dict:
+    entry = {"artifact_id": "page", "name": name, **content}
+    return entry if mime is None else {**entry, "mime_type": mime}
+
+
+def _inline_entries(_tmp_path, name: str, mime: str | None) -> tuple[dict, dict]:
+    html = _html_entry(name, mime, text_body="<p>hi</p>")
+    md = {"artifact_id": "notes", "name": "notes", "mime_type": "text/markdown", "text_body": "# hi\n"}
+    return html, md
+
+
+def _file_entries(tmp_path, name: str, mime: str | None) -> tuple[dict, dict]:
+    page, notes = tmp_path / "sample.html", tmp_path / "notes.md"
+    page.write_text("<p>hi</p>")
+    notes.write_text("# hi\n")
+    html = _html_entry(name, mime, uri=f"file://{page}")
+    md = {"artifact_id": "notes", "name": "notes.md", "mime_type": "text/markdown", "uri": f"file://{notes}"}
+    return html, md
+
+
+@pytest.mark.parametrize(
+    ("make_entries", "name", "mime"),
+    [
+        (_inline_entries, "sample", "text/html"),
+        (_file_entries, "sample.html", "text/html"),
+        # The hint comes from the .html name alone (the debug agent's ``routing: extension``).
+        (_inline_entries, "sample.html", None),
+        (_inline_entries, "sample.html", "application/octet-stream"),
+        (_file_entries, "sample.html", None),
+        (_file_entries, "sample.html", "application/octet-stream"),
+    ],
+    ids=[
+        "text-body",
+        "file-uri",
+        "text-body-by-extension",
+        "text-body-octet-stream",
+        "file-uri-by-extension",
+        "file-uri-octet-stream",
+    ],
+)
+async def test_html_content_served_sandboxed(monkeypatch, session_store, tmp_path, make_entries, name, mime):
+    """Agent HTML is untrusted: both branches of _serve (inline Response, FileResponse) serve it
+    inline as text/html under the sandbox CSP with nosniff, whether the HTML MIME or only the
+    .html name marks it, so a new tab can't run its scripts on the app origin; a markdown
+    artifact in the same branch gets neither header."""
+    html, md = make_entries(tmp_path, name, mime)
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": html, "notes": md}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert resp.headers["content-disposition"].startswith("inline")
+    assert 'filename="sample.html"' in resp.headers["content-disposition"]
+    _assert_html_sandbox(resp.headers)
+
+    other = client.get("/api/conversations/c1/artifacts/notes/content")
+    assert other.status_code == 200
+    assert other.headers["content-type"].startswith("text/markdown")
+    assert "content-security-policy" not in other.headers
+    assert "x-content-type-options" not in other.headers
+
+
+async def test_html_hint_sandboxes_a_non_html_response(monkeypatch, session_store):
+    """The .html name alone makes the hint html, so the sandbox applies even when the body
+    served is not an HTML type (here the inline json_body, served as JSON)."""
+    entry = {"artifact_id": "page", "name": "sample.html", "json_body": {"a": 1}}
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": entry}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/json")
+    _assert_html_sandbox(resp.headers)
+
+
 async def test_conversation_content_404s_for_the_bound_session_when_valkey_is_down(monkeypatch, session_store):
     """The bound shortcut skips the ownership check, not the catalog read."""
     from app.routers import artifacts as artifacts_router

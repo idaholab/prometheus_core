@@ -110,7 +110,7 @@ def test_registered_and_sent_artifact_agree(skill_id):
     spec = SAMPLES[skill_id]
     ref = run.registered
     assert ref.name == spec.filename and ref.mime_type == spec.mime_type
-    assert ref.tags == ["debug", "code", spec.language]
+    assert ref.tags == ["debug", spec.tag, spec.language]
     assert ref.artifact_id == run.result["artifact_id"]
     args, kwargs = run.sent
     assert kwargs["text"] == ref.text_body
@@ -148,6 +148,19 @@ def test_csv_rows_all_have_the_header_column_count(lines):
 def test_csv_sample_is_named_and_typed_for_the_table_viewer():
     ref = _run("render_csv_sample").registered
     assert ref.name == "sample.csv" and ref.mime_type == "text/csv"
+
+
+def test_html_sample_is_named_and_typed_for_the_html_viewer():
+    # html_sample_named_and_typed: a .txt name or a text/plain MIME would route it to the report viewer.
+    ref = _run("render_html_sample").registered
+    assert ref.name == "sample.html" and ref.mime_type == "text/html"
+    assert ref.tags == ["debug", "html", "html"]
+    assert "HTML viewer" in ref.description
+    body = ref.text_body
+    assert 'href="https://example.com"' in body and "inl.gov" not in body
+    assert 'id="script-probe"' in body and "<script" in body
+    assert "data:image/svg+xml" in body and "data:image/png;base64," in body
+    assert 'src="http' not in body  # self-contained: nothing loads from the network
 
 
 def test_json_natural_sample_is_valid_json():

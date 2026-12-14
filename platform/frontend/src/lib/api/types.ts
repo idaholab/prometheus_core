@@ -39,6 +39,7 @@ export type RenderHint =
   | "mermaid"
   | "thermal"
   | "report"
+  | "html"
   | "code"
   | "table"
   | "reference"
