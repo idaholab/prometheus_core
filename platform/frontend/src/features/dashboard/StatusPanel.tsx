@@ -234,6 +234,13 @@ interface StatusPanelProps {
   onViewerOpenChange?: (open: boolean) => void;
   /** Below lg the panel is a drawer: an X closes it, in place of the collapse toggle. */
   onClose?: () => void;
+  /**
+   * Below lg: open the drawer, because the panel is about to show something the
+   * user asked for (an upload line clicked in the chat) or that only shows
+   * here (a panel-only artifact that just arrived). The docked rail expands
+   * through `onExpand` instead.
+   */
+  onReveal?: () => void;
 }
 
 /**
@@ -252,6 +259,7 @@ export function StatusPanel({
   onExpand,
   onViewerOpenChange,
   onClose,
+  onReveal,
 }: StatusPanelProps) {
   const [tab, setTab] = useState<StatusTab>("jobs");
   const { items, resumingConversationId, artifactRequest } = useChatState();
@@ -269,15 +277,22 @@ export function StatusPanel({
     onViewerOpenChange?.(viewerShowing);
   }, [viewerShowing, onViewerOpenChange]);
 
+  // Bring the panel on screen for something to show: the docked rail expands
+  // if it's collapsed, and below lg the drawer opens.
+  const reveal = useCallback(() => {
+    if (collapsed) onExpand();
+    onReveal?.();
+  }, [collapsed, onExpand, onReveal]);
+
   // A new panel-only artifact (e.g. a generated MOOSE input) opens itself,
   // since the message no longer shows it inline.
   const openArrival = useCallback(
     (artifact: ArtifactMeta) => {
       setTab("artifacts");
       setOpenId(artifact.artifact_id);
-      if (collapsed) onExpand();
+      reveal();
     },
-    [collapsed, onExpand],
+    [reveal],
   );
   usePanelArrivals(artifacts, resuming, openArrival);
 
@@ -292,8 +307,8 @@ export function StatusPanel({
     setTab("artifacts");
     setOpenId(artifactRequest.id);
     setRevealSeq(artifactRequest.seq);
-    if (collapsed) onExpand();
-  }, [artifactRequest, collapsed, onExpand]);
+    reveal();
+  }, [artifactRequest, reveal]);
 
   // Then bring the viewer into view once it renders (after the panel expands).
   // jsdom has no scrollIntoView, hence the optional call.

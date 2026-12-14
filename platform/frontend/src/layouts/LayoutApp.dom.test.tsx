@@ -61,14 +61,21 @@ vi.mock("@/features/chat", () => ({
   useChatState: () => ({ items: [], resumingConversationId: null }),
   useOpenConversationId: () => null,
 }));
-vi.mock("@/features/dashboard/StatusPanel", () => ({
-  StatusPanel: ({ onClose }: { onClose?: () => void }) => (
-    <div>
-      <p>status panel</p>
-      {onClose && <button onClick={onClose}>Close status panel</button>}
-    </div>
-  ),
-}));
+// The stand-in panel's "Reveal" button is what an upload line clicked in the
+// chat does; it sits outside the drawer, in the chat, so a closed drawer
+// doesn't hide it.
+vi.mock("@/features/dashboard/StatusPanel", async () => {
+  const { createPortal } = await import("react-dom");
+  return {
+    StatusPanel: ({ onClose, onReveal }: { onClose?: () => void; onReveal?: () => void }) => (
+      <div>
+        <p>status panel</p>
+        {onClose && <button onClick={onClose}>Close status panel</button>}
+        {onReveal && createPortal(<button onClick={onReveal}>Open plot.png</button>, document.body)}
+      </div>
+    ),
+  };
+});
 vi.mock("@/features/user-approval", () => ({ ApprovalToasts: () => null }));
 
 const { LayoutApp } = await import("./LayoutApp");
@@ -261,6 +268,29 @@ test("below lg the status panel closes on its X and on Escape, back to the panel
   await user.keyboard("{Escape}");
   expect(isOpen(statusDrawer())).toBe(false);
   expect(panelButton()).toHaveFocus();
+});
+
+test("below lg the status panel asking to reveal itself opens its drawer, and closes the nav", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  expect(isOpen(statusDrawer())).toBe(false);
+
+  await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(panelButton()).toHaveAttribute("aria-expanded", "true");
+
+  // Only one drawer at a time, however the panel opens
+  await user.click(menuButton());
+  expect(isOpen(statusDrawer())).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(isOpen(navDrawer())).toBe(false);
+});
+
+test("from lg the docked panel has no drawer to reveal", () => {
+  open();
+  expect(screen.queryByRole("button", { name: "Open plot.png" })).not.toBeInTheDocument();
 });
 
 test("the panel button is on Home only", () => {

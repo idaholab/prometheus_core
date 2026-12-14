@@ -167,6 +167,7 @@ export function LayoutApp() {
                 statusDocked={docked}
                 statusDrawerOpen={drawer === "status"}
                 onStatusDrawerClose={closeDrawer}
+                onStatusDrawerOpen={() => setDrawer("status")}
               />
             </div>
             <Fragment key={navId === "workflows" ? navCount : undefined}>

@@ -27,6 +27,9 @@ interface LayoutHomeProps {
   /** Below lg: whether the drawer is open, and how to close it. */
   statusDrawerOpen?: boolean;
   onStatusDrawerClose?: () => void;
+  /** Below lg: open the drawer, when the panel has something to show (an upload
+   * line clicked in the chat, or a panel-only artifact arriving). */
+  onStatusDrawerOpen?: () => void;
 }
 
 /**
@@ -51,6 +54,7 @@ export function LayoutHome({
   statusDocked = true,
   statusDrawerOpen = false,
   onStatusDrawerClose,
+  onStatusDrawerOpen,
 }: LayoutHomeProps) {
   // Only a drawer closes, and only below lg, where LayoutApp passes this
   const closeDrawer = () => onStatusDrawerClose?.();
@@ -83,6 +87,7 @@ export function LayoutHome({
           onCollapse={() => onStatusCollapsedChange(true)}
           onExpand={() => onStatusCollapsedChange(false)}
           onClose={statusDocked ? undefined : closeDrawer}
+          onReveal={statusDocked ? undefined : onStatusDrawerOpen}
           onViewerOpenChange={setViewerOpen}
         />
       </Drawer>

@@ -19,6 +19,7 @@ interface PageHomeProps {
   statusDocked?: boolean;
   statusDrawerOpen?: boolean;
   onStatusDrawerClose?: () => void;
+  onStatusDrawerOpen?: () => void;
 }
 
 /**
@@ -26,7 +27,12 @@ interface PageHomeProps {
  * mounted while another section is showing, so Chat keeps its scroll position
  * and any streaming reply. That is also why it must not call `usePageHeader`.
  */
-export function PageHome({ statusDocked, statusDrawerOpen, onStatusDrawerClose }: PageHomeProps) {
+export function PageHome({
+  statusDocked,
+  statusDrawerOpen,
+  onStatusDrawerClose,
+  onStatusDrawerOpen,
+}: PageHomeProps) {
   const [statusCollapsed, setStatusCollapsed] = useState(false);
   return (
     <LayoutHome
@@ -35,6 +41,7 @@ export function PageHome({ statusDocked, statusDrawerOpen, onStatusDrawerClose }
       statusDocked={statusDocked}
       statusDrawerOpen={statusDrawerOpen}
       onStatusDrawerClose={onStatusDrawerClose}
+      onStatusDrawerOpen={onStatusDrawerOpen}
     />
   );
 }

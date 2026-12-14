@@ -194,6 +194,61 @@ for (const [device, width] of [
   });
 }
 
+// review-panel USER-1: below lg the panel is a closed drawer, so clicking an
+// upload line has to open it, or the file opens out of sight.
+test("at 375px clicking an upload line in the chat opens the status panel on it", async ({ page }) => {
+  await openHome(page, 375);
+  // A later route wins: the chat from history now has one saved upload
+  await page.route("/api/conversations/*/resume", (route) =>
+    route.fulfill({
+      json: {
+        conversation_id: "conversation-2",
+        title: "Thermal Analysis RC-7",
+        profile: "",
+        auto_approve_steps: false,
+        messages: [
+          {
+            role: "user",
+            content: "Plot this",
+            timestamp: "",
+            artifact_ids: [],
+            uploads: [
+              {
+                name: "plot.png",
+                mime_type: "image/png",
+                size_bytes: 147456,
+                saved: true,
+                artifact_id: "upload-plot",
+                artifact: {
+                  artifact_id: "upload-plot",
+                  name: "plot.png",
+                  description: "",
+                  tags: [],
+                  render_hint: "image",
+                },
+              },
+            ],
+          },
+        ],
+        artifacts: [],
+      } satisfies ConversationDetailResponse,
+    }),
+  );
+  // The viewer loads the file itself
+  await page.route("/api/artifacts/upload-plot/content", (route) =>
+    route.fulfill({ contentType: "image/png", body: Buffer.alloc(0) }),
+  );
+
+  await menuButton(page).click();
+  await nav(page).getByRole("button", { name: "Thermal Analysis RC-7" }).click();
+  await expect(statusPanel(page)).toBeHidden();
+
+  await page.getByRole("button", { name: "Open plot.png" }).click();
+  await expect(statusPanel(page)).toBeVisible();
+  await expect(statusPanel(page).getByRole("tab", { name: /Artifacts/ })).toHaveClass(/tab-active/);
+  await expect(panelButton(page)).toHaveAttribute("aria-expanded", "true");
+});
+
 test("on a tablet a backdrop tap closes the drawer", async ({ page }) => {
   await openHome(page, 768);
   await menuButton(page).click();
