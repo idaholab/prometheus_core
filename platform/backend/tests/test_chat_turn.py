@@ -844,6 +844,11 @@ def test_post_message_with_workflow_id_and_query_only_sends_no_followup_answers(
             "Send workflow_inputs without a plan decision.",
             id="with-plan-rejected",
         ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"notes": "x" * (64 * 1024)}},
+            "workflow_inputs is over 64 KiB as JSON.",
+            id="too-large",
+        ),
     ],
 )
 def test_post_message_rejects_invalid_workflow_inputs_before_the_turn(monkeypatch, session_store, body, detail):

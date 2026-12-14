@@ -160,9 +160,10 @@ form does not ask for it.
 | `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
 | `workflow_inputs` and `followup_answers` together | `422` with `{"detail": "Send workflow_inputs or followup_answers, not both."}` |
 | `workflow_inputs` and `plan_approved` or `plan_rejected` | `422` with `{"detail": "Send workflow_inputs without a plan decision."}` |
+| `workflow_inputs` over 64 KiB as JSON | `422` with `{"detail": "workflow_inputs is over 64 KiB as JSON."}` |
 | Empty `query`, and no `followup_answers`, `workflow_id`, `workflow_inputs`, plan decision or uploads | `422` with `{"detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."}` |
 
-The three `workflow_inputs` `422` checks apply to any `workflow_inputs` that is not `null`,
+The four `workflow_inputs` `422` checks apply to any `workflow_inputs` that is not `null`,
 `{}` included. They run before the turn starts, so the agent is not called.
 
 Plan approval / rejection:

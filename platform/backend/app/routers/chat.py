@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import uuid
 from typing import Any, Optional
@@ -134,6 +135,9 @@ _NO_SUCH_TURN = "No such turn."
 _INPUTS_NEED_WORKFLOW = "workflow_inputs needs a workflow_id."
 _INPUTS_WITH_ANSWERS = "Send workflow_inputs or followup_answers, not both."
 _INPUTS_WITH_PLAN_DECISION = "Send workflow_inputs without a plan decision."
+# The inputs are copied into the conversation state that Valkey and the database keep.
+WORKFLOW_INPUTS_MAX_BYTES = 64 * 1024
+_INPUTS_TOO_LARGE = f"workflow_inputs is over {WORKFLOW_INPUTS_MAX_BYTES // 1024} KiB as JSON."
 _EMPTY_REQUEST = (
     "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
 )
@@ -164,12 +168,13 @@ async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
         **error(
             http_status.HTTP_422_UNPROCESSABLE_ENTITY,
             "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or "
-            "with a plan decision. A body that fails schema validation also answers 422, with FastAPI's list of "
-            "validation errors as `detail`.",
+            "with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON. A body that fails schema "
+            "validation also answers 422, with FastAPI's list of validation errors as `detail`.",
             _EMPTY_REQUEST,
             _INPUTS_NEED_WORKFLOW,
             _INPUTS_WITH_ANSWERS,
             _INPUTS_WITH_PLAN_DECISION,
+            _INPUTS_TOO_LARGE,
         ),
     },
 )
@@ -192,6 +197,11 @@ async def post_message(
         raise HTTPException(
             status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=_INPUTS_WITH_PLAN_DECISION,
+        )
+    if body.workflow_inputs is not None and len(json.dumps(body.workflow_inputs)) > WORKFLOW_INPUTS_MAX_BYTES:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_TOO_LARGE,
         )
 
     store = get_store(request)
