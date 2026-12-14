@@ -81,6 +81,7 @@ vi.mock("@/features/user-approval", () => ({ ApprovalToasts: () => null }));
 const { LayoutApp } = await import("./LayoutApp");
 const { setCurrentUser } = await import("@/features/auth");
 const { SIDEBAR_STORAGE_KEY } = await import("@/features/shell/store/sidebar");
+const { PLACEHOLDER_BRANDING } = await import("@/features/shell/store/branding");
 
 function open(url = "/") {
   const router = createMemoryRouter(
@@ -216,22 +217,26 @@ test.each(["Corrosion study", "New Chat"])(
   },
 );
 
-test("below lg the drawer keeps the tagline, Chat History and Admin", async () => {
+// The tagline is the project's branding (BrandHeader), whatever it's set to
+const TAGLINE = PLACEHOLDER_BRANDING.projectTagline;
+
+test("below lg the drawer keeps the tagline, Chat History, Project settings and Org settings", async () => {
   const user = userEvent.setup();
   viewport.width = 375;
   open();
   await user.click(menuButton());
-  expect(within(navDrawer()).getByText("Accelerate Nuclear Deployment")).toBeInTheDocument();
+  expect(within(navDrawer()).getByText(TAGLINE)).toBeInTheDocument();
   expect(within(navDrawer()).getByRole("button", { name: "Corrosion study" })).toBeInTheDocument();
-  expect(within(navDrawer()).getByRole("link", { name: "Admin" })).toBeInTheDocument();
+  expect(within(navDrawer()).getByRole("link", { name: "Project settings" })).toBeInTheDocument();
+  expect(within(navDrawer()).getByRole("link", { name: "Org settings" })).toBeInTheDocument();
 });
 
 test("from lg the tagline shows while expanded and the icon rail drops it", async () => {
   const user = userEvent.setup();
   open();
-  expect(screen.getByText("Accelerate Nuclear Deployment")).toBeInTheDocument();
+  expect(screen.getByText(TAGLINE)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-  expect(screen.queryByText("Accelerate Nuclear Deployment")).not.toBeInTheDocument();
+  expect(screen.queryByText(TAGLINE)).not.toBeInTheDocument();
 });
 
 test("below lg on Home the panel button opens the status panel, and the nav and panel are never open together", async () => {

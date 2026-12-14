@@ -172,7 +172,7 @@ export function Drawer({
         aria-hidden="true"
         data-testid={`${id}-backdrop`}
         onClick={onClose}
-        className={`fixed inset-0 z-40 bg-neutral/60 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`fixed inset-0 z-40 bg-overlay transition-opacity duration-200 motion-reduce:transition-none ${
           docked ? "hidden" : "hidden md:block"
         } ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
       />

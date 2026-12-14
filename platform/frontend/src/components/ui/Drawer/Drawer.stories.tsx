@@ -89,7 +89,7 @@ export const Right: Story = {
     label: "Status panel",
     side: "right",
     widthClass: "md:w-[360px]",
-    children: <p className="m-0 px-3 text-sm text-base-content/60">No Active Jobs</p>,
+    children: <p className="m-0 px-3 text-sm text-content-subtle">No Active Jobs</p>,
   },
 };
 

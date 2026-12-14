@@ -60,7 +60,9 @@ afterEach(() => {
 });
 
 /** The app's own sidebar, whose header reads the branding store and sets the tab title. */
-const sidebarElement = <LeftPanel isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />;
+const sidebarElement = (
+  <LeftPanel docked isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />
+);
 
 function renderTab() {
   const router = createMemoryRouter(

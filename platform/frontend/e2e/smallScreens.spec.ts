@@ -156,9 +156,9 @@ for (const [device, width] of [
       await expect(nav(page)).toBeVisible();
       await expect(menuButton(page)).toHaveAttribute("aria-expanded", "true");
       await expect(nav(page).getByRole("link", { name: "Home" })).toBeFocused();
-      await expect(nav(page).getByText("Accelerate Nuclear Deployment")).toBeVisible();
+      await expect(nav(page).getByText("Core and plant design, microreactor")).toBeVisible();
       await expect(nav(page).getByText("Chat History")).toBeVisible();
-      await expect(nav(page).getByRole("link", { name: "Admin" })).toBeVisible();
+      await expect(nav(page).getByRole("link", { name: "Org settings" })).toBeVisible();
       expect(await main(page).boundingBox()).toEqual(before);
       // A full-screen sheet on a phone; 256px over a backdrop on a tablet
       expect((await nav(page).boundingBox())?.width).toBe(device === "phone" ? width : 256);
@@ -204,7 +204,7 @@ test("at 375px, for a user who isn't an admin, Tab and Shift+Tab stay inside the
   await openHome(page, 375, { ...USER, role: "user" });
   await menuButton(page).click();
   await expect(nav(page).getByRole("button", { name: "Thermal Analysis RC-7" })).toBeVisible();
-  await expect(nav(page).getByRole("link", { name: "Admin" })).toHaveCount(0);
+  await expect(nav(page).getByRole("link", { name: "Org settings" })).toHaveCount(0);
 
   const inNav = () => page.evaluate(() => !!document.activeElement?.closest("#app-nav"));
   for (const key of ["Tab", "Shift+Tab"]) {
@@ -364,7 +364,6 @@ test("at 375px a long title truncates on one line with the full text in its titl
   const full = "Human-in-the-Loop Checkpoint Console";
   const title = page.getByRole("heading", { level: 1 });
   await expect(title).toHaveAttribute("title", full);
-  await expect(page).toHaveTitle(`${full} · Prometheus`);
   // Cut short with an ellipsis, on one line, and the bar keeps its 56px height
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   expect((await title.boundingBox())!.height).toBeLessThan(30);

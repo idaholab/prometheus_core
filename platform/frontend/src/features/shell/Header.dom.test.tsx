@@ -114,21 +114,13 @@ test("a page's trail follows the section crumb, and only the last crumb is curre
   expect(crumbs.getByText("Workflows")).not.toHaveAttribute("aria-current");
   expect(crumbs.getByText("Workflow Builder")).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("heading", { level: 1, name: "Workflow Builder" })).toBeInTheDocument();
-  expect(document.title).toBe("Workflow Builder · Prometheus");
 });
 
-test("the tab shows the page title and the app name, or the app name alone with no title", () => {
+// The browser tab's title is the branding's (BrandHeader), not the page's, so
+// the full page title, cut short on a phone, is in the heading's title attribute
+test("the page title is also the heading's title attribute, so a truncated title can be read in full", () => {
   const { rerender } = render(<Header title="Approval Queue" onLogout={() => {}} />);
-  expect(document.title).toBe("Approval Queue · Prometheus");
-  rerender(<Header title="" onLogout={() => {}} />);
-  expect(document.title).toBe("Prometheus");
-});
-
-// review-panel TECH-4: signed out there is no header to set the title
-test("leaving the app (the header unmounts, as on logout) puts the tab back to the app's name", () => {
-  const { rerender, unmount } = render(<Header title="Approval Queue" onLogout={() => {}} />);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("title", "Approval Queue");
   rerender(<Header title="Workflows" onLogout={() => {}} />);
-  expect(document.title).toBe("Workflows · Prometheus");
-  unmount();
-  expect(document.title).toBe("Prometheus");
+  expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("title", "Workflows");
 });

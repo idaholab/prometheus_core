@@ -194,9 +194,7 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
                   {user?.identifier ?? "User"}
                 </span>
                 {user?.role && (
-                  <span className="text-[10px] uppercase leading-tight text-content-subtle">
-                    {user.role}
-                  </span>
+                  <span className="text-[10px] uppercase leading-tight text-content-subtle">{user.role}</span>
                 )}
               </div>
             )}
@@ -209,9 +207,7 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
                 <span className="truncate text-[13px] font-semibold text-base-content">
                   {user?.identifier ?? "User"}
                 </span>
-                {user?.role && (
-                  <span className="text-[10px] uppercase text-content-subtle">{user.role}</span>
-                )}
+                {user?.role && <span className="text-[10px] uppercase text-content-subtle">{user.role}</span>}
               </div>
             )}
             <ThemePicker />
