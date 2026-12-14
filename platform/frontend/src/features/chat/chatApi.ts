@@ -115,7 +115,7 @@ export const chatApi = baseApi.injectEndpoints({
 
 export const {
   useGetConfigQuery,
-  useListCommandsQuery,
+  useLazyListCommandsQuery,
   useGetRecentConversationsQuery,
   useCreateSessionMutation,
   useResumeConversationMutation,

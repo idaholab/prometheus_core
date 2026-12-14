@@ -25,7 +25,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { apiErrorMessage } from "@/lib/api/baseApi";
-import { useGetConfigQuery, useListCommandsQuery, useUploadFileMutation } from "./chatApi";
+import { useGetConfigQuery, useLazyListCommandsQuery, useUploadFileMutation } from "./chatApi";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
 import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
@@ -214,12 +214,12 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const lastScrollTopRef = useRef(0);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
-  // Slash command menu: the list is fetched on the first `/` and again on a later
-  // `/` only after a failure.
+  // Slash command menu: the list is fetched when a slash session starts (the input
+  // turns into `/name`) and nothing has been fetched in this mount yet, or the last
+  // fetch failed or came back unavailable. A failure while the menu stays open is
+  // retried only by the next session.
   const slashMenuId = useId();
-  const [commandsRequested, setCommandsRequested] = useState(false);
-  const commandList = useListCommandsQuery(undefined, { skip: !commandsRequested });
-  const { refetch: refetchCommands } = commandList;
+  const [triggerCommands, commandList] = useLazyListCommandsQuery();
   const commandsLoading = commandList.isUninitialized || commandList.isFetching;
   // The list the menu filters, only once a request has returned an available one.
   const readyCommands =
@@ -227,8 +227,10 @@ export function Chat({ scrollContainerRef }: ChatProps) {
       ? commandList.data.commands
       : undefined;
   const commandsState: SlashMenuState = commandsLoading ? "loading" : readyCommands ? "ready" : "unavailable";
-  // One request at most per `/`, so a failure while the menu stays open does not retry.
-  const slashRequestedRef = useRef(false);
+  // The trigger refetches by default, so a list cached by an earlier mount is not reused.
+  const requestCommands = () => {
+    if (commandList.isUninitialized || commandsState === "unavailable") void triggerCommands();
+  };
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const query = slashQuery(input);
@@ -290,6 +292,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
     setAttachments((prev) => prev.filter((a) => a.localId !== localId));
 
   const changeInput = (value: string) => {
+    if (!slashing && slashQuery(value) !== null) requestCommands();
     setInput(value);
     setSlashDismissed(false);
     setSlashActiveIndex(0);
@@ -297,17 +300,6 @@ export function Chat({ scrollContainerRef }: ChatProps) {
 
   // The trailing space of the completion closes the menu (slashQuery turns null).
   const completeCommand = (command: SlashCommand) => changeInput(completion(command));
-
-  useEffect(() => {
-    if (!slashing) {
-      slashRequestedRef.current = false;
-      return;
-    }
-    if (slashRequestedRef.current) return;
-    slashRequestedRef.current = true;
-    if (!commandsRequested) setCommandsRequested(true);
-    else if (commandsState === "unavailable") void refetchCommands();
-  }, [slashing, commandsRequested, commandsState, refetchCommands]);
 
   // Prefill the composer from a ?prompt= query param (deep-link support) — populates
   // the input only, never auto-sends. Runs once, then scrubs the param.
@@ -319,9 +311,11 @@ export function Chat({ scrollContainerRef }: ChatProps) {
         prefill = prefill.slice(1, -1);
       }
       setInput(prefill);
+      // A prefilled `/name` starts a slash session too; nothing has been fetched yet on mount.
+      if (slashQuery(prefill) !== null) void triggerCommands();
       window.history.replaceState(null, "", window.location.pathname);
     }
-  }, []);
+  }, [triggerCommands]);
 
   const lastItem: ChatItem | undefined = items[items.length - 1];
   let lastUserIdx = -1;

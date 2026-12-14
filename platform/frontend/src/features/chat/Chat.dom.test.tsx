@@ -224,7 +224,11 @@ async function openEmptyConversation(): Promise<void> {
   await act(() => chatStore.loadConversation("c-send"));
 }
 
-function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HTMLDivElement>()) {
+function renderChat(
+  state: Partial<ComposerState> = {},
+  scrollRef = createRef<HTMLDivElement>(),
+  store = createAppStore(),
+) {
   mocks.state = {
     items: [],
     awaiting: false,
@@ -232,7 +236,6 @@ function renderChat(state: Partial<ComposerState> = {}, scrollRef = createRef<HT
     conversationId: null,
     ...state,
   };
-  const store = createAppStore();
   const tree = () => (
     <Provider store={store}>
       <Chat scrollContainerRef={scrollRef} />
@@ -847,8 +850,29 @@ describe("slash command menu", () => {
       expect(mocks.sendTurn).not.toHaveBeenCalled();
     });
 
-    test("a / typed again after an unavailable list fetches the commands again and shows them", async () => {
-      server.commands.mockImplementationOnce(commandsAnswer({ available: false, commands: [] }));
+    // Review FE-3 / TECH-6: the list is fetched once per slash session, at its first key, and
+    // once per mount; a later session fetches again only after a failure or an unavailable list.
+    test("one slash session typed key by key makes one commands request", async () => {
+      const user = renderSlashChat();
+      await typeMessage(user, "/");
+      await findSlashOptions();
+
+      // The same session goes on, one key at a time.
+      await typeMessage(user, "h");
+      await typeMessage(user, "e");
+
+      expect(await findSlashOptions()).toHaveLength(2);
+      expect(composer()).toHaveValue("/he");
+      // A file dropped after the last key reaches the stub after any request a key started.
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(1);
+    });
+
+    test.each<[string, () => Promise<Response>]>([
+      ["an unavailable list", commandsAnswer({ available: false, commands: [] })],
+      ["a failed list request", async () => json({ detail: "Registry down" }, 503)],
+    ])("after %s, a new slash session fetches the commands again and shows them", async (_after, first) => {
+      server.commands.mockImplementationOnce(first);
       const user = userEvent.setup();
       renderChat();
       await typeMessage(user, "/");
@@ -863,20 +887,81 @@ describe("slash command menu", () => {
       expect(slashStatus()).toBeEmptyDOMElement();
     });
 
-    test("a / typed again after a failed list request fetches the commands again and shows them", async () => {
-      server.commands.mockImplementationOnce(async () => json({ detail: "Registry down" }, 503));
+    test("a failure while the menu stays open is not retried by more keys of the same session", async () => {
+      server.commands.mockImplementationOnce(commandsAnswer({ available: false, commands: [] }));
+      server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
       const user = userEvent.setup();
       renderChat();
       await typeMessage(user, "/");
       expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
 
-      await user.clear(composer());
+      await typeMessage(user, "he");
+
+      expect(composer()).toHaveValue("/he");
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(1);
+      expect(slashStatus()).toHaveTextContent(UNAVAILABLE_TEXT);
+    });
+
+    test("a remounted Chat with a cached unavailable result fetches again on its first /", async () => {
+      const store = createAppStore();
+      server.commands.mockImplementationOnce(commandsAnswer({ available: false, commands: [] }));
+      const user = userEvent.setup();
+      const first = renderChat({}, undefined, store);
+      await typeMessage(user, "/");
+      expect(await screen.findByText(UNAVAILABLE_TEXT)).toBe(slashStatus());
+      first.unmount();
+
+      // The same cache, well within keepUnusedDataFor: the unavailable result is still cached.
       server.commands.mockImplementationOnce(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      renderChat({}, undefined, store);
       await typeMessage(user, "/");
 
       expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
       expect(commandRequests()).toHaveLength(2);
-      expect(slashStatus()).toBeEmptyDOMElement();
+    });
+
+    // Intended, as on devel: each mount fetches the list once, even when a cached one is fresh.
+    test("a remounted Chat fetches the commands again on its first /, after a success too", async () => {
+      const store = createAppStore();
+      server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      const user = userEvent.setup();
+      const first = renderChat({}, undefined, store);
+      await typeMessage(user, "/");
+      await findSlashOptions();
+      expect(commandRequests()).toHaveLength(1);
+      first.unmount();
+
+      renderChat({}, undefined, store);
+      await typeMessage(user, "/");
+
+      await waitFor(() => expect(commandRequests()).toHaveLength(2));
+      expect(await findSlashOptions()).toHaveLength(SLASH_COMMANDS.length);
+    });
+
+    test("a ?prompt=/he prefill fetches the commands once and shows the filtered menu", async () => {
+      server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      window.history.replaceState(null, "", "/?prompt=/he");
+      renderChat();
+
+      expect(composer()).toHaveValue("/he");
+      expect(await findSlashOptions()).toHaveLength(2);
+      expect(window.location.search).toBe("");
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(1);
+    });
+
+    test("a plain ?prompt=hello prefill fills the input and does not fetch the commands", async () => {
+      server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      window.history.replaceState(null, "", "/?prompt=hello");
+      renderChat();
+
+      expect(composer()).toHaveValue("hello");
+      expect(window.location.search).toBe("");
+      expect(querySlashMenu()).not.toBeInTheDocument();
+      // A file dropped after the mount reaches the stub after any request the prefill started.
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(0);
     });
 
     test("an available list is fetched once: a later / reads it from the cache", async () => {
