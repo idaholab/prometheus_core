@@ -17,13 +17,14 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, get_args
 
 import pytest
 import yaml
 
 from capability_cache import AgentCapability
 from workflow_library.compiler import compile_workflow
+from workflow_library import input_fields
 from workflow_library.input_fields import describe_inputs
 from workflow_library.registry import WorkflowRegistry
 
@@ -41,7 +42,13 @@ def _load_backend_contract() -> Any:
     return module
 
 
-WorkflowInputField = _load_backend_contract().WorkflowInputField
+_BACKEND = _load_backend_contract()
+WorkflowInputField = _BACKEND.WorkflowInputField
+
+
+def test_field_input_types_match_the_backend_wire_list() -> None:
+    # A hand copy (the client-agent does not import the backend); this catches drift.
+    assert input_fields._FIELD_INPUT_TYPES == frozenset(get_args(_BACKEND.FieldInputType))
 
 
 def _capability(input_schema: Dict[str, Any]) -> AgentCapability:
