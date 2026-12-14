@@ -13,14 +13,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
-import {
-  FIXTURE_PROJECT,
-  FIXTURE_TAG,
-  isFixtureProject,
-  STORY_THEMES,
-  themeOf,
-  themeProject,
-} from "./storyProjects";
+import { FIXTURE_PROJECT, FIXTURE_TAG, isFixtureProject, themeOf, themeProject } from "./storyProjects";
+import { A11Y_THEMES } from "./a11yConfig";
 
 test("reads_the_theme_back_from_a_project_name_with_or_without_the_browser", () => {
   assert.equal(themeOf(themeProject("light")), "light");
@@ -42,11 +36,12 @@ test("the_fixture_story_is_tagged_with_FIXTURE_TAG", () => {
   assert.match(story, new RegExp(`tags: \\[[^\\]]*"${FIXTURE_TAG}"`));
 });
 
-// vitest.storybook.config.ts spells the names out (it's type-checked apart from
-// src); this keeps its copy and storyProjects.ts equal
+// vitest.storybook.config.ts spells the names and themes out (it's type-checked
+// apart from src); this keeps its copy equal to storyProjects.ts and the shared
+// accessibility settings
 test("the_story_test_config_uses_the_same_names", () => {
   const config = readFileSync(new URL("../../vitest.storybook.config.ts", import.meta.url), "utf8");
-  assert.match(config, new RegExp(`STORY_THEMES = \\[${STORY_THEMES.map((t) => `"${t}"`).join(", ")}\\]`));
+  assert.match(config, new RegExp(`STORY_THEMES = \\[${A11Y_THEMES.map((t) => `"${t}"`).join(", ")}\\]`));
   assert.match(config, new RegExp(`FIXTURE_TAG = "${FIXTURE_TAG}"`));
   assert.match(config, new RegExp(`FIXTURE_PROJECT = "${FIXTURE_PROJECT}"`));
   assert.match(config, /themeProject = \(theme: string\) => `storybook-\$\{theme\}`/);

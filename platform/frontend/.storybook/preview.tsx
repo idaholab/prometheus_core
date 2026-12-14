@@ -20,6 +20,7 @@ import "./preview.css";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import type { Decorator, Preview } from "@storybook/react-vite";
 import { createMemoryRouter, RouterProvider, useRouteError } from "react-router";
+import { AXE_RUN_OPTIONS } from "@/test/a11yConfig";
 
 /** Each story in its own memory router, so navTo clicks stay in the story.
  * Its ErrorBoundary throws the error the route caught, so a story that crashes
@@ -52,8 +53,8 @@ const preview: Preview = {
     backgrounds: { disable: true },
     controls: { expanded: true },
     a11y: {
-      // WCAG 2.1 AA (and the A rules under it), the level the platform must meet
-      options: { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+      // The WCAG tags and disabled rules every check shares (src/test/a11yConfig.ts)
+      options: AXE_RUN_OPTIONS,
       // Violations are warnings by default and don't fail a test. A story opts
       // into failing with test: "error" once it's clean, and a problem in it
       // then blocks the merge. See the README's "Accessibility checks"
