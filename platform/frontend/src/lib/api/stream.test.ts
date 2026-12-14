@@ -257,3 +257,91 @@ test("a CLOSED error from a replaced source neither reaches subscribers nor mark
   eventStream.start();
   assert.equal(FakeEventSource.all.length, 2, "the live source still counts as live");
 });
+
+// Review TECH-2: `onOpen` says whether the stream dropped since the last open it delivered.
+const recordOpens = () => {
+  const afterDrop: boolean[] = [];
+  subscribe({ onOpen: (open) => afterDrop.push(open.afterDrop) });
+  return afterDrop;
+};
+
+test("the first open after start() reports afterDrop false", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  only().emit("open");
+  assert.deepEqual(afterDrop, [false]);
+});
+
+test("a reopen after an unplanned drop reports afterDrop true, once", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  const first = only();
+  first.emit("open");
+
+  // EventSource's own reconnect after a transient error.
+  first.emit("error");
+  first.emit("open");
+  assert.deepEqual(afterDrop, [false, true]);
+
+  // The open cleared the drop: a planned reopen after it reports none.
+  eventStream.suspend()();
+  FakeEventSource.all[1].emit("open");
+  assert.deepEqual(afterDrop, [false, true, false]);
+
+  // A CLOSED source that start() replaces.
+  const second = FakeEventSource.all[1];
+  second.readyState = FakeEventSource.CLOSED;
+  second.emit("error");
+  eventStream.start();
+  assert.equal(FakeEventSource.all.length, 3);
+  FakeEventSource.all[2].emit("open");
+  assert.deepEqual(afterDrop, [false, true, false, true]);
+});
+
+test("the reopen after a suspend() release reports afterDrop false", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  only().emit("open");
+  eventStream.suspend()();
+  assert.equal(FakeEventSource.all.length, 2);
+  FakeEventSource.all[1].emit("open");
+  assert.deepEqual(afterDrop, [false, false]);
+});
+
+test("a drop before a suspend still reports afterDrop true when released", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  only().emit("open");
+  only().emit("error");
+  eventStream.suspend()();
+  assert.equal(FakeEventSource.all.length, 2);
+  FakeEventSource.all[1].emit("open");
+  assert.deepEqual(afterDrop, [false, true]);
+});
+
+test("stop() clears a pending drop: the next session's first open reports false", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  only().emit("open");
+  only().emit("error");
+  eventStream.stop();
+  eventStream.start();
+  assert.equal(FakeEventSource.all.length, 2);
+  FakeEventSource.all[1].emit("open");
+  assert.deepEqual(afterDrop, [false, false]);
+});
+
+test("an error from an old source does not mark the new one dropped", () => {
+  const afterDrop = recordOpens();
+  eventStream.start();
+  const old = only();
+  // Keep the old source's listener: closing removes it, a late dispatch still runs it.
+  const oldError = [...(old.listeners.get("error") ?? [])];
+  assert.equal(oldError.length, 1);
+
+  eventStream.suspend()();
+  assert.equal(FakeEventSource.all.length, 2);
+  for (const fn of oldError) fn({ type: "error" } as unknown as Event);
+  FakeEventSource.all[1].emit("open");
+  assert.deepEqual(afterDrop, [false]);
+});

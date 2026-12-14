@@ -22,13 +22,27 @@
  * the stream closes before the request and reopens after it answers, with the
  * subscribers kept. `openEventStream` (`events.ts`) stays the transport; this module
  * calls it with one set of handlers that deliver each callback to every subscriber.
+ *
+ * `onOpen` tells a subscriber what kind of open it is. `afterDrop` is true when the
+ * stream dropped since the last open it delivered: an error of the source (even one
+ * `EventSource` recovers from by itself), or a source that reached `CLOSED` and that
+ * `start()` reopens. Events sent while it was down are lost, and a suspension in
+ * between does not bring them back. It is false for the first open after `start()` and
+ * for a reopen after a `suspend()` with no drop in between.
  */
 
 import { openEventStream, type EventStreamHandlers } from "./events";
 
-export type StreamHandlers = Partial<EventStreamHandlers>;
+/** What `onOpen` receives: whether events may have been lost since the last open. */
+export interface StreamOpen {
+  afterDrop: boolean;
+}
 
-type HandlerArgs<K extends keyof EventStreamHandlers> = Parameters<NonNullable<EventStreamHandlers[K]>>;
+export type StreamHandlers = Partial<Omit<EventStreamHandlers, "onOpen">> & {
+  onOpen?: (open: StreamOpen) => void;
+};
+
+type HandlerArgs<K extends keyof StreamHandlers> = Parameters<NonNullable<StreamHandlers[K]>>;
 
 const subscribers = new Set<StreamHandlers>();
 let closeSource: (() => void) | null = null;
@@ -42,8 +56,11 @@ let wanted = false;
 let suspensions = 0;
 /** Bumped by `stop()`, which drops every suspension: a release from before it does nothing. */
 let suspensionEpoch = 0;
+/** A source reported an error since the last delivered open. A suspension keeps it, so the
+ * reopen after it still reports the drop; `stop()` clears it. */
+let dropped = false;
 
-function deliver<K extends keyof EventStreamHandlers>(gen: number, key: K, ...args: HandlerArgs<K>): void {
+function deliver<K extends keyof StreamHandlers>(gen: number, key: K, ...args: HandlerArgs<K>): void {
   if (gen !== generation) return;
   for (const subscriber of [...subscribers]) {
     const handler = subscriber[key] as ((...a: HandlerArgs<K>) => void) | undefined;
@@ -66,9 +83,18 @@ function open(): void {
     onApprovalRequested: (e) => deliver(gen, "onApprovalRequested", e),
     onApprovalResolved: (e) => deliver(gen, "onApprovalResolved", e),
     onTurnDone: (e) => deliver(gen, "onTurnDone", e),
-    onOpen: () => deliver(gen, "onOpen"),
+    onOpen: () => {
+      if (gen !== generation) return;
+      const afterDrop = dropped;
+      dropped = false;
+      deliver(gen, "onOpen", { afterDrop });
+    },
     onError: (info) => {
-      if (gen === generation) sourceClosed = info.closed;
+      if (gen === generation) {
+        sourceClosed = info.closed;
+        // A `CLOSED` source is reopened by `start()`, so this also covers that reopen.
+        dropped = true;
+      }
       deliver(gen, "onError", info);
     },
   });
@@ -120,6 +146,7 @@ export const eventStream = {
     wanted = false;
     suspensions = 0;
     suspensionEpoch++;
+    dropped = false;
     close();
   },
 

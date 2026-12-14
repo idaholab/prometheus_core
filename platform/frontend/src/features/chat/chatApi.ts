@@ -125,7 +125,7 @@ export const {
 } = chatApi;
 
 // A turn or a task that ends changes its conversation's row, whichever tab or
-// conversation it ran in; the stream does not replay, so a reconnect refetches the list.
+// conversation it ran in; the stream does not replay, so a reconnect after a drop refetches the list.
 registerStreamRules(
   "chat",
   [

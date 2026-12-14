@@ -11,13 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 /* The stream-to-cache bridge on a fresh store and a fake stream: an event runs the rules
- * registered for its type, every open refetches the reconnect tags, a key registered again
- * replaces what it registered before, and the rules of every key run. */
+ * registered for its type, an open after an unplanned drop refetches the reconnect tags and
+ * any other open does not, a key registered again replaces what it registered before, and the
+ * rules of every key run. The last tests bridge the real `eventStream` over a fake transport. */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { baseApi } from "./baseApi.ts";
+import type { EventStreamHandlers } from "./events.ts";
 import { createAppStore, type AppStore } from "./store.ts";
 import { bridgeStreamToCache, registerStreamRules, type StreamRule } from "./streamCache.ts";
-import type { StreamHandlers } from "./stream.ts";
+import { eventStream, type StreamHandlers } from "./stream.ts";
 import type { StatusEvent, TaskDoneEvent, TaskProgressEvent, TurnDoneEvent } from "./types.ts";
 
 // The bridge knows no feature; each probe stands in for a feature list with its list tag.
@@ -75,6 +77,25 @@ const taskDone: TaskDoneEvent = { type: "task_done", task_id: "job-1", state: "c
 
 const fetchMock = vi.fn<typeof fetch>();
 
+// The transport under the real `eventStream`: each source it opens, with the handlers to drive.
+const sources = vi.hoisted(() => [] as { handlers: EventStreamHandlers; closed: boolean }[]);
+vi.mock("./events.ts", () => ({
+  openEventStream: (handlers: EventStreamHandlers) => {
+    const source = { handlers, closed: false };
+    sources.push(source);
+    return () => {
+      source.closed = true;
+    };
+  },
+}));
+
+/** The transport's live source. */
+function source(): EventStreamHandlers {
+  const last = sources.at(-1);
+  if (!last || last.closed) throw new Error("the stream has no live source");
+  return last.handlers;
+}
+
 /** A stream that hands its one subscriber back to the test. */
 let subscriber: StreamHandlers | null = null;
 const fakeStream = {
@@ -94,15 +115,25 @@ function stream(): StreamHandlers {
 let store: AppStore;
 let cleanups: (() => void)[] = [];
 
-/** Bridge a fresh store, and hold a subscription to each probe so it refetches when invalidated. */
-async function startProbes(...names: ProbeName[]) {
+/** Bridge a fresh store to `through`. */
+function bridge(through: Pick<typeof eventStream, "subscribe"> = fakeStream) {
   store = createAppStore();
-  cleanups.push(bridgeStreamToCache(store, fakeStream));
+  cleanups.push(bridgeStreamToCache(store, through));
+}
+
+/** Hold a subscription to each probe so it refetches when invalidated. */
+async function subscribeProbes(...names: ProbeName[]) {
   for (const name of names.length ? names : (["list"] as const)) {
     const query = store.dispatch(probes[name].initiate());
     cleanups.push(() => query.unsubscribe());
     await query;
   }
+}
+
+/** Bridge a fresh store to the fake stream, and subscribe the probes. */
+async function startProbes(...names: ProbeName[]) {
+  bridge();
+  await subscribeProbes(...names);
 }
 
 const probeState = (name: ProbeName = "list") => probes[name].select()(store.getState());
@@ -141,7 +172,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("a turn_done rule and each stream open refetch the tagged list; a status event with no rule does not", async () => {
+test("a turn_done rule refetches the tagged list; a status event with no rule does not", async () => {
   await startProbes();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -153,8 +184,8 @@ test("a turn_done rule and each stream open refetch the tagged list; a status ev
   stream().onStatus?.(status);
   notRefetching();
 
-  // The next fetch is the reconnect's, so the status event added none in between.
-  stream().onOpen?.();
+  // The next fetch is the reconnect's after a drop, so the status event added none in between.
+  stream().onOpen?.({ afterDrop: true });
   await fetched(3);
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
@@ -167,8 +198,8 @@ test("an update rule writes the event into the cached data without a fetch", asy
   expect(cached()).toEqual({ fetches: 1, note: "Halfway" });
   notRefetching();
 
-  // The next fetch is the reconnect's, and it answers with the server's data again.
-  stream().onOpen?.();
+  // The next fetch is the reconnect's after a drop, and it answers with the server's data again.
+  stream().onOpen?.({ afterDrop: true });
   await fetched(2);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(cached()).toEqual({ fetches: 2, note: null });
@@ -184,8 +215,8 @@ test("registering a key again replaces its rules and reconnect tags instead of a
   await fetched(2);
   notRefetching();
 
-  // The next fetch is the reconnect's, so the turn_done made only one; the open makes one too.
-  stream().onOpen?.();
+  // The next fetch is the reconnect's after a drop, so the turn_done made only one; the open makes one too.
+  stream().onOpen?.({ afterDrop: true });
   await fetched(3);
   notRefetching();
   expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -206,9 +237,83 @@ test("the rules and reconnect tags of every key run", async () => {
   await fetched(2, "list");
   expect(fetchMock).toHaveBeenCalledTimes(4);
 
-  // One open refetches the reconnect tags of both keys.
-  stream().onOpen?.();
+  // One open after a drop refetches the reconnect tags of both keys.
+  stream().onOpen?.({ afterDrop: true });
   await fetched(3, "list");
   await fetched(3, "other");
   expect(fetchMock).toHaveBeenCalledTimes(6);
+});
+
+// Review TECH-2: only an open after an unplanned drop refetches; events were lost only then.
+test("an open after an unplanned drop refetches the reconnect tags", async () => {
+  await startProbes();
+
+  stream().onOpen?.({ afterDrop: true });
+  expect(probeState().status).toBe("pending");
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("the first open does not refetch the reconnect tags", async () => {
+  await startProbes();
+
+  stream().onOpen?.({ afterDrop: false });
+  notRefetching();
+
+  // The next fetch is the turn_done's, so the open made none.
+  stream().onTurnDone?.(turnDone);
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+// Review TECH-2, end to end: the real `eventStream` decides `afterDrop`, and the bridge acts on it.
+test("through the real eventStream, the first open after start() does not refetch the reconnect tags", async () => {
+  bridge(eventStream);
+  cleanups.push(() => eventStream.stop());
+  await subscribeProbes();
+
+  eventStream.start();
+  source().onOpen?.();
+  notRefetching();
+
+  // The next fetch is the turn_done's, so the open made none.
+  source().onTurnDone?.(turnDone);
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("through the real eventStream, an open after an error refetches the reconnect tags", async () => {
+  bridge(eventStream);
+  cleanups.push(() => eventStream.stop());
+  eventStream.start();
+  source().onOpen?.();
+  await subscribeProbes();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  // The source drops and recovers by itself.
+  source().onError?.({ closed: false, event: new Event("error") });
+  source().onOpen?.();
+  expect(probeState().status).toBe("pending");
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("a planned reopen (suspend release) does not refetch the reconnect tags", async () => {
+  bridge(eventStream);
+  cleanups.push(() => eventStream.stop());
+  eventStream.start();
+  source().onOpen?.();
+  await subscribeProbes();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  const release = eventStream.suspend();
+  release();
+  expect(sources.filter((s) => !s.closed)).toHaveLength(1);
+  source().onOpen?.();
+  notRefetching();
+
+  // The next fetch is the turn_done's, so the reopen made none.
+  source().onTurnDone?.(turnDone);
+  await fetched(2);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

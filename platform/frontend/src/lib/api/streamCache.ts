@@ -16,7 +16,9 @@
  * Each feature API registers its rules under its own key when its module loads:
  * an event type, and the tags it invalidates or a cache update it makes. It also
  * registers the tags that the stream keeps fresh. The stream does not replay what
- * was sent while it was down, so every (re)connect invalidates all of those tags.
+ * was sent while it was down, so a reconnect after a drop invalidates all of those
+ * tags. The first open after `start()` and a reopen after a rebind's `suspend()` do
+ * not: the queries have just loaded, and the rebind invalidates what it changes.
  * A second registration under the same key (a hot reload, a test) replaces that
  * key's rules and tags. This module knows no feature.
  */
@@ -45,7 +47,7 @@ export type StreamRule = { [K in ServerEvent["type"]]: RuleFor<K> }[ServerEvent[
 const registry = new Map<string, { rules: StreamRule[]; staleOnReconnect: Tags }>();
 
 /**
- * Set the rules of `key`, and the tags to refetch on every (re)connect of the stream.
+ * Set the rules of `key`, and the tags to refetch when the stream reconnects after a drop.
  * A call with a key already registered replaces what that key registered before.
  */
 export function registerStreamRules(key: string, rules: StreamRule[], staleOnReconnect: Tags): void {
@@ -65,7 +67,7 @@ function runRules(dispatch: AppDispatch, e: ServerEvent): void {
 
 /**
  * Subscribe `store` to `stream`: run the registered rules for each event, and
- * invalidate every reconnect tag on each open, the first connect included.
+ * invalidate every reconnect tag on an open that follows a drop (`afterDrop`).
  * It only subscribes, so it stays idle until the stream starts. Returns the unsubscribe.
  */
 export function bridgeStreamToCache(
@@ -80,9 +82,11 @@ export function bridgeStreamToCache(
     onApprovalRequested: run,
     onApprovalResolved: run,
     onTurnDone: run,
-    onOpen: () =>
+    onOpen: ({ afterDrop }) => {
+      if (!afterDrop) return;
       store.dispatch(
         baseApi.util.invalidateTags([...registry.values()].flatMap((entry) => entry.staleOnReconnect)),
-      ),
+      );
+    },
   });
 }
