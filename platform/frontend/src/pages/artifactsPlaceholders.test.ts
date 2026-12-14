@@ -14,7 +14,7 @@
  * with no samples (a production build) each says it has no file, so the page
  * offers no viewer or Download that would fail. */
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { samplesAt } from "./artifactSamples";
 import { placeholderArtifacts } from "./artifactsPlaceholders";
 
@@ -59,4 +59,16 @@ test("samplesAt names each sample under the folder, and points the mesh viewer a
   assert.equal(samples.pdf, "/e2e/samples/report.pdf");
   assert.equal(samples.vtk, "/e2e/samples/part.vtk");
   assert.deepEqual(samples.mesh, { datasetId: "d", baseUrl: "/e2e/samples/mesh" });
+});
+
+test("a production build has no samples", async () => {
+  vi.stubEnv("DEV", false);
+  vi.resetModules();
+  try {
+    const { artifactSamples } = await import("./artifactSamples");
+    assert.deepEqual(artifactSamples, {});
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
 });

@@ -48,7 +48,11 @@ export function samplesAt(base: string, meshBody: Record<string, unknown>): Arti
   };
 }
 
+let samples: ArtifactSampleUrls = {};
+if (import.meta.env.DEV) {
+  const { default: meshBody } = await import("@viewer-samples/mesh/json_body.json");
+  samples = samplesAt(SAMPLES_PATH, meshBody);
+}
+
 /** The samples in a dev build; none in a production build. */
-export const artifactSamples: ArtifactSampleUrls = import.meta.env.DEV
-  ? samplesAt(SAMPLES_PATH, (await import("@viewer-samples/mesh/json_body.json")).default)
-  : {};
+export const artifactSamples: ArtifactSampleUrls = samples;
