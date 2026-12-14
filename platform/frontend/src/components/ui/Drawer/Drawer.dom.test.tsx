@@ -15,7 +15,7 @@
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { Drawer } from "./Drawer";
 
 function Harness({ docked = false }: { docked?: boolean }) {
@@ -133,4 +133,73 @@ test("Tab in a drawer with nothing focusable doesn't move focus or close it", as
   await user.keyboard("{Tab}");
   expect(document.activeElement).toBe(before);
   expect(dialog()).toHaveClass("visible");
+});
+
+// review-panel TECH-1: the last chat row ends in a closed "Chat options" menu,
+// whose Delete button matches the selector but can't take focus.
+describe("the trap counts only controls Tab can reach", () => {
+  function DrawerEndingInAMenu() {
+    return (
+      <Drawer id="d" label="Things" side="left" open onClose={() => {}} widthClass="md:w-64">
+        <button>Close</button>
+        <a href="#chat">Thermal Analysis RC-7</a>
+        <details>
+          <summary aria-label="Chat options">⋮</summary>
+          <button>Delete</button>
+        </details>
+      </Drawer>
+    );
+  }
+
+  test("a closed menu's own button is last, and Tab from it wraps to the first", async () => {
+    const user = userEvent.setup();
+    render(<DrawerEndingInAMenu />);
+    const close = screen.getByRole("button", { name: "Close" });
+    const options = screen.getByText("⋮");
+    expect(close).toHaveFocus();
+
+    // Shift+Tab from the first lands on the menu's button, not its hidden Delete
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(options).toHaveFocus();
+    await user.keyboard("{Tab}");
+    expect(close).toHaveFocus();
+  });
+
+  test("an open menu's items are reachable, so Tab wraps after the last of them", async () => {
+    const user = userEvent.setup();
+    render(<DrawerEndingInAMenu />);
+    screen.getByText("⋮").closest("details")!.open = true;
+    const del = screen.getByRole("button", { name: "Delete" });
+
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(del).toHaveFocus();
+    await user.keyboard("{Tab}");
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  });
+
+  test("where the browser can tell, a control hidden by CSS is skipped too", async () => {
+    const user = userEvent.setup();
+    // jsdom has no checkVisibility; a browser's says false for display: none
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
+      configurable: true,
+      value(this: HTMLElement) {
+        return !this.hasAttribute("data-hidden");
+      },
+    });
+    try {
+      render(
+        <Drawer id="d" label="Things" side="left" open onClose={() => {}} widthClass="md:w-64">
+          <button>Close</button>
+          <a href="#chat">Thermal Analysis RC-7</a>
+          <a href="/admin" data-hidden>
+            Admin
+          </a>
+        </Drawer>,
+      );
+      await user.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(screen.getByRole("link", { name: "Thermal Analysis RC-7" })).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+    }
+  });
 });

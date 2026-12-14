@@ -89,12 +89,14 @@ async function stubSignedInApp(page: Page) {
   await page.route("/api/interactions*", (route) => route.fulfill({ json: [] satisfies Interaction[] }));
 }
 
-async function openHome(page: Page, width: number) {
+async function openHome(page: Page, width: number, user: User = USER) {
   await page.setViewportSize({ width, height: width < 768 ? 812 : 1024 });
   // With reduced motion a drawer appears at once (Figma P.1), so a size or a
   // screenshot is never taken mid-slide
   await page.emulateMedia({ reducedMotion: "reduce" });
   await stubSignedInApp(page);
+  // After stubSignedInApp, so it wins over that admin stub
+  await page.route("/api/auth/me", (route) => route.fulfill({ json: user }));
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
 }
@@ -193,6 +195,24 @@ for (const [device, width] of [
     });
   });
 }
+
+// review-panel TECH-1: for a user (no Admin link) with chat history the nav's
+// last control is the closed "Chat options" menu of the last row. Tab and
+// Shift+Tab must wrap inside the drawer, never leaving it for the header.
+test("at 375px, for a user who isn't an admin, Tab and Shift+Tab stay inside the nav", async ({ page }) => {
+  await openHome(page, 375, { ...USER, role: "user" });
+  await menuButton(page).click();
+  await expect(nav(page).getByRole("button", { name: "Thermal Analysis RC-7" })).toBeVisible();
+  await expect(nav(page).getByRole("link", { name: "Admin" })).toHaveCount(0);
+
+  const inNav = () => page.evaluate(() => !!document.activeElement?.closest("#app-nav"));
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press(key);
+      expect(await inNav(), `focus left the nav after ${key} ×${i + 1}`).toBe(true);
+    }
+  }
+});
 
 // review-panel USER-1: below lg the panel is a closed drawer, so clicking an
 // upload line has to open it, or the file opens out of sight.

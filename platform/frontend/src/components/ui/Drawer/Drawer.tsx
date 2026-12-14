@@ -13,10 +13,24 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Whether Tab can reach `el`. The selector alone also matches controls that
+ * can't take focus, and a trap that ends on one lets Tab out of the drawer
+ * (review-panel TECH-1): the Delete button in a closed "Chat options" menu,
+ * or a link hidden by CSS. A closed <details> hides all but its <summary>;
+ * checkVisibility() catches display: none and the like, where the browser has
+ * it (jsdom doesn't).
+ */
+function canTakeFocus(el: HTMLElement): boolean {
+  const closed = el.closest("details:not([open])");
+  if (closed && el.closest("summary")?.parentElement !== closed) return false;
+  return typeof el.checkVisibility !== "function" || el.checkVisibility();
+}
 
 function focusables(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(canTakeFocus);
 }
 
 /** The button that opens drawer `id`: the one whose aria-controls names it. */
