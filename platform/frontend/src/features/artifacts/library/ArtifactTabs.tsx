@@ -14,6 +14,7 @@ import { Fragment, useId, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Tabs } from "@/components/ui/Tabs";
 import { formatBytes } from "@/lib/bytes";
+import { ArtifactViewerFrame } from "./ArtifactViewerFrame";
 import type { ArtifactRef, LibraryArtifact } from "./types";
 
 export type ArtifactTab = "artifact" | "provenance";
@@ -80,9 +81,24 @@ function ArtifactLink({
   );
 }
 
-/** The Artifact tab (Figma K.1): the Details card. The viewer comes in PPLT-546. */
+/** The Artifact tab (Figma K.1, K.3): the viewer frame, then the Details card. */
 function ArtifactPanel({ artifact }: { artifact: LibraryArtifact }) {
   const { details } = artifact;
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <ArtifactViewerFrame artifact={artifact} />
+      <DetailsCard artifact={artifact} details={details} />
+    </div>
+  );
+}
+
+function DetailsCard({
+  artifact,
+  details,
+}: {
+  artifact: LibraryArtifact;
+  details: LibraryArtifact["details"];
+}) {
   return (
     <Section title="Details">
       <Row label="type">{details.format}</Row>

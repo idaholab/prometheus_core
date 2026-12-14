@@ -41,10 +41,9 @@ vi.mock("@/features/chat", async (importOriginal) => {
 });
 vi.mock("@/features/artifacts", async (importOriginal) => ({
   canOpenInPanel: (await importOriginal<typeof import("@/features/artifacts")>()).canOpenInPanel,
-  artifactToElement: (a: ArtifactMeta) => ({ id: a.artifact_id, name: a.name }),
   isPanelOnly: (a: ArtifactMeta) => a.display === "panel",
-  ElementList: ({ elements }: { elements: { id: string; name: string }[] }) => (
-    <section aria-label="Artifact viewer">{elements.map((e) => e.name).join(",")}</section>
+  ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => (
+    <section aria-label="Artifact viewer">{artifact.name}</section>
   ),
 }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({

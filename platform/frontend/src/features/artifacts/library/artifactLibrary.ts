@@ -12,6 +12,7 @@
 
 /* Pure helpers for the Artifacts library: the card and header text and the
  * list order. JSX-free, so they're tested in Node. */
+import { artifactContentUrl } from "@/lib/api/client";
 import { formatBytes } from "@/lib/bytes";
 import type { LibraryArtifact } from "./types";
 
@@ -32,6 +33,15 @@ export function kindLabel(artifact: Pick<LibraryArtifact, "name" | "render_hint"
   const dot = artifact.name.lastIndexOf(".");
   const ext = dot > 0 ? artifact.name.slice(dot + 1) : "";
   return (ext || artifact.render_hint).toUpperCase();
+}
+
+/** 3D models and meshes, by render hint or, for a mesh file with no viewer, by extension. */
+const MODEL_HINTS = new Set(["ifc", "mesh"]);
+const MODEL_KINDS = new Set(["VTK", "VTU", "EXO"]);
+
+/** True for a 3D model or mesh, which gets the box icon (Figma K.1). */
+export function isModel(artifact: Pick<LibraryArtifact, "name" | "render_hint">): boolean {
+  return MODEL_HINTS.has(artifact.render_hint) || MODEL_KINDS.has(kindLabel(artifact));
 }
 
 /** The card's meta line: what it is, then who made it ("· uploaded by …" for an upload). */
@@ -63,4 +73,36 @@ export function createdText(createdAt: string): string {
   const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   return `${date}, ${time}`;
+}
+
+/** The platform viewer for each render hint, as the viewer bar names it (Figma K.1 "IFC viewer"). */
+const VIEWER_NAMES: Partial<Record<LibraryArtifact["render_hint"], string>> = {
+  ifc: "IFC viewer",
+  mesh: "Mesh viewer",
+  json: "JSON viewer",
+  pdf: "PDF viewer",
+  image: "Image viewer",
+  code: "Code viewer",
+  report: "Report viewer",
+  table: "Table viewer",
+  mermaid: "Diagram viewer",
+};
+
+/**
+ * The viewer that shows this artifact, or undefined when none can: its render
+ * hint has no viewer, or it is a mesh with no manifest to load.
+ */
+export function viewerName(artifact: LibraryArtifact): string | undefined {
+  if (artifact.render_hint === "mesh" && !artifact.json_body && !artifact.mesh_url) return undefined;
+  return VIEWER_NAMES[artifact.render_hint];
+}
+
+/**
+ * Where the artifact's bytes are, for the viewer and Download, and what kind
+ * of file it is. Undefined when there is nothing to fetch: an artifact with no
+ * content route here (a placeholder with no sample file behind it).
+ */
+export function artifactFile(artifact: LibraryArtifact): { href: string; kind: string } | undefined {
+  if (artifact.no_file) return undefined;
+  return { href: artifactContentUrl(artifact), kind: kindLabel(artifact) };
 }

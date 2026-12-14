@@ -10,11 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Placeholder artifacts for the Artifacts page, from Figma K.1. Created
- * minutes to weeks before `now`, so the cards show "40m ago" as well as dates.
+/* Placeholder artifacts for the Artifacts page, from Figma K.1, plus an STL
+ * that opens in the mesh viewer. Created minutes to weeks before `now`, so the
+ * cards show "40m ago" as well as dates. Each one's file is a shared viewer
+ * sample (artifactSamples.ts), so its viewer and Download work on real bytes.
  * Real artifacts come from the backend once it lists them across
  * conversations; delete this file then. */
 import type { LibraryArtifact } from "@/features/artifacts";
+import { artifactSamples, type ArtifactSampleUrls } from "./artifactSamples";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -27,6 +30,11 @@ const ORTIZ = "M. Ortiz";
 
 const at = (now: number, ago: number) => new Date(now - ago).toISOString();
 
+/** Where a placeholder's bytes come from: a sample's URL, or no file at all (a production build). */
+function file(url: string | undefined): Pick<LibraryArtifact, "content_url" | "no_file"> {
+  return url ? { content_url: url } : { no_file: true };
+}
+
 const MARVEL = { scope: "Project · MARVEL", stored_in: "DeepLynx · MARVEL files" };
 
 // The artifacts' lineage names each other by these.
@@ -37,10 +45,16 @@ const SIZING = { artifact_id: "ART-20902", name: "sizing.json" };
 const REQUIREMENTS = { artifact_id: "ART-20901", name: "facility_requirements.pdf" };
 const QUALITY = { artifact_id: "ART-20874", name: "mesh_quality_report.pdf" };
 const GEOMETRY = { artifact_id: "ART-20873", name: "geometry_report.json" };
+const BRACKET = { artifact_id: "ART-20925", name: "spacer_bracket.stl" };
 
-export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
+/** The placeholders, with their files from `samples` (the shared viewer samples by default). */
+export const placeholderArtifacts = (
+  now: number,
+  samples: ArtifactSampleUrls = artifactSamples,
+): LibraryArtifact[] => [
   {
     artifact_id: "ART-20934",
+    ...file(samples.json),
     name: "modal_results.json",
     mime_type: "application/json",
     description: "Modal analysis results",
@@ -55,6 +69,7 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
   },
   {
     artifact_id: "ART-20931",
+    ...file(samples.ifc),
     name: "plant_rc7.ifc",
     mime_type: null,
     description: "3D facility model",
@@ -73,11 +88,12 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
   },
   {
     artifact_id: "ART-20927",
+    ...file(samples.vtk),
     name: "fuel_assy_mesh.vtk",
     mime_type: null,
     description: "Fuel assembly mesh",
     tags: [],
-    render_hint: "mesh",
+    render_hint: "file",
     size_bytes: 12.4 * MB,
     origin: { kind: "job", jobId: "JOB-4032", agent: "Mesh Generator v1.8" },
     started_by: VANCE,
@@ -86,7 +102,23 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
     lineage: { made_from: [SIZING], used_by: [], produced: [] },
   },
   {
+    ...BRACKET,
+    ...file(samples.stl),
+    mime_type: "model/stl",
+    description: "Spacer bracket",
+    tags: [],
+    render_hint: "mesh",
+    json_body: samples.mesh,
+    size_bytes: 7.3 * KB,
+    origin: { kind: "job", jobId: "JOB-4031", agent: "CAD Export Agent v0.4" },
+    started_by: VANCE,
+    created_at: at(now, 5 * HOUR),
+    details: { format: "STL · binary triangle mesh", checksum: "sha256 5b2e…d940", ...MARVEL },
+    lineage: { made_from: [SIZING], used_by: [], produced: [] },
+  },
+  {
     artifact_id: "ART-20902",
+    ...file(samples.json),
     name: "sizing.json",
     mime_type: "application/json",
     description: "System sizing",
@@ -108,6 +140,7 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
   },
   {
     artifact_id: "ART-20901",
+    ...file(samples.pdf),
     name: "facility_requirements.pdf",
     mime_type: "application/pdf",
     description: "Facility specification",
@@ -122,6 +155,7 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
   },
   {
     artifact_id: "ART-20874",
+    ...file(samples.pdf),
     name: "mesh_quality_report.pdf",
     mime_type: "application/pdf",
     description: "Mesh quality report",
@@ -136,6 +170,7 @@ export const placeholderArtifacts = (now: number): LibraryArtifact[] => [
   },
   {
     artifact_id: "ART-20873",
+    ...file(samples.json),
     name: "geometry_report.json",
     mime_type: "application/json",
     description: "Geometry check",

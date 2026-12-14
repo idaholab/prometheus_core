@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Cpu, FolderOpen, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ElementList, artifactToElement, canOpenInPanel, isPanelOnly } from "@/features/artifacts";
+import { ArtifactViewerBody, canOpenInPanel, isPanelOnly } from "@/features/artifacts";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Tag } from "@/components/ui/Tag";
@@ -90,30 +90,7 @@ function ArtifactViewer({
       <div className="shrink-0 px-4 py-1.5">
         <Button variant="ghost" size="xs" icon={<ChevronLeft />} label="All artifacts" onClick={onBack} />
       </div>
-      <ArtifactViewerBody artifact={artifact} />
-    </div>
-  );
-}
-
-function ArtifactViewerBody({ artifact }: { artifact: ArtifactMeta }) {
-  return (
-    <div
-      data-testid="panel-viewer"
-      className={[
-        "flex min-h-0 flex-1 flex-col overflow-hidden border-t border-base-300",
-        // ElementList's wrapper, then the viewer's card: fill the panel.
-        "[&>div]:m-0 [&>div]:flex [&>div]:min-h-0 [&>div]:flex-1 [&>div]:flex-col",
-        "[&>div>*]:m-0 [&>div>*]:flex [&>div>*]:min-h-0 [&>div>*]:flex-1 [&>div>*]:flex-col",
-        "[&>div>*]:max-w-none [&>div>*]:rounded-none [&>div>*]:border-0",
-        // The viewer's body (everything after its header row) fills and scrolls,
-        // and a code block's background fills it too.
-        "[&>div>*>*:last-child]:min-h-0 [&>div>*>*:last-child]:flex-1 [&>div>*>*:last-child]:overflow-auto",
-        "[&_pre]:flex [&_pre]:flex-col [&_pre>code]:flex-1",
-        // Inline height caps (code and table max-h-96, image 70vh, PDF 600px).
-        "[&_[class*=max-h-]]:max-h-none [&_iframe]:h-full",
-      ].join(" ")}
-    >
-      <ElementList elements={[artifactToElement(artifact)]} />
+      <ArtifactViewerBody artifact={artifact} className="border-t border-base-300" />
     </div>
   );
 }

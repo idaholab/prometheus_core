@@ -13,11 +13,8 @@
 import { Box, File, Upload } from "lucide-react";
 import { ListCard } from "@/components/ui/ListCard";
 import { Tag } from "@/components/ui/Tag";
-import { ageText, kindLabel, metaLine, sourceLine } from "./artifactLibrary";
+import { ageText, isModel, kindLabel, metaLine, sourceLine } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
-
-/** 3D models and meshes get a box; every other file a page (Figma K.1). */
-const MODEL_HINTS = new Set(["ifc", "mesh"]);
 
 interface ArtifactCardProps {
   artifact: LibraryArtifact;
@@ -29,8 +26,7 @@ interface ArtifactCardProps {
 
 /** An artifact in the Artifacts list (Figma K.1): a ListCard with its type tag, source, size and age. */
 export function ArtifactCard({ artifact, selected, onSelect, now }: ArtifactCardProps) {
-  const Icon =
-    artifact.origin.kind === "upload" ? Upload : MODEL_HINTS.has(artifact.render_hint) ? Box : File;
+  const Icon = artifact.origin.kind === "upload" ? Upload : isModel(artifact) ? Box : File;
 
   return (
     <ListCard

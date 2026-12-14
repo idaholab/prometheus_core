@@ -58,4 +58,9 @@ export interface LibraryArtifact extends ArtifactMeta {
   created_at: string;
   details: ArtifactDetails;
   lineage: ArtifactLineage;
+  /**
+   * Set when no file is behind it here, so the viewer and Download are left
+   * out: a placeholder in a production build, which carries no sample files.
+   */
+  no_file?: boolean;
 }

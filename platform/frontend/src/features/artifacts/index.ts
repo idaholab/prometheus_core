@@ -12,6 +12,7 @@
 
 // What the rest of the app may import from features/artifacts. Anything else
 // in this folder is internal to it.
+export { ArtifactViewerBody } from "./ArtifactViewerBody";
 export { ElementList } from "./ElementRenderer";
 export {
   artifactToElement,
