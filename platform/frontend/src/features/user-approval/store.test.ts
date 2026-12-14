@@ -312,3 +312,42 @@ test("disconnect() twice is harmless, and a later connect() subscribes once", as
   await vi.waitFor(() => assert.ok(approvalStore.get("ia_2"), "the open reloaded pending"));
   assert.equal(api.listPendingInteractions.mock.calls.length, 1);
 });
+
+// Review CI-4: the stream does not replay what it missed while down, so every reopen reloads.
+test("a reconnect after a drop reloads pending approvals again", async () => {
+  approvalStore.connect();
+  eventStream.start();
+  api.listPendingInteractions.mockResolvedValueOnce([record({ id: "ia_kept" }), record({ id: "ia_gone" })]);
+  stream().emit("open");
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_gone"), "the first open reloaded pending"));
+
+  // A transient drop: the source is still CONNECTING, so EventSource retries by itself.
+  api.listPendingInteractions.mockResolvedValueOnce([record({ id: "ia_kept" }), record({ id: "ia_new" })]);
+  stream().emit("error");
+  stream().emit("open");
+
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_new"), "the reopen reloaded pending"));
+  assert.equal(api.listPendingInteractions.mock.calls.length, 2);
+  assert.equal(approvalStore.get("ia_gone"), undefined, "the second list replaced the first");
+  assert.ok(approvalStore.get("ia_kept"));
+});
+
+test("a CLOSED drop that start() reopens on a new source reloads pending approvals again", async () => {
+  approvalStore.connect();
+  eventStream.start();
+  api.listPendingInteractions.mockResolvedValueOnce([record({ id: "ia_gone" })]);
+  stream().emit("open");
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_gone"), "the first open reloaded pending"));
+
+  const first = stream();
+  first.readyState = FakeEventSource.CLOSED;
+  first.emit("error");
+  eventStream.start();
+  assert.equal(FakeEventSource.all.length, 2, "start() opened a new source");
+  api.listPendingInteractions.mockResolvedValueOnce([record({ id: "ia_new" })]);
+  FakeEventSource.all[1].emit("open");
+
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_new"), "the new source's open reloaded pending"));
+  assert.equal(api.listPendingInteractions.mock.calls.length, 2);
+  assert.equal(approvalStore.get("ia_gone"), undefined);
+});
