@@ -31,9 +31,9 @@ import {
 } from "./useProjectBrandingDraft";
 
 const BRANDING: Branding = {
-  projectName: "Reactor Design",
-  projectShortName: "RD",
-  projectTagline: "Core and plant design, microreactor",
+  projectName: "Prometheus",
+  projectShortName: "P",
+  projectTagline: "Agentic engineering analysis",
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
@@ -127,7 +127,7 @@ for (const theme of THEMES) {
     const preview = screen.getByRole("figure").querySelector("figcaption + div") as HTMLElement;
     const surface = getComputedStyle(preview).backgroundColor;
 
-    for (const text of ["Demo Lab", "Core and plant design, microreactor"]) {
+    for (const text of ["Demo Lab", "Agentic engineering analysis"]) {
       const element = [...preview.querySelectorAll("p")].find((p) => p.textContent === text)!;
       expect(contrastRatio(colorOf(element), surface), text).toBeGreaterThanOrEqual(4.5);
     }

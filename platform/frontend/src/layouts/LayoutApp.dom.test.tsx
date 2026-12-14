@@ -10,364 +10,338 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The signed-in shell owns the approval store's place on the event stream (Review TECH-4):
- * it subscribes the store while it is mounted, before the stream opens, and a session end
- * clears it. LayoutApp runs with the real chat and approval stores and the real
- * `eventStream`; the transport under it (`openEventStream`) is a fake whose handlers the
- * tests drive, and `fetch` answers the backend. Home is a stand-in, as in
- * `app/router.dom.test.tsx`. A pending reload asks the server synchronously inside the
- * open's delivery, so a count read right after an open is final. */
-import { StrictMode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { Provider } from "react-redux";
+/* The app shell at each breakpoint (Figma Small screens, PPLT-299): from lg the
+ * sidebar docks and its choice is saved; below lg the nav and Home's status
+ * panel are drawers that start closed, open one at a time, and close on their
+ * X, Escape, a nav item or a chat. Chat, the history list and the panel's
+ * contents are stand-ins. jsdom loads no CSS, so a closed drawer is checked by
+ * its class; e2e/smallScreens.spec.ts checks what a browser shows. */
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { EventStreamHandlers } from "@/lib/api/events";
-import type { Interaction, User } from "@/lib/api/types";
+import { beforeEach, expect, test, vi } from "vitest";
 
-/** Every source the stream opened, in order, with whether it was closed since. */
-const transport = vi.hoisted(() => ({
-  sources: [] as { handlers: EventStreamHandlers; closed: boolean }[],
-  /** Deliver `onOpen` while `openEventStream` is still running, as a source that connects at once might. */
-  openOnConnect: false,
-}));
-vi.mock("@/lib/api/events", () => ({
-  openEventStream: (handlers: EventStreamHandlers) => {
-    const source = { handlers, closed: false };
-    transport.sources.push(source);
-    if (transport.openOnConnect) handlers.onOpen?.();
-    return () => {
-      source.closed = true;
-    };
-  },
-}));
-vi.mock("@/pages/PageHome", () => ({ PageHome: () => <p>Home page</p> }));
-
-// jsdom has no matchMedia; the header's theme picker reads it.
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-
-const { setCurrentUser } = await import("@/features/auth");
-const { chatStore } = await import("@/features/chat");
-const { approvalStore } = await import("@/features/user-approval");
-const { endSession } = await import("@/app/endSession");
-const { baseApi } = await import("@/lib/api/baseApi");
-const { appStore } = await import("@/lib/api/store");
-const { eventStream } = await import("@/lib/api/stream");
-const { LayoutApp } = await import("./LayoutApp.tsx");
-
-const USER: User = { identifier: "someone", role: "user", provider: "local" };
-
-function interaction(id: string, message: string): Interaction {
+// The window width, as matchMedia reports it. Changing it tells the listeners.
+const viewport = vi.hoisted(() => ({ width: 1280, listeners: new Set<() => void>() }));
+function setWidth(width: number) {
+  viewport.width = width;
+  act(() => viewport.listeners.forEach((l) => l()));
+}
+vi.stubGlobal("matchMedia", (query: string) => {
+  const min = Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? NaN);
   return {
-    id,
-    kind: "approval",
-    // Not the conversation on screen, so the shell shows it as a toast.
-    conversation_id: "c-other",
-    task_id: "t-1",
-    agent: "thermal-agent",
-    skill: "run",
-    message,
-    state: "pending",
-    created_at: "2026-12-01T00:00:00Z",
-    expires_at: "2099-12-01T00:15:00Z",
+    get matches() {
+      return Number.isNaN(min) ? false : viewport.width >= min;
+    },
+    media: query,
+    addEventListener: (_: string, l: () => void) => viewport.listeners.add(l),
+    removeEventListener: (_: string, l: () => void) => viewport.listeners.delete(l),
   };
-}
-const OLD = interaction("ia_old", "Delete the old run?");
-const NEW = interaction("ia_new", "Archive the new run?");
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
-/** What `GET /api/interactions?state=pending` answers. */
-const server = { pending: [] as Interaction[] };
-
-/** "METHOD /path?query" of a request: the RTK Query cache sends a Request, the client a URL and init. */
-function callOf(input: RequestInfo | URL, init?: RequestInit): string {
-  const request = input instanceof Request ? input : null;
-  const url = new URL(request ? request.url : String(input), "http://localhost");
-  return `${request?.method ?? init?.method ?? "GET"} ${url.pathname}${url.search}`;
-}
-
-const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-  const call = callOf(input, init);
-  if (call === "GET /api/interactions?state=pending") return json(server.pending);
-  if (call === "GET /api/config") {
-    return json({
-      profiles: [],
-      chat_intro: "",
-      chat_suggestion_title: "",
-      workflow_suggestions: [],
-      auto_approve_steps: false,
-      max_upload_bytes: 1024,
-    });
-  }
-  if (call === "POST /api/sessions") {
-    return json({
-      conversation_id: "c-session",
-      profile: "",
-      chat_intro: "",
-      chat_suggestion_title: "",
-      workflow_suggestions: [],
-      auto_approve_steps: false,
-    });
-  }
-  const resume = /^POST \/api\/conversations\/([^/]+)\/resume$/.exec(call);
-  if (resume) {
-    return json({
-      conversation_id: decodeURIComponent(resume[1]),
-      title: "",
-      profile: "",
-      auto_approve_steps: false,
-      messages: [],
-      artifacts: [],
-    });
-  }
-  if (call.startsWith("GET /api/conversations/recent")) return json({ available: true, conversations: [] });
-  return json({ detail: `No stub for ${call}` }, 404);
 });
-vi.stubGlobal("fetch", fetchMock);
 
-const pendingGets = () =>
-  fetchMock.mock.calls.filter(
-    ([input, init]) => callOf(input, init) === "GET /api/interactions?state=pending",
-  ).length;
+vi.mock("@/features/chat", () => ({
+  Chat: () => <p>chat</p>,
+  ChatHistory: ({
+    onOpenConversation,
+    onNewChat,
+  }: {
+    onOpenConversation: () => void;
+    onNewChat: () => void;
+  }) => (
+    <div>
+      <button onClick={onNewChat}>New Chat</button>
+      <button onClick={onOpenConversation}>Corrosion study</button>
+    </div>
+  ),
+  ChatTypeSelect: () => null,
+  chatProfileName: () => "",
+  chatStore: { bootstrap: vi.fn(), connect: vi.fn(), reset: vi.fn(), loadConversation: vi.fn() },
+  useAuthLost: () => false,
+  useChatType: () => ["default", () => {}],
+  useChatState: () => ({ items: [], resumingConversationId: null }),
+  useOpenConversationId: () => null,
+}));
+// The stand-in panel's "Reveal" button is what an upload line clicked in the
+// chat does; it sits outside the drawer, in the chat, so a closed drawer
+// doesn't hide it.
+vi.mock("@/features/dashboard/StatusPanel", async () => {
+  const { createPortal } = await import("react-dom");
+  return {
+    StatusPanel: ({ onClose, onReveal }: { onClose?: () => void; onReveal?: () => void }) => (
+      <div>
+        <p>status panel</p>
+        {onClose && <button onClick={onClose}>Close status panel</button>}
+        {onReveal && createPortal(<button onClick={onReveal}>Open plot.png</button>, document.body)}
+      </div>
+    ),
+  };
+});
+vi.mock("@/features/user-approval", () => ({
+  ApprovalToasts: () => null,
+  approvalStore: { connect: vi.fn(), disconnect: vi.fn() },
+}));
+// The shell starts the app's event stream; jsdom has no EventSource.
+// LayoutApp.stream.dom.test.tsx drives the stream with the real stores.
+vi.mock("@/lib/api/events", () => ({ openEventStream: () => () => {} }));
 
-/** The one source that is open now. */
-function liveSource(): EventStreamHandlers {
-  const open = transport.sources.filter((s) => !s.closed);
-  expect(open).toHaveLength(1);
-  return open[0].handlers;
-}
+const { LayoutApp } = await import("./LayoutApp");
+const { setCurrentUser } = await import("@/features/auth");
+const { SIDEBAR_STORAGE_KEY } = await import("@/features/shell/store/sidebar");
+const { PLACEHOLDER_BRANDING } = await import("@/features/shell/store/branding");
 
-/** Waits until a source opened after the first `opened` ones is the live one. */
-async function sourceAfter(opened: number): Promise<EventStreamHandlers> {
-  await waitFor(() => {
-    expect(transport.sources.length).toBeGreaterThan(opened);
-    expect(transport.sources.at(-1)?.closed).toBe(false);
-  });
-  return liveSource();
-}
-
-const requested = (i: Interaction) => ({ type: "approval_requested", interaction: i }) as const;
-const toast = (i: Interaction) => screen.queryByText(i.message);
-
-/** The shell at `/`, under the app's store, in a router that can leave it for Login. */
-function mountShell({ strict = false } = {}) {
+function open(url = "/") {
   const router = createMemoryRouter(
     [
-      { path: "/", element: <LayoutApp />, children: [{ index: true, element: null }] },
-      { path: "/login", element: <p>Login page</p> },
+      {
+        path: "/",
+        element: <LayoutApp />,
+        children: [
+          { index: true, element: null },
+          { path: "workflows", element: <p>Workflows page</p> },
+          { path: "admin", element: <p>Admin page</p> },
+        ],
+      },
     ],
-    { initialEntries: ["/"] },
+    { initialEntries: [url] },
   );
-  const tree = (
-    <Provider store={appStore}>
-      <RouterProvider router={router} />
-    </Provider>
-  );
-  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+  render(<RouterProvider router={router} />);
   return router;
 }
 
+const navDrawer = () => screen.getByRole("dialog", { hidden: true, name: "Navigation" });
+const statusDrawer = () => screen.getByRole("dialog", { hidden: true, name: "Status panel" });
+const menuButton = () => screen.getByRole("button", { name: "Open navigation" });
+// Its name flips between Open and Close, so find it by the panel it controls
+const panelButton = () => document.querySelector<HTMLElement>('header [aria-controls="home-status-panel"]')!;
+const isOpen = (el: HTMLElement) => el.classList.contains("visible");
+
 beforeEach(() => {
-  fetchMock.mockClear();
-  transport.sources = [];
-  transport.openOnConnect = false;
-  server.pending = [];
-  sessionStorage.clear();
-  setCurrentUser(USER);
+  localStorage.clear();
+  viewport.width = 1280;
+  setCurrentUser({ identifier: "someone", role: "admin", provider: "local" });
 });
 
-// Every store here is module state: leave each test with none subscribed and all empty.
-afterEach(() => {
+test("from lg the sidebar docks with its collapse toggle, and there is no menu or panel button", () => {
+  open();
+  expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-64");
+  expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open navigation" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open status panel" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+});
+
+test("from lg the sidebar's collapsed choice is saved, and a reload starts collapsed", async () => {
+  const user = userEvent.setup();
+  open();
+  await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+  expect(localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("false");
+  expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-16");
+
   cleanup();
-  chatStore.clear();
-  eventStream.stop();
-  approvalStore.disconnect();
-  approvalStore.clear();
-  appStore.dispatch(baseApi.util.resetApiState());
-  setCurrentUser(null);
+  open();
+  expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-16");
 });
 
-test("approval events reach the store only while the shell is mounted", async () => {
-  const router = mountShell();
-  const source = await sourceAfter(0);
-
-  act(() => source.onApprovalRequested?.(requested(OLD)));
-  expect(approvalStore.get(OLD.id)?.interaction.state).toBe("pending");
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-
-  await act(() => router.navigate("/login"));
-  expect(screen.getByText("Login page")).toBeInTheDocument();
-  // The stream itself stays open (chat still listens); only approvals left it.
-  act(() => liveSource().onApprovalRequested?.(requested(NEW)));
-
-  expect(approvalStore.get(NEW.id)).toBeUndefined();
-});
-
-test("a remounted shell subscribes approvals once: an open reloads pending once, an event adds one entry", async () => {
-  server.pending = [OLD];
-  const router = mountShell();
-  await sourceAfter(0);
-
-  await act(() => router.navigate("/login"));
-  act(() => liveSource().onOpen?.());
-  expect(pendingGets()).toBe(0); // unmounted: nothing reloads
-
-  await act(() => router.navigate("/"));
-  await screen.findByText("Home page");
-  act(() => liveSource().onOpen?.());
-  expect(pendingGets()).toBe(1);
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-
-  act(() => liveSource().onApprovalRequested?.(requested(NEW)));
-  expect(screen.getAllByText(NEW.message)).toHaveLength(1);
-  expect(screen.getAllByRole("alert")).toHaveLength(2);
-});
-
-test("under StrictMode's mount, unmount and mount the shell leaves one approval subscription", async () => {
-  server.pending = [OLD];
-  mountShell({ strict: true });
-  const source = await sourceAfter(0);
-
-  act(() => source.onOpen?.());
-
-  expect(pendingGets()).toBe(1);
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-  expect(screen.getAllByRole("alert")).toHaveLength(1);
+test("from lg, with localStorage blocked, the sidebar starts expanded and still collapses for the page", async () => {
+  const user = userEvent.setup();
+  const blocked = () => {
+    throw new DOMException("blocked", "SecurityError");
+  };
+  const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+  try {
+    open();
+    expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-64");
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-16");
+  } finally {
+    getItem.mockRestore();
+    setItem.mockRestore();
+  }
 });
 
 test.each([
-  ["the test opens the first source after mount", false],
-  ["the first source opens while the stream starts it", true],
-])(
-  "approvals are subscribed before the stream first opens, so that open reloads pending once (%s)",
-  async (_how, openOnConnect) => {
-    transport.openOnConnect = openOnConnect;
-    server.pending = [OLD];
-    mountShell();
-    const source = await sourceAfter(0);
+  ["a phone", 375],
+  ["a tablet", 768],
+])("on %s the nav starts closed, even with an expanded sidebar saved", (_, width) => {
+  localStorage.setItem(SIDEBAR_STORAGE_KEY, "true");
+  viewport.width = width;
+  open();
+  expect(screen.queryByRole("complementary", { name: "Navigation" })).not.toBeInTheDocument();
+  expect(isOpen(navDrawer())).toBe(false);
+  expect(menuButton()).toHaveAttribute("aria-expanded", "false");
+  expect(menuButton()).toHaveAttribute("aria-controls", navDrawer().id);
+  // No collapse rail below lg
+  expect(screen.queryByRole("button", { name: /^(Collapse|Expand) sidebar$/ })).not.toBeInTheDocument();
+});
 
-    if (!openOnConnect) act(() => source.onOpen?.());
+test("below lg the menu button opens the nav, focusing its first item, and the X closes it back to the button", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  await user.click(menuButton());
+  expect(isOpen(navDrawer())).toBe(true);
+  expect(navDrawer()).toHaveAttribute("aria-modal", "true");
+  expect(menuButton()).toHaveAttribute("aria-expanded", "true");
+  expect(within(navDrawer()).getByRole("link", { name: "Home" })).toHaveFocus();
 
-    await waitFor(() => expect(approvalStore.get(OLD.id)?.interaction.state).toBe("pending"));
-    expect(pendingGets()).toBe(1);
-    expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+  await user.click(within(navDrawer()).getByRole("button", { name: "Close navigation" }));
+  expect(isOpen(navDrawer())).toBe(false);
+  expect(menuButton()).toHaveFocus();
+});
+
+test("below lg Escape closes the nav", async () => {
+  const user = userEvent.setup();
+  viewport.width = 768;
+  open();
+  await user.click(menuButton());
+  await user.keyboard("{Escape}");
+  expect(isOpen(navDrawer())).toBe(false);
+  expect(menuButton()).toHaveFocus();
+});
+
+// The project switcher's menu sits in the nav drawer: its Escape is the menu's,
+// as a chat's options menu's is (review-panel FE-2), so the drawer stays open.
+test("below lg Escape on the open project menu closes only the menu, back to the switcher", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  await user.click(menuButton());
+  const switcher = within(navDrawer()).getByRole("button", { name: /Switch project$/ });
+  await user.click(switcher);
+  expect(screen.getByRole("menu", { name: "Projects" })).toBeInTheDocument();
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu", { name: "Projects" })).not.toBeInTheDocument();
+  expect(switcher).toHaveFocus();
+  expect(isOpen(navDrawer())).toBe(true);
+
+  // With the menu shut, Escape is the drawer's again
+  await user.keyboard("{Escape}");
+  expect(isOpen(navDrawer())).toBe(false);
+});
+
+test("below lg choosing a nav item closes the nav and goes there", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  const router = open();
+  await user.click(menuButton());
+  await user.click(within(navDrawer()).getByRole("link", { name: "Workflows" }));
+  expect(router.state.location.pathname).toBe("/workflows");
+  expect(isOpen(navDrawer())).toBe(false);
+});
+
+test.each(["Corrosion study", "New Chat"])(
+  "below lg choosing %s in the history closes the nav and goes Home",
+  async (name) => {
+    const user = userEvent.setup();
+    viewport.width = 375;
+    const router = open("/workflows");
+    await user.click(menuButton());
+    await user.click(within(navDrawer()).getByRole("button", { name }));
+    expect(router.state.location.pathname).toBe("/");
+    expect(isOpen(navDrawer())).toBe(false);
   },
 );
 
-// On a first mount chat's bootstrap holds the stream closed until its session answers,
-// so both effects have run before any source opens, whatever their order. A shell that
-// mounts again while chat is still ready skips that hold (`bootstrap` returns at once),
-// so the stream opens inside the effect that starts it: only effect order decides
-// whether approvals hear that open.
-test("a remount with chat already ready subscribes approvals before the stream opens", async () => {
-  const router = mountShell();
-  await sourceAfter(0);
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
-  await act(() => router.navigate("/login"));
-  eventStream.stop(); // the stream closed; chat keeps its session
+// The tagline is the project's branding (BrandHeader), whatever it's set to
+const TAGLINE = PLACEHOLDER_BRANDING.projectTagline;
 
-  transport.openOnConnect = true;
-  server.pending = [OLD];
-  const opened = transport.sources.length;
-  await act(() => router.navigate("/"));
-  await sourceAfter(opened);
-
-  expect(transport.sources.length - opened).toBe(1);
-  expect(pendingGets()).toBe(1);
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+test("below lg the drawer keeps the tagline, Chat History, Project settings and Org settings", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  await user.click(menuButton());
+  expect(within(navDrawer()).getByText(TAGLINE)).toBeInTheDocument();
+  expect(within(navDrawer()).getByRole("button", { name: "Corrosion study" })).toBeInTheDocument();
+  expect(within(navDrawer()).getByRole("link", { name: "Project settings" })).toBeInTheDocument();
+  expect(within(navDrawer()).getByRole("link", { name: "Org settings" })).toBeInTheDocument();
 });
 
-test("approval events reach the store with chat off the stream", async () => {
-  server.pending = [OLD];
-  mountShell();
-  const source = await sourceAfter(0);
-  chatStore.disconnect();
-
-  act(() => source.onOpen?.());
-  expect(pendingGets()).toBe(1);
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-
-  act(() => source.onApprovalRequested?.(requested(NEW)));
-
-  expect(approvalStore.get(NEW.id)?.interaction.state).toBe("pending");
-  expect(screen.getByText(NEW.message)).toBeInTheDocument();
+test("from lg the tagline shows while expanded and the icon rail drops it", async () => {
+  const user = userEvent.setup();
+  open();
+  expect(screen.getByText(TAGLINE)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+  expect(screen.queryByText(TAGLINE)).not.toBeInTheDocument();
 });
 
-test.each(["lost", "logout"] as const)(
-  "a %s session end clears approvals; the next sign-in reloads pending once on its first open",
-  async (how) => {
-    const router = mountShell();
-    const first = await sourceAfter(0);
-    act(() => first.onApprovalRequested?.(requested(OLD)));
-    expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+test("below lg on Home the panel button opens the status panel, and the nav and panel are never open together", async () => {
+  const user = userEvent.setup();
+  viewport.width = 768;
+  open();
+  expect(panelButton()).toHaveAttribute("aria-controls", statusDrawer().id);
+  expect(isOpen(statusDrawer())).toBe(false);
 
-    await act(() => endSession(how, () => router.navigate("/login")));
-    expect(screen.getByText("Login page")).toBeInTheDocument();
-    expect(approvalStore.get(OLD.id)).toBeUndefined();
+  await user.click(panelButton());
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(panelButton()).toHaveAttribute("aria-expanded", "true");
 
-    // The next sign-in: the shell mounts again and its stream opens.
-    server.pending = [NEW];
-    const opened = transport.sources.length;
-    const getsBefore = pendingGets();
-    setCurrentUser(USER);
-    await act(() => router.navigate("/"));
-    const next = await sourceAfter(opened);
-    // Gone before the new stream's reload could have dropped it.
-    expect(approvalStore.get(OLD.id)).toBeUndefined();
-    expect(toast(OLD)).not.toBeInTheDocument();
+  // The panel is modal, so the menu button is reached by its click handler here
+  await user.click(menuButton());
+  expect(isOpen(navDrawer())).toBe(true);
+  expect(isOpen(statusDrawer())).toBe(false);
 
-    act(() => next.onOpen?.());
-
-    expect(pendingGets() - getsBefore).toBe(1);
-    expect(await screen.findByText(NEW.message)).toBeInTheDocument();
-    expect(toast(OLD)).not.toBeInTheDocument();
-  },
-);
-
-const recentGets = () =>
-  fetchMock.mock.calls.filter(([input, init]) =>
-    callOf(input, init).startsWith("GET /api/conversations/recent"),
-  ).length;
-
-// Review CI-3: the shell starts the stream, and the app store's bridge refetches the sidebar
-// list only on an open that follows a drop (Review TECH-2), since the stream does not replay.
-test("the shell's first stream open does not refetch the conversation list", async () => {
-  server.pending = [OLD];
-  mountShell();
-  const source = await sourceAfter(0);
-  // The session's bind refetches the list; wait until that has landed.
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
-  await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
-  const before = recentGets();
-
-  act(() => source.onOpen?.());
-
-  // The open's approval reload has answered and rendered, so any refetch it started has been sent.
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-  expect(recentGets()).toBe(before);
+  await user.click(panelButton());
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(isOpen(navDrawer())).toBe(false);
 });
 
-test("after a stream drop, the reopen refetches the conversation list once", async () => {
-  mountShell();
-  const source = await sourceAfter(0);
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
-  act(() => source.onOpen?.());
-  await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
-  const before = recentGets();
+test("below lg the status panel closes on its X and on Escape, back to the panel button", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  await user.click(panelButton());
+  await user.click(within(statusDrawer()).getByRole("button", { name: "Close status panel" }));
+  expect(isOpen(statusDrawer())).toBe(false);
+  expect(panelButton()).toHaveFocus();
 
-  // A transient drop: EventSource reconnects by itself on the same source.
-  act(() => source.onError?.({ closed: false, event: new Event("error") }));
-  act(() => source.onOpen?.());
+  await user.click(panelButton());
+  await user.keyboard("{Escape}");
+  expect(isOpen(statusDrawer())).toBe(false);
+  expect(panelButton()).toHaveFocus();
+});
 
-  await waitFor(() => expect(recentGets()).toBe(before + 1));
-  expect(screen.getByText("Home page")).toBeInTheDocument();
+test("below lg the status panel asking to reveal itself opens its drawer, and closes the nav", async () => {
+  const user = userEvent.setup();
+  viewport.width = 375;
+  open();
+  expect(isOpen(statusDrawer())).toBe(false);
+
+  await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(panelButton()).toHaveAttribute("aria-expanded", "true");
+
+  // Only one drawer at a time, however the panel opens
+  await user.click(menuButton());
+  expect(isOpen(statusDrawer())).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Open plot.png" }));
+  expect(isOpen(statusDrawer())).toBe(true);
+  expect(isOpen(navDrawer())).toBe(false);
+});
+
+test("from lg the docked panel has no drawer to reveal", () => {
+  open();
+  expect(screen.queryByRole("button", { name: "Open plot.png" })).not.toBeInTheDocument();
+});
+
+test("the panel button is on Home only", () => {
+  viewport.width = 768;
+  open("/workflows");
+  expect(screen.queryByRole("button", { name: "Open status panel" })).not.toBeInTheDocument();
+});
+
+test("crossing lg closes an open drawer and docks the sidebar as saved", async () => {
+  const user = userEvent.setup();
+  viewport.width = 768;
+  open();
+  await user.click(menuButton());
+  expect(isOpen(navDrawer())).toBe(true);
+
+  setWidth(1280);
+  expect(screen.getByRole("complementary", { name: "Navigation" })).toHaveClass("w-64");
+  expect(screen.queryByRole("dialog", { hidden: true, name: "Navigation" })).not.toBeInTheDocument();
+
+  setWidth(768);
+  expect(isOpen(navDrawer())).toBe(false);
 });

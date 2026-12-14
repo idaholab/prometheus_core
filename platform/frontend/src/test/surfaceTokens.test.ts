@@ -77,6 +77,8 @@ const SCROLL_BUTTON_FADE = ["opacity-0", "opacity-100"];
 const COPY_BUTTON_FADE = ["opacity-0", "group-hover:opacity-100"];
 /** The ghost of a skill being dragged onto the canvas (D.4): its contents fade, so it reads as a preview. */
 const DRAG_GHOST = "opacity-70";
+/** A drawer's backdrop (bg-overlay), faded in as the drawer slides out and out as it closes. */
+const DRAWER_BACKDROP_FADE = ["opacity-0", "opacity-100"];
 
 // Colors that aren't the app's surfaces.
 /** highlight.js syntax colors, blended toward base-content so they pass 4.5:1 on light base-300. */
@@ -103,6 +105,7 @@ const ALLOWED: Record<string, Record<string, number>> = {
   "features/chat/Chat.tsx": { [SCROLL_BUTTON_FADE[0]]: 1, [SCROLL_BUTTON_FADE[1]]: 1 },
   "components/ui/Markdown/Markdown.tsx": { [COPY_BUTTON_FADE[0]]: 1, [COPY_BUTTON_FADE[1]]: 1 },
   "features/workflows/graph/WorkflowGraphNodes.tsx": { [DRAG_GHOST]: 1 },
+  "components/ui/Drawer/Drawer.tsx": { [DRAWER_BACKDROP_FADE[0]]: 1, [DRAWER_BACKDROP_FADE[1]]: 1 },
   // One per syntax color that's blended
   "features/artifacts/viewers/code.css": { [SYNTAX_COLORS]: 4 },
   "features/artifacts/viewers/mesh/MeshViewerControls.tsx": { [COLORBAR_STOP]: 1 },

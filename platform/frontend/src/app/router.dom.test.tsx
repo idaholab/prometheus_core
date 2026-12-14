@@ -91,8 +91,14 @@ vi.mock("@/pages/PageProjectManagement", () => ({
 const stream = vi.hoisted(() => ({ open: vi.fn(() => () => {}) }));
 vi.mock("@/lib/api/events", () => ({ openEventStream: stream.open }));
 
-// jsdom has no matchMedia; the header's theme picker reads it.
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+// jsdom has no matchMedia; the header's theme picker reads it, and the shell
+// docks its sidebar at lg, which this matches. LayoutApp.dom.test.tsx covers
+// the small-screen shell.
+vi.stubGlobal("matchMedia", (query: string) => ({
+  matches: query === "(min-width: 1024px)",
+  addEventListener() {},
+  removeEventListener() {},
+}));
 
 /** What GET /api/conversations/recent answers; the sidebar's history reads it from the cache. */
 const server = { recent: { available: true, conversations: [] } as ConversationHistoryResponse };
@@ -129,6 +135,8 @@ function open(url: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The docked sidebar's collapsed choice is saved there
+  localStorage.clear();
   chat.authLost = false;
   chat.openConversationId = null;
   pages.workflowsMounts = 0;

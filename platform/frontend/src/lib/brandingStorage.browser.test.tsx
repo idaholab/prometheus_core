@@ -17,7 +17,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { restoreSavedBranding } from "@/app/restoreBranding";
 import { savedProjectTheme } from "@/features/branding";
-import { restoreBranding, setBranding } from "@/features/shell";
+import { renderHook } from "@testing-library/react";
+import { resetSessionState } from "@/lib/sessionState";
+import { restoreBranding, selectProject, setBranding, useBranding, useProjects } from "@/features/shell";
+
 import {
   closeBrandingStorage,
   loadStoredBranding,
@@ -89,15 +92,16 @@ test("saved branding is stored, logo included, and restored as the app starts", 
   await storeBranding("flush", { values: {}, logos: {} });
 
   const stored = await loadStoredBranding();
-  expect(stored.shell?.values).toMatchObject({ projectName: "Core Physics", projectLogoUrl: null });
-  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="blue"');
+  const project = stored["project:prometheus"];
+  expect(project?.values).toMatchObject({ projectName: "Core Physics", projectLogoUrl: null });
+  expect(await project?.logos.projectLogoUrl?.text()).toContain('fill="blue"');
 
   const seen: string[] = [];
   vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
     seen.push((blob as Blob).type);
     return "blob:restored";
   });
-  restoreBranding(stored.shell);
+  restoreBranding(stored);
   expect(seen).toEqual(["image/svg+xml"]);
 });
 
@@ -105,28 +109,53 @@ test("saved branding is stored, logo included, and restored as the app starts", 
 // on the placeholder content after a slow IndexedDB) changes only what was
 // saved, and the rest of what's stored, logo included, is kept.
 test("a save before the stored branding loaded keeps the rest of it", async () => {
-  await storeBranding("shell", {
-    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "", orgName: "Lab" },
+  await storeBranding("project:prometheus", {
+    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "" },
     logos: { projectLogoUrl: svg("green") },
   });
 
-  setBranding({ orgName: "New Lab" });
+  setBranding({ projectTagline: "New line" });
   await storeBranding("flush", { values: {}, logos: {} });
 
-  const stored = await loadStoredBranding();
-  expect(stored.shell?.values).toMatchObject({
+  const stored = (await loadStoredBranding())["project:prometheus"];
+  expect(stored?.values).toMatchObject({
     projectName: "Core Physics",
     projectShortName: "CP",
-    orgName: "New Lab",
+    projectTagline: "New line",
   });
-  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="green"');
+  expect(await stored?.logos.projectLogoUrl?.text()).toContain('fill="green"');
 
   // Once the stored logo is showing, choosing "Use the org logo" is an edit
   // and removes the stored one
-  restoreBranding((await loadStoredBranding()).shell);
+  restoreBranding(await loadStoredBranding());
   setBranding({ projectLogoUrl: null });
   await storeBranding("flush", { values: {}, logos: {} });
-  expect((await loadStoredBranding()).shell?.logos).toEqual({});
+  expect((await loadStoredBranding())["project:prometheus"]?.logos).toEqual({});
+});
+
+// Behavior: each project keeps its own branding, the org's is shared, and
+// the project picked comes back as the app starts.
+test("each project's branding and the picked project are stored, and restored", async () => {
+  setBranding({ projectName: "Core Physics", orgName: "Lab" });
+  selectProject("oniqs");
+  setBranding({ projectTagline: "Quality" });
+  await storeBranding("flush", { values: {}, logos: {} });
+
+  const stored = await loadStoredBranding();
+  expect(stored["project:prometheus"]?.values).toEqual({ projectName: "Core Physics" });
+  expect(stored["project:oniqs"]?.values).toEqual({ projectTagline: "Quality" });
+  expect(stored.shell?.values).toEqual({ orgName: "Lab", projectId: "oniqs" });
+
+  resetSessionState();
+  restoreBranding(stored);
+  const { result } = renderHook(() => ({ branding: useBranding(), ...useProjects() }));
+  expect(result.current.projectId).toBe("oniqs");
+  expect(result.current.branding).toMatchObject({
+    projectName: "ONIQS",
+    projectTagline: "Quality",
+    orgName: "Lab",
+  });
+  expect(result.current.projects.prometheus.projectName).toBe("Core Physics");
 });
 
 // Behavior: the logo is read as Save happens, so freeing its preview URL
@@ -137,7 +166,9 @@ test("a logo freed right after saving is still stored", async () => {
   URL.revokeObjectURL(logo);
   await storeBranding("flush", { values: {}, logos: {} });
 
-  expect(await (await loadStoredBranding()).shell?.logos.projectLogoUrl?.text()).toContain('fill="purple"');
+  expect(await (await loadStoredBranding())["project:prometheus"]?.logos.projectLogoUrl?.text()).toContain(
+    'fill="purple"',
+  );
 });
 
 // Behavior: restoring puts back the project theme stored by the Theme card.
@@ -156,9 +187,20 @@ test("the stored project theme is restored as the app starts", async () => {
 test("a stored entry with the wrong shape is ignored", async () => {
   const before = savedProjectTheme();
   await storeBranding("projectTheme", { values: { theme: { preset: 3 } }, logos: {} });
-  await storeBranding("shell", { values: { projectName: 7 }, logos: {} });
+  await storeBranding("project:prometheus", { values: { projectName: 7, projectLogoUrl: 3 }, logos: {} });
+  // A logo stored as a path, not a file, comes back as that path
+  await storeBranding("project:oniqs", { values: { projectLogoUrl: "/brands/other.svg" }, logos: {} });
+  await storeBranding("shell", { values: { projectId: "elsewhere", orgName: ["x"] }, logos: {} });
   await restoreSavedBranding();
   expect(savedProjectTheme()).toBe(before);
+  const { result } = renderHook(() => ({ branding: useBranding(), ...useProjects() }));
+  expect(result.current.projectId).toBe("prometheus");
+  expect(result.current.branding).toMatchObject({
+    projectName: "Prometheus",
+    projectLogoUrl: null,
+    orgName: "Demo Lab",
+  });
+  expect(result.current.projects.oniqs.projectLogoUrl).toBe("/brands/other.svg");
 
   // The right shape, but a color that isn't "#RRGGBB"
   const notHex = {
@@ -309,26 +351,26 @@ test("no IndexedDB at all makes every call a quiet no-op", async () => {
 // left the placeholder showing, a Save that edits only the tagline stores
 // only the tagline: the stored name, short name and logo stay.
 test("a tagline-only Save after a slow load keeps the stored name and logo", async () => {
-  await storeBranding("shell", {
-    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "", orgName: "Lab" },
+  await storeBranding("project:prometheus", {
+    values: { projectName: "Core Physics", projectShortName: "CP", projectTagline: "" },
     logos: { projectLogoUrl: svg("green") },
   });
 
   // What useProjectBrandingDraft's Save passes: every project field, here
-  // the placeholder's the tab is showing, with only the tagline edited
+  // the built-in ones the tab is showing, with only the tagline edited
   setBranding({
-    projectName: "Reactor Design",
-    projectShortName: "RD",
+    projectName: "Prometheus",
+    projectShortName: "P",
     projectTagline: "New tagline",
     projectLogoUrl: null,
   });
   await storeBranding("flush", { values: {}, logos: {} });
 
-  const stored = await loadStoredBranding();
-  expect(stored.shell?.values).toMatchObject({
+  const stored = (await loadStoredBranding())["project:prometheus"];
+  expect(stored?.values).toMatchObject({
     projectName: "Core Physics",
     projectShortName: "CP",
     projectTagline: "New tagline",
   });
-  expect(await stored.shell?.logos.projectLogoUrl?.text()).toContain('fill="green"');
+  expect(await stored?.logos.projectLogoUrl?.text()).toContain('fill="green"');
 });

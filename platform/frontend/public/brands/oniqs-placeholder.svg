@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ONIQS mark (placeholder)">
+  <!-- ONIQS placeholder favicon. Not the real brand: replace before release. -->
+  <rect width="64" height="64" rx="14" fill="#41474F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6">
+    <circle cx="32" cy="32" r="19"/>
+    <circle cx="32" cy="32" r="7"/>
+  </g>
+</svg>

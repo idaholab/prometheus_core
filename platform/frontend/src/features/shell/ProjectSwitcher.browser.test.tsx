@@ -10,16 +10,17 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The sidebar header in a real browser, with the app's CSS: its small org
+/* The project switcher's brand block (the sidebar header) in a real browser, with the app's CSS: its small org
  * label and tagline pass WCAG AA on the sidebar in both themes, and the logo
  * falls back from project to org to the default mark, also when one fails to
  * load, and the collapsed rail hides the name from sight. The logo is decorative (alt=""), so these find it by test id.
- * BrandHeader.dom.test.tsx covers the text and the tab title. */
+ * ProjectSwitcher.dom.test.tsx covers the text and the tab title. */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
-import { BrandHeader } from "./BrandHeader";
-import { setBranding } from "./store/branding";
+import userEvent from "@testing-library/user-event";
+import { ProjectSwitcher as BrandHeader, PROJECT_SWITCH_NOTE } from "./ProjectSwitcher";
+import { selectProject, setBranding } from "./store/branding";
 
 // Inline images, so no test fetches a file: two that load and one that can't.
 const svgLogo = (fill: string) =>
@@ -42,9 +43,9 @@ for (const theme of THEMES) {
     );
 
     expect(contrastRatio(colorOf("Demo Lab"), token("base-200"))).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(colorOf("Core and plant design, microreactor"), token("base-200")),
-    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(colorOf("Agentic engineering analysis"), token("base-200"))).toBeGreaterThanOrEqual(
+      4.5,
+    );
   });
 
   // Behavior: with no logo, the default mark sits on the strong primary tint.
@@ -71,9 +72,7 @@ test("the collapsed rail shows the logo and hides the name from sight", () => {
   render(<BrandHeader collapsed />);
   expect(screen.getByTestId("brand-default-mark")).toBeVisible();
 
-  const nameBlock = getComputedStyle(
-    screen.getByRole("heading", { level: 2, name: "Reactor Design" }).parentElement!,
-  );
+  const nameBlock = getComputedStyle(screen.getByText("Prometheus").parentElement!);
   expect(nameBlock.position).toBe("absolute");
   expect(nameBlock.width).toBe("1px");
   expect(nameBlock.height).toBe("1px");
@@ -84,7 +83,7 @@ test("the collapsed rail shows the logo and hides the name from sight", () => {
 // Behavior: in the expanded header, the name is laid out in full.
 test("the expanded header shows the name", () => {
   render(<BrandHeader collapsed={false} />);
-  const name = screen.getByRole("heading", { level: 2, name: "Reactor Design" });
+  const name = screen.getByText("Prometheus");
   expect(getComputedStyle(name.parentElement!).position).not.toBe("absolute");
   expect(name.getBoundingClientRect().width).toBeGreaterThan(1);
 });
@@ -154,3 +153,93 @@ test("an SVG logo's script never runs", async () => {
   await logo.decode();
   expect(ran()).toBe(false);
 });
+
+// Behavior: the tab's icon follows the picked project's logo: ONIQS's
+// placeholder mark, and back to index.html's icon for Prometheus, which has
+// none of its own. Unmounting puts index.html's icon back.
+test("the tab icon follows the picked project", () => {
+  // The page's own icon link, as index.html's is in the app
+  const existing = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  const link =
+    existing ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+  const original = link.getAttribute("href");
+  link.setAttribute("href", "/favicon.png");
+  const { unmount } = render(<BrandHeader collapsed={false} />);
+  expect(link.getAttribute("href")).toBe("/favicon.png");
+
+  act(() => selectProject("oniqs"));
+  expect(link.getAttribute("href")).toBe("/brands/oniqs-placeholder.svg");
+  expect(screen.getByTestId("brand-logo")).toHaveAttribute("src", "/brands/oniqs-placeholder.svg");
+
+  act(() => selectProject("prometheus"));
+  expect(link.getAttribute("href")).toBe("/favicon.png");
+
+  act(() => selectProject("oniqs"));
+  unmount();
+  expect(link.getAttribute("href")).toBe("/favicon.png");
+
+  // An icon link with no href of its own goes back to having none
+  link.removeAttribute("href");
+  const again = render(<BrandHeader collapsed={false} />);
+  expect(link.getAttribute("href")).toBe("/brands/oniqs-placeholder.svg");
+  again.unmount();
+  expect(link.hasAttribute("href")).toBe(false);
+  if (existing) {
+    if (original !== null) link.setAttribute("href", original);
+  } else link.remove();
+});
+
+// Behavior: with no icon link on the page, switching changes nothing and
+// doesn't throw.
+test("no icon link on the page is fine", () => {
+  const links = [...document.querySelectorAll('link[rel="icon"]')];
+  for (const l of links) l.remove();
+  render(<BrandHeader collapsed={false} />);
+  expect(() => act(() => selectProject("oniqs"))).not.toThrow();
+  document.head.append(...links);
+});
+
+// Behavior: the menu sits under the brand block in the sidebar, and beside
+// the rail when it's collapsed, wider than the sidebar and not clipped by it.
+test("the menu opens under the block, or beside the rail", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <aside className="w-64 overflow-hidden">
+      <BrandHeader collapsed={false} />
+    </aside>,
+  );
+  const button = screen.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ });
+  await user.click(button);
+  const panel = screen.getByRole("menu", { name: "Projects" }).parentElement!;
+  const below = button.getBoundingClientRect();
+  expect(panel.getBoundingClientRect().top).toBe(below.bottom + 8);
+  expect(panel.getBoundingClientRect().width).toBe(320);
+
+  await user.keyboard("{Escape}");
+  rerender(
+    <aside className="w-16">
+      <BrandHeader collapsed />
+    </aside>,
+  );
+  await user.click(button);
+  const beside = button.getBoundingClientRect();
+  expect(screen.getByRole("menu", { name: "Projects" }).parentElement!.getBoundingClientRect().left).toBe(
+    beside.right + 8,
+  );
+});
+
+for (const theme of THEMES) {
+  // Behavior: the menu's text passes AA on the menu, and the picked row.
+  test(`the menu's text passes AA (${theme} theme)`, async () => {
+    setTheme(theme);
+    const user = userEvent.setup();
+    render(<BrandHeader collapsed={false} />);
+    await user.click(screen.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ }));
+    const panel = getComputedStyle(
+      screen.getByRole("menu", { name: "Projects" }).parentElement!,
+    ).backgroundColor;
+    for (const text of ["Projects", "Placeholder logo", PROJECT_SWITCH_NOTE]) {
+      expect(contrastRatio(colorOf(text), panel)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}

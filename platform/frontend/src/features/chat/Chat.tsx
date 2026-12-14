@@ -39,6 +39,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
+import { logoCandidates, useBranding, useLogoFallback } from "@/features/shell";
 import { ApprovalCard, useApprovals, type ApprovalEntry } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
@@ -46,13 +47,32 @@ import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 // Sub-components
 // ---------------------------------------------------------------------------
 
-const AssistantAvatar = () => (
-  <img
-    src="/images/Prometheus_mark_white.png"
-    alt="Prometheus"
-    className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
-  />
-);
+/** The mark when neither the project nor the org has a logo, or neither loads. */
+const DEFAULT_ASSISTANT_MARK = "/images/Prometheus_mark_white.png";
+
+/**
+ * The assistant's mark beside each reply: the picked project's logo, or the
+ * org's, or the Prometheus mark without either (PPLT-627). A logo that fails
+ * to load falls through to the next, as in the sidebar.
+ */
+function AssistantAvatar() {
+  const branding = useBranding();
+  const candidates = logoCandidates(branding);
+  // Keyed by the logo list so a new logo gets a fresh try after an earlier one failed
+  return <AssistantMark key={candidates.join("\n")} candidates={candidates} name={branding.projectName} />;
+}
+
+function AssistantMark({ candidates, name }: { candidates: string[]; name: string }) {
+  const { src, onError } = useLogoFallback(candidates);
+  return (
+    <img
+      src={src ?? DEFAULT_ASSISTANT_MARK}
+      alt={name}
+      onError={src ? onError : undefined}
+      className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
+    />
+  );
+}
 
 function ToolStep({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);

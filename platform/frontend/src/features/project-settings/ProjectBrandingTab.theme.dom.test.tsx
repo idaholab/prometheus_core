@@ -36,9 +36,9 @@ import { EMPTY_NAME_ERROR } from "./useProjectBrandingDraft.ts";
 type User = ReturnType<typeof userEvent.setup>;
 
 const PLACEHOLDER_BRANDING = {
-  projectName: "Reactor Design",
-  projectShortName: "RD",
-  projectTagline: "Core and plant design, microreactor",
+  projectName: "Prometheus",
+  projectShortName: "P",
+  projectTagline: "Agentic engineering analysis",
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
@@ -408,7 +408,7 @@ test("Save keeps neither draft while either is wrong, and both once they pass", 
   await user.click(screen.getByRole("switch", { name: "Linked" }));
   await setColor(user, "Panels", "#808080");
   await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(screen.getByRole("heading", { level: 2, name: "Reactor Design" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 2, name: "Prometheus" })).toBeInTheDocument();
   expect(savedProjectTheme().colors.dark.primary).toBe(PLACEHOLDER_PROJECT_THEME.dark.primary);
 
   await setColor(user, "Panels", "#1E293B");
