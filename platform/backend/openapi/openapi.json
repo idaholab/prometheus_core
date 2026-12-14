@@ -808,7 +808,7 @@
             }
           },
           "422": {
-            "description": "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON. A body that fails schema validation also answers 422, with FastAPI's list of validation errors as `detail`.",
+            "description": "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
                 "examples": {
@@ -844,7 +844,14 @@
                   }
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             }

@@ -36,7 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, status as 
 
 from app import identity
 from app.a2a_client import A2AClient
-from app.api_responses import AUTH_RESPONSES, error
+from app.api_responses import AUTH_RESPONSES, error, unprocessable
 from app.config import settings
 from app.contract import (
     TURN_ID_PATTERN,
@@ -165,11 +165,9 @@ async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
             "This session already sent a turn with this `turn_id`; the agent is not run again.",
             _TURN_ID_REUSED,
         ),
-        **error(
-            http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+        **unprocessable(
             "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or "
-            "with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON. A body that fails schema "
-            "validation also answers 422, with FastAPI's list of validation errors as `detail`.",
+            "with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON.",
             _EMPTY_REQUEST,
             _INPUTS_NEED_WORKFLOW,
             _INPUTS_WITH_ANSWERS,
