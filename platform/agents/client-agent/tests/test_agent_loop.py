@@ -646,6 +646,27 @@ def test_coerce_answer_keeps_integers_exact_and_never_raises(value, kind, expect
     assert agent_loop.coerce_answer(value, kind) == expected
 
 
+@pytest.mark.parametrize("required", [("a.b", "a"), ("a", "a.b")], ids=["leaf-first", "parent-first"])
+def test_start_values_fills_a_parent_and_its_leaf_from_one_object(required) -> None:
+    spec = agent_loop.ToolSpec(
+        name="w",
+        kind="workflow",
+        target="w",
+        label="w",
+        agent_name="",
+        description="",
+        parameters={},
+        user_required=required,
+    )
+    values = {"a": {"b": 1, "c": 2}}
+
+    inputs, extra = agent_loop.start_values(spec, values)
+
+    assert inputs == {"a.b": 1, "a": {"b": 1, "c": 2}}
+    assert extra == {}
+    assert values == {"a": {"b": 1, "c": 2}}  # the sent values are not changed
+
+
 @pytest.mark.parametrize("answer", [True, "2.5"])
 def test_skill_follow_up_asks_again_for_a_value_that_is_not_an_integer(harness, answer) -> None:
     # coerce_answer serves every follow-up form, not only workflow starts.
