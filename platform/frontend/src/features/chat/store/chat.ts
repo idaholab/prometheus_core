@@ -191,7 +191,11 @@ function nextId(prefix: string): string {
 
 /** The conversation the session is bound to, as far as this tab knows: set by a rebind
  * that won its `bind_seq`, and `null` while it is unknown (before the first bind, after
- * a re-auth or logout, and while a rebind to another conversation is out). */
+ * a re-auth or logout, and while a rebind to another conversation is out).
+ *
+ * A per-tab, best-effort copy of server state. A second tab that rebinds the same session
+ * can leave this tab's stream bound to the wrong conversation. The hold below, and this
+ * copy, go away once PPLT-606 (the backend relay follows rebinds) lands. */
 let streamConversationId: string | null = null;
 
 /** Hold the event stream closed while a rebind to `target` (`null`: a new conversation) is
