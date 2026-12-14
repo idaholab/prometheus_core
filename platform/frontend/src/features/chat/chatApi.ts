@@ -68,6 +68,10 @@ export const chatApi = baseApi.injectEndpoints({
       },
       invalidatesTags: [CONVERSATION_LIST],
     }),
+    // Rename and delete patch the cached list at once and undo the patch on failure.
+    // A list request already in flight when the edit starts was read before it, so its
+    // answer can briefly show the old row again; the refetch the edit's invalidation
+    // starts replaces it. We accept that flicker rather than track pending edits.
     renameConversation: build.mutation<ConversationSummary, { id: string; title: string }>({
       query: ({ id, title }) => ({
         url: `/conversations/${encodeURIComponent(id)}`,
