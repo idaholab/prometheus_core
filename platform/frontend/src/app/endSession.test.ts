@@ -85,3 +85,18 @@ test("drops the cache only once the navigation has finished", async () => {
   });
   expect(calls.slice(-2)).toEqual(["left", "dispatch(api/resetApiState)"]);
 });
+
+// Review SEC-1: a navigation that fails must not leave the previous user's lists cached.
+test.each(["logout", "lost"] as const)(
+  "%s: a leave that throws still drops the cache, and the error reaches the caller",
+  async (how) => {
+    const failure = new Error("navigation failed");
+    await expect(
+      endSession(how, async () => {
+        calls.push("leave");
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(calls.slice(-2)).toEqual(["leave", "dispatch(api/resetApiState)"]);
+  },
+);
