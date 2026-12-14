@@ -25,7 +25,6 @@ import { baseApi } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
 import type {
-  ApprovalRequestedEvent,
   ChatMessageRequest,
   ChatMessageResponse,
   ConfigResponse,
@@ -35,7 +34,6 @@ import type {
   StatusEvent,
   TurnDoneEvent,
 } from "@/lib/api/types";
-import { approvalStore } from "@/features/user-approval";
 import { chatApi } from "@/features/chat/chatApi";
 import { TURN_LEASE_MS, chatStore, useChatState as tapChatState } from "./chat.ts";
 
@@ -162,7 +160,6 @@ const stream = () => {
   return {
     onStatus: (e: StatusEvent) => source.emit("status", e),
     onTurnDone: (e: TurnDoneEvent) => source.emit("turn_done", e),
-    onApprovalRequested: (e: ApprovalRequestedEvent) => source.emit("approval_requested", e),
     onOpen: () => source.emit("open"),
   };
 };
@@ -330,7 +327,6 @@ beforeEach(async () => {
       return reply.promise;
     },
     getTurn: (id) => getTurn(id as string),
-    listPendingInteractions: async () => [],
   };
   // As LayoutApp does: start the session setup, subscribe chat, then start the stream,
   // which bootstrap keeps closed until its first bind has answered.
@@ -505,17 +501,6 @@ test("a stream (re)connect with no turn in flight reads nothing", async () => {
   await tick();
   assert.deepEqual(looked, []);
   assert.deepEqual(kinds(), []);
-});
-
-test("a stream (re)connect reloads pending approvals as well as awaited turns", async () => {
-  let listed = 0;
-  g.__chatTestApi.listPendingInteractions = async () => {
-    listed += 1;
-    return [];
-  };
-  stream().onOpen();
-  await tick();
-  assert.equal(listed, 1);
 });
 
 test("a send with no conversation and no bootstrap in flight shows an error and sends nothing", async () => {
@@ -1138,26 +1123,8 @@ test("after suspendForReauth the old turn is no longer awaited", async () => {
   assert.deepEqual(kinds(), []);
 });
 
-test("suspendForReauth drops approval requests, so the next sign-in starts from the server's list", async () => {
-  stream().onApprovalRequested({
-    type: "approval_requested",
-    interaction: {
-      id: "ia_1",
-      kind: "approval",
-      conversation_id: "conv-A",
-      task_id: "t-1",
-      agent: "thermal-agent",
-      skill: "run",
-      message: "Delete?",
-      state: "pending",
-      created_at: "2026-11-17T12:00:00Z",
-      expires_at: "2026-11-17T12:15:00Z",
-    },
-  });
-  assert.ok(approvalStore.get("ia_1"));
-  chatStore.suspendForReauth();
-  assert.equal(approvalStore.get("ia_1"), undefined);
-});
+// Review TECH-4: approvals are no longer chat's. endSession() disconnects and clears them
+// for a re-auth and a logout alike (src/app/endSession.test.ts), and LayoutApp connects them.
 
 test("after clear (logout) the old turn is no longer awaited", async () => {
   const id = await send("q");

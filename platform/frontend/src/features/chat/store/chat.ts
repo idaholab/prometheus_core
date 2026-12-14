@@ -47,7 +47,6 @@ import type {
   UploadDescriptor,
   UploadStatus,
 } from "@/lib/api/types";
-import { approvalStore } from "@/features/user-approval";
 import { chatApi } from "@/features/chat/chatApi";
 import { artifactsPerTurn } from "./transcriptArtifacts";
 import { pendingUploadLines, restoredUploadLines, settleUploadLines, type UploadLine } from "./uploadLines";
@@ -566,7 +565,7 @@ async function onStreamError({ closed }: { closed: boolean }): Promise<void> {
   }
 }
 
-/** Subscribe chat, and the approval store, to the event stream, once. Opening the
+/** Subscribe chat to the event stream, once. Opening the
  * stream is `eventStream.start()`'s job; a rebind to another conversation closes it
  * while its request is out and reopens it after (`holdStreamForRebind()`). */
 function connect(): void {
@@ -583,13 +582,11 @@ function connect(): void {
     },
     onError: (info) => void onStreamError(info),
   });
-  approvalStore.connect();
 }
 
 function disconnect(): void {
   unsubscribeStream?.();
   unsubscribeStream = null;
-  approvalStore.disconnect();
 }
 
 interface AwaitedTurn {
@@ -947,8 +944,6 @@ export const chatStore = {
     // transcript, so stale items would only flash under the login screen, and
     // awaited ids from before the re-auth must not claim events after it.
     awaitedTaskIds.clear();
-    // Approvals too: the next sign-in may be another user, and connect() reloads them.
-    approvalStore.clear();
     nextBindSeq(); // supersede an in-flight rebind; its session is gone
     bootstrapGen += 1; // and an in-flight bootstrap, so it cannot mark the store ready
     streamConversationId = null; // the next sign-in's binding is unknown until its bootstrap binds
@@ -964,7 +959,6 @@ export const chatStore = {
    * previous one's open conversation. */
   clear(): void {
     disconnect();
-    approvalStore.clear();
     awaitedTaskIds.clear();
     nextBindSeq(); // supersede an in-flight rebind
     saveOpenConversationId(null);

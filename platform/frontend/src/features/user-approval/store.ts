@@ -14,17 +14,17 @@
  * Mid-execution approval requests (docs/design/user-approval.md), keyed by id.
  *
  * Fed by the `approval_requested` / `approval_resolved` SSE events (subscribed to the
- * app's event stream by `connect()`, which chat calls) and by
+ * app's event stream by `connect()`, which the signed-in shell, `LayoutApp`, calls) and by
  * `GET /api/interactions?state=pending` when the stream opens. Both the inline card and
  * the background toast read from here, so an answer in one place — or in another tab —
  * updates every view.
  *
  * Not on RTK Query yet, as the README ("Server data") records: PPLT-530 moves these
  * records into the RTK Query cache, with the events updating it, once chat has the
- * stream-to-cache bridge (PPLT-529). Until then this store lives and is torn down with
- * chat (`chatStore.connect` / `disconnect` call `connect()` / `disconnect()` here, and
- * `chatStore.clear` / `suspendForReauth` call `clear()`), and components
- * should use only this feature's hooks, so the move does not touch them.
+ * stream-to-cache bridge (PPLT-529). Until then this store lives with the signed-in
+ * shell (`LayoutApp` calls `connect()` on mount and `disconnect()` on unmount) and is
+ * torn down when a session ends (`endSession` calls `disconnect()` and `clear()`), and
+ * components should use only this feature's hooks, so the move does not touch them.
  */
 
 import { useSyncExternalStore } from "react";

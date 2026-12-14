@@ -10,15 +10,22 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Every way a session ends: that the event stream closes first, what chat keeps,
- * that the user is forgotten, and that the server-data cache is dropped only
- * after the caller has navigated away (a reset refetches every mounted query,
- * which would 401). */
+/* Every way a session ends: that the event stream closes first, then approvals go
+ * (Review TECH-4: both kinds of end disconnect and clear them, as the next user may
+ * differ), what chat keeps, that the user is forgotten, and that the server-data cache
+ * is dropped only after the caller has navigated away (a reset refetches every mounted
+ * query, which would 401). */
 import { beforeEach, expect, test, vi } from "vitest";
 
 const calls: string[] = [];
 vi.mock("@/features/auth", () => ({
   setCurrentUser: (user: unknown) => calls.push(`setCurrentUser(${String(user)})`),
+}));
+vi.mock("@/features/user-approval", () => ({
+  approvalStore: {
+    disconnect: () => calls.push("approvals.disconnect"),
+    clear: () => calls.push("approvals.clear"),
+  },
 }));
 vi.mock("@/features/chat", () => ({
   chatStore: {
@@ -45,10 +52,12 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-test("logging out stops the stream, forgets chat's conversation and the user, leaves, then drops the cache", async () => {
+test("logging out stops the stream, drops approvals, forgets chat's conversation and the user, leaves, then drops the cache", async () => {
   await endSession("logout", () => void calls.push("leave"));
   expect(calls).toEqual([
     "stream.stop",
+    "approvals.disconnect",
+    "approvals.clear",
     "chat.clear",
     "setCurrentUser(null)",
     "leave",
@@ -56,10 +65,12 @@ test("logging out stops the stream, forgets chat's conversation and the user, le
   ]);
 });
 
-test("a lost session stops the stream, keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
+test("a lost session stops the stream, drops approvals, keeps chat's conversation for after sign-in, and drops the cache after leaving", async () => {
   await endSession("lost", () => void calls.push("leave"));
   expect(calls).toEqual([
     "stream.stop",
+    "approvals.disconnect",
+    "approvals.clear",
     "chat.suspendForReauth",
     "setCurrentUser(null)",
     "leave",

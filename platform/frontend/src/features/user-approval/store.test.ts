@@ -296,3 +296,19 @@ test("disconnect() after a double connect() stops every stream event", async () 
   assert.equal(approvalStore.get("ia_1"), undefined);
   assert.equal(api.listPendingInteractions.mock.calls.length, 0);
 });
+
+// Review TECH-4: endSession disconnects, and then the shell's unmount disconnects again.
+test("disconnect() twice is harmless, and a later connect() subscribes once", async () => {
+  approvalStore.connect();
+  approvalStore.disconnect();
+  assert.doesNotThrow(() => approvalStore.disconnect());
+  eventStream.start();
+  stream().emit("approval_requested", { type: "approval_requested", interaction: record() });
+  assert.equal(approvalStore.get("ia_1"), undefined, "no subscription is left");
+
+  api.listPendingInteractions.mockResolvedValue([record({ id: "ia_2" })]);
+  approvalStore.connect();
+  stream().emit("open");
+  await vi.waitFor(() => assert.ok(approvalStore.get("ia_2"), "the open reloaded pending"));
+  assert.equal(api.listPendingInteractions.mock.calls.length, 1);
+});
