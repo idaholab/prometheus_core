@@ -8,24 +8,48 @@ so the OIDC flow can be exercised end to end without a real one.
 For local use only. The realm, its client secret and its test user are fixed in
 this repository, and the Keycloak admin password defaults to `admin`.
 
-This page assumes a platform that already runs. [Full local
-setup](local-full-setup.md) is the install from scratch, with this as one of
-its steps.
+To enable it, add `LOCAL_OIDC=true` to `.env` (or pass it on the `make`
+command line, like `LOCAL_DEEPLYNX`). The Makefile then includes
+`docker-compose.oidc.yml` in the platform project, so Keycloak shares the
+platform's `agent-network` and lifecycle. See "Start it" below.
 
-## Start it
+## Install from scratch
 
-Keycloak joins the platform's Docker network, so start the platform first:
+From a fresh checkout (`git clone` with no `.env` yet):
+
+### 1. Set the two `.env` flags
+
+In `.env` (created by the first `make` via `scripts/init_env.py`):
+
+```
+LOCAL_OIDC=true
+BACKEND_PUBLIC_URL=http://localhost:5150
+```
+
+`LOCAL_OIDC=true` adds `docker-compose.oidc.yml` to the platform project (like
+`LOCAL_DEEPLYNX`), so Keycloak and its Postgres start with the rest of the
+stack, share its `agent-network`, and follow its lifecycle (`make down`,
+`make restart` include them).
+
+`BACKEND_PUBLIC_URL` is the origin the **browser** uses to reach the platform.
+The backend builds the OIDC `redirect_uri` from it — it has no other way to
+know, because `request.base_url` inside the container is whatever the Vite dev
+server or nginx used to proxy `/api`. The value must match what the realm
+registered, **byte for byte**: `keycloak/realm-prometheus.json` allows both
+`http://localhost:5150/api/auth/callback/keycloak` (`PROFILE=dev`) and
+`http://localhost:8080/api/auth/callback/keycloak` (`PROFILE=prod`). Set it
+**before the first `make up`**, otherwise "Sign in with Keycloak" fails with
+`Invalid parameter: redirect_uri` and you need a rebuild/restart to pick it up.
+
+### 2. Start the stack
 
 ```
 cd platform
 make up
-make oidc-up
 ```
 
-`make oidc-up` starts Keycloak and its Postgres from
-`docker-compose.oidc.yml` and waits until both are healthy. The first start
-takes a little longer, while Keycloak runs its database migrations and imports
-`keycloak/realm-prometheus.json`.
+The first start takes a little longer, while Keycloak runs its database
+migrations and imports `keycloak/realm-prometheus.json`.
 
 Keycloak then serves its admin console at http://localhost:8180 (`admin` /
 `admin`). Like the local DeepLynx, the port is published on `127.0.0.1`, so
@@ -33,31 +57,28 @@ only your own machine reaches it. `KEYCLOAK_PORT`, `KEYCLOAK_ADMIN`,
 `KEYCLOAK_ADMIN_PASSWORD` and `KEYCLOAK_DB_PASSWORD` in `.env` override the
 defaults.
 
-It runs as its own Compose project (`<project>_oidc`), so `make down` and
-`make restart` leave it running. Stop it with `make oidc-down`, which keeps the
-realm, or `make oidc-reset`, which deletes Keycloak's database so the realm
-file is imported again on the next start.
+`make oidc-up` / `make oidc-down` start or stop just the two Keycloak
+services without touching the rest of the platform. `make oidc-reset` also
+deletes Keycloak's database so the realm file is imported again on the next
+start. With `LOCAL_OIDC=true`, the main targets (`make down`, `make restart`)
+include Keycloak in their lifecycle as well.
 
-## Point the platform at it
+## Adding OIDC to an existing platform
 
-Two things are needed: the backend has to know its own browser-facing address,
-and an admin has to register the provider once.
+If the platform is already up, you can enable OIDC without a full rebuild:
 
-### 1. Set `BACKEND_PUBLIC_URL`
+1. Add both lines above to `.env` (`LOCAL_OIDC=true` and
+   `BACKEND_PUBLIC_URL=http://localhost:5150`).
+2. Restart so the backend picks up `BACKEND_PUBLIC_URL` and Keycloak starts:
 
-In `.env`:
+   ```
+   make up
+   # or, without touching other services:
+   make oidc-up
+   docker compose up -d backend   # picks up the new env
+   ```
 
-```
-BACKEND_PUBLIC_URL=http://localhost:5150
-```
-
-The backend sends a `redirect_uri` to the provider and has no other way to know
-what address the browser used to reach it: `request.base_url` is whatever the
-Vite dev server or nginx used internally. The value must match what the
-provider has registered, byte for byte. `keycloak/realm-prometheus.json`
-registers `http://localhost:5150/api/auth/callback/keycloak`, so use
-`http://localhost:5150` while the dev frontend is the way in. Restart the
-backend afterwards.
+## Register the provider
 
 ### 2. Register the provider
 
@@ -141,7 +162,7 @@ that address is inside the container, not on your machine.
 
 ```bash
 cd platform
-KC="docker compose -p prometheus_platform_oidc exec -T keycloak /opt/keycloak/bin/kcadm.sh"
+KC="docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh"
 
 # Once per container; the login is cached
 $KC config credentials --server http://localhost:8080 \
@@ -159,8 +180,6 @@ $KC update users/<id> -r prometheus -s enabled=false
 ID=$($KC get users -r prometheus -q username=alice --fields id --format csv --noquotes)
 $KC delete users/$ID -r prometheus
 ```
-
-Replace `prometheus_platform_oidc` if `COMPOSE_PROJECT_NAME` is not the default.
 
 ### In the realm file
 
@@ -197,11 +216,29 @@ jwks_uri                 http://keycloak:8080/realms/prometheus/protocol/openid-
 
 Each URL is then reachable by whoever uses it. This works because the backend
 takes the issuer it expects in the ID token from the discovery document rather
-than from the configured issuer URL (`backend/app/oidc.py`), so the `iss` claim
-the browser-facing issuer produces is the one it checks against.
+than from the configured issuer URL (`backend/app/oidc.py:126`), so the `iss`
+claim the browser-facing issuer produces is the one it checks against.
 
-A provider without that split needs one address that resolves the same way
-everywhere, which on Windows means an entry in the hosts file.
+This is intentionally lax: OIDC Discovery §4.3 requires the discovery `issuer`
+to equal the URL it was fetched from, so a spec-compliant client would reject
+this exact setup (discovery fetched from `keycloak:8080`, `issuer` on
+`localhost:8180`). Tightening `backend/app/oidc.py` to verify against
+`provider.issuer_url` would break local OIDC. The alternative is a single
+hostname that resolves the same way from browser and backend (e.g.
+`prometheus.host.internal:8180` via the `x-host-gateway` alias in
+`docker-compose.yml`), tracked as a follow-up.
+
+A provider without the backchannel split needs one address that resolves the
+same way everywhere, which on Windows means an entry in the hosts file.
+
+## Why `ssoSessionIdleTimeout` is 5 seconds
+
+The realm sets `ssoSessionIdleTimeout` to 5 seconds. This is intentional: the
+platform's `/api/auth/logout` does not yet do RP-initiated logout at Keycloak's
+`end_session_endpoint`, so without it the next "Sign in with Keycloak" would
+SSO you straight back in. The short timeout makes that re-login require the
+password again. It also means Keycloak SSO sessions expire quickly while
+debugging — sign in again if you hit an unexpected redirect to Keycloak.
 
 ## Troubleshooting
 
@@ -217,8 +254,8 @@ changed.
 
 **"Could not fetch OIDC discovery document".** The backend cannot reach
 Keycloak. Confirm the issuer URL is `http://keycloak:8080/realms/prometheus`
-and that Keycloak is attached to the platform's network:
-`docker compose -p <project>_oidc ps`.
+and that Keycloak is running: `docker compose ps` (with `LOCAL_OIDC=true` it
+is part of the platform project; `make oidc-up` also starts it on its own).
 
 **Sign-in works, but the account is named `keycloak:<uuid>`.** The ID token
 carried no `preferred_username` or `email`, which means the provider's scopes

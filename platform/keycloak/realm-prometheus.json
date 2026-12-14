@@ -21,13 +21,15 @@
       "serviceAccountsEnabled": false,
       "secret": "local-dev-only-not-a-real-secret",
       "redirectUris": [
-        "http://localhost:5150/api/auth/callback/keycloak"
+        "http://localhost:5150/api/auth/callback/keycloak",
+        "http://localhost:8080/api/auth/callback/keycloak"
       ],
       "webOrigins": [
-        "http://localhost:5150"
+        "http://localhost:5150",
+        "http://localhost:8080"
       ],
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:5150/*"
+        "post.logout.redirect.uris": "http://localhost*"
       }
     }
   ],
