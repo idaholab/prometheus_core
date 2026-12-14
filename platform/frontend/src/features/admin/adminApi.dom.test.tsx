@@ -15,7 +15,8 @@
  * renders. `fetch` is stubbed; the store is real. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { appStore, createAppStore } from "@/lib/api/store";
-import { adminApi, errorMessage, prefetchAdminUsers } from "./adminApi.ts";
+import { apiErrorMessage } from "@/lib/api/baseApi";
+import { adminApi, prefetchAdminUsers } from "./adminApi.ts";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -225,16 +226,18 @@ describe("prefetchAdminUsers", () => {
   });
 });
 
-describe("errorMessage", () => {
+describe("apiErrorMessage", () => {
   test("uses the backend's message", () => {
-    expect(errorMessage({ status: 409, message: "Username already exists" }, "Could not create user")).toBe(
-      "Username already exists",
-    );
+    expect(
+      apiErrorMessage({ status: 409, message: "Username already exists" }, "Could not create user"),
+    ).toBe("Username already exists");
   });
 
   test("falls back when there's no message", () => {
-    expect(errorMessage({ status: 500, message: "" }, "Could not create user")).toBe("Could not create user");
-    expect(errorMessage(undefined, "Could not create user")).toBe("Could not create user");
-    expect(errorMessage(new Error("boom"), "Fallback")).toBe("boom");
+    expect(apiErrorMessage({ status: 500, message: "" }, "Could not create user")).toBe(
+      "Could not create user",
+    );
+    expect(apiErrorMessage(undefined, "Could not create user")).toBe("Could not create user");
+    expect(apiErrorMessage(new Error("boom"), "Fallback")).toBe("boom");
   });
 });
