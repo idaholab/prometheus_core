@@ -169,36 +169,23 @@ function storedValue([key, field]: string[]): Promise<unknown> {
 }
 
 /**
- * Behavior: picking a project in the sidebar swaps the branding across the
- * app with no reload, and the pick stays after a reload (PPLT-627).
- * - Given a signed-in user on the Approval Queue,
- * - when they open the project switcher and pick ONIQS,
- * - then the sidebar, the browser tab's title and icon show ONIQS,
- * - and after a reload ONIQS is still picked.
+ * Behavior: the picked project stays picked after a reload (PPLT-627).
+ * - Given a signed-in user who picked ONIQS in the sidebar,
+ * - when they reload the page,
+ * - then the sidebar, the browser tab's title and icon still show ONIQS.
  * Why end-to-end: only a real reload shows the pick is kept in this browser.
+ * The menu and the swap without a reload are ProjectSwitcher's component tests.
  */
-test("picking a project swaps the branding, and the pick survives a reload", async ({ page }) => {
+test("the picked project survives a reload", async ({ page }) => {
   await openSignedIn(page, "/approval-queue");
   const sidebar = page.getByRole("complementary");
-  const icon = page.locator('link[rel="icon"]');
-  await expect(page).toHaveTitle("P");
-  await expect(icon).toHaveAttribute("href", "/favicon.png");
-
   await sidebar.getByRole("button", { name: /\bPrometheus\b.*Switch project$/ }).click();
-  const menu = page.getByRole("menu", { name: "Projects" });
-  await expect(menu.getByRole("menuitemradio", { name: "Prometheus" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  await menu.getByRole("menuitemradio", { name: "ONIQS" }).click();
-
-  await expect(sidebar.getByRole("button", { name: /\bONIQS\b.*Switch project$/ })).toBeFocused();
-  await expect(page).toHaveTitle("O");
-  await expect(icon).toHaveAttribute("href", "/brands/oniqs-placeholder.svg");
+  await page.getByRole("menu", { name: "Projects" }).getByRole("menuitemradio", { name: "ONIQS" }).click();
 
   // The pick is written to IndexedDB as it happens; give it a moment to land
   await expect.poll(() => page.evaluate(storedValue, ["shell", "projectId"])).toBe("oniqs");
   await page.reload();
   await expect(sidebar.getByRole("button", { name: /\bONIQS\b.*Switch project$/ })).toBeVisible();
   await expect(page).toHaveTitle("O");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/brands/oniqs-placeholder.svg");
 });
