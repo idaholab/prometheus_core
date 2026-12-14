@@ -48,12 +48,6 @@ function BrandLogo({ candidates }: { candidates: string[] }) {
 interface BrandHeaderViewProps {
   branding: Branding;
   collapsed?: boolean;
-  /**
-   * What the project name is in the page outline. The sidebar's is an h2. A
-   * preview of the header on another page passes "p", so it doesn't add a
-   * heading to that page.
-   */
-  nameAs?: "h2" | "p";
 }
 
 /**
@@ -63,7 +57,7 @@ interface BrandHeaderViewProps {
  * preview can't drift from the real thing. The collapsed rail shows only the
  * logo and keeps the name for screen readers.
  */
-export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h2" }: BrandHeaderViewProps) {
+export function BrandHeaderView({ branding, collapsed = false }: BrandHeaderViewProps) {
   const candidates = logoCandidates(branding);
 
   return (
@@ -75,9 +69,9 @@ export function BrandHeaderView({ branding, collapsed = false, nameAs: Name = "h
           <p className="m-0 truncate text-[10px] font-bold tracking-widest text-content-subtle">
             {branding.orgName}
           </p>
-          <Name className="m-0 truncate text-base font-bold leading-tight text-base-content">
+          <p className="m-0 truncate text-base font-bold leading-tight text-base-content">
             {branding.projectName}
-          </Name>
+          </p>
         </div>
       </div>
       {!collapsed && branding.projectTagline.trim() && (

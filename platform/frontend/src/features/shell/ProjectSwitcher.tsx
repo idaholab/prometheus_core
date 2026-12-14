@@ -140,7 +140,7 @@ export function ProjectSwitcher({ collapsed }: { collapsed: boolean }) {
         }`}
       >
         {/* The visible text is the button's name (WCAG 2.5.3), then what it does */}
-        <BrandHeaderView branding={branding} collapsed={collapsed} nameAs="p" />
+        <BrandHeaderView branding={branding} collapsed={collapsed} />
         <span className="sr-only">Switch project</span>
         {!collapsed && (
           <ChevronsUpDown
