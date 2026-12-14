@@ -80,6 +80,7 @@ vi.mock("@/pages/PageAgentRegistry", () => ({
   },
 }));
 vi.mock("@/pages/PageApprovalQueue", () => ({ PageApprovalQueue: () => <p>Approval Queue page</p> }));
+vi.mock("@/pages/PageArtifacts", () => ({ PageArtifacts: () => <p>Artifacts page</p> }));
 vi.mock("@/pages/PageDataManagement", () => ({ PageDataManagement: () => <p>Data Management page</p> }));
 vi.mock("@/pages/PageJobsConsole", () => ({ PageJobsConsole: () => <p>Jobs Console page</p> }));
 vi.mock("@/pages/PageProjectManagement", () => ({
@@ -259,6 +260,7 @@ const SECTIONS = [
   { url: "/agent-registry", link: "Agent Registry", title: "Agent Registry", body: "Agent Registry page" },
   { url: "/workflows", link: "Workflows", title: "Workflows", body: /^Workflows page/ },
   { url: "/approval-queue", link: "Approval Queue", title: "Approval Queue", body: "Approval Queue page" },
+  { url: "/artifacts", link: "Artifacts", title: "Artifacts", body: "Artifacts page" },
   {
     url: "/project-management",
     link: "Project Management",

@@ -21,3 +21,6 @@ export {
   isPanelOnly,
 } from "./artifactAdapter";
 export type { AnyElement } from "./elements";
+export { LayoutArtifacts } from "./library/LayoutArtifacts";
+export { sortNewestFirst } from "./library/artifactLibrary";
+export type { ArtifactOrigin, LibraryArtifact } from "./library/types";
