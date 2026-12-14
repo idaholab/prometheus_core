@@ -25,17 +25,19 @@ const meta = {
   component: ProjectSwitcher,
   args: { collapsed: false },
   parameters: { a11y: { test: "error" } },
+  beforeEach: ({ parameters }) => {
+    // Each story starts on its own project, not an earlier story's pick. Here,
+    // not in a decorator, so a re-render (a control toggled) doesn't write to
+    // the store mid-render or drop the project picked in the open story
+    resetSessionState();
+    selectProject((parameters.project as ProjectId | undefined) ?? "prometheus");
+  },
   decorators: [
-    (Story, { parameters }) => {
-      // Each story starts on its own project, not an earlier story's pick
-      resetSessionState();
-      selectProject((parameters.project as ProjectId | undefined) ?? "prometheus");
-      return (
-        <aside className="h-80 w-64 bg-base-200 p-2">
-          <Story />
-        </aside>
-      );
-    },
+    (Story) => (
+      <aside className="h-80 w-64 bg-base-200 p-2">
+        <Story />
+      </aside>
+    ),
   ],
 } satisfies Meta<typeof ProjectSwitcher>;
 
