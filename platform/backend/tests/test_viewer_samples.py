@@ -39,7 +39,15 @@ EXPORT_SCRIPT = BACKEND_DIR / "scripts" / "export_viewer_samples.py"
 REGENERATE = "cd platform/backend && uv run python scripts/export_viewer_samples.py"
 
 # Generated files that the script writes byte for byte the same on every run
-BYTE_EQUAL_SAMPLES = ["part.stl", "model.ifc", "mesh/manifest.json", "mesh/meta.json", "mesh/json_body.json"]
+BYTE_EQUAL_SAMPLES = [
+    "part.stl",
+    "part.vtk",
+    "model.ifc",
+    "report.pdf",
+    "mesh/manifest.json",
+    "mesh/meta.json",
+    "mesh/json_body.json",
+]
 VTP_SAMPLE = "mesh/surface_t0000.vtp"
 
 
