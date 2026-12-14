@@ -18,6 +18,13 @@ from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+def _optional_int(value: int | str | None) -> int | None:
+    """Return ``value`` as an int, or None when it is None or blank."""
+    if value is None or not str(value).strip():
+        return None
+    return int(value)
+
+
 class ConnectionConfig(BaseModel):
     """Configuration for connecting to the storage backend.
 
@@ -189,9 +196,9 @@ class ConnectionConfig(BaseModel):
 
         # Compose passes unset variables through as "" (``${VAR:-}``); treat
         # blank values as unset rather than failing on int("").
-        org_id = int(org_id) if str(org_id or "").strip() else None
-        proj_id = int(proj_id) if str(proj_id or "").strip() else None
-        ds_id = int(ds_id) if str(ds_id or "").strip() else None
+        org_id = _optional_int(org_id)
+        proj_id = _optional_int(proj_id)
+        ds_id = _optional_int(ds_id)
 
         # Base URL (optional)
         base_url = (

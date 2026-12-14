@@ -11,26 +11,25 @@
 // SPDX-License-Identifier: MIT
 
 import path from "path";
-import react from "@vitejs/plugin-react-swc";
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import tailwindcss from "@tailwindcss/vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import { playwright } from "@vitest/browser-playwright";
 
 const BACKEND_TARGET = process.env.VITE_BACKEND_URL || "http://localhost:8600";
 
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    nodePolyfills({ include: ["events"] }),
-  ],
+  plugins: [react(), tailwindcss(), nodePolyfills({ include: ["events"] })],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
+      // The shared viewer samples, imported by the viewer playground's cases
+      "@viewer-samples": path.resolve(import.meta.dirname, "./e2e/samples"),
     },
   },
   // mermaid is only reachable through a nested dynamic import inside a lazily
-  // loaded viewer (lib/elements/elements.ts -> viewers/MermaidElement.tsx ->
+  // loaded viewer (features/artifacts/elements.ts -> viewers/MermaidElement.tsx ->
   // `await import("mermaid")`), so on a cold cache Vite can miss it during
   // cold-start scanning, discover it when the first agent-rendered diagram
   // mounts, and then hard-reload the page ("optimized dependencies changed,
@@ -40,23 +39,42 @@ export default defineConfig({
   // The other heavy viewer deps (@thatopen/components + three for IFC,
   // @kitware/vtk.js for meshes) don't need listing: elements.ts top-level-awaits
   // their dynamic imports in DEV, which puts them in the initial scan already.
+  //
+  // The rest are for the browser tests (`--project browser`). A test that asks
+  // for a file that isn't there (PdfViewerElement's "/spec.pdf" in
+  // viewerSurfaces.browser.test.tsx) gets the app's index.html back from Vite's
+  // SPA fallback, which pulls in src/main.tsx and the whole app. Vite then
+  // finds these mid-run, bundles again and reloads, and the test files loading
+  // at that moment fail ("Failed to import test file", "iframe did not become
+  // ready"). The dev server finds them from main.tsx anyway, so listing them
+  // costs `npm run dev` nothing. When a run logs "optimized dependencies
+  // changed. reloading", add the packages from the "dependencies optimized:"
+  // line just above it (PPLT-629, same fix as Storybook's in PPLT-630).
   optimizeDeps: {
-    include: ["mermaid"],
+    include: ["mermaid", "@reduxjs/toolkit", "react-dom/client", "react-redux"],
   },
   test: {
     // Off by default; `npm run test:coverage` turns it on. Every source file
-    // counts, tested or not, so the total reflects the whole app
+    // counts, tested or not, so the total reflects the whole app. main.tsx is
+    // the exception: it only starts the app, no unit test can load it, and
+    // each piece it calls is tested on its own
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/*.stories.{ts,tsx}",
+        "src/test/**",
+        "src/**/*.d.ts",
+        "src/main.tsx",
+      ],
       reporter: ["text-summary", "json-summary", "cobertura"],
     },
     // Logic tests (*.test.ts) run in Node; component tests (*.test.tsx) get a DOM
     projects: [
       {
         extends: true,
-        test: { name: "unit", environment: "node", include: ["src/**/*.test.ts"] },
+        test: { name: "unit", environment: "node", include: ["src/**/*.test.ts", ".storybook/**/*.test.ts"] },
       },
       {
         extends: true,
@@ -64,7 +82,26 @@ export default defineConfig({
           name: "component",
           environment: "jsdom",
           include: ["src/**/*.test.tsx"],
+          exclude: ["src/**/*.browser.test.tsx"],
           setupFiles: ["src/test/setup.ts"],
+        },
+      },
+      // What jsdom can't show: the app's real CSS (Tailwind + DaisyUI) in
+      // Chromium, for how a component looks (colors, hover, overflow).
+      // `make e2e-browsers` installs the browser
+      {
+        extends: true,
+        test: {
+          name: "browser",
+          include: ["src/**/*.browser.test.tsx"],
+          setupFiles: ["src/test/browser-setup.ts"],
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            screenshotFailures: false,
+            instances: [{ browser: "chromium" }],
+          },
         },
       },
     ],
@@ -81,13 +118,7 @@ export default defineConfig({
       // HMR websocket close uncleanly, and Vite's client answers an unclean close
       // by calling location.reload() -- silently destroying the live conversation,
       // since the transcript lives only in module memory.
-      ignored: [
-        "**/.venv/**",
-        "**/__pycache__/**",
-        "**/.*_cache/**",
-        "**/tests/**",
-        "**/dist/**",
-      ],
+      ignored: ["**/.venv/**", "**/__pycache__/**", "**/.*_cache/**", "**/tests/**", "**/dist/**"],
       // Polling (also forced by CHOKIDAR_USEPOLLING in docker-compose.yml) is here
       // because host filesystem events don't reliably reach the container on
       // Docker Desktop. 1000ms is ample for a hand-edit workflow and costs ~10x

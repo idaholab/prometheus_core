@@ -40,13 +40,22 @@ from .base import (
     PrometheusAgent,
     PrometheusAgentExecutor,
 )
+from .hooks import (
+    ExecuteContext,
+    ExecuteHook,
+    ExecuteHookError,
+    NoopExecuteHook,
+    TaskSnapshot,
+)
 from .artifact_resolver import ArtifactResolver
 from .artifacts import ArtifactReference, ArtifactRegistry
 from .context_state import ContextStateStore
 from ..contract import ConversationRequest, ConversationResponse, ConversationStatus
 from .task_store import RedisTaskStore
 from .registry import AgentRegistryClient
+from .interactions import ApprovalUnavailable
 from .worker import PrometheusWorker
+from .request import PrometheusRequest, PrometheusRequestAgent, RequestClosedError
 
 # Re-export commonly used A2A types for convenience
 from a2a.server.agent_execution.context import RequestContext
@@ -61,6 +70,8 @@ from a2a.types import (
 )
 
 __all__ = [
+    # mid-execution user approval
+    "ApprovalUnavailable",
     # worker pool
     "UserWorkerPool",
     "WorkerHandle",
@@ -90,6 +101,17 @@ __all__ = [
     "MissingInput",
     "PrometheusAgent",
     "PrometheusAgentExecutor",
+    # per-request objects
+    "PrometheusRequest",
+    "PrometheusRequestAgent",
+    "RequestClosedError",
+    # execution middleware
+    "ExecuteContext",
+    "ExecuteHook",
+    "ExecuteHookError",
+    "NoopExecuteHook",
+    "TaskSnapshot",
+    # state and artifacts
     "PrometheusWorker",
     "ArtifactReference",
     "ArtifactRegistry",

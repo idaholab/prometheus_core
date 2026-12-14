@@ -24,7 +24,7 @@ separate repository that pins `prometheus_core` as a git submodule. See
   found relative to the template in this checkout, with its own parser, and
   copies the precedence rule for `LOCAL_SDK`. (Its DeepLynx over-sharing was
   fixed in #311: it copies an explicit list of client keys.)
-- `setup_agent.py` defaults the output to `../<slug>`, inside the
+- `setup_agent.py` defaults the output to `../../<slug>`, next to the
   `prometheus_core` checkout.
 - Agents in other repositories find the platform only by convention: the
   hackathon clones `prometheus_core` next to the team repo (`siblings`

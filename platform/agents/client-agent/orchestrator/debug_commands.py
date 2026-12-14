@@ -20,7 +20,7 @@ import task_graph
 from artifact_handling import merge_artifact_catalogs, summarize_artifacts_for_context
 from capability_cache import get_capability_cache
 from tool_discovery import discover_agents
-from workflow_library import get_workflow_registry, workflow_slug
+from workflow_library import find_workflow_by_command, get_workflow_registry, workflow_slug
 
 from . import runtime
 from .models import ConversationRequest, ConversationResponse
@@ -34,6 +34,7 @@ SLASH_COMMAND_DESCRIPTIONS = {
     "workflows": "List all currently registered workflows.",
 }
 SUPPORTED_SLASH_COMMANDS = list(SLASH_COMMAND_DESCRIPTIONS)
+SLASH_COMMAND_USAGE = {"tasks": "/tasks [id]"}
 
 _OSTI_KNOWLEDGE_KEY_PATTERNS = (
     ("facts", "osti:factoid:*"),
@@ -322,6 +323,48 @@ def _format_help_response(workflow_commands: List[Dict[str, str]]) -> str:
                 workflow_ref += f"@{entry['workflow_version']}"
             lines.append(f"- `/{entry['command']}` — {entry['display_name']} ({workflow_ref})")
     return "\n".join(lines)
+
+
+def slash_command_catalog() -> List[Dict[str, str]]:
+    """Return the built-in and workflow slash commands, in the order /help lists them."""
+    commands = [
+        {
+            "name": command,
+            "usage": SLASH_COMMAND_USAGE.get(command, f"/{command}"),
+            "description": SLASH_COMMAND_DESCRIPTIONS[command],
+            "kind": "builtin",
+        }
+        for command in SUPPORTED_SLASH_COMMANDS
+    ]
+    if not runtime.ENABLE_WORKFLOW_LIBRARY:
+        return commands
+    registry = get_workflow_registry()
+    catalog = registry.get_catalog()
+    workflows = registry.list_all()
+    summaries = {
+        str(workflow.get("id") or "").strip(): str(workflow.get("summary") or "").strip() for workflow in catalog
+    }
+    entries = _workflow_command_entries(catalog)
+    entries_by_id = {entry["workflow_id"]: entry for entry in entries}
+    seen = set()
+    for entry in entries:
+        # A built-in command wins over a workflow with the same slug, and each slug is listed once.
+        if entry["command"] in SUPPORTED_SLASH_COMMANDS or entry["command"] in seen:
+            continue
+        seen.add(entry["command"])
+        # List the workflow that the slash command actually starts (chat_flow._workflow_slash_selection).
+        resolved = find_workflow_by_command(entry["command"], workflows)
+        if resolved is not None:
+            entry = entries_by_id.get(resolved.definition.id, entry)
+        commands.append(
+            {
+                "name": entry["command"],
+                "usage": f"/{entry['command']} [details]",
+                "description": summaries.get(entry["workflow_id"]) or entry["display_name"],
+                "kind": "workflow",
+            }
+        )
+    return commands
 
 
 def _parse_iso(value: Any) -> Optional[datetime]:

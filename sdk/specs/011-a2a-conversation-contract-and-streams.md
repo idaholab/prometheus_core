@@ -24,6 +24,7 @@ Provide dependency-light payload models and stream consumption helpers shared by
 - REQ-011-14: Concurrent A2A streaming sends to the same conversation MUST keep per-request final results isolated.
 - REQ-011-15: Stream parsing MUST accept only A2A v1 `task`, `statusUpdate`, and `artifactUpdate` result envelopes and MUST raise `A2AStreamError` for pre-v1 dashed event-kind shapes.
 - REQ-011-16: Stream parsing MUST preserve exact A2A v1 ProtoJSON `TASK_STATE_*` enum values in accumulated task statuses and MUST reject missing, lowercase, or otherwise invalid state values instead of normalizing them.
+- REQ-011-17: Non-stopping `statusUpdate` events tagged with a `metadata.interaction` object MUST invoke `interaction_callback` with the event metadata instead of `status_callback`; without an `interaction_callback` their status text MUST go to `status_callback` as for any other status.
 
 ## Behavior
 - BEH-011-01: GIVEN a status stream with one progress event and one final event WHEN consumed THEN only the non-final progress text is sent to `status_callback`.
@@ -43,9 +44,9 @@ Provide dependency-light payload models and stream consumption helpers shared by
 - `new_task_accumulator() -> dict[str, Any]`
 - `extract_status_message_text(status_payload: Any) -> str`
 - `merge_artifacts(existing: list[dict] | None, incoming: list[dict] | None) -> list[dict]`
-- `apply_stream_event(a2a_result: dict, envelope: dict, *, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None) -> dict`
-- `consume_stream_response(response: httpx.Response, *, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None) -> dict`
-- `stream_a2a_request(endpoint: str, message: dict[str, Any], *, headers: dict[str, str] | None = None, timeout_seconds: float = 900.0, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None) -> dict`
+- `apply_stream_event(a2a_result: dict, envelope: dict, *, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None, interaction_callback: InteractionCallback | None = None) -> dict`
+- `consume_stream_response(response: httpx.Response, *, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None, interaction_callback: InteractionCallback | None = None) -> dict`
+- `stream_a2a_request(endpoint: str, message: dict[str, Any], *, headers: dict[str, str] | None = None, timeout_seconds: float = 900.0, status_callback: StatusCallback | None = None, background_callback: BackgroundCallback | None = None, interaction_callback: InteractionCallback | None = None) -> dict`
 
 ## Constraints
 - `prometheus_api.contract` and `prometheus_api.a2a_stream` MUST stay dependency-light and avoid importing the agent runtime.

@@ -14,7 +14,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple, cast
+from typing import Any, Dict, Optional, Tuple
 
 from a2a.helpers import new_task
 from a2a.server.agent_execution.context import RequestContext
@@ -82,11 +82,7 @@ def context_id(context: RequestContext) -> str:
 
 
 def build_initial_task(context: RequestContext) -> Task:
-    """Build the initial task required before any v1.0 task update events."""
-    current_task = getattr(context, "current_task", None)
-    if current_task is not None:
-        return cast(Task, current_task)
-
+    """Build the initial task a new task's v1.0 event stream must begin with."""
     message = getattr(context, "message", None)
     history = [message] if message is not None else []
     return new_task(
@@ -100,6 +96,36 @@ def build_initial_task(context: RequestContext) -> Task:
 def is_stopping_status_event(event: Any) -> bool:
     """Return whether a v1.0 status event stops automatic agent finalization."""
     return isinstance(event, TaskStatusUpdateEvent) and event.status.state in STOPPING_TASK_STATES
+
+
+def task_state_name(state: Any) -> str:
+    """Return a task state's canonical proto name (e.g. ``TASK_STATE_COMPLETED``).
+
+    The a2a ``TaskState`` constants are proto integers, so their wire-form
+    string is the enum name. Values that are already strings pass through;
+    unknown shapes fall back to their string form.
+    """
+    if isinstance(state, str):
+        return state
+    try:
+        return TaskState.Name(int(state))
+    except (TypeError, ValueError, AttributeError):
+        return str(state or "")
+
+
+def status_event_message_text(event: Any) -> str:
+    """Return a status event's progress text ('' when there is none).
+
+    Only a single-text-part status message counts: heartbeats and most
+    framework statuses carry no message, and structured (multi-part or
+    non-text) messages are not rewritable progress text, so both return ''.
+    """
+    status = getattr(event, "status", None)
+    message = getattr(status, "message", None) if status is not None else None
+    parts = list(getattr(message, "parts", None) or [])
+    if len(parts) != 1:
+        return ""
+    return str(getattr(parts[0], "text", "") or "")
 
 
 def build_status_update_event(

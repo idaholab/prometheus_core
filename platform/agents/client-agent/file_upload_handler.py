@@ -321,9 +321,10 @@ async def upload_files_to_deeplynx(
     event_queue: "EventQueue",
     storage_config: "ConnectionConfig",
     user_id: Optional[str] = None,
-) -> List["ArtifactReference"]:
-    """Resolve each staged file, upload to DeepLynx, and return refs."""
-    refs = []
+) -> List[Optional["ArtifactReference"]]:
+    """Resolve each staged file, upload to DeepLynx, and return one result per
+    file, in file order: the file's ref, or ``None`` when its save failed."""
+    refs: List[Optional["ArtifactReference"]] = []
     for f in files:
         description = descriptions.get(f.name) or _fallback_description(f)
         try:
@@ -343,9 +344,34 @@ async def upload_files_to_deeplynx(
             refs.append(ref)
         except Exception as exc:
             print(f"[WARN] Failed to upload {f.name!r} to DeepLynx: {exc}")
+            refs.append(None)
         finally:
             try:
                 consume_staged_upload(f.upload_id)
             except Exception:
                 pass
     return refs
+
+
+def upload_records(files: List[UploadedFile], results: List[Optional["ArtifactReference"]]) -> List[Dict[str, Any]]:
+    """One record per attached file, in the order the user attached them.
+
+    *results* holds one entry per file, in file order, as
+    :func:`upload_files_to_deeplynx` returns them: the file's ref, or ``None`` when
+    its save failed. A file with no entry (a shorter list) counts as not saved. So
+    two files with the same name each keep their own outcome. The record's ``name``
+    is display data only; the staging token is consumed after the save, so the
+    record leaves it out.
+    """
+    padded = list(results) + [None] * (len(files) - len(results))
+    return [_record(f, ref) for f, ref in zip(files, padded)]
+
+
+def _record(f: UploadedFile, ref: Optional["ArtifactReference"]) -> Dict[str, Any]:
+    return {
+        "name": f.name,
+        "mime_type": f.mime_type,
+        "size_bytes": f.size_bytes,
+        "artifact_id": ref.artifact_id if ref is not None else None,
+        "saved": ref is not None,
+    }

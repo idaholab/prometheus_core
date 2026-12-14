@@ -1,0 +1,9 @@
+/* index.css fixes the app to the window (html, body and #root don't scroll,
+ * the app's panels do). A story is a single component, so let the canvas
+ * scroll and size to its content instead. */
+html,
+body,
+#storybook-root {
+  min-height: 0;
+  overflow: auto;
+}

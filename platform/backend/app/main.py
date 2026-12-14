@@ -20,27 +20,34 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.crypto import EncryptionError
 from app.db import get_session_factory
-from app.openapi import API_DESCRIPTION, API_TITLE, API_VERSION, TAGS
+from app.openapi import API_DESCRIPTION, API_LICENSE, API_TITLE, API_VERSION, TAGS, operation_id
 from app.routers import (
     admin_keys,
     admin_oidc,
     admin_users,
     agent_registry,
+    agents,
     artifacts,
     auth,
     chat,
+    commands,
     config,
     conversations,
     events,
     health,
+    interactions,
     jwks,
+    organizations,
+    projects,
     sessions,
     setup,
     uploads,
+    workflows,
 )
 from app import redis_client, security
 from app.services.events import EventBus
 from app.services.mesh.service import shutdown_mesh_executor
+from app.services.rbac import RbacError
 from app.sessions import SessionStore
 from app.signing_keys import ensure_active_signing_key
 
@@ -100,7 +107,9 @@ app = FastAPI(
     title=API_TITLE,
     version=API_VERSION,
     description=API_DESCRIPTION,
+    license_info=API_LICENSE,
     openapi_tags=TAGS,
+    generate_unique_id_function=operation_id,
     lifespan=lifespan,
 )
 
@@ -131,6 +140,18 @@ async def _encryption_error_handler(request: Request, exc: EncryptionError) -> J
     return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
+@app.exception_handler(RbacError)
+async def _rbac_error_handler(request: Request, exc: RbacError) -> JSONResponse:
+    """The domain errors of app/services/rbac.py (not found, conflict, invalid).
+
+    Each carries its own HTTP status, so the organization, project, role and grant
+    routers call the service and let these propagate, instead of each route catching
+    and converting them. The body is the same ``{"detail": ...}`` shape as
+    ``HTTPException``, so clients see no difference.
+    """
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
 app.include_router(health.router)
 app.include_router(jwks.router)
 app.include_router(setup.router)
@@ -142,7 +163,14 @@ app.include_router(events.router)
 app.include_router(uploads.router)
 app.include_router(artifacts.router)
 app.include_router(conversations.router)
+app.include_router(agents.router)
+app.include_router(commands.router)
+app.include_router(interactions.browser_router)
 app.include_router(admin_users.router)
 app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)
+app.include_router(organizations.router)
+app.include_router(projects.router)
 app.include_router(agent_registry.router)
+app.include_router(workflows.router)
+app.include_router(interactions.agent_router)

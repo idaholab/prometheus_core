@@ -18,6 +18,7 @@ If this PR is associated with an issue, reference it with
 - [ ] This PR targets `devel` and contains a single logical change
 - [ ] Checks for the touched components pass locally (see CONTRIBUTING.md)
 - [ ] Tests were added or updated
+- [ ] A new or changed shared component (`platform/frontend/src/components/ui/`) has a Storybook story
 - [ ] Documentation was updated, if behavior or configuration changed
 - [ ] New `.py` / `.ts` / `.tsx` / `.jsx` files carry the copyright marking
 - [ ] No secrets, credentials, or `.env` files are included

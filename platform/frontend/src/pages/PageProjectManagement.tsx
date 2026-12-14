@@ -10,17 +10,34 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { usePageHeader } from "@/lib/store/pageHeader";
-import { useProjectManagement } from "@/lib/store/projectManagement";
-import { ProjectManagement } from "../components/project-management/ProjectManagement";
+import { useMemo } from "react";
+import { usePageHeader } from "@/features/shell";
+import { TEAM_FILTER, useProjectManagement } from "@/features/project-management";
+import { LayoutProjectManagement } from "@/features/project-management";
+import { useListFilter } from "@/lib/listFilter";
 
 /**
- * Project Management section page: owns the page's data and header. Layout lives
- * in ProjectManagement. Route params and filters will land here with the router.
+ * Project Management section page: owns the page's data, header and filter state.
+ * Layout lives in LayoutProjectManagement. Route params go here.
  */
 export function PageProjectManagement() {
   usePageHeader({ title: "Access Control & Team Hub" });
   const { status, members, roles } = useProjectManagement();
+  const { query, setQuery, facet, setFacet, visible, noMatches } = useListFilter(members, TEAM_FILTER);
+  // DataTable takes a mutable array; copy the readonly filter result once per change.
+  const visibleMembers = useMemo(() => [...visible], [visible]);
 
-  return <ProjectManagement status={status} members={members} roles={roles} />;
+  return (
+    <LayoutProjectManagement
+      status={status}
+      members={members}
+      roles={roles}
+      visibleMembers={visibleMembers}
+      query={query}
+      onQueryChange={setQuery}
+      role={facet}
+      onRoleChange={setFacet}
+      noMatches={noMatches}
+    />
+  );
 }

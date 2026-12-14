@@ -35,6 +35,10 @@ Event handling rules:
   skipped before they can overwrite accumulated state.
 - ``metadata.background`` (an agent calling ``declare_long_running``) invokes
   the ``background_callback`` once per tagged event.
+- ``metadata.interaction`` (an agent calling ``request_user_approval``) invokes
+  the ``interaction_callback`` with the whole event metadata, *instead of* the
+  ``status_callback``. Without an ``interaction_callback`` the event's status
+  text ("Waiting for your approval") goes to ``status_callback`` as usual.
 - An ``error`` member in any envelope raises :class:`A2AStreamError`.
 """
 
@@ -43,7 +47,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 import httpx
 
@@ -51,6 +55,7 @@ logger = logging.getLogger(__name__)
 
 StatusCallback = Callable[[str], Awaitable[None]]
 BackgroundCallback = Callable[[Dict[str, Any]], Awaitable[None]]
+InteractionCallback = Callable[[Dict[str, Any]], Awaitable[None]]
 _TASK_STATES = {
     "TASK_STATE_UNSPECIFIED",
     "TASK_STATE_SUBMITTED",
@@ -160,6 +165,7 @@ async def apply_stream_event(
     *,
     status_callback: Optional[StatusCallback] = None,
     background_callback: Optional[BackgroundCallback] = None,
+    interaction_callback: Optional[InteractionCallback] = None,
 ) -> Dict[str, Any]:
     """Fold one A2A v1 stream envelope into the accumulated task payload."""
     if "error" in envelope:
@@ -226,7 +232,12 @@ async def apply_stream_event(
         status_text = extract_status_message_text(a2a_result["status"])
         state = a2a_result["status"]["state"]
         is_stopping = state in _STOPPING_STATES
-        if status_callback and status_text and not is_stopping:
+        is_interaction = isinstance(event_metadata, dict) and isinstance(
+            event_metadata.get("interaction"), dict
+        )
+        if interaction_callback and is_interaction and not is_stopping:
+            await interaction_callback(cast(Dict[str, Any], event_metadata))
+        elif status_callback and status_text and not is_stopping:
             await status_callback(status_text)
     else:
         artifact = event.get("artifact")
@@ -245,6 +256,7 @@ async def consume_stream_response(
     *,
     status_callback: Optional[StatusCallback] = None,
     background_callback: Optional[BackgroundCallback] = None,
+    interaction_callback: Optional[InteractionCallback] = None,
 ) -> Dict[str, Any]:
     """Collapse an open httpx streaming response into a final task payload.
 
@@ -267,6 +279,7 @@ async def consume_stream_response(
                 envelope,
                 status_callback=status_callback,
                 background_callback=background_callback,
+                interaction_callback=interaction_callback,
             )
     elif "text/event-stream" in content_type:
         data_lines: List[str] = []
@@ -280,6 +293,7 @@ async def consume_stream_response(
                     envelope,
                     status_callback=status_callback,
                     background_callback=background_callback,
+                    interaction_callback=interaction_callback,
                 )
                 data_lines = []
 
@@ -302,6 +316,7 @@ async def consume_stream_response(
             json.loads(payload),
             status_callback=status_callback,
             background_callback=background_callback,
+            interaction_callback=interaction_callback,
         )
     else:
         raise A2AStreamError(f"Unsupported A2A streaming content type: {content_type or 'unknown'}")
@@ -317,6 +332,7 @@ async def stream_a2a_request(
     timeout_seconds: float = 900.0,
     status_callback: Optional[StatusCallback] = None,
     background_callback: Optional[BackgroundCallback] = None,
+    interaction_callback: Optional[InteractionCallback] = None,
 ) -> Dict[str, Any]:
     """POST a JSON-RPC message to an A2A streaming endpoint and collapse the
     resulting event stream into a final task payload."""
@@ -339,4 +355,5 @@ async def stream_a2a_request(
                 response,
                 status_callback=status_callback,
                 background_callback=background_callback,
+                interaction_callback=interaction_callback,
             )

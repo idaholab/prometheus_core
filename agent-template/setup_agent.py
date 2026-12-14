@@ -180,9 +180,10 @@ def collect_agent_info(
 
     skill_description = ask("\nPrimary skill description", f"Performs analysis using {agent_name.lower()}")
 
-    # Get output directory
+    # Get output directory. The default is next to the prometheus_core
+    # checkout, not inside it: an agent is its own repository.
     if not output_dir:
-        output_dir = ask("\nOutput directory", f"../{slug}")
+        output_dir = ask("\nOutput directory", f"../../{slug}")
 
     # Keep comments in the copied agent.py
     trim_comments = ask("\nTrim agent.py comments", "False")
@@ -581,7 +582,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         usage=argparse.SUPPRESS,
     )
     parser.add_argument("agent_name", nargs="?", help="agent name, e.g. 'Plant Analysis'")
-    parser.add_argument("output_directory", nargs="?", help="where to create the agent (default: ../<slug>)")
+    parser.add_argument(
+        "output_directory",
+        nargs="?",
+        help="where to create the agent (default: ../../<slug>, next to the prometheus_core checkout)",
+    )
     parser.add_argument(
         "--env-only",
         metavar="AGENT_DIR",

@@ -11,10 +11,21 @@
 // SPDX-License-Identifier: MIT
 
 import "@fontsource-variable/geist";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/geist-mono";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { renderRoot } from "./app/renderRoot";
+import { restoreSavedBranding } from "./app/restoreBranding";
+import { startThemeSync } from "./lib/useTheme";
 import "./index.css";
+
+// index.html applied the saved theme before paint; this keeps it following the
+// OS setting and other tabs.
+startThemeSync();
+
+// The branding this browser last saved, before the first render, so the
+// sidebar and the browser tab never show the placeholder first
+await restoreSavedBranding();
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
@@ -23,7 +34,7 @@ const root = ReactDOM.createRoot(document.getElementById("root")!);
 const harness = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("harness") : null;
 if (harness === "builder-states") {
   const { BuilderStatesHarness } = await import("./dev/BuilderStatesHarness");
-  root.render(<BuilderStatesHarness />);
+  renderRoot(root, <BuilderStatesHarness />);
 } else {
-  root.render(<App />);
+  renderRoot(root, <App />);
 }

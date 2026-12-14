@@ -29,7 +29,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, status as http_status
 
@@ -51,6 +51,7 @@ from app.redis_client import get_redis
 from app.security import TokenClaims, current_claims
 from app.services import chat as chat_service
 from app.services import events as events_service
+from app.services.interactions import InteractionStore
 from app.sessions import TURN_LEASE_REFRESH_SECONDS, get_store
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,26 @@ def _make_on_status(event_bus, sid: str, turn_id: str) -> Optional[chat_service.
             logger.warning("Failed to publish status event for turn %s: %s", turn_id, exc)
 
     return _on_status
+
+
+def _make_on_interaction(request: Request, user_id: str, turn_id: str) -> chat_service.OnInteraction:
+    """Attach this turn to an approval request a specialist relayed up (PPLT-394).
+
+    The record already exists and the user was already notified; this only places
+    the card in the turn. Never fails the turn."""
+    store = InteractionStore(get_redis(request), _get_event_bus(request))
+
+    async def _on_interaction(metadata: dict[str, Any]) -> None:
+        interaction = metadata.get("interaction")
+        interaction_id = interaction.get("id") if isinstance(interaction, dict) else None
+        if not isinstance(interaction_id, str) or not interaction_id:
+            return
+        try:
+            await store.annotate_turn(interaction_id, user_id=user_id, turn_id=turn_id)
+        except Exception as exc:  # noqa: BLE001 - display enrichment only
+            logger.warning("Could not attach turn %s to interaction %s: %s", turn_id, interaction_id, exc)
+
+    return _on_interaction
 
 
 def _get_a2a_client() -> A2AClient:
@@ -189,6 +210,7 @@ async def post_message(
             auto_approve=settings.auto_approve_steps,
             on_status=on_status,
             user_token=user_token,
+            on_interaction=_make_on_interaction(request, claims.sub, turn_id),
         )
     except Exception as exc:
         # Mirror message_handler's inline "Error communicating with agent"; the

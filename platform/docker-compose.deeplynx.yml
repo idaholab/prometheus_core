@@ -43,7 +43,7 @@ services:
   # The API. Applies its database migrations at startup. Agents reach it as
   # http://deeplynx-server:5000/api/v1, the host on DEEPLYNX_SERVER_PORT
   deeplynx-server:
-    image: ghcr.io/idaholab/deeplynx/deeplynx-server:v0.8.0@sha256:a59aac4230a30934ccd2fc4e18e728f2cbb52fac0085c7f36af334abd61b1ec3
+    image: ghcr.io/idaholab/deeplynx/deeplynx-server:v0.9.0@sha256:3794eb91c813645e0278939e87fa8a621851a0f7bfc54d2bb04fdaa21fccc2a6
     depends_on:
       deeplynx-postgres:
         condition: service_healthy
@@ -96,7 +96,7 @@ services:
 
   # The web UI, at http://localhost:3000, for looking at what the agents stored
   deeplynx-ui:
-    image: ghcr.io/idaholab/deeplynx/deeplynx-ui:v0.8.0@sha256:be66b5c557a0c46fcf4195392dc99fe8f47548973d42bca94206d0484baf6729
+    image: ghcr.io/idaholab/deeplynx/deeplynx-ui:v0.9.0@sha256:c28e9fe21db10dbacae892c3dcdc702949ab97a0cfbc9a84ceb67cd023f653eb
     depends_on:
       deeplynx-server:
         condition: service_healthy

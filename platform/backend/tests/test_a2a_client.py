@@ -21,9 +21,11 @@ is required.
 import json
 import uuid
 
+import httpx
 import pytest
 
-from app.a2a_client import A2AClient
+from app import a2a_client as a2a_client_mod
+from app.a2a_client import WORKFLOW_TEMPLATES_TIMEOUT_S, A2AClient
 from app import task_events
 
 
@@ -44,7 +46,7 @@ def test_send_builds_jsonrpc_envelope(monkeypatch):
 
     captured: dict = {}
 
-    async def fake_stream_request(message, headers, *, on_status=None):
+    async def fake_stream_request(message, headers, *, on_status=None, on_interaction=None):
         captured["message"] = message
         captured["headers"] = headers
         return {"result": _canned_status_payload({"status": "completed", "message": "ok"})}
@@ -99,7 +101,7 @@ def test_send_omits_falsy_optionals(monkeypatch):
     client = A2AClient("http://agent.local", "s")
     captured: dict = {}
 
-    async def fake_stream_request(message, headers, *, on_status=None):
+    async def fake_stream_request(message, headers, *, on_status=None, on_interaction=None):
         captured["message"] = message
         return {"result": _canned_status_payload({"status": "executing", "message": "…"})}
 
@@ -135,12 +137,108 @@ def test_extract_from_status_rejects_malformed(bad):
         client._extract_from_status(bad)
 
 
+def _templates_transport(monkeypatch, handler):
+    """Route every ``httpx.AsyncClient`` the client builds through ``handler``; return the seen requests."""
+    seen: list = []
+    real_async_client = httpx.AsyncClient
+
+    def recording(request):
+        seen.append(request)
+        return handler(request)
+
+    def client(**kwargs):
+        return real_async_client(transport=httpx.MockTransport(recording), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    return seen
+
+
+def test_list_workflow_templates_gets_library_with_bearer(monkeypatch):
+    body = {"enabled": True, "workflows": [{"workflow_id": "heat-survey"}], "errors": []}
+    seen = _templates_transport(monkeypatch, lambda request: httpx.Response(200, json=body))
+    client = A2AClient("http://agent.local/", "sekret")
+
+    payload = _run(client.list_workflow_templates())
+
+    assert payload == body
+    (request,) = seen
+    assert request.method == "GET"
+    assert str(request.url) == "http://agent.local/workflows/templates"
+    assert request.headers["Authorization"] == "Bearer sekret"
+    # The short library timeout, not the client's 900 s turn timeout.
+    assert WORKFLOW_TEMPLATES_TIMEOUT_S == 10.0
+    assert request.extensions["timeout"] == dict.fromkeys(("connect", "read", "write", "pool"), 10.0)
+
+
+def test_list_workflow_templates_raises_on_non_2xx(monkeypatch):
+    _templates_transport(monkeypatch, lambda request: httpx.Response(503, json={"detail": "down"}))
+    client = A2AClient("http://agent.local", "s")
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _run(client.list_workflow_templates())
+
+
+@pytest.mark.parametrize("body", [[], "library", None], ids=["list", "string", "null"])
+def test_list_workflow_templates_rejects_non_object_body(monkeypatch, body):
+    # The JSON text itself: ``json=None`` would send no body at all.
+    content = json.dumps(body).encode()
+    _templates_transport(
+        monkeypatch,
+        lambda request: httpx.Response(200, content=content, headers={"Content-Type": "application/json"}),
+    )
+    client = A2AClient("http://agent.local", "s")
+
+    with pytest.raises(ValueError, match="not a JSON object"):
+        _run(client.list_workflow_templates())
+
+
 def test_task_events_helpers():
     assert task_events.is_terminal("completed") is True
     assert task_events.is_terminal("failed") is True
     assert task_events.is_terminal("executing") is False
     assert task_events.is_terminal(None) is False
     assert task_events.events_channel("x") == "tasks:events:x"
+
+
+def test_list_commands_sends_bearer_get_and_returns_body(monkeypatch):
+    body = {"commands": [{"name": "help", "description": "List the commands"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # The client-agent's bearer middleware answers 401 without the shared secret.
+        if request.headers.get("Authorization") != "Bearer test-agent-secret":
+            return httpx.Response(401, json={"detail": "unauthorized"})
+        return httpx.Response(200, json=body)
+
+    seen = _templates_transport(monkeypatch, handler)
+    # A value distinct from httpx's 5.0 default, so the assertion proves the constant is applied.
+    monkeypatch.setattr(a2a_client_mod, "COMMANDS_TIMEOUT_S", 1.5)
+    client = A2AClient("http://agent.local/", "test-agent-secret")
+
+    assert _run(client.list_commands()) == body
+    assert len(seen) == 1
+    request = seen[0]
+    assert request.method == "GET"
+    assert request.url.host == "agent.local"
+    assert request.url.path == "/commands"
+    assert request.headers["Authorization"] == "Bearer test-agent-secret"
+    assert request.extensions["timeout"]["read"] == 1.5
+
+
+def test_list_commands_raises_on_error_status(monkeypatch):
+    _templates_transport(monkeypatch, lambda request: httpx.Response(503, json={"detail": "starting"}))
+    client = A2AClient("http://agent.local", "test-agent-secret")
+
+    with pytest.raises(httpx.HTTPStatusError) as excinfo:
+        _run(client.list_commands())
+    assert excinfo.value.response.status_code == 503
+
+
+def test_list_commands_rejects_non_object_body(monkeypatch):
+    _templates_transport(monkeypatch, lambda request: httpx.Response(200, json=[{"name": "help"}]))
+    client = A2AClient("http://agent.local", "test-agent-secret")
+
+    with pytest.raises(ValueError):
+        _run(client.list_commands())
 
 
 def _run(coro):

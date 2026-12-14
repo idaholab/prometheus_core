@@ -91,7 +91,7 @@ whether admin-db has an active key:
 - **`USER_IDENTITY_PRIVATE_KEY` set**: the startup step creates nothing.
   `mint_for_user()` uses the static key (hand-generated,
   `prometheus-identity-keygen` or `openssl`) until an admin activates a key
-  under Admin > Signing Keys.
+  under Org settings > Signing keys.
 - **After a key is active in admin-db** (created at startup or by an admin):
   Postgres becomes authoritative. `mint_for_user()` prefers the active
   `SigningKey` row, cached in-process for ~60s (invalidated immediately on

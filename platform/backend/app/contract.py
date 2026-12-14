@@ -37,7 +37,13 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal, Optional, Union, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+
+# Any JSON value, including null. Pydantic writes ``Optional[Any]`` as
+# ``anyOf: [{}, {type: null}]``, and the ``{}`` branch already matches null, so that
+# anyOf says nothing. This writes the same meaning as a plain schema with a
+# description. Validation is unchanged: every value is accepted as is.
+AnyJson = Annotated[Optional[Any], WithJsonSchema({"description": "Any JSON value, or null."})]
 
 # --------------------------------------------------------------------------- #
 # Status enum
@@ -118,7 +124,7 @@ class FormField(BaseModel):
     input_type: FieldInputType = "text"
     required: bool = True
     options: Optional[list[SelectOption]] = None
-    default: Optional[Any] = None
+    default: AnyJson = None
     help: Optional[str] = None
     placeholder: Optional[str] = None
     rows: Optional[int] = None
@@ -219,14 +225,17 @@ class Citation(BaseModel):
     page: Optional[str] = None
 
 
+ArtifactDisplay = Literal["inline", "panel"]
+
+
 class ArtifactMeta(BaseModel):
     """Conversation-scoped artifact reference on our wire.
 
     Snake_case per the Prometheus catalog convention (see
     docs/docs/dev-docs/artifacts.md). Superset of ``prometheus_api``'s
     ``ArtifactReference`` fields the frontend needs, plus the derived
-    ``render_hint``. ``json_body`` is inline-only; bytes are fetched via
-    ``GET /api/artifacts/{artifact_id}/content`` (task 07).
+    ``render_hint``. ``json_body`` is inline-only; bytes are fetched from
+    ``content_url``.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -238,11 +247,32 @@ class ArtifactMeta(BaseModel):
     description: str = ""
     uri: Optional[str] = None
     tags: list[str] = Field(default_factory=list)
-    json_body: Optional[Any] = None  # inline only
+    json_body: AnyJson = None  # inline only
     render_hint: RenderHint = "unknown"
+    content_url: str = Field(
+        default="",
+        description="Where to fetch the artifact's bytes: "
+        "`GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/content`. "
+        "Empty when the backend knows no conversation; the client then uses "
+        "`GET /api/artifacts/{artifact_id}/content`.",
+    )
+    mesh_url: str = Field(
+        default="",
+        description="For a mesh artifact with a URI: where to fetch its MeshViewer props, converted on first request "
+        "(`GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`). Empty for any other artifact, "
+        "for a mesh without a URI, and when the backend knows no conversation; the client then uses `json_body`.",
+    )
     citation: Optional[Citation] = None  # populated for reference/citation artifacts
     producer_agent_id: Optional[str] = None
     created_at: Optional[str] = None
+    # Where the frontend shows it: ``inline`` in the message body (default) or
+    # ``panel``, only in the side artifact panel. Set by the producing agent
+    # through ``metadata.display``; anything else is ``inline``.
+    display: ArtifactDisplay = Field(
+        default="inline",
+        description="Where to show the artifact: `inline` in the message body, or `panel`, only in the "
+        "side artifact panel.",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -259,6 +289,25 @@ class UploadDescriptor(BaseModel):
     name: str
     mime_type: str
     size_bytes: int
+
+
+class UploadStatus(BaseModel):
+    """One file the user attached to a turn, and whether DeepLynx saved it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(description="The file name the user attached, for display only.")
+    mime_type: str = Field(default="", description="The file's MIME type, or empty when unknown.")
+    size_bytes: Optional[int] = Field(default=None, description="The file size in bytes, or null when unknown.")
+    saved: bool = Field(description="Whether DeepLynx saved the file.")
+    artifact_id: Optional[str] = Field(
+        default=None, description="The saved file's artifact id in the conversation catalog; null when not saved."
+    )
+    artifact: Optional[ArtifactMeta] = Field(
+        default=None,
+        description="The saved file's catalog entry, for the thumbnail and the viewer; null when not saved or "
+        "when the catalog does not hold it.",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -315,12 +364,23 @@ class ChatMessageResponse(BaseModel):
     # status == completed | answer | recommendation
     report: Optional[str] = None
     response_text: Optional[str] = None
+    # Also set on needs_info: a turn that pauses at a follow-up form can still have
+    # produced artifacts (e.g. a workflow step published outputs, then a review gate paused).
     artifacts: Optional[list[ArtifactMeta]] = None
     recommended_materials: Optional[list[str]] = None
     follow_up_suggestions: Optional[list[str]] = None
 
     # status == backgrounded
     task_id: Optional[str] = None
+
+    # Every status, when the turn carried files: one entry per attached file, saved or
+    # not. Uploads never appear in ``artifacts``: the Artifact Contract renders an
+    # upload only on the user turn that carried it.
+    uploads: Optional[list[UploadStatus]] = Field(
+        default=None,
+        description="The files the user attached to this turn, saved or not, on every status; null when the turn "
+        "carried no files.",
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -380,8 +440,35 @@ class TurnStateResponse(BaseModel):
     response: Optional[ChatMessageResponse] = None
 
 
+class ApprovalRequestedEvent(BaseModel):
+    """A running agent asks the user to Accept or Decline (docs/design/user-approval.md).
+
+    Sent to every session of the user when the request is created, and again on every
+    stream (re)connect while it is still pending. ``interaction`` is the full record;
+    answer with ``POST /api/interactions/{id}``."""
+
+    type: Literal["approval_requested"] = "approval_requested"
+    interaction: "Interaction"
+
+
+class ApprovalResolvedEvent(BaseModel):
+    """A request left ``pending``: answered, expired, or cancelled. Sent to every session."""
+
+    type: Literal["approval_resolved"] = "approval_resolved"
+    interaction_id: str
+    state: "InteractionState"
+    resolved_by: "InteractionResolvedBy"
+
+
 ServerEvent = Annotated[
-    Union[StatusEvent, TaskProgressEvent, TaskDoneEvent, TurnDoneEvent],
+    Union[
+        StatusEvent,
+        TaskProgressEvent,
+        TaskDoneEvent,
+        TurnDoneEvent,
+        ApprovalRequestedEvent,
+        ApprovalResolvedEvent,
+    ],
     Field(discriminator="type"),
 ]
 """Discriminated union of JSON SSE events.
@@ -486,6 +573,11 @@ class ConversationMessage(BaseModel):
     #: from the whole catalog. Empty for user turns and for turns stored before
     #: the client-agent recorded them.
     artifact_ids: list[str] = Field(default_factory=list)
+    #: The files the user attached to this turn, saved or not. User turns only.
+    uploads: list[UploadStatus] = Field(
+        default_factory=list,
+        description="The files the user attached to this turn, saved or not. Empty on assistant turns.",
+    )
 
 
 class ConversationDetailResponse(BaseModel):
@@ -581,3 +673,241 @@ class CreateSessionRequest(BaseModel):
 
     profile: Optional[str] = None
     bind_seq: Optional[int] = None
+
+
+# --------------------------------------------------------------------------- #
+# Agent status (GET /api/agents, GET /api/agents/{agent_name})
+# --------------------------------------------------------------------------- #
+
+
+class AgentSkillSummary(BaseModel):
+    """One skill of a registered agent's card. ``inputSchema`` and the other card
+    fields are dropped; a skill without ``tags`` has ``[]``."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(description="The skill's id in the agent card.")
+    name: str = Field(default="", description="The skill's display name.")
+    description: str = Field(default="", description="What the skill does, from the agent card.")
+    tags: list[str] = Field(default_factory=list, description="The skill's tags; `[]` if the card lists none.")
+
+
+class AgentStatus(BaseModel):
+    """One agent registry entry and its live reachability.
+
+    ``agent_name`` is the registry key. ``registered_at`` is the ISO 8601 UTC time of
+    the agent's last registration, ``None`` for an entry stored before the backend
+    recorded it. ``reachable`` is true when the agent's ``GET /healthz`` answered 2xx
+    within 2 s when the probes finished, at ``checked_at``. ``checked_at`` has the same
+    meaning on both routes: each list row carries the list's ``checked_at``.
+    ``static_headers`` and the card ``url`` are never returned.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    agent_name: str = Field(description="The agent's name in the registry, used in its routes.")
+    name: str = Field(default="", description="The display name from the agent card.")
+    description: str = Field(default="", description="What the agent does, from the agent card.")
+    version: str = Field(default="", description="The agent card's version.")
+    registered_at: Optional[str] = Field(
+        default=None,
+        description="ISO 8601 UTC time of the agent's last registration; null for an entry stored before "
+        "the backend recorded it.",
+    )
+    reachable: bool = Field(description="Whether the agent's `GET /healthz` answered 2xx within 2 s.")
+    checked_at: str = Field(description="ISO 8601 UTC time the reachability probes finished.")
+    skills: list[AgentSkillSummary] = Field(default_factory=list, description="The skills on the agent card.")
+
+
+class AgentListResponse(BaseModel):
+    """Returned by ``GET /api/agents``, sorted by ``agent_name``.
+
+    ``available`` is ``False`` when Valkey is unreachable: the endpoint degrades to an
+    empty list with a 200, as ``GET /api/conversations/recent`` does.
+    """
+
+    available: bool = Field(description="False when the registry (Valkey) is unreachable; `agents` is then empty.")
+    checked_at: str = Field(description="ISO 8601 UTC time the reachability probes finished.")
+    agents: list[AgentStatus] = Field(default_factory=list, description="The registered agents, by `agent_name`.")
+
+
+# ---------------------------------------------------------------------------
+# Workflows (GET /api/workflows, GET /api/workflows/{workflow_id})
+# ---------------------------------------------------------------------------
+
+Complexity = Literal["complex", "moderate", "simple"]
+
+
+class GraphNodeInput(BaseModel):
+    """One input port of a graph node and where its value comes from."""
+
+    port: str = Field(description="The step parameter the value fills; nested parameters join with `.`.")
+    source: Optional[str] = Field(
+        description="Where the value comes from: `input.<path>` for a workflow input, `context.<key>` for a "
+        "conversation context value, or `step.<step_id>.<path>` for another node's output (a step id holds "
+        "no `.`, so split at the second dot); null for a literal value."
+    )
+    optional: bool = Field(
+        description="Whether the step runs without this value; false when the path is under the workflow's "
+        "required inputs."
+    )
+
+
+class GraphNode(BaseModel):
+    """One node of a workflow graph: one step of the template."""
+
+    node_id: str = Field(description="The step id, unique within the workflow; it holds no `.`.")
+    kind: Literal["skill", "checkpoint", "qa_gate"] = Field(description="What the node does.")
+    skill_id: Optional[str] = Field(description="The skill the step calls; null for a node that calls none.")
+    label: str = Field(description="The skill's name from its agent card when known, else the step id.")
+    agent_name: Optional[str] = Field(
+        description="The registry key of the agent that serves the skill; null when no registered agent does."
+    )
+    is_final: bool = Field(description="Whether the step's output is the workflow's result.")
+    inputs: list[GraphNodeInput] = Field(description="The step's input ports, in parameter order.")
+
+
+class GraphEdge(BaseModel):
+    """One edge of a workflow graph."""
+
+    edge_id: str = Field(description="The edge's id, `<workflow_id>-e<n>`.")
+    from_node: str = Field(description="The `node_id` the edge starts at.")
+    to_node: str = Field(description="The `node_id` the edge ends at.")
+    kind: Literal["data", "order"] = Field(
+        description="`data` when the target reads the source's output, `order` when it only runs after it."
+    )
+    port: Optional[str] = Field(description="The target input port of a `data` edge; null for an `order` edge.")
+
+
+class WorkflowGraph(BaseModel):
+    """The nodes and edges of one workflow template."""
+
+    workflow_id: str = Field(description="The workflow the graph belongs to.")
+    mode: Literal["dag", "sequential", "parallel"] = Field(description="How the workflow runs its steps.")
+    nodes: list[GraphNode] = Field(description="The steps, in definition order.")
+    edges: list[GraphEdge] = Field(description="The data and order edges between the steps.")
+
+
+class WorkflowInputs(BaseModel):
+    """The input paths a workflow declares."""
+
+    required: list[str] = Field(description="The input paths the workflow needs before it runs.")
+    optional: list[str] = Field(description="The input paths the workflow uses when they are given.")
+
+
+class Workflow(BaseModel):
+    """One row of ``GET /api/workflows``, sorted by ``name``, then ``workflow_id``."""
+
+    workflow_id: str = Field(
+        description="The library id of the workflow; the value `ChatMessageRequest.workflow_id` takes to run it."
+    )
+    name: str = Field(description="The display name.")
+    summary: str = Field(description="What the workflow does.")
+    category: str = Field(description="The group the workflow is listed under; `General` when none is set.")
+    version: str = Field(description="The workflow definition's version.")
+    source: Literal["local", "agent_card"] = Field(
+        description="`local` for a client-agent workflow file, `agent_card` for a workflow an agent card declares."
+    )
+    owner: Optional[str] = Field(description="Who maintains the workflow; null when not set.")
+    complexity: Optional[Complexity] = Field(description="How complex the workflow is; null when not set.")
+    estimated_runtime_seconds: Optional[int] = Field(description="The expected run time in seconds; null when not set.")
+    speedup: Optional[float] = Field(
+        description="The speed-up over the manual baseline, unformatted; null when not set."
+    )
+    requires_approval: bool = Field(
+        description="Whether chat pauses for the user's approval of the workflow before it runs."
+    )
+    agent_count: int = Field(description="The number of distinct agents over the `skill` nodes.")
+    checkpoint_count: int = Field(description="The number of `checkpoint` nodes.")
+
+
+class WorkflowDetail(Workflow):
+    """Returned by ``GET /api/workflows/{workflow_id}``: one template with its inputs and graph."""
+
+    inputs: WorkflowInputs = Field(description="The input paths the workflow declares.")
+    graph: WorkflowGraph = Field(description="The workflow's steps and the edges between them.")
+
+
+class WorkflowListResponse(BaseModel):
+    """Returned by ``GET /api/workflows``.
+
+    ``available`` is ``False`` when the client-agent workflow library cannot be read
+    or is off: the endpoint degrades to an empty list with a 200, as ``GET /api/agents`` does.
+    """
+
+    available: bool = Field(
+        description="False when the workflow library is unreachable or off; `workflows` is then empty."
+    )
+    workflows: list[Workflow] = Field(description="The workflows, by `name`, then `workflow_id`.")
+
+
+# --------------------------------------------------------------------------- #
+# Mid-execution user approval (GET/POST /api/interactions)
+# --------------------------------------------------------------------------- #
+
+InteractionState = Literal["pending", "accepted", "declined", "expired", "cancelled"]
+InteractionResolvedBy = Literal["user", "timeout", "agent", "system"]
+
+
+class Interaction(BaseModel):
+    """A specialist agent's yes/no question to the user (docs/design/user-approval.md)."""
+
+    id: str = Field(description="The interaction's id, `ia_` followed by 32 hex digits.")
+    kind: Literal["approval"] = Field(default="approval", description="What the agent asks for; only `approval`.")
+    conversation_id: str = Field(description="The conversation the asking agent works in.")
+    task_id: str = Field(description="The A2A task that asked; it has at most one pending interaction.")
+    turn_id: Optional[str] = Field(
+        default=None, description="The turn that raised the request, which places its card; null when not known."
+    )
+    agent: str = Field(description="The registry name of the agent that asked.")
+    skill: str = Field(default="", description="The skill the agent was running; empty when not given.")
+    message: str = Field(description="The question, in markdown.")
+    state: InteractionState = Field(description="`pending` until the user answers, it expires or it is cancelled.")
+    created_at: str = Field(description="ISO 8601 UTC time the agent asked.")
+    expires_at: str = Field(description="ISO 8601 UTC time a pending request becomes `expired`.")
+    resolved_at: Optional[str] = Field(
+        default=None, description="ISO 8601 UTC time the request left `pending`; null while pending."
+    )
+    resolved_by: Optional[InteractionResolvedBy] = Field(
+        default=None, description="Who ended the request; null while pending."
+    )
+
+
+class InteractionDecisionRequest(BaseModel):
+    """Body for ``POST /api/interactions/{id}``."""
+
+    decision: Literal["accept", "decline"] = Field(description="The user's answer.")
+
+
+# --------------------------------------------------------------------------- #
+# Slash commands (GET /api/commands)
+# --------------------------------------------------------------------------- #
+
+
+class SlashCommand(BaseModel):
+    """One slash command the chat composer offers, from the client-agent's list."""
+
+    name: str = Field(description="The command's name, without the leading `/`.")
+    usage: str = Field(description="How to type the command, such as `/tasks [id]`.")
+    description: str = Field(description="What the command does.")
+    kind: Literal["builtin", "workflow"] = Field(
+        description="`builtin` for a command of the orchestrator, `workflow` for a workflow template's command."
+    )
+
+
+class CommandListResponse(BaseModel):
+    """Returned by ``GET /api/commands``, in the client-agent's order.
+
+    ``available`` is ``False`` when the client-agent is unreachable, answers non-2xx, or
+    sends a malformed list: the endpoint degrades to an empty list with a 200, as
+    ``GET /api/agents`` does.
+    """
+
+    available: bool = Field(
+        description="False when the client-agent could not list its commands; `commands` is then empty."
+    )
+    commands: list[SlashCommand] = Field(description="The slash commands, in the client-agent's order.")
+
+
+ApprovalRequestedEvent.model_rebuild()
+ApprovalResolvedEvent.model_rebuild()

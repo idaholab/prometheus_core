@@ -51,14 +51,14 @@ The last 300 entries, UTC (`runtime.py:139-161`). A turn starts at "Processing o
 | entry | meaning (`client-agent/orchestrator/`) |
 |---|---|
 | `Next step: '<target>'.` | a call passed the checks: a skill id, a workflow id, or `ask_user` (`agent_loop.py:1301-1303`) |
-| `Invoking '<skill_id>'.` | the call to the agent starts (`skills.py:70`) |
-| `Capability '<skill_id>' is currently unavailable.` / `Missing required parameters for '<skill_id>': ...` | no dispatch tool, also after a refresh / a required field is empty: no call (`skills.py:72-131`) |
-| `[<skill_id>] <text>` / `[<skill_id>] running in the background.` | a status line / `declare_long_running` (`skills.py:100-113`) |
-| `'<skill_id>' completed.` / `'<skill_id>' failed: <error>` | a result without `error` / the wrapper raised (`skills.py:160-168`) |
+| `Invoking '<skill_id>'.` | the call to the agent starts (`skills.py`) |
+| `Capability '<skill_id>' is currently unavailable.` / `Missing required parameters for '<skill_id>': ...` | no dispatch tool, also after a refresh / a required field is empty: no call (`skills.py`) |
+| `[<skill_id>] <text>` / `[<skill_id>] running in the background.` | a status line / `declare_long_running` (`skills.py`) |
+| `'<skill_id>' completed.` / `'<skill_id>' failed: <error>` | a result without `error` / a result with `error`, or the wrapper raised (`skills.py`) |
 
-"Invoking" with no "completed" or "failed" after it: the agent asked for input, or returned an
-A2A error or crashed, which writes no status line (`client-agent/tool_discovery.py:631-643`). A
-call rejected before the dispatch has no "Next step": its error is only in the document (step 4).
+"Invoking" with no "completed" or "failed" after it: the agent asked for input, or crashed, which
+writes no status line (`client-agent/orchestrator/skills.py:170-178`). A call rejected before the
+dispatch has no "Next step": its error is only in the document (step 4).
 
 ## 4. Read the conversation document
 
@@ -106,7 +106,7 @@ platform. A crash: `docker compose -p <project> logs --no-log-prefix --since <n>
 
 1. Write a numbered timeline by time and call id: per LLM step, what it saw, the calls, what the
    platform and the agent did. End with the last `MODEL TEXT`, cut to 3 lines.
-2. Name the end state (`prometheus_platform/backend/app/contract.py:35-48`; `chat_flow.py:112-193`):
+2. Name the end state (`class ChatStatus` in `prometheus_platform/backend/app/contract.py`; `chat_flow.py:112-193`):
 
    | final entry | history type | status |
    |---|---|---|

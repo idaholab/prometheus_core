@@ -47,6 +47,31 @@ def error(status_code: int, description: str, *details: str) -> Responses:
     return {status_code: {"model": ErrorResponse, "description": description, "content": content}}
 
 
+def unprocessable(description: str, *details: str) -> Responses:
+    """A 422 that can carry either body, for a route that raises its own 422s.
+
+    FastAPI answers a malformed request (a missing field, a wrong type, a value out of
+    range) with its own 422, whose ``detail`` is a list of field errors. A route's own
+    rule (such as an unknown reference) answers 422 with ``detail`` as a string. Listing
+    the route's 422 with :func:`error` alone would replace FastAPI's schema in the
+    document, so a generated client would read the common case wrong; this declares
+    both shapes.
+    """
+    entry = error(status.HTTP_422_UNPROCESSABLE_CONTENT, description, *details)[status.HTTP_422_UNPROCESSABLE_CONTENT]
+    entry.pop("model")
+    entry["content"].setdefault("application/json", {})["schema"] = {
+        "oneOf": [
+            {"$ref": "#/components/schemas/ErrorResponse"},
+            {"$ref": "#/components/schemas/HTTPValidationError"},
+        ]
+    }
+    entry["description"] = (
+        description + " A malformed request body or parameter gets FastAPI's validation error instead, "
+        "whose `detail` is a list of field errors."
+    )
+    return {status.HTTP_422_UNPROCESSABLE_CONTENT: entry}
+
+
 # Raised by app.security.current_claims, and so by every route that depends on it
 # (directly, or through current_user / require_admin).
 AUTH_RESPONSES: Responses = error(
@@ -61,6 +86,26 @@ AUTH_RESPONSES: Responses = error(
 ADMIN_RESPONSES: Responses = {
     **AUTH_RESPONSES,
     **error(status.HTTP_403_FORBIDDEN, "The signed-in user does not have the `admin` role.", "Admin role required"),
+}
+
+# app.routers.agent_registry.require_agent_secret, applied router-wide to the agent
+# registry and A2A gateway. Those routes authenticate with the shared agent secret,
+# not the session cookie.
+AGENT_SECRET_RESPONSES: Responses = {
+    **error(
+        status.HTTP_401_UNAUTHORIZED,
+        "The `Authorization` header isn't `Bearer <AGENT_SECRET>`. Agents built on `prometheus_api` "
+        "send `LITELLM_MASTER_KEY` here, so set it to `${AGENT_SECRET}`. Under "
+        "`AGENT_IDENTITY_SOURCE=istio`, registering and removing an agent also need a verified "
+        "workload identity.",
+        "Invalid or missing agent credentials",
+        "No verified workload identity on the request",
+    ),
+    **error(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "The backend has no `AGENT_SECRET` configured, so no agent can authenticate.",
+        "AGENT_SECRET is not configured on the backend",
+    ),
 }
 
 # app.main's EncryptionError handler. Attach only to routes whose code path encrypts or

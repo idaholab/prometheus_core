@@ -41,9 +41,9 @@ dependencies — builds are small and fast.
 git clone git@github.com:idaholab/prometheus_core.git
 cd prometheus_core/agent-template
 python setup_agent.py                        # prompts for everything
-python setup_agent.py "Plant Analysis" ../plant-agent   # name and output dir given
-python setup_agent.py --yes "Plant Analysis" ../plant-agent   # every other value defaulted, no prompts
-python setup_agent.py --env-only ../plant-agent         # only the .env, for an agent you cloned
+python setup_agent.py "Plant Analysis" ../../plant-agent   # name and output dir given
+python setup_agent.py --yes "Plant Analysis" ../../plant-agent   # every other value defaulted, no prompts
+python setup_agent.py --env-only ../../plant-agent      # only the .env, for an agent you cloned
 ```
 
 The script prompts for the agent name (unless given as the first argument),
@@ -80,7 +80,7 @@ secrets to make the newly instantiated agent register with the platform out of t
 ### Run it
 
 ```bash
-cd ../my-agent
+cd ../../my-agent
 
 # optionally (only if you declined to have a .env created during setup)
 cp .env.example .env          # fill in real values

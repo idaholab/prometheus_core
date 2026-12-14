@@ -310,6 +310,57 @@ def test_streaming_skill_status_updates_tracked_node(fake_redis: _FakeRedis, mon
     assert "[mesh_geometry] Running execute_code… mesh iteration 2" in status_history
 
 
+def test_streaming_skill_relays_approval_pause_with_attribution(fake_redis: _FakeRedis, monkeypatch) -> None:
+    relayed: list[tuple[str, Any]] = []
+
+    class _PausingTool:
+        async def ainvoke(self, params):
+            await params["_interaction_callback"]({"interaction": {"id": "ia_1", "kind": "approval", "message": "ok?"}})
+            return {"approved": True}
+
+    async def fake_find_tool_for_skill(*_args, **_kwargs):
+        return _PausingTool()
+
+    async def fake_get_capability_by_skill_id(_skill_id):
+        return SimpleNamespace(input_schema={}, supports_streaming=True, agent_name="artifact-debug-agent")
+
+    monkeypatch.setattr(skills, "find_tool_for_skill", fake_find_tool_for_skill)
+    monkeypatch.setattr(
+        skills,
+        "get_capability_cache",
+        lambda: SimpleNamespace(get_capability_by_skill_id=fake_get_capability_by_skill_id),
+    )
+    monkeypatch.setattr(
+        skills.runtime,
+        "store_status_update",
+        lambda _conversation_id, message, **kwargs: relayed.append((message, kwargs.get("metadata"))),
+    )
+
+    async def scenario() -> None:
+        task_tracking.begin_turn(CONV, "demo approval")
+        result = await INVOKE_SKILL("request_approval_demo", {}, CONV)
+        assert result["result"] == {"approved": True}
+
+    asyncio.run(scenario())
+
+    pause = [m for m in relayed if m[1]]
+    assert pause == [
+        (
+            "[request_approval_demo] Waiting for your approval",
+            {
+                "interaction": {
+                    "id": "ia_1",
+                    "kind": "approval",
+                    "message": "ok?",
+                    "skill": "request_approval_demo",
+                    "agent": "artifact-debug-agent",
+                }
+            },
+        )
+    ]
+    assert _by_skill(CONV)["request_approval_demo"].last_status_message == "Waiting for your approval"
+
+
 def test_invoke_skill_returns_and_consumes_task_graph_resume_ids(fake_redis: _FakeRedis, monkeypatch) -> None:
     invoked_params: list[Dict[str, Any]] = []
 

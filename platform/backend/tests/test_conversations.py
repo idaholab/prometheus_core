@@ -411,8 +411,8 @@ def test_get_transcript_normalizes_and_drops_orchestration_noise(monkeypatch):
 
     messages = c.get_transcript("c1")
     assert messages == [
-        {"role": "user", "content": "hello", "timestamp": "t1", "artifact_ids": []},
-        {"role": "assistant", "content": "hi there", "timestamp": "t2", "artifact_ids": []},
+        {"role": "user", "content": "hello", "timestamp": "t1", "artifact_ids": [], "uploads": []},
+        {"role": "assistant", "content": "hi there", "timestamp": "t2", "artifact_ids": [], "uploads": []},
     ]
 
 
@@ -442,10 +442,10 @@ def test_get_transcript_collapses_the_duplicate_final_report_turn(monkeypatch):
     monkeypatch.setattr(type(c), "client", property(lambda self: _FakeRedis()))
 
     assert c.get_transcript("c1") == [
-        {"role": "user", "content": "mesh it", "timestamp": "t1", "artifact_ids": []},
-        {"role": "assistant", "content": "done", "timestamp": "t2", "artifact_ids": []},
-        {"role": "user", "content": "again", "timestamp": "t4", "artifact_ids": []},
-        {"role": "assistant", "content": "done", "timestamp": "t5", "artifact_ids": []},
+        {"role": "user", "content": "mesh it", "timestamp": "t1", "artifact_ids": [], "uploads": []},
+        {"role": "assistant", "content": "done", "timestamp": "t2", "artifact_ids": [], "uploads": []},
+        {"role": "user", "content": "again", "timestamp": "t4", "artifact_ids": [], "uploads": []},
+        {"role": "assistant", "content": "done", "timestamp": "t5", "artifact_ids": [], "uploads": []},
     ]
 
 
@@ -508,6 +508,37 @@ def test_get_transcript_carries_each_turns_artifact_ids(monkeypatch):
     monkeypatch.setattr(type(c), "client", property(lambda self: _FakeRedis()))
 
     assert [m["artifact_ids"] for m in c.get_transcript("c1")] == [[], ["m0", "m1"], [], []]
+
+
+def test_get_transcript_keeps_user_uploads_through_the_collapse_rule(monkeypatch):
+    """A user turn's upload records come through on its message. When two copies of one
+    user turn collapse, the message keeps the records of both, each once; an assistant
+    message never carries uploads."""
+    import json as _json
+
+    from app.conversation_state import ConversationStateClient
+
+    first = {"name": "a.txt", "mime_type": "text/plain", "size_bytes": 3, "artifact_id": "up1", "saved": True}
+    second = {"name": "b.png", "mime_type": "image/png", "size_bytes": 9, "artifact_id": None, "saved": False}
+    conv = {
+        "conversation_history": [
+            {"role": "user", "content": "look", "turn_id": "T1", "uploads": [first]},
+            {"role": "user", "content": "look", "turn_id": "T1", "uploads": [first, second, "junk"]},
+            {"role": "assistant", "content": "seen", "turn_id": "T1", "uploads": [first]},
+        ],
+    }
+
+    class _FakeRedis:
+        def get(self, key):
+            return _json.dumps(conv)
+
+    c = ConversationStateClient("redis://x")
+    monkeypatch.setattr(type(c), "client", property(lambda self: _FakeRedis()))
+
+    assert [(m["role"], m["uploads"]) for m in c.get_transcript("c1")] == [
+        ("user", [first, second]),
+        ("assistant", []),
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -730,13 +761,30 @@ async def test_resume_seeds_session_artifacts_with_the_enriched_catalog(monkeypa
 async def test_detail_and_resume_leave_user_uploads_out_of_the_response(monkeypatch, session_store):
     """The Artifact Contract excludes ``user-upload`` entries from rendering, as the live
     turn does; a restored transcript must not show the user's own file in a reply. The
-    session catalog keeps them, so the content proxy and later turns still resolve them."""
+    session catalog keeps them, so the content proxy and later turns still resolve them.
+
+    The user turn instead carries its own ``uploads``, each saved one shaped against the
+    catalog, and an empty ``artifact_ids``. The real ``get_transcript`` reads the stored
+    history here, so a transcript that drops ``uploads`` restores none."""
+    from app.conversation_state import ConversationStateClient
+
+    upload = {"name": "qa-a.txt", "mime_type": "text/plain", "size_bytes": 12, "artifact_id": "up1", "saved": True}
+    conv = {
+        "conversation_history": [
+            {"role": "user", "content": "read this", "uploads": [upload]},
+            # An assistant entry never carries uploads, even if a record is present.
+            {"role": "assistant", "content": "done", "artifact_ids": ["gen"], "uploads": [upload]},
+        ],
+    }
     catalog = [
-        {"artifact_id": "up", "name": "qa-a.txt", "metadata": {"source": "user-upload"}},
+        {"artifact_id": "up1", "name": "qa-a.txt", "mime_type": "text/plain", "metadata": {"source": "user-upload"}},
         {"artifact_id": "gen", "name": "result.json"},
     ]
-    fake = _detail_client(monkeypatch, conversations={"c1": {}}, owners={"c1": "alice"})
+    fake = _detail_client(monkeypatch, conversations={"c1": conv}, owners={"c1": "alice"})
     monkeypatch.setattr(fake, "get_artifacts", lambda conv_id: [dict(a) for a in catalog], raising=False)
+    monkeypatch.setattr(
+        fake, "get_transcript", lambda conv_id: ConversationStateClient.get_transcript(fake, conv_id), raising=False
+    )
 
     async def _no_enrich(artifacts):
         return None
@@ -745,12 +793,24 @@ async def test_detail_and_resume_leave_user_uploads_out_of_the_response(monkeypa
     client = _authed_client(monkeypatch)
 
     detail = client.get("/api/conversations/c1").json()
-    assert [a["artifact_id"] for a in detail["artifacts"]] == ["gen"]
-
     resumed = client.post("/api/conversations/c1/resume").json()
-    assert [a["artifact_id"] for a in resumed["artifacts"]] == ["gen"]
+
+    for body in (detail, resumed):
+        assert [a["artifact_id"] for a in body["artifacts"]] == ["gen"]
+        user, assistant = body["messages"]
+        assert user["artifact_ids"] == []
+        (restored,) = user["uploads"]
+        assert {k: restored[k] for k in upload} == upload
+        assert restored["artifact"] is not None
+        assert restored["artifact"]["artifact_id"] == "up1"
+        assert restored["artifact"]["content_url"] == "/api/conversations/c1/artifacts/up1/content"
+        assert restored["artifact"]["name"] == "qa-a.txt"
+        assert restored["artifact"]["mime_type"] == "text/plain"
+        assert assistant["uploads"] == []
+        assert assistant["artifact_ids"] == ["gen"]
+
     session = await session_store.get_or_create("sid-conv")
-    assert [a["artifact_id"] for a in session.artifacts] == ["up", "gen"]
+    assert [a["artifact_id"] for a in session.artifacts] == ["up1", "gen"]
 
 
 def test_detail_messages_name_the_artifacts_each_turn_produced(monkeypatch):
@@ -775,6 +835,7 @@ def test_detail_messages_name_the_artifacts_each_turn_produced(monkeypatch):
 
     assert [m["artifact_ids"] for m in body["messages"]] == [[], ["gen"]]
     assert [a["artifact_id"] for a in body["artifacts"]] == ["gen"]
+    assert [a["content_url"] for a in body["artifacts"]] == ["/api/conversations/c1/artifacts/gen/content"]
 
 
 async def test_resume_keeps_a_newer_catalog_written_during_enrichment(monkeypatch, session_store):
@@ -836,3 +897,59 @@ async def test_superseded_resume_does_not_rebind_or_seed_the_session(monkeypatch
     # And a resume that arrives late with an older seq cannot rebind at all.
     assert client.post("/api/conversations/A/resume", json={"bind_seq": 15}).status_code == 200
     assert (await session_store.get_or_create("sid-conv")).conversation_id == "B"
+
+
+def test_get_artifact_reads_one_catalog_entry(monkeypatch):
+    import json as _json
+
+    from app.conversation_state import ConversationStateClient
+
+    stored = {
+        ("artifacts:conv:c1:by_id", "a1"): _json.dumps({"artifact_id": "a1"}),
+        ("artifacts:conv:c1:by_id", "bad"): "{not json",
+    }
+
+    class _FakeRedis:
+        def hget(self, key, field):
+            return stored.get((key, field))
+
+    c = ConversationStateClient("redis://x")
+    monkeypatch.setattr(type(c), "client", property(lambda self: _FakeRedis()))
+
+    assert c.get_artifact("c1", "a1") == {"artifact_id": "a1"}
+    assert c.get_artifact("c1", "missing") is None
+    assert c.get_artifact("c1", "bad") is None
+    assert c.get_artifact("c2", "a1") is None
+    assert c.get_artifact("", "a1") is None
+
+
+def test_get_artifact_logs_why_a_lookup_failed(monkeypatch, caplog):
+    """The route answers every miss with the same 404, so the log has to say when the
+    cause was Valkey or a bad entry rather than an unknown id."""
+    import logging
+
+    from app.conversation_state import ConversationStateClient, logger
+
+    stored = {"bad": "{not json", "list": "[1, 2]"}
+
+    class _FakeRedis:
+        def hget(self, key, field):
+            return stored.get(field)
+
+    up = ConversationStateClient("redis://x")
+    monkeypatch.setattr(type(up), "client", property(lambda self: _FakeRedis()))
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        assert up.get_artifact("c1", "missing") is None
+        assert caplog.records == []  # an unknown id is not worth a warning
+        assert up.get_artifact("c1", "bad") is None
+        assert up.get_artifact("c1", "list") is None
+        monkeypatch.setattr(type(up), "client", property(lambda self: None))
+        assert up.get_artifact("c1", "a1") is None
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == [
+        "artifact bad of c1: unreadable catalog entry: Expecting property name enclosed in double quotes: "
+        "line 1 column 2 (char 1)",
+        "artifact list of c1: catalog entry is not an object",
+        "artifact a1 of c1: Valkey unavailable",
+    ]

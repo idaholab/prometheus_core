@@ -14,8 +14,10 @@
 
 from pathlib import Path
 
+import httpx
 import pytest
 
+from orchestrator import runtime
 from orchestrator.service import OrchestratorAgent
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -39,3 +41,21 @@ def test_build_app_loads_agent_card():
     # workflows/, without starting it or registering with LiteLLM.
     assert agent.build_app(register_on_startup=False) is not None
     assert agent.agent_card.skills
+
+
+@pytest.mark.asyncio
+async def test_commands_endpoint_requires_agent_bearer(monkeypatch):
+    # The built-in rows need no workflow registry, so keep /commands off it.
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", False)
+    agent = OrchestratorAgent()
+    agent.agent_card_path = str(AGENT_DIR / "agent_card.json")
+    app = agent.build_app(register_on_startup=False)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        anonymous = await client.get("/commands")
+        authorized = await client.get("/commands", headers={"Authorization": "Bearer test-secret"})
+
+    assert anonymous.status_code == 401
+    assert authorized.status_code == 200
+    assert "help" in [command["name"] for command in authorized.json()["commands"]]
