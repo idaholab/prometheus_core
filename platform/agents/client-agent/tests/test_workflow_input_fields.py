@@ -287,16 +287,6 @@ def test_build_input_form_keeps_fallback_description_unit_suffix_and_source(tmp_
         "workflow_version": "1.0.0",
         "fields": [
             {
-                "field": "context.pressure_mpa",
-                "label": "System pressure",
-                "description": "Provide value for context.pressure_mpa Unit: MPa.",
-                "type": "number",
-                "required": True,
-                "options": None,
-                "unit": "MPa",
-                "source": "agent_card",
-            },
-            {
                 "field": "context.temperature_c",
                 "label": "Coolant temperature",
                 "description": "Operating coolant temperature. Unit: C.",
@@ -305,6 +295,16 @@ def test_build_input_form_keeps_fallback_description_unit_suffix_and_source(tmp_
                 "options": None,
                 "unit": "C",
                 "source": "workflow_override",
+            },
+            {
+                "field": "context.pressure_mpa",
+                "label": "System pressure",
+                "description": "Provide value for context.pressure_mpa Unit: MPa.",
+                "type": "number",
+                "required": True,
+                "options": None,
+                "unit": "MPa",
+                "source": "agent_card",
             },
             {
                 "field": "material_id",

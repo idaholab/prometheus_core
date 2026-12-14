@@ -19,7 +19,7 @@ label derived from the path.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from param_schema import flatten_schema_properties
 from .schema import CompiledWorkflow
@@ -154,12 +154,8 @@ def _input_field(path: str, required: bool, metadata: InputMetadata) -> Dict[str
     }
 
 
-def describe_inputs(
-    workflow: CompiledWorkflow,
-    capabilities_by_skill: Dict[str, AgentCapability],
-) -> Dict[str, List[Dict[str, Any]]]:
-    """Return `{"required": [...], "optional": [...]}`, one backend wire `WorkflowInputField` dict
-    per path with every key present.
+def input_paths(workflow: CompiledWorkflow) -> Tuple[List[str], List[str]]:
+    """Return `(required, optional)`, the input paths in the order every form lists them.
 
     `required` is `workflow.required_input_paths` in the declared order of `inputs.required`,
     then the paths the compiler added, sorted; `optional` is `inputs.optional` minus `required`.
@@ -168,7 +164,16 @@ def describe_inputs(
     required_paths = list(dict.fromkeys(inputs.required))
     required_paths += sorted(set(workflow.required_input_paths) - set(required_paths))
     optional_paths = [path for path in dict.fromkeys(inputs.optional) if path not in required_paths]
+    return required_paths, optional_paths
 
+
+def describe_inputs(
+    workflow: CompiledWorkflow,
+    capabilities_by_skill: Dict[str, AgentCapability],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Return `{"required": [...], "optional": [...]}`, one backend wire `WorkflowInputField` dict
+    per path of `input_paths`, with every key present."""
+    required_paths, optional_paths = input_paths(workflow)
     properties = skill_input_properties(workflow, capabilities_by_skill)
     return {
         "required": [_input_field(path, True, input_metadata(workflow, path, properties)) for path in required_paths],

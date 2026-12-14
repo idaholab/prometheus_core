@@ -28,7 +28,7 @@ import yaml
 
 from param_schema import has_param_path
 from .compiler import WorkflowCompileError, compile_workflow
-from .input_fields import input_metadata, skill_input_properties
+from .input_fields import input_metadata, input_paths, skill_input_properties
 from .schema import CompiledWorkflow
 
 if TYPE_CHECKING:
@@ -194,10 +194,10 @@ class WorkflowRegistry:
 
         properties = skill_input_properties(workflow, capabilities_by_skill)
 
-        paths = [(path, True) for path in workflow.required_input_paths]
+        required_paths, optional_paths = input_paths(workflow)
+        paths = [(path, True) for path in required_paths]
         if include_optional:
-            optional = dict.fromkeys(workflow.definition.inputs.optional)
-            paths += [(path, False) for path in optional if path not in workflow.required_input_paths]
+            paths += [(path, False) for path in optional_paths]
 
         fields: List[Dict[str, Any]] = []
         for path, required in paths:

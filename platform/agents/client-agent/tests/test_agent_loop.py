@@ -1814,10 +1814,8 @@ SHIPPED_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "comprehe
 
 
 def test_shipped_workflow_describes_the_inputs_the_start_form_asks_for(tmp_path) -> None:
-    """With nothing given, the required inputs the API describes are the ones a start asks for.
-
-    Compared as sets: describe_inputs keeps the declared order, build_input_form the sorted one.
-    """
+    """With nothing given, the API describes the inputs a start asks for, in the same order and
+    with the same labels."""
     (tmp_path / SHIPPED_WORKFLOW.name).write_text(SHIPPED_WORKFLOW.read_text())
     skill_ids = {step["skill_id"] for step in yaml.safe_load(SHIPPED_WORKFLOW.read_text())["steps"]}
     capabilities = {skill_id: _capability(skill_id, {"type": "object", "properties": {}}) for skill_id in skill_ids}
@@ -1825,16 +1823,15 @@ def test_shipped_workflow_describes_the_inputs_the_start_form_asks_for(tmp_path)
     assert registry.refresh(list(capabilities.values()))["errors"] == []
     (workflow,) = registry.list_all()
 
-    described = [field["id"] for field in describe_inputs(workflow, capabilities)["required"]]
-    asked = [
-        field["field"]
-        for field in registry.build_input_form(
-            workflow_id=workflow.definition.id, version=None, capabilities_by_skill=capabilities
-        )["fields"]
-    ]
+    described = describe_inputs(workflow, capabilities)
+    asked = registry.build_input_form(
+        workflow_id=workflow.definition.id, version=None, capabilities_by_skill=capabilities, include_optional=True
+    )["fields"]
 
-    assert len(described) == len(set(described)) and len(asked) == len(set(asked))
-    assert set(described) == set(asked) == {"material_id", "context.temperature_c"}
+    assert [field["id"] for field in described["required"]] == ["material_id", "context.temperature_c"]
+    assert [
+        (field["id"], field["label"], field["required"]) for field in described["required"] + described["optional"]
+    ] == [(field["field"], field["label"], field["required"]) for field in asked]
 
 
 def test_approval_gate_for_a_workflow_names_the_workflow(harness, monkeypatch) -> None:
