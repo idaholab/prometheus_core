@@ -83,3 +83,23 @@ test("Escape while renaming cancels the rename and leaves the drawer open", asyn
   await user.keyboard("{Escape}");
   expect(drawer()).toHaveClass("invisible");
 });
+
+// review-panel FE-2
+test("Escape on an open Chat options menu closes the menu, back to its button, and leaves the drawer open", async () => {
+  const user = userEvent.setup();
+  render(<RowInDrawer />);
+  const options = screen.getByLabelText("Chat options");
+  const menu = options.closest("details")!;
+  await user.click(options);
+  expect(menu).toHaveAttribute("open");
+  screen.getByRole("button", { name: "Rename" }).focus();
+
+  await user.keyboard("{Escape}");
+  expect(menu).not.toHaveAttribute("open");
+  expect(options).toHaveFocus();
+  expect(drawer()).toHaveClass("visible");
+
+  // With the menu shut, Escape is the drawer's again
+  await user.keyboard("{Escape}");
+  expect(drawer()).toHaveClass("invisible");
+});
