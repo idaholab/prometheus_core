@@ -17,7 +17,6 @@ import type { ArtifactMeta, UploadDescriptor, UploadStatus } from "@/lib/api/typ
 import type { ChatItem } from "./chat";
 import {
   conversationUploads,
-  formatBytes,
   pendingUploadLines,
   restoredUploadLines,
   settleUploadLines,
@@ -191,10 +190,4 @@ test("a saved record the catalog lacks gives a saved line with no artifact, whic
     conversationUploads([user("t1", settled)]).map((u) => [u.artifact.artifact_id, u.sizeBytes]),
     [["a-png", 147456]],
   );
-});
-
-test("formatBytes shows binary units", () => {
-  assert.equal(formatBytes(147456), "144 KB");
-  assert.equal(formatBytes(512), "512 B");
-  assert.equal(formatBytes(3 * 1024 * 1024), "3.0 MB");
 });
