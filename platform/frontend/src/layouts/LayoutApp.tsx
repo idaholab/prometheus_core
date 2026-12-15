@@ -13,6 +13,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "@/lib/api/client";
+import { eventStream } from "@/lib/api/stream";
 import {
   chatProfileName,
   chatStore,
@@ -21,7 +22,7 @@ import {
   useChatType,
   useOpenConversationId,
 } from "@/features/chat";
-import { ApprovalToasts } from "@/features/user-approval";
+import { approvalStore, ApprovalToasts } from "@/features/user-approval";
 import { STATUS_PANEL_ID } from "@/features/dashboard";
 import { Header, LeftPanel, NAV_DRAWER_ID, navLabel, SettingsPanel, useSidebarOpen } from "@/features/shell";
 import { endSession } from "@/app/endSession";
@@ -74,15 +75,26 @@ export function LayoutApp() {
   const authLost = useAuthLost();
   const conversationId = useOpenConversationId();
 
-  // Load config + create a session, then open the SSE stream. The profile is
-  // chosen once at session start from the local chat-type toggle. Both calls
-  // are idempotent and self-guarding (chatStore.bootstrap checks `ready`,
-  // connect() checks for an open stream), so there is no ref guard: a ref
+  // Approvals listen to the event stream for as long as the signed-in shell is
+  // mounted, whatever chat does. Declared before the effect that opens the stream,
+  // so the approval store is subscribed when it opens. endSession also disconnects
+  // and clears it, since a session can end while the shell stays mounted.
+  useEffect(() => {
+    approvalStore.connect();
+    return () => approvalStore.disconnect();
+  }, []);
+
+  // Load config + create a session, subscribe chat to the SSE stream, then
+  // open it. The profile is chosen once at session start from the local
+  // chat-type toggle. All three calls are idempotent and self-guarding
+  // (chatStore.bootstrap checks `ready`, connect() checks for a subscription,
+  // eventStream.start() for an open stream), so there is no ref guard: a ref
   // survives Fast Refresh while the store's state does not, and that mismatch
   // left the UI permanently not-ready.
   useEffect(() => {
     void chatStore.bootstrap(chatProfileName(chatType));
     chatStore.connect();
+    eventStream.start();
   }, [chatType]);
 
   // The event stream closed and /api/auth/me confirmed the session is gone

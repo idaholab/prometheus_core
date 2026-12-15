@@ -16,8 +16,8 @@ import type { OidcProvider } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useCreateOidcProviderMutation,
   useDeleteOidcProviderMutation,
   useListOidcProvidersQuery,
@@ -40,7 +40,7 @@ export function AdminOidcProviders() {
   const list = useListOidcProvidersQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load identity providers") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load identity providers") : "";
   const providers = list.error ? null : (list.data ?? null);
   const [createProvider] = useCreateOidcProviderMutation();
   const [updateProvider] = useUpdateOidcProviderMutation();
@@ -108,7 +108,7 @@ export function AdminOidcProviders() {
       }).unwrap();
       createDialogRef.current?.close();
     } catch (err) {
-      setCreateError(errorMessage(err, "Could not create provider"));
+      setCreateError(apiErrorMessage(err, "Could not create provider"));
     } finally {
       setCreating(false);
     }
@@ -146,7 +146,7 @@ export function AdminOidcProviders() {
       }).unwrap();
       editDialogRef.current?.close();
     } catch (err) {
-      setEditError(errorMessage(err, "Could not update provider"));
+      setEditError(apiErrorMessage(err, "Could not update provider"));
     } finally {
       setSaving(false);
     }
@@ -159,7 +159,7 @@ export function AdminOidcProviders() {
     try {
       await deleteProvider(provider.id).unwrap();
     } catch (err) {
-      setDeleteError(errorMessage(err, "Could not delete provider"));
+      setDeleteError(apiErrorMessage(err, "Could not delete provider"));
     }
   };
 

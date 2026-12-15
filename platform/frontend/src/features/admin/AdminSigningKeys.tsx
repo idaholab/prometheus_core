@@ -16,8 +16,8 @@ import type { SigningKey } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useActivateSigningKeyMutation,
   useGenerateSigningKeyMutation,
   useListSigningKeysQuery,
@@ -45,7 +45,7 @@ export function AdminSigningKeys() {
   const list = useListSigningKeysQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load signing keys") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load signing keys") : "";
   const keys = list.error ? null : (list.data ?? null);
   const [generateKey] = useGenerateSigningKeyMutation();
   const [activateKey] = useActivateSigningKeyMutation();
@@ -61,7 +61,7 @@ export function AdminSigningKeys() {
     try {
       await generateKey().unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not generate key"));
+      setActionError(apiErrorMessage(err, "Could not generate key"));
     } finally {
       setGenerating(false);
     }
@@ -73,7 +73,7 @@ export function AdminSigningKeys() {
     try {
       await activateKey(key.id).unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not activate key"));
+      setActionError(apiErrorMessage(err, "Could not activate key"));
     } finally {
       setBusyId(null);
     }
@@ -85,7 +85,7 @@ export function AdminSigningKeys() {
     try {
       await retireKey(key.id).unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not retire key"));
+      setActionError(apiErrorMessage(err, "Could not retire key"));
     } finally {
       setBusyId(null);
     }

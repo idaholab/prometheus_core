@@ -13,21 +13,25 @@
 /* A chat-history row's keyboard handling inside the nav drawer, which closes
  * on any Escape that nothing inside it has handled. The row is the real one,
  * in a real Drawer, so a handler that forgets to claim its Escape shows up
- * as the drawer closing (review-panel FE-1). */
+ * as the drawer closing (review-panel FE-1). The row reads its rename and delete
+ * state from the RTK Query cache, so it renders under a store; `fetch` records
+ * what it sends. */
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { Provider } from "react-redux";
+import { beforeEach, expect, test, vi } from "vitest";
+import { Drawer } from "@/components/ui/Drawer";
+import { createAppStore } from "@/lib/api/store";
 import type { ConversationSummary } from "@/lib/api/types";
+import { ChatHistoryItem } from "./ChatHistoryItem";
 
-const api = vi.hoisted(() => ({ renameConversation: vi.fn(), deleteConversation: vi.fn() }));
-vi.mock("@/lib/api/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api/client")>()),
-  api,
-}));
+const fetchMock = vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 }));
 
-const { ChatHistoryItem } = await import("./ChatHistoryItem");
-const { Drawer } = await import("@/components/ui/Drawer");
+beforeEach(() => {
+  fetchMock.mockClear();
+  vi.stubGlobal("fetch", fetchMock);
+});
 
 const CHAT: ConversationSummary = {
   conversation_id: "c-1",
@@ -41,23 +45,26 @@ const CHAT: ConversationSummary = {
 /** The row in an open nav drawer; closing the drawer is visible as its class. */
 function RowInDrawer() {
   const [open, setOpen] = useState(true);
+  const [store] = useState(createAppStore);
   return (
-    <Drawer
-      id="app-nav"
-      label="Navigation"
-      side="left"
-      open={open}
-      onClose={() => setOpen(false)}
-      widthClass="md:w-64"
-    >
-      <ChatHistoryItem
-        conversation={CHAT}
-        active={false}
-        onSelect={() => {}}
-        onRenamed={() => {}}
-        onDeleted={() => {}}
-      />
-    </Drawer>
+    <Provider store={store}>
+      <Drawer
+        id="app-nav"
+        label="Navigation"
+        side="left"
+        open={open}
+        onClose={() => setOpen(false)}
+        widthClass="md:w-64"
+      >
+        <ChatHistoryItem
+          conversation={CHAT}
+          active={false}
+          onSelect={() => {}}
+          onDeleted={() => {}}
+          onDeleteFailed={() => {}}
+        />
+      </Drawer>
+    </Provider>
   );
 }
 
@@ -76,7 +83,8 @@ test("Escape while renaming cancels the rename and leaves the drawer open", asyn
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Thermal Analysis RC-7" })).toBeInTheDocument();
-  expect(api.renameConversation).not.toHaveBeenCalled();
+  // Cancelled, so no PATCH went out
+  expect(fetchMock).not.toHaveBeenCalled();
   expect(drawer()).toHaveClass("visible");
 
   // With nothing left to cancel, the next Escape closes the drawer as usual

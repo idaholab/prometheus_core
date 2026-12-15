@@ -76,7 +76,13 @@ vi.mock("@/features/dashboard/StatusPanel", async () => {
     ),
   };
 });
-vi.mock("@/features/user-approval", () => ({ ApprovalToasts: () => null }));
+vi.mock("@/features/user-approval", () => ({
+  ApprovalToasts: () => null,
+  approvalStore: { connect: vi.fn(), disconnect: vi.fn() },
+}));
+// The shell starts the app's event stream; jsdom has no EventSource.
+// LayoutApp.stream.dom.test.tsx drives the stream with the real stores.
+vi.mock("@/lib/api/events", () => ({ openEventStream: () => () => {} }));
 
 const { LayoutApp } = await import("./LayoutApp");
 const { setCurrentUser } = await import("@/features/auth");
