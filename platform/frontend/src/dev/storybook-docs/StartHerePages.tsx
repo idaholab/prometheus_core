@@ -288,7 +288,7 @@ export function UpdatesPage({ updates }: { updates: Update[] }) {
       <p className="m-0 text-sm text-content-subtle">
         Changing a shared component or token? Add an entry at the top of{" "}
         <Code>src/dev/storybook-docs/updates.ts</Code> in the same pull request, with no date or PR number. It
-        shows In review until it merges to devel, then that day and PR.
+        shows In review until it merges to devel, then the day it merged and its PR.
       </p>
     </DocPage>
   );
