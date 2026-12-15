@@ -31,7 +31,12 @@
  * wins, and an agent's base could otherwise point relative and `#` links at another site.
  * Absolute links and `data:` URLs do not depend on the base.
  *
- * The work is one parse, two queries and one serialization, so it stays linear in the page
+ * The CSP cannot stop everything a parsed page can ask for, so the elements that navigate or
+ * reach the network on their own are removed: `<meta http-equiv="refresh">` (a timed
+ * redirect of the frame) and `<link rel>` hints that open connections (`prefetch`,
+ * `dns-prefetch`, `preconnect`, `prerender`). Browsers differ on whether the CSP covers them.
+ *
+ * The work is one parse, a few queries and one serialization, so it stays linear in the page
  * size.
  */
 
@@ -40,6 +45,15 @@ export const HTML_FRAME_CSP =
   "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'";
 
 const XLINK_NS = "http://www.w3.org/1999/xlink";
+
+/** Elements that navigate or open a connection by themselves, whatever the CSP says. */
+const SELF_ACTING = [
+  'meta[http-equiv="refresh" i]',
+  'link[rel~="prefetch" i]',
+  'link[rel~="dns-prefetch" i]',
+  'link[rel~="preconnect" i]',
+  'link[rel~="prerender" i]',
+].join(", ");
 
 /** The link's target URL as written: `href`, else SVG's legacy `xlink:href`; null when none. */
 function linkHref(link: Element): string | null {
@@ -54,6 +68,7 @@ export function buildSrcDoc(html: string): string {
   csp.content = HTML_FRAME_CSP;
   doc.head.prepend(csp);
 
+  for (const selfActing of doc.querySelectorAll(SELF_ACTING)) selfActing.remove();
   for (const agentBase of doc.querySelectorAll("base")) agentBase.remove();
   const base = doc.createElement("base");
   base.href = "about:srcdoc";

@@ -170,6 +170,32 @@ describe("html_viewer_renders_sandboxed", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test("refresh metas and connection hints are removed, so the page cannot redirect or reach the network", async () => {
+    const { respond } = stubFetch();
+    renderHtmlViewer({ title: NAME, url: CONTENT_URL });
+
+    respond(
+      PAGE.replace(
+        "<head>",
+        [
+          "<head>",
+          '<meta http-equiv="Refresh" content="0; url=https://evil.example/">',
+          '<link rel="prefetch" href="https://evil.example/a">',
+          '<link rel="DNS-Prefetch" href="https://evil.example">',
+          '<link rel="preconnect" href="https://evil.example">',
+          '<link rel="prerender" href="https://evil.example/b">',
+          '<meta name="description" content="kept">',
+        ].join(""),
+      ),
+    );
+    const srcdoc = (await screen.findByTitle(NAME)).getAttribute("srcdoc") ?? "";
+    expect(srcdoc).not.toContain("evil.example");
+
+    const doc = new DOMParser().parseFromString(srcdoc, "text/html");
+    expect(doc.querySelectorAll("link")).toHaveLength(0);
+    expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")).toBe("kept");
+  });
+
   test("a 500 shows the error row with Download still offered, and no frame", async () => {
     const { respond } = stubFetch();
     renderHtmlViewer({ title: NAME, url: CONTENT_URL });
