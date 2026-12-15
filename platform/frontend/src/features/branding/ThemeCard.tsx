@@ -408,9 +408,10 @@ interface StatusColorsProps {
 /**
  * The status colors (success, warning, error, info). Each is locked by
  * default and worked out for the theme's surfaces, so it reads and keeps its
- * meaning. When no color of its hue can read there, it keeps its own color and
- * names the surface to change. Its switch unlocks it to set by hand, and the
- * contrast check then covers it like any other color.
+ * meaning. When one surface stops every color of its hue, it is worked out
+ * for the other surfaces and names that one; when more than one stops it, it
+ * keeps its own color. Its switch unlocks it to set by hand, and the contrast
+ * check then covers it like any other color.
  */
 function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {
   const worked = workedOutColors(colors, mode, status);
