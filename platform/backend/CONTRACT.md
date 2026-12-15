@@ -1112,14 +1112,16 @@ own DeepLynx id, isn't a conflict.
 The permission catalog (`app/routers/permissions.py`, with the queries in
 `app/services/rbac.py`): the resources, actions and permissions that roles bundle. A
 permission is one action on one resource, such as `read` on `project`. As for
-organizations, these models are defined in the router, not in `app/contract.py`. The
-frontend doesn't call these routes yet; the role editor that will call them is tracked
-as PPLT-39.
+organizations, these models are defined in the router, not in `app/contract.py`; the
+generated `openapi/openapi.json` is their machine definition. The frontend doesn't call
+these routes yet; the role editor that will call them is tracked as PPLT-39.
 
 **Read-only.** Migrations seed the catalog, and there are no routes to change it: route
 checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
-no route or lock every caller out of one. Names are unique and stable. What a role
-allows is changed through the role's permission set (PPLT-537), not here.
+no route or lock every caller out of one. Names are unique and stable. Ids are stable
+too: every deployment derives the same id from the same name, so a client may rely on
+them. What a role allows is changed through the role's permission set (PPLT-537), not
+here.
 
 **Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
 migration `dad9af4c5e4a`.
@@ -1154,9 +1156,9 @@ name. A role's permission set (PPLT-537) refers to permissions by `id`.
 {
   "permissions": [
     {
-      "id": "5a2c8e1f-3b7d-4f9a-8c6e-0d4b2a1f7e93",
-      "resource": { "id": "c4e1a7b2-9d3f-4a6c-8e5b-2f0d1c3a9b84", "name": "project" },
-      "action": { "id": "e8b3d1f6-2a4c-4e7b-9f1d-6c0a5b2e3d71", "name": "read" }
+      "id": "a577944e-71dd-57ef-8d99-2f7bc6829b66",
+      "resource": { "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" },
+      "action": { "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }
     }
   ]
 }
@@ -1167,7 +1169,7 @@ name. A role's permission set (PPLT-537) refers to permissions by `id`.
 Every resource, sorted by name, including any that no permission uses yet.
 
 ```json
-{ "resources": [{ "id": "c4e1a7b2-9d3f-4a6c-8e5b-2f0d1c3a9b84", "name": "project" }] }
+{ "resources": [{ "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" }] }
 ```
 
 ### `GET /api/permissions/actions` → `ActionList`
@@ -1175,7 +1177,7 @@ Every resource, sorted by name, including any that no permission uses yet.
 Every action, sorted by name, including any that no permission uses yet.
 
 ```json
-{ "actions": [{ "id": "e8b3d1f6-2a4c-4e7b-9f1d-6c0a5b2e3d71", "name": "read" }] }
+{ "actions": [{ "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }] }
 ```
 
 ## Workflows
