@@ -322,9 +322,12 @@ test("a file with no viewer shows the frame's fallback with Download, not a blan
   expect(within(details()).getAllByRole("link", { name: "Download" })).toHaveLength(1);
 });
 
-test("a mesh with no manifest to load gets the fallback too", () => {
+test.each([
+  ["no manifest", null],
+  ["a body that isn't a usable manifest", { baseUrl: "/mesh/part", manifest: { files: [] } }],
+])("a mesh with %s to load gets the fallback too", (_, json_body) => {
   const [plant] = ARTIFACTS;
-  renderLayout([{ ...plant, name: "part.stl", render_hint: "mesh", json_body: null }]);
+  renderLayout([{ ...plant, name: "part.stl", render_hint: "mesh", json_body }]);
 
   expect(within(panel()).getByRole("region", { name: "No preview" })).toHaveTextContent(
     "No viewer for STL files yet",

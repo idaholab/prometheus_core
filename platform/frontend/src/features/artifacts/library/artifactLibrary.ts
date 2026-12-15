@@ -14,6 +14,7 @@
  * list order. JSX-free, so they're tested in Node. */
 import { artifactContentUrl } from "@/lib/api/client";
 import { formatBytes } from "@/lib/bytes";
+import { meshManifestProps } from "@/features/artifacts/meshManifest";
 import type { LibraryArtifact } from "./types";
 
 const MINUTE = 60 * 1000;
@@ -101,7 +102,9 @@ const VIEWER_NAMES: Record<LibraryArtifact["render_hint"], string | undefined> =
  * hint has no viewer, or it is a mesh with no manifest to load.
  */
 export function viewerName(artifact: LibraryArtifact): string | undefined {
-  if (artifact.render_hint === "mesh" && !artifact.json_body && !artifact.mesh_url) return undefined;
+  // The same test artifactToElement uses, so the bar never names the mesh viewer over a plain file card.
+  if (artifact.render_hint === "mesh" && !meshManifestProps(artifact.json_body) && !artifact.mesh_url)
+    return undefined;
   return VIEWER_NAMES[artifact.render_hint];
 }
 
