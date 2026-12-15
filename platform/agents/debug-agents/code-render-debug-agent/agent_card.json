@@ -1,6 +1,6 @@
 {
   "name": "Code Render Debug Agent",
-  "description": "Returns deterministic sample files per language so the chat UI's code viewer (highlighting and artifact routing) can be inspected visually.",
+  "description": "Returns deterministic sample files per language so the chat UI's code viewer (highlighting and artifact routing), table viewer and sandboxed HTML viewer can be inspected visually.",
   "version": "1.0.0",
   "capabilities": {
     "streaming": true,

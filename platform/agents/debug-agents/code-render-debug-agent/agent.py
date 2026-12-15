@@ -15,8 +15,8 @@ Code Render Debug Agent.
 
 Purpose:
 - Return a fixed, hand-written sample file per file type so the chat UI's viewers (code
-  syntax highlighting and language detection, the CSV table, artifact routing) can be
-  inspected by eye.
+  syntax highlighting and language detection, the CSV table, the sandboxed HTML viewer,
+  artifact routing) can be inspected by eye.
 - Stay deterministic: file bodies come from checked-in ``samples/`` files (no LLM, clock
   or randomness). Only artifact ids are random uuid4 values.
 
@@ -201,7 +201,7 @@ def resolve_routing(spec: SampleSpec, routing: str) -> Optional[Tuple[str, Optio
 
 
 class CodeRenderDebugAgent(PrometheusAgent):
-    """Debug-only producer of deterministic source-file artifacts for the code viewer."""
+    """Debug-only producer of deterministic sample artifacts for the code, table and HTML viewers."""
 
     @staticmethod
     def _error(message: str, **extra: Any) -> Dict[str, Any]:
