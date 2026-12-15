@@ -544,13 +544,20 @@ another tab of the same login opens a different conversation. Any miss (not
 readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
 can't tell the cases apart.
 
-An HTML artifact (`render_hint` `html`, or a `text/html` / `application/xhtml+xml`
-response) is served `Content-Disposition: inline` with two extra headers:
+Every content response carries `X-Content-Type-Options: nosniff`, so the browser uses
+the declared type and never sniffs one from the bytes.
+
+An HTML response (`render_hint` `html`, or a `text/html` / `application/xhtml+xml`
+response MIME, whatever the hint) also carries a sandbox CSP:
 
 ```text
 Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'
-X-Content-Type-Options: nosniff
 ```
+
+An `html` artifact is served `Content-Disposition: inline`. The disposition follows the
+hint alone, while the CSP follows the hint or the MIME, so an HTML body under another
+hint (an explicit `json_type`, for example) keeps that hint's disposition and still gets
+the CSP.
 
 An `html` artifact whose own MIME type is not an HTML type (a `.html`/`.htm` name with
 no MIME, `application/octet-stream` or an unrecognized MIME) is served as `text/html`,
@@ -559,9 +566,8 @@ not as raw text.
 Agent HTML is untrusted. The `sandbox` directive gives the page an opaque origin and
 turns scripts off. The page cannot run code with the user's session, in the viewer
 frame or in a new tab opened on this URL. Inline styles and `data:` images and fonts
-load. Every remote load and every form submit is blocked. Other responses carry
-neither header. The
-session-scoped route below serves the same headers.
+load. Every remote load and every form submit is blocked. No other response carries
+the CSP. The session-scoped route below serves the same headers.
 
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
 

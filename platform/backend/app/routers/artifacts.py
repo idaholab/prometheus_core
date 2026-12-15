@@ -67,6 +67,10 @@ router = APIRouter(prefix="/api", tags=[TAG_ARTIFACTS], responses=AUTH_RESPONSES
 # Render hints served as a browser download rather than viewed inline.
 _DOWNLOAD_HINTS = {"file", "unknown"}
 
+# Every content response: the browser must use the declared type, never sniff one, so an
+# artifact can't turn itself into HTML (or script) by its bytes.
+_NOSNIFF_HEADERS = {"X-Content-Type-Options": "nosniff"}
+
 # Agent HTML is untrusted: an opaque-origin sandbox with scripts off, so the page (in the
 # viewer frame or opened in a new tab) can't run code with the user's session. Inline
 # styles and ``data:`` images and fonts are allowed; every remote load is blocked.
@@ -75,7 +79,6 @@ _HTML_SANDBOX_HEADERS = {
         "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; "
         "style-src 'unsafe-inline'; font-src data:; form-action 'none'"
     ),
-    "X-Content-Type-Options": "nosniff",
 }
 
 # One safe path segment (no separators; `..` additionally rejected below). Guards the
@@ -282,7 +285,7 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
     """
     hint = classify_render_hint(artifact)
     response = await _serve_body(artifact, artifact_id, hint)
-    response.headers.update(_html_sandbox_headers(hint, response.media_type or ""))
+    response.headers.update(_security_headers(hint, response.media_type or ""))
     return response
 
 
@@ -345,11 +348,11 @@ async def _serve_body(artifact: dict[str, Any], artifact_id: str, hint: RenderHi
     )
 
 
-def _html_sandbox_headers(hint: str, mime_type: str) -> dict[str, str]:
-    """The sandbox headers for an HTML response (by hint or MIME); none for any other."""
+def _security_headers(hint: str, mime_type: str) -> dict[str, str]:
+    """``nosniff`` for every content response, plus the sandbox CSP for HTML (by hint or MIME)."""
     if hint == "html" or is_html_mime(mime_type):
-        return _HTML_SANDBOX_HEADERS
-    return {}
+        return {**_NOSNIFF_HEADERS, **_HTML_SANDBOX_HEADERS}
+    return dict(_NOSNIFF_HEADERS)
 
 
 def _reject_unsafe_segment(value: str) -> None:

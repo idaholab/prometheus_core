@@ -618,6 +618,9 @@ async def test_conversation_content_streams_a_file_uri(monkeypatch, session_stor
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("application/pdf")
     assert resp.content == b"%PDF-1.4 fake"
+    # Every content response pins its declared type; only HTML gets the sandbox CSP.
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" not in resp.headers
 
 
 def _assert_html_sandbox(headers) -> None:
@@ -690,7 +693,7 @@ async def test_html_content_served_sandboxed(monkeypatch, session_store, tmp_pat
     assert other.status_code == 200
     assert other.headers["content-type"].startswith("text/markdown")
     assert "content-security-policy" not in other.headers
-    assert "x-content-type-options" not in other.headers
+    assert other.headers["x-content-type-options"] == "nosniff"
 
 
 async def test_html_hint_sandboxes_a_non_html_response(monkeypatch, session_store):
