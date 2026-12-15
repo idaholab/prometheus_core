@@ -271,3 +271,26 @@ def test_parse_lines():
     for bad in ("inf", "nan", "1e999"):  # not integers, and must not escape as OverflowError
         with pytest.raises(ValueError, match="integer"):
             parse_lines(bad)
+
+
+def test_html_padding_stays_inside_the_body():
+    """Padding a page past its natural length puts the filler before </body>, so a large
+    page is still one well-formed page that ends with </body></html>."""
+    natural = len(_run("render_html_sample").registered.text_body.splitlines())
+    body = _run("render_html_sample", lines=natural + 50).registered.text_body
+    rows = body.splitlines()
+
+    assert len(rows) == natural + 50
+    assert rows[-2:] == ["</body>", "</html>"]
+    last_pad = max(i for i, row in enumerate(rows) if "padding line" in row)
+    assert last_pad < rows.index("</body>")
+
+
+def test_closing_body_index_finds_the_last_body_end_or_none():
+    """The HTML padding point: the last line holding </body> (any case), else None, so a
+    page without one is padded at the end like any other sample."""
+    closing_body_index = _MODULE._closing_body_index
+
+    assert closing_body_index(["<p>a</p>", "</BODY>", "</html>"]) == 1
+    assert closing_body_index(["<p>a</p>", "</body>", "<!-- x -->", "</body>"]) == 3
+    assert closing_body_index(["<p>no body end</p>"]) is None

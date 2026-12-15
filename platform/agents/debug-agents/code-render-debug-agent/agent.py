@@ -174,8 +174,19 @@ def build_body(spec: SampleSpec, lines: Optional[int] = None) -> str:
     if lines <= len(rows):
         rows = rows[:lines]
     else:
-        rows += [spec.pad.format(n=index) for index in range(1, lines - len(rows) + 1)]
+        padding = [spec.pad.format(n=index) for index in range(1, lines - len(rows) + 1)]
+        # An HTML page stays one page: the filler goes inside the body, before `</body>`.
+        at = _closing_body_index(rows) if spec.language == "html" else None
+        rows = rows + padding if at is None else rows[:at] + padding + rows[at:]
     return "\n".join(rows) + "\n" if rows else ""
+
+
+def _closing_body_index(rows: list[str]) -> Optional[int]:
+    """The index of the last line that holds ``</body>``, or ``None`` when there is none."""
+    for index in range(len(rows) - 1, -1, -1):
+        if "</body>" in rows[index].lower():
+            return index
+    return None
 
 
 def resolve_routing(spec: SampleSpec, routing: str) -> Optional[Tuple[str, Optional[str]]]:
