@@ -580,6 +580,11 @@ running turn's local copy can still have them) and places the summary as in
   - The estimates count the system prompt and the tool schemas of the next
     call. The system message has no stored message behind it, so it is never
     summarised.
+  - When the stored record is newer than the turn's own, the turn takes it
+    and the merged transcript, whatever becomes of its own compaction. Its
+    copy held messages that record covers, so its estimate was too high.
+    `compact_transcript` returns true whenever the turn's record or
+    transcript changed.
 - **When there is nothing to do.** No summary call is made when no group
   before the tail is eligible, when nothing is stored (there is no document
   to commit to), or outside a turn (nothing then marks the request's own

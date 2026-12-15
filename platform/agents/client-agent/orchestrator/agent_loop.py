@@ -668,7 +668,9 @@ async def compact_transcript(
     tools: Sequence[ToolDefinition] = (),
     force_summary: bool = False,
 ) -> bool:
-    """Compact this conversation's transcript and store the result; false when it did not.
+    """Compact this conversation's transcript and store the result.
+
+    Returns whether *state*'s record or transcript changed.
 
     *system* is the system message of the next LLM call, so the estimates count it.
     *force_summary* summarises even when stubbing the tool results would fit the
@@ -684,10 +686,14 @@ async def compact_transcript(
     3. Commit the record by compare-and-set (``conversation_store.commit_compaction``),
        before the turn's own store, so a crash in between does not lose the summary.
 
-    On success *state* takes the record and the compacted transcript. Nothing changes
-    when another turn holds the lock, no closed turn is left to compact, the compaction
-    fails (``CompactionFailed`` or an error of the summary call), or another turn
-    committed a record first.
+    On success *state* takes the record and the compacted transcript. No record is
+    committed when another turn holds the lock, no closed turn is left to compact, the
+    compaction fails (``CompactionFailed`` or an error of the summary call), or another
+    turn committed a record first.
+
+    A turn that loaded the conversation before another turn compacted it still holds
+    the messages that record covers. Step 1 shows that, and *state* then takes the
+    stored record and the merged transcript, whatever becomes of its own compaction.
     """
     if task_tracking.current_turn() is None:
         # Outside a turn nothing names this request's own messages, so none is safe.
@@ -703,13 +709,17 @@ async def compact_transcript(
             return False
         previous = merged.get("compaction")
         transcript = _own_turn_last(merged["llm_messages"])
+        # Another turn compacted after this one loaded: take what it committed.
+        adopted = _generation(previous) > _generation(state.get("compaction"))
+        if adopted:
+            state["compaction"], state["llm_messages"] = previous, transcript
         view, sources = llm_view(transcript, previous)
         messages = [system, *view]
         # Index 0 is the system message, which has no stored message behind it.
         sources = [MessageSource(None, None), *sources]
         eligible = may_summarise(sources, state, stored)
         if not compactor.head_groups(messages, budget, eligible):
-            return False
+            return adopted
         try:
             record = await compactor.compact(
                 messages,
@@ -721,7 +731,7 @@ async def compact_transcript(
             )
         except LLMClientError as exc:
             logger.warning("Compaction of conversation %s failed: %s", conv_id, exc)
-            return False
+            return adopted
         document = {
             "generation": record.generation,
             "based_on": record.based_on,
@@ -740,7 +750,7 @@ async def compact_transcript(
         stubs = {sources[index].msg_id: content for index, content in record.stubs.items()}
         if not conversation_store.commit_compaction(conv_id, document, stubs):
             logger.warning("Compaction of conversation %s was discarded: another turn compacted it first", conv_id)
-            return False
+            return adopted
     state["compaction"] = document
     state["llm_messages"] = conversation_store.compacted_messages(transcript, document, stubs)
     logger.info(
@@ -768,10 +778,14 @@ def _own_turn_last(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return others + [message for message in messages if message.get("turn_id") == turn_id]
 
 
+def _generation(document: Optional[Mapping[str, Any]]) -> int:
+    return int((document or {}).get("generation") or 0)
+
+
 def _compaction_record(document: Mapping[str, Any]) -> CompactionRecord:
     """The stored record as the compactor's ``previous``: what the next one builds on."""
     return CompactionRecord(
-        generation=int(document.get("generation") or 0),
+        generation=_generation(document),
         based_on=int(document.get("based_on") or 0),
         summary=document.get("summary"),
         anchors={kind: list(values) for kind, values in (document.get("anchors") or {}).items()},

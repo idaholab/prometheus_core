@@ -456,15 +456,7 @@ async def test_the_next_compaction_builds_on_the_stored_record(valkey):
 
 @pytest.mark.asyncio
 async def test_a_turn_whose_copy_is_stale_compacts_what_is_stored_now(valkey):
-    _three_old_turns()
-    stale = _begin("question d")
-    turn_d = task_tracking.current_turn()
-    # Another turn compacts after this one loaded, and three more turns run.
-    await _compact(_begin("question e"), Summariser("## Goal\nfirst compaction"))
-    for name in ("f", "g", "h"):
-        _run_turn(name)
-    task_tracking._turn.set(turn_d)
-    assert stale["compaction"] is None and len(stale["llm_messages"]) == 13
+    stale = await _stale_turn(valkey, later_turns=("f", "g", "h"))
     llm = Summariser("## Goal\nsecond compaction")
 
     assert await _compact(stale, llm)
@@ -483,6 +475,86 @@ async def test_a_turn_whose_copy_is_stale_compacts_what_is_stored_now(valkey):
 
     # Storage keeps the turns in the order they started.
     store_conversation(CONV, stale)
+    assert _contents(valkey.document()["llm_messages"]) == ["question d", "answer h"]
+
+
+@pytest.mark.asyncio
+async def test_a_turn_takes_over_what_other_turns_stored_since_it_loaded(valkey):
+    _three_old_turns()
+    state = _begin("question d")
+    turn_d = task_tracking.current_turn()
+    # Another turn finishes after this one loaded. Nobody has compacted yet.
+    _run_turn("f")
+    task_tracking._turn.set(turn_d)
+    assert len(state["llm_messages"]) == 13
+
+    assert await _compact(state, Summariser())
+
+    # Turn f's answer is the last answer, so it stays, in this turn's copy too.
+    assert _contents(state["llm_messages"]) == ["answer f", "question d"]
+    assert _contents(valkey.document()["llm_messages"]) == ["answer f"]
+    assert_transcript_valid(_view(state))
+
+
+async def _stale_turn(valkey, later_turns=()) -> Dict[str, Any]:
+    """A turn that loaded three old turns before another turn compacted them."""
+    _three_old_turns()
+    stale = _begin("question d")
+    turn_d = task_tracking.current_turn()
+    await _compact(_begin("question e"), Summariser("## Goal\nfirst compaction"))
+    for name in later_turns:
+        _run_turn(name)
+    task_tracking._turn.set(turn_d)
+    assert stale["compaction"] is None and len(stale["llm_messages"]) == 13
+    return stale
+
+
+@pytest.mark.asyncio
+async def test_a_stale_turn_with_nothing_left_to_compact_takes_the_stored_record(valkey):
+    stale = await _stale_turn(valkey)
+    before = valkey.store[KEY]
+    llm = Summariser()
+
+    # Its transcript changed, although it committed nothing and made no call.
+    assert await _compact(stale, llm)
+
+    assert llm.requests == [] and valkey.store[KEY] == before
+    assert stale["compaction"] == valkey.document()["compaction"]
+    assert _contents(stale["llm_messages"]) == ["answer c", "question d"]
+    assert "first compaction" in _view(stale)[0]["content"]
+    assert_transcript_valid(_view(stale))
+
+
+@pytest.mark.asyncio
+async def test_a_stale_turn_whose_summary_fails_still_takes_the_stored_record(valkey):
+    stale = await _stale_turn(valkey, later_turns=("f", "g", "h"))
+    before = valkey.store[KEY]
+    llm = Summariser("")
+
+    assert await _compact(stale, llm)
+
+    assert len(llm.requests) == 1 and valkey.store[KEY] == before
+    assert stale["compaction"]["generation"] == 1 and len(stale["llm_messages"]) == 14
+    assert _contents(stale["llm_messages"])[-2:] == ["answer h", "question d"]
+
+
+@pytest.mark.asyncio
+async def test_a_stale_turn_that_loses_the_commit_still_takes_the_record_it_built_on(valkey):
+    stale = await _stale_turn(valkey, later_turns=("f", "g", "h"))
+    turn_d = task_tracking.current_turn()
+
+    async def another_turn_compacts_first() -> None:
+        valkey.locks.clear()  # the lease ran out
+        assert await _compact(_begin("question i"), Summariser("## Goal\nsecond compaction"))
+        task_tracking._turn.set(turn_d)
+
+    assert await _compact(stale, Summariser("## Goal\ndiscarded", during=another_turn_compacts_first))
+
+    assert valkey.document()["compaction"]["summary"] == "## Goal\nsecond compaction"
+    # Generation 1 is what it merged with; its next store takes generation 2.
+    assert stale["compaction"]["generation"] == 1 and len(stale["llm_messages"]) == 14
+    store_conversation(CONV, stale)
+    assert valkey.document()["compaction"]["generation"] == 2
     assert _contents(valkey.document()["llm_messages"]) == ["question d", "answer h"]
 
 
