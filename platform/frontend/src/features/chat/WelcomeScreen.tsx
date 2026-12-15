@@ -15,19 +15,16 @@
  * strip, a hero, and a grid of suggestion cards.
  *
  * Visuals come from the redesign's `HomeWelcome`; the content is real —
- * intro/suggestion copy from the backend `/api/config` payload (falling back
- * to `src/config.ts`), gated to the Beginner chat profile exactly as the
- * pre-redesign welcome screen was. It renders *above* Chat's own composer, so
+ * intro/suggestion copy from the backend `/api/config` payload, gated to the
+ * Beginner chat profile exactly as the pre-redesign welcome screen was. The
+ * intro falls back to `src/config.ts`; the cards and their title don't, so a
+ * deployment that sets no `workflow-suggestions` shows none (PPLT-640). It renders *above* Chat's own composer, so
  * there is deliberately no input here: file uploads, the stop button, and the
  * upload-descriptor path all stay on the single real composer.
  */
 
 import { Atom, Flame, Network, ShieldCheck, SplitSquareHorizontal } from "lucide-react";
-import {
-  chatIntro as fallbackIntro,
-  chatSuggestionTitle as fallbackSuggestionTitle,
-  workflowSuggestions as fallbackSuggestions,
-} from "@/config";
+import { chatIntro as fallbackIntro } from "@/config";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { useChatType } from "./useChatType";
 import { useGetConfigQuery } from "./chatApi";
@@ -45,12 +42,9 @@ const CARD_ICONS = [
 export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }) {
   const [chatType] = useChatType();
   const { data: config } = useGetConfigQuery();
-  const showSuggestions = chatType === "Beginner";
   const intro = config?.chat_intro || fallbackIntro;
-  const suggestionTitle = config?.chat_suggestion_title || fallbackSuggestionTitle;
-  const suggestions = config?.workflow_suggestions?.length
-    ? config.workflow_suggestions
-    : fallbackSuggestions;
+  const suggestions = chatType === "Beginner" ? (config?.workflow_suggestions ?? []) : [];
+  const suggestionTitle = suggestions.length > 0 ? config?.chat_suggestion_title : "";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
@@ -68,9 +62,9 @@ export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }
         </div>
         <div className="max-w-md space-y-2 text-center">
           <h2 className="m-0 text-2xl font-bold text-base-content">{intro}</h2>
-          {showSuggestions && <p className="m-0 text-sm text-content-subtle">{suggestionTitle}</p>}
+          {suggestionTitle && <p className="m-0 text-sm text-content-subtle">{suggestionTitle}</p>}
         </div>
-        {showSuggestions && (
+        {suggestions.length > 0 && (
           <div className="grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
             {suggestions.map((suggestion, i) => (
               <SuggestionCard
