@@ -143,11 +143,12 @@ const readsOnAll = (color: string, backgrounds: readonly string[]) =>
  * A tone's text color: its own color moved until it reads on the three
  * surfaces and its tint. When nothing of its hue reads on all of them and one
  * surface is what stops it, that surface is named and the color is worked out
- * for the others: the nearest of its hue that reads on them. When more than
- * one stops it, the tone keeps its own color. So a green on a gray Panels stays a green that reads on Page and
- * Lines, rather than the black the search would end on. The key is "mode tone
- * page panels lines". Kept per key, since a suggestion's search moves one
- * color at a time, so the other tones keep the same answer at every step.
+ * for the others: the nearest of its hue that reads on them. So a green on a
+ * gray Panels stays a green that reads on Page and Lines, rather than the
+ * black the search would end on. When more than one surface stops it, the
+ * tone keeps its own color. The key is "mode tone page panels lines". Kept
+ * per key, since a suggestion's search moves one color at a time, so the
+ * other tones keep the same answer at every step.
  */
 const workedOutInk = remembered((key): Ink => {
   const [mode, tone, page, panels, lines] = key.split(" ") as [ThemeMode, string, string, string, string];
