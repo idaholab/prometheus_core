@@ -40,6 +40,9 @@ class AgentState(TypedDict):
 
     # Orchestration transcript replayed to the LLM (OpenAI message format).
     llm_messages: List[Dict[str, Any]]
+    # The newest compaction of that transcript: a summary and the ``msg_id`` of each
+    # message it replaced (``covered_ids``). ``None`` until a conversation is compacted.
+    compaction: Optional[Dict[str, Any]]
     # Unfinished tool calls of the latest assistant message (agent_loop call records).
     pending_calls: List[Dict[str, Any]]
     # Assistant text that accompanied the pending calls, shown with forms/plans.

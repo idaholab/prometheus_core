@@ -36,7 +36,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
@@ -44,6 +44,7 @@ from prometheus_api.llm_client import (
     ToolCall,
     ToolDefinition,
     assistant_message,
+    summary_message,
     tool_result_message,
 )
 
@@ -518,14 +519,36 @@ def _fill_start_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
 
 
 # Bookkeeping keys conversation_store adds to persisted messages; never sent to the LLM.
-_MESSAGE_TAGS = ("turn_id", "turn_started_at")
+_MESSAGE_TAGS = ("turn_id", "turn_started_at", "msg_id")
 _SUPERSEDED_RESULT = json.dumps(
     {"status": "not_executed", "message": "This call was superseded by a later turn and never ran."}
 )
 
 
-def llm_view(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The persisted transcript as a provider-valid message list.
+class MessageSource(NamedTuple):
+    """The stored message behind one message of ``llm_view``: its id and its turn.
+
+    Both are ``None`` for the summary message, which has no stored message, and
+    ``msg_id`` is ``None`` for a message stored before messages had ids.
+    """
+
+    msg_id: Optional[str]
+    turn_id: Optional[str]
+
+
+def _source(message: Mapping[str, Any]) -> MessageSource:
+    return MessageSource(message.get("msg_id"), message.get("turn_id"))
+
+
+def _untagged(message: Mapping[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in message.items() if key not in _MESSAGE_TAGS}
+
+
+def llm_view(
+    messages: List[Dict[str, Any]], record: Optional[Mapping[str, Any]] = None
+) -> Tuple[List[Dict[str, Any]], List[MessageSource]]:
+    """The persisted transcript as a provider-valid message list, and where each
+    of its messages came from.
 
     Turns of one conversation can run concurrently and are stored as per-turn blocks
     (``conversation_store``), so a tool result can be separated from its call (a
@@ -533,24 +556,40 @@ def llm_view(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     pending call). Each call gets exactly one result, directly after its assistant
     message: the stored one when it exists, otherwise a "not executed" result.
     Results with no call are dropped. Bookkeeping tags are stripped.
+
+    *record* is the conversation's compaction record (``state["compaction"]``). The
+    messages it covers are left out, which this turn's copy can still hold, and its
+    summary comes first as a user message of its own.
+
+    The second list is parallel to the first. A "not executed" result has no stored
+    message and takes the entry of its assistant message, so the pair stays together.
     """
+    covered = set((record or {}).get("covered_ids") or [])
+    kept = [message for message in messages if message.get("msg_id") not in covered]
     results: Dict[str, Dict[str, Any]] = {}
-    for message in messages:
+    for message in kept:
         if message.get("role") == "tool":
             results.setdefault(str(message.get("tool_call_id") or ""), message)
     view: List[Dict[str, Any]] = []
-    for message in messages:
+    sources: List[MessageSource] = []
+    if record and record.get("summary"):
+        view.append(summary_message(record["summary"], anchors=record.get("anchors"), state=record.get("state")))
+        sources.append(MessageSource(None, None))
+    for message in kept:
         if message.get("role") == "tool":
             continue
-        view.append({key: value for key, value in message.items() if key not in _MESSAGE_TAGS})
+        view.append(_untagged(message))
+        sources.append(_source(message))
         for tool_call in message.get("tool_calls") or []:
             call_id = str(tool_call.get("id") or "")
             stored = results.pop(call_id, None)
             if stored is None:
                 view.append(tool_result_message(call_id, _SUPERSEDED_RESULT))
+                sources.append(_source(message))
             else:
-                view.append({key: value for key, value in stored.items() if key not in _MESSAGE_TAGS})
-    return view
+                view.append(_untagged(stored))
+                sources.append(_source(stored))
+    return view, sources
 
 
 def _system_prompt(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> str:
@@ -1461,7 +1500,8 @@ async def _advance(
         turns += 1
         runtime.store_status_update(conversation_id, "Deciding the next step.")
         state["llm_messages"] = trim_transcript(state["llm_messages"])
-        messages = [{"role": "system", "content": _system_prompt(state, catalog)}, *llm_view(state["llm_messages"])]
+        view, _sources = llm_view(state["llm_messages"], state.get("compaction"))
+        messages = [{"role": "system", "content": _system_prompt(state, catalog)}, *view]
         if llm is None:
             llm = await stack.enter_async_context(runtime.create_llm())
         response = await llm.medium(

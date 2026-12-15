@@ -93,6 +93,7 @@ def _new_state(conv_id: str, existing: Optional[Dict[str, Any]]) -> AgentState:
     state.setdefault("conversation_history", [])
     state.setdefault("context", {})
     state.setdefault("llm_messages", [])
+    state.setdefault("compaction", None)
     state.setdefault("pending_calls", [])
     state.setdefault("pending_note", "")
     state.setdefault("turn_tool_results", {})

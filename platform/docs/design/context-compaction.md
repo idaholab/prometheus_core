@@ -717,7 +717,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 3b | **Summary call.** Summary prompt, iterative update, code-filled sections (`CompactionRecord.state`, `summary_message(summary, anchors=, state=)`), output checks, `CompactionFailed`. `Compactor(llm, model=…, instructions=…, state_digest=…)`. | sdk | 3a | Fake summariser in tests. |
 | 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. `compact_in_place` for a loop's own trigger. SDK 0.18.0. | sdk | 1, 3b | Spec 015 becomes `implemented`. |
 | 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
-| 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4 | Tests with hand-made records. |
+| 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4; merges after 5 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
@@ -737,6 +737,7 @@ flowchart LR
   S3b --> S4
   S4 --> S5["5 Base-image bump"]
   S4 --> S6a["6a Ids + record (inactive)"]
+  S5 -. "merge order" .-> S6a
   S6a --> S6b["6b Eligibility (inactive)"]
   S6b --> S6c["6c Commit (inactive)"]
   S6c --> S6d["6d Trigger behind flag"]
@@ -749,10 +750,18 @@ flowchart LR
 Step 0 can land at any time. Steps 8 and 9 do not wait for the client-agent.
 
 Step 5 needs the image that `publish` builds once steps 1–4 are on `devel`,
-so it cannot be part of the stacked PRs. The client-agent steps do not wait
-for it. CI tests the agents against the checked-out `sdk/` and brings the
-platform up with `LOCAL_SDK=true`, as for every SDK change since the pinned
-`20261031-b999096` (SDK 0.15.0).
+so it cannot be part of the stacked PRs.
+
+- CI does not wait for it. It tests the agents against the checked-out
+  `sdk/` and brings the platform up with `LOCAL_SDK=true`.
+- A deployment that pulls the pinned image does. From step 6a on, the
+  client-agent imports `summary_message` from the SDK at module level. On an
+  image older than step 4 it then fails to start. So step 6a is reviewed in
+  the stack but merges after step 5.
+- The bump is already due. The pinned `20261031-b999096` is SDK 0.15.0, and
+  its `stream_a2a_request` has no `interaction_callback` parameter, which the
+  client-agent on `devel` passes on every streaming skill call.
+
 None of the steps depends on the orchestration refactor; refactor step 4c
 picks the compaction calls up with the loop (C-2).
 

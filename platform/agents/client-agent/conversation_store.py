@@ -33,6 +33,11 @@ started. So a store never overwrites the document wholesale:
   messages stay one contiguous block, ordered by when the turn started. (The loop
   re-pairs tool calls with their results before every LLM call; see
   ``orchestrator.agent_loop.llm_view``.)
+- Each LLM message also gets a ``msg_id`` from the turn that wrote it. A compaction
+  record (``compaction``; see ``docs/design/context-compaction.md``) names the
+  messages its summary replaced by these ids. The record belongs to no turn: the
+  one with the higher ``generation`` wins a merge, and the messages it covers are
+  dropped from the merged transcript.
 - ``record_turn_artifacts`` stamps the ids of the artifacts a turn produced on that
   turn's reply, which a restored conversation renders from.
 
@@ -41,6 +46,7 @@ Both writes are one ``WATCH``/``MULTI`` transaction on the document.
 
 import json
 import time
+import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import redis
@@ -74,6 +80,17 @@ def _history(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _messages(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     messages = (state or {}).get("llm_messages")
     return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+
+
+def new_message_id() -> str:
+    """An id for one LLM message, unique within its conversation."""
+    return f"m_{uuid.uuid4().hex[:12]}"
+
+
+def _generation(state: Optional[Dict[str, Any]]) -> int:
+    """The generation of *state*'s compaction record; 0 without one."""
+    record = (state or {}).get("compaction")
+    return int(record.get("generation") or 0) if isinstance(record, dict) else 0
 
 
 def _tag_legacy(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -142,6 +159,12 @@ def merge_conversation(
     user answers this turn's form next, and ``chat()`` reads it from these fields.
     If both left pending input, the newer one wins, and the older form is lost. A
     title is never cleared.
+
+    The compaction record is the exception to turn ownership. Records are committed
+    by compare-and-set, so their generations form one chain and the higher one
+    covers everything the lower one did. The higher generation is kept whichever
+    side owns the other fields, and the messages it covers are dropped: a turn's
+    own copy can still hold some.
     """
     from orchestrator.agent_loop import trim_transcript
 
@@ -187,10 +210,13 @@ def merge_conversation(
         if not merged.get("title") and stored.get("title"):
             merged["title"] = stored["title"]
     merged["conversation_history"] = history
+    record = max(stored, local, key=_generation).get("compaction")
+    if isinstance(record, dict):
+        merged["compaction"] = record
+    covered = set((record or {}).get("covered_ids") or [])
+    messages = _merge_messages(_messages(stored), _messages(local), turn_id=turn_id, started_at=started_at)
     # Other turns' messages come back from storage, so bound the merged transcript too.
-    merged["llm_messages"] = trim_transcript(
-        _merge_messages(_messages(stored), _messages(local), turn_id=turn_id, started_at=started_at)
-    )
+    merged["llm_messages"] = trim_transcript([m for m in messages if m.get("msg_id") not in covered])
     return merged
 
 
@@ -228,6 +254,10 @@ def store_conversation(conv_id: str, state: Dict[str, Any]) -> None:
     for message in _messages(state):
         message.setdefault("turn_id", turn_id)
         message.setdefault("turn_started_at", started_at)
+        # Only this turn's messages. An id given here to another turn's message would
+        # exist in this copy alone and never match the stored message.
+        if message["turn_id"] == turn_id:
+            message.setdefault("msg_id", new_message_id())
     _update_conversation(
         conv_id,
         lambda stored: merge_conversation(stored, state, turn_id=turn_id, started_at=started_at),

@@ -169,15 +169,22 @@ A turn detached to the background keeps running while the user sends the next on
 The loop fits into that model as follows:
 
 * **`llm_messages` merges per turn like `conversation_history`.** Each message is tagged
-  with its turn's `turn_id` and `turn_started_at` when first stored. A store keeps the
-  messages of every other turn from the stored document. It takes this turn's messages
-  from its own copy, as one contiguous block ordered by turn start.
+  with its turn's `turn_id` and `turn_started_at`, and gets a `msg_id`, when first stored.
+  A store keeps the messages of every other turn from the stored document. It takes this
+  turn's messages from its own copy, as one contiguous block ordered by turn start.
+* **The compaction record belongs to no turn.** `state["compaction"]` holds a summary
+  and the `msg_id` of each message it replaced. A merge keeps the record with the higher
+  `generation`, whichever turn owns the other fields, and drops the messages it covers.
+  `llm_view(messages, record)` leaves those messages out and puts the summary first, as
+  a user message of its own. Nothing writes a record yet; see the design
+  (`platform/docs/design/context-compaction.md`).
 * **`llm_view` repairs the merged transcript before every LLM call.** A paused batch
   resumes in a later request, which is a new turn, so another turn's block can land
   between a call and its result. A superseded pending call may never get a result.
   `llm_view` puts each call's stored result directly after its assistant message. Where a
   call has no result, it substitutes a "not executed" one. It drops results with no call
-  and strips the bookkeeping tags.
+  and strips the bookkeeping tags. It also returns, for each message of the view, the
+  `msg_id` and `turn_id` of the stored message behind it.
 * **Unfinished `pending_calls` count as pending input** in the newest-turn ownership rule
   (`_leaves_pending_input`). So a newer turn that left no form or plan does not overwrite
   a late turn's open one.
