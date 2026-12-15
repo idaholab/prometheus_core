@@ -18,16 +18,21 @@ Neither changes the caller's list or its messages, and nothing here stores anyth
 a loop keeps the record wherever it keeps its transcript. The record is the only
 source of the earlier summary, so the next compaction of that list needs it back.
 
+``Compactor.chat`` is the helper for a loop that owns its list in memory: it stands
+in for the loop's ``llm.chat`` call, compacts the list in place when it is over the
+budget, and retries once when the provider still rejects the request for its size.
+
 This module must not import :mod:`prometheus_api.llm_client.client` at runtime.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .budget import (
     IMAGE_BLOCK_TYPES,
@@ -35,10 +40,12 @@ from .budget import (
     Message,
     PinnedPredicate,
     Tools,
+    UsageAnchor,
     message_groups,
     select_tail,
 )
-from .exceptions import LLMClientError
+from .exceptions import LLMClientError, LLMContextWindowError
+from .models import ChatResponse
 from .security import redact_secrets
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a runtime import cycle
@@ -50,6 +57,9 @@ SUMMARY_HEADER = (
 )
 SUMMARY_FOOTER = "[END OF SUMMARY]"
 MAX_ANCHORS = 100
+# After this many compactions in a row that did not help, ``chat`` stops compacting
+# before a call and only recovers from the provider's overflow error.
+MAX_INEFFECTIVE = 2
 _STUB_CHARS = 200
 _URI_RE = re.compile(r"deeplynx://[^\s\"'<>)\]\\]+")
 _ARTIFACT_ID_RE = re.compile(r"\\?\"artifact_id\\?\"\s*:\s*\\?\"([^\"\\]+)")
@@ -97,6 +107,8 @@ _UPDATE_RULE = (
 EligiblePredicate = Callable[[int, Message], bool]
 # ``describe_result(tool_name, tool_message)``: what a stub says about one tool result.
 DescribeResult = Callable[[str, Message], str]
+
+logger = logging.getLogger("prometheus_api.llm_client")
 
 
 class CompactionFailed(LLMClientError):
@@ -328,6 +340,9 @@ class Compactor:
     returns text that goes into the summary message verbatim, *describe_result* words
     the stub of a tool result, and *keep_last_exchange* keeps the newest user message
     and the last plain answer verbatim (a conversation).
+
+    ``compact`` keeps nothing between calls. ``chat`` and ``compact_in_place`` keep the
+    record of the list they work on in ``record``, so use one compactor per list.
     """
 
     def __init__(
@@ -348,6 +363,11 @@ class Compactor:
         self.state_digest = state_digest
         self.describe_result = describe_result
         self.keep_last_exchange = keep_last_exchange
+        # What ``chat`` and ``compact_in_place`` remember about their list.
+        self.record: CompactionRecord | None = None
+        self._anchor: UsageAnchor | None = None
+        self._ineffective = 0
+        self._floor: tuple[ContextBudget, bool] | None = None
 
     def _is_fixed(self, index: int, message: Message) -> bool:
         """Never summarised and never counted against the tail."""
@@ -387,13 +407,15 @@ class Compactor:
         previous: CompactionRecord | None = None,
         eligible: EligiblePredicate | None = None,
         tools: Tools | None = None,
+        force_summary: bool = False,
     ) -> CompactionRecord:
         """Compact *messages* and return the record; *messages* is left alone.
 
         Phase 1 replaces the tool results and images of the head with one-line stubs.
         When that brings the list under ``budget.threshold`` it is the whole
-        compaction, and the record carries *previous*'s summary unchanged. Otherwise
-        phase 2 makes one summary call and the record covers the whole head.
+        compaction, and the record carries *previous*'s summary unchanged. Otherwise,
+        or with *force_summary*, phase 2 makes one summary call and the record covers
+        the whole head.
 
         *previous* is the record of the list's last compaction. A list that holds a
         summary message cannot be compacted without it. An error of the summary call
@@ -429,7 +451,8 @@ class Compactor:
             state=self.state_digest() if self.state_digest else None,
         )
         tokens_after = budget.estimate(project(messages, record), tools=tools)
-        if record.stubs and budget.threshold is not None and tokens_after <= budget.threshold:
+        fits = budget.threshold is not None and tokens_after <= budget.threshold
+        if record.stubs and fits and not force_summary:
             return replace(record, tokens_after=tokens_after)
 
         record = replace(
@@ -475,3 +498,166 @@ class Compactor:
         if not summary:
             raise CompactionFailed("The summary call returned no text")
         return summary
+
+    async def compact_in_place(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        budget: ContextBudget,
+        tools: Tools | None = None,
+        force_summary: bool = False,
+    ) -> bool:
+        """Compact *messages* now and replace its contents; false when that failed.
+
+        The list stays the same object, and so does every message that is neither
+        summarised nor stubbed. A failed compaction, including a failed summary call,
+        is logged and leaves the list alone. Call it directly at a point where the
+        loop's older context has just lost its value, with *force_summary*.
+        """
+        try:
+            record = await self.compact(
+                messages,
+                budget=budget,
+                previous=self.record,
+                tools=tools,
+                force_summary=force_summary,
+            )
+        except LLMClientError as exc:
+            logger.warning("Context compaction failed: %s", exc)
+            return False
+        messages[:] = cast("list[dict[str, Any]]", project(messages, record))
+        self.record, self._anchor = record, None
+        logger.info(
+            "Compacted context (generation %d): %d -> %d tokens, %d messages summarised, "
+            "%d tool results stubbed",
+            record.generation,
+            record.tokens_before,
+            record.tokens_after,
+            len(record.covered),
+            len(record.stubs),
+        )
+        return True
+
+    def _may_compact(
+        self, messages: Sequence[Message], budget: ContextBudget, tools: Tools | None
+    ) -> bool:
+        """Whether a compaction before the call can help."""
+        if self._ineffective >= MAX_INEFFECTIVE:
+            return False
+        if self._floor is None or self._floor[0] != budget:
+            fixed = [
+                message
+                for index, message in enumerate(messages)
+                if message.get("role") == "system"
+                or (self.pinned is not None and self.pinned(index, message))
+            ]
+            floor = budget.estimate(fixed, tools=tools)
+            self._floor = (budget, budget.floor_fits(floor))
+            if not self._floor[1]:
+                logger.warning(
+                    "Context compaction is off: the system prompt, tools and pinned messages "
+                    "take %d tokens, the threshold is %s",
+                    floor,
+                    budget.threshold,
+                )
+        return self._floor[1]
+
+    def _stubbed(
+        self, messages: list[dict[str, Any]], budget: ContextBudget
+    ) -> list[dict[str, Any]]:
+        """A copy with the tool results before the tail stubbed; *messages* when none are."""
+        stubs = stub_tool_results(
+            messages, self.head_groups(messages, budget), describe_result=self.describe_result
+        )
+        if not stubs:
+            return messages
+        return [
+            {**message, "content": stubs[index]} if index in stubs else message
+            for index, message in enumerate(messages)
+        ]
+
+    async def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        budget: ContextBudget,
+        tools: Tools | None = None,
+        tool_choice: str | Mapping[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> ChatResponse:
+        """``llm.chat`` on the compactor's alias, with *messages* kept inside *budget*.
+
+        Use it in place of the ``llm.chat`` call of a tool loop and keep appending to
+        the same list. Before the call:
+
+        - over ``budget.threshold``: compact *messages* in place;
+        - still over ``budget.hard_limit``: send a copy with the older tool results
+          stubbed, and leave *messages* alone.
+
+        When the provider rejects the request for its size (``LLMContextWindowError``)
+        it summarises *messages* in place, or stubs a copy when this call already
+        tried a summary, and retries once. The error is raised when nothing could be
+        taken out or the retry fails too. Other errors of the call are raised as they
+        are.
+
+        Between calls, only append to *messages*: the estimate builds on the token
+        count the provider reported for the previous call.
+        """
+
+        async def call(view: list[dict[str, Any]]) -> ChatResponse:
+            return await self.llm.chat(
+                view, model=self.model, tools=tools, tool_choice=tool_choice, **kwargs
+            )
+
+        # exhausted: this call has summarised already, or tried to and could not.
+        compacted = exhausted = False
+        tokens = budget.estimate(messages, tools=tools, anchor=self._anchor)
+        if budget.over_threshold(tokens) and self._may_compact(messages, budget, tools):
+            compacted = await self._attempt(messages, budget, tools)
+            exhausted = not compacted or bool(self.record and self.record.covered)
+            tokens = budget.estimate(messages, tools=tools, anchor=self._anchor)
+        view = self._stubbed(messages, budget) if budget.over_hard_limit(tokens) else messages
+        try:
+            response = await call(view)
+        except LLMContextWindowError:
+            # The estimate or the configured window was wrong, so being under the
+            # threshold means nothing here: summarise the whole head.
+            if not exhausted and await self._attempt(messages, budget, tools, force_summary=True):
+                compacted, retry = True, messages
+            else:
+                retry = self._stubbed(messages, budget)
+                if retry == view:
+                    raise
+            view = retry
+            response = await call(view)
+
+        # A stubbed copy is not what the next call starts from, so it anchors nothing.
+        self._anchor = (
+            UsageAnchor.from_response(response, len(messages)) if view is messages else None
+        )
+        if compacted:
+            used = (
+                self._anchor.prompt_tokens if self._anchor else budget.estimate(view, tools=tools)
+            )
+            self._ineffective = self._ineffective + 1 if budget.over_threshold(used) else 0
+        return response
+
+    async def _attempt(
+        self,
+        messages: list[dict[str, Any]],
+        budget: ContextBudget,
+        tools: Tools | None,
+        force_summary: bool = False,
+    ) -> bool:
+        """``compact_in_place`` for ``chat``: a failure counts as an ineffective compaction.
+
+        A list with nothing to compact is not a failure: it may have something later.
+        """
+        if not self.head_groups(messages, budget):
+            return False
+        compacted = await self.compact_in_place(
+            messages, budget=budget, tools=tools, force_summary=force_summary
+        )
+        if not compacted:
+            self._ineffective += 1
+        return compacted

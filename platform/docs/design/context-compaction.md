@@ -141,12 +141,12 @@ Two layers, both in the SDK:
 ```python
 from prometheus_api.llm_client import ContextBudget, Compactor
 
-budget = await ContextBudget.afor_alias(llm, "medium", reserve_output=4096)  # for_alias: sync client
+budget = await ContextBudget.afor_alias(llm, "vision", reserve_output=4096)  # for_alias: sync client
 # budget.window, budget.threshold (70 %), budget.hard_limit (90 %), budget.tail_tokens
 
 compactor = Compactor(
     llm,
-    model="medium",                      # C-4: the loop's own alias
+    model="vision",                      # C-4: the loop's own alias, also for the summary
     pinned=lambda index, message: index < 2,  # never summarised (system, task, reference images)
     instructions=DOMAIN_RULES,           # extra rules for the summary prompt
     state_digest=lambda: digest(state),  # pasted into the summary verbatim
@@ -155,7 +155,9 @@ compactor = Compactor(
 
 # In-process loop (gmsh, build123d): replaces the contents of `messages` in place
 # when it compacts; pinned and tail entries stay the same objects.
-response = await compactor.chat(messages, budget=budget, model="vision", tools=TOOLS)
+response = await compactor.chat(messages, budget=budget, tools=TOOLS)
+# At a point where older context has just lost its value (a kernel restart):
+await compactor.compact_in_place(messages, budget=budget, force_summary=True)
 
 # Orchestrator: returns a record to commit; `view` is left alone.
 view, sources = llm_view(merged["llm_messages"], stored_record)
@@ -226,7 +228,7 @@ With `usable = window − reserve_output`:
 | --- | --- | --- |
 | `threshold` | 70 % of `usable` | Compact before the next call. |
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
-| overflow | provider says no | `LLMContextWindowError`: compact (or stub, if compaction already ran this call), retry once, then fail. |
+| overflow | provider says no | `LLMContextWindowError`: summarise even when the estimate is under `threshold` (or stub, if this call already tried a summary), retry once, then fail. |
 | `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | Newest tokens kept verbatim. |
 
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
@@ -650,7 +652,7 @@ what must never be summarised and adds a state digest.
 | Pinned | system prompt, task message | system prompt, first user message, reference-image message |
 | Instructions | Entity tags are queried, never cached; never record a tag number as a fact. | Image ids name files on disk; keep every `img-N` the `finish` call may cite. |
 | State digest | Saved meshes (basename, quality, iteration), steps and seconds left, consecutive timeouts | Path of `model.py`, extracted parameters, last measurements, last error kind |
-| Extra trigger | Compact at a kernel restart, which already wipes the gmsh model | – |
+| Extra trigger | `compact_in_place(force_summary=True)` at a kernel restart, which already wipes the gmsh model | – |
 
 - Each agent keeps its own image pruning; the compactor's image placeholders
   apply only to summarised messages.
@@ -713,7 +715,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 2 | **Token budget.** `budget.py`: `estimate_tokens`, `UsageAnchor`, `ContextBudget` (thresholds, floor check, `for_alias` via `context_window`), `message_groups`, `select_tail`. Pure, no LLM. | sdk | 1 | New SDK spec 015 "LLM context compaction", `draft` until step 4. |
 | 3a | **Record, stubs and projection.** `compaction.py`: `CompactionRecord` (with `generation` and `based_on`), `stub_tool_results` with the `describe_result` callback, the anchor merge, `project`. Also a phase-1-only `compact()` with no LLM call. | sdk | 2 | Provider-validity property test. |
 | 3b | **Summary call.** Summary prompt, iterative update, code-filled sections (`CompactionRecord.state`, `summary_message(summary, anchors=, state=)`), output checks, `CompactionFailed`. `Compactor(llm, model=…, instructions=…, state_digest=…)`. | sdk | 3a | Fake summariser in tests. |
-| 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. SDK minor version bump. | sdk | 1, 3b | |
+| 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. `compact_in_place` for a loop's own trigger. SDK 0.18.0. | sdk | 1, 3b | Spec 015 becomes `implemented`. |
 | 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |

@@ -39,7 +39,7 @@ Test coverage and `⚠ untested` handling should follow
 | 012 | Redis-backed state and degradation | implemented | Shared Redis client creation and Redis-backed A2A task storage with memory fallback. |
 | 013 | Package distribution and developer commands | implemented | Package metadata, version export, Makefile quality gates, install smoke tests, and container build contract. |
 | 014 | LLM tool calling | implemented | Tool-call parsing, tool definitions, replayable tool history, and forced single-call tool selection. |
-| 015 | LLM context compaction | draft | Token estimates, context budgets, tool-result stubs, and the summary call that compact a tool-calling loop's messages; the loop helper is still to come. |
+| 015 | LLM context compaction | implemented | Token estimates, context budgets, tool-result stubs, the summary call, and the `Compactor.chat` helper that keep a tool-calling loop's messages inside the model's context window. |
 
 ## Interface Ownership
 

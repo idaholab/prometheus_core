@@ -1,0 +1,449 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""``Compactor.chat``: the loop helper that keeps a message list in its budget (spec 015)."""
+
+from __future__ import annotations
+
+import copy
+import logging
+
+import pytest
+
+from prometheus_api.llm_client import (
+    ChatResponse,
+    Compactor,
+    ContextBudget,
+    LLMContextWindowError,
+    is_summary_message,
+)
+
+SUMMARY = "## Goal\nMesh the valve."
+# Each about 4,000 tokens at four characters per token.
+RESULT = "Peak temperature 612 K\n" + "node data " * 1_600
+NOTE = "note " * 3_200
+# threshold 14,000, hard limit 18,000, tail 7,000 tokens.
+BUDGET = ContextBudget(window=20_000, reserve_output=0)
+UNKNOWN = ContextBudget(window=None)
+
+
+def _response(text: str = "ok", prompt_tokens: int | None = None) -> ChatResponse:
+    usage = None if prompt_tokens is None else {"prompt_tokens": prompt_tokens}
+    return ChatResponse(text=text, model_alias="vision", provider_model=None, usage=usage, raw=None)
+
+
+def _overflow() -> LLMContextWindowError:
+    return LLMContextWindowError("prompt is too long", status_code=400, detail="too long")
+
+
+class LoopLLM:
+    """Stands in for ``AsyncLLMClient``.
+
+    *loop* scripts the answers to the loop's own calls (a response or an exception,
+    then plain answers); *summary* is the summariser's text or the exception it raises.
+    """
+
+    def __init__(self, *loop: ChatResponse | Exception, summary: str | Exception = SUMMARY) -> None:
+        self.loop = list(loop)
+        self.summary = summary
+        self.sent: list[list] = []
+        self.kwargs: list[dict] = []
+        self.summaries: list[str] = []
+
+    async def chat(self, messages, **kwargs):
+        if "<transcript>" in str(messages[-1].get("content")):
+            self.summaries.append(messages[-1]["content"])
+            if isinstance(self.summary, Exception):
+                raise self.summary
+            return _response(self.summary)
+        self.sent.append(messages)
+        self.kwargs.append(kwargs)
+        step = self.loop.pop(0) if self.loop else _response()
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+def _task() -> list:
+    return [
+        {"role": "system", "content": "You are an engineering assistant."},
+        {"role": "user", "content": "Mesh the valve."},
+    ]
+
+
+def _note() -> dict:
+    return {"role": "user", "content": NOTE}
+
+
+def _call(call_id: str) -> list:
+    call = {"id": call_id, "type": "function", "function": {"name": "mesh", "arguments": "{}"}}
+    return [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": call_id, "content": RESULT},
+    ]
+
+
+def _go() -> dict:
+    return {"role": "user", "content": "go on"}
+
+
+def _compactor(llm: LoopLLM, **kwargs) -> Compactor:
+    return Compactor(llm, model="vision", pinned=lambda index, message: index == 1, **kwargs)
+
+
+async def test_a_list_inside_the_budget_is_sent_as_it_is():
+    messages = [*_task(), *_call("a"), _go()]
+    llm = LoopLLM(_response("done"))
+    tools = [{"type": "function", "function": {"name": "mesh", "parameters": {}}}]
+
+    response = await _compactor(llm).chat(
+        messages, budget=BUDGET, tools=tools, tool_choice="auto", temperature=0
+    )
+
+    assert response.text == "done" and llm.summaries == []
+    assert llm.sent[0] is messages
+    assert llm.kwargs == [
+        {"model": "vision", "tools": tools, "tool_choice": "auto", "temperature": 0}
+    ]
+
+
+async def test_a_list_over_the_threshold_is_stubbed_in_place_without_a_summary():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
+    before = list(messages)
+    llm = LoopLLM()
+    compactor = _compactor(llm)
+    assert BUDGET.over_threshold(BUDGET.estimate(messages))
+
+    await compactor.chat(messages, budget=BUDGET)
+
+    # The loop's own list was changed, not replaced, and it is what the model got.
+    assert llm.sent[0] is messages and llm.summaries == []
+    assert [m["content"] for m in messages if m["role"] == "tool"] == [
+        "[mesh] Peak temperature 612 K",
+        "[mesh] same result as above",
+        "[mesh] same result as above",
+        RESULT,
+    ]
+    # Only the stubbed results are new objects; the originals were not written to.
+    assert [new is old for new, old in zip(messages, before)] == [
+        index not in (3, 5, 7) for index in range(len(before))
+    ]
+    assert before[3]["content"] == RESULT
+    assert compactor.record.generation == 1 and compactor.record.covered == ()
+    assert not BUDGET.over_threshold(BUDGET.estimate(messages))
+
+
+async def test_a_summary_replaces_the_head_in_place_and_the_next_one_updates_it():
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    task, newest_note, go = messages[1], messages[5], messages[6]
+    llm = LoopLLM()
+    compactor = _compactor(llm, state_digest=lambda: "2 meshes saved")
+
+    await compactor.chat(messages, budget=BUDGET)
+
+    assert llm.sent[0] is messages and len(llm.summaries) == 1
+    assert [is_summary_message(m) for m in messages] == [False, False, True, False, False]
+    # The pinned task and the tail are the loop's own objects, in their places.
+    assert messages[1] is task and messages[3] is newest_note and messages[4] is go
+    assert messages[2]["content"].count("## State\n2 meshes saved") == 1
+    assert compactor.record.generation == 1 and compactor.record.covered == (2, 3, 4)
+
+    messages += [_note(), _note(), _note(), _go()]
+    await compactor.chat(messages, budget=BUDGET)
+
+    # One summary message, rewritten from the previous summary: summaries never stack.
+    assert f"<previous-summary>\n{SUMMARY}\n</previous-summary>" in llm.summaries[1]
+    assert "CONTEXT SUMMARY" not in llm.summaries[1]
+    assert sum(is_summary_message(m) for m in messages) == 1 and messages[1] is task
+    assert (compactor.record.generation, compactor.record.based_on) == (2, 1)
+
+
+async def test_the_reported_prompt_tokens_anchor_the_next_estimate():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    # The provider counts 15,000 tokens where the local estimate sees about 12,000.
+    llm = LoopLLM(_response(prompt_tokens=15_000), _response(prompt_tokens=5_000))
+    compactor = _compactor(llm)
+    assert not BUDGET.over_threshold(BUDGET.estimate(messages))
+
+    await compactor.chat(messages, budget=BUDGET)
+    assert compactor.record is None
+
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
+
+    assert compactor.record is not None and set(compactor.record.stubs) == {3, 5}
+    # A compaction drops the anchor: 15,000 no longer describes this list.
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
+    assert compactor.record.generation == 1 and len(llm.sent) == 3
+
+
+async def test_compacting_in_place_between_calls_drops_the_anchor():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    llm = LoopLLM(_response(prompt_tokens=13_000))
+    compactor = _compactor(llm)
+    await compactor.chat(messages, budget=BUDGET)
+
+    # The loop compacts at a point of its own choosing, for example a kernel restart.
+    assert await compactor.compact_in_place(messages, budget=BUDGET, force_summary=True)
+    messages += [_go(), _go(), _go(), _note()]
+    assert len(messages) > 9 and not BUDGET.over_threshold(BUDGET.estimate(messages))
+
+    await compactor.chat(messages, budget=BUDGET)
+
+    # 13,000 counted the nine messages of the old list; adding to it would compact again.
+    assert compactor.record.generation == 1 and llm.sent[1] is messages
+
+
+async def test_a_failed_compaction_over_the_hard_limit_stubs_a_copy(caplog):
+    messages = [*_task(), _note(), _note(), _note(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    before = copy.deepcopy(messages)
+    # The stubbed copy is small, and that is all its reported usage describes.
+    llm = LoopLLM(_response(prompt_tokens=9_000), summary="")
+    compactor = _compactor(llm)
+    assert BUDGET.over_hard_limit(BUDGET.estimate(messages))
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        await compactor.chat(messages, budget=BUDGET)
+
+    assert "Context compaction failed: The summary call returned no text" in caplog.text
+    assert len(llm.summaries) == 1 and compactor.record is None
+    # The model got a copy with the older results stubbed; the loop's list is untouched.
+    (sent,) = llm.sent
+    assert sent is not messages and messages == before
+    assert [m["content"] for m in sent if m["role"] == "tool"] == [
+        "[mesh] Peak temperature 612 K",
+        "[mesh] same result as above",
+        RESULT,
+    ]
+    assert sent[1] is messages[1] and sent[-1] is messages[-1]
+
+    # The usage of a stubbed copy says nothing about the list, so it is not an anchor:
+    # the next call estimates the whole list again, tries the summary again and stubs.
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 2
+    assert llm.sent[1] is not messages and llm.sent[1][6]["content"].startswith("[mesh] ")
+
+    # Two failed compactions count like two that did not help: no third summary call.
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 2 and llm.sent[2] is not messages
+    assert messages[:-2] == before
+
+
+async def test_an_overflow_summarises_and_retries_once():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
+    llm = LoopLLM(_overflow(), _response("recovered"))
+    compactor = _compactor(llm)
+
+    # The window is unknown, so nothing is compacted before the call.
+    response = await compactor.chat(messages, budget=UNKNOWN)
+
+    assert response.text == "recovered"
+    assert len(llm.sent) == 2 and len(llm.summaries) == 1
+    assert llm.sent[1] is messages and is_summary_message(messages[2])
+    # An unknown window keeps the newest 8,000 tokens: the last call and the request.
+    assert compactor.record.covered == (2, 3, 4, 5, 6, 7)
+
+
+async def test_an_overflow_summarises_even_when_the_list_is_inside_the_budget():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
+    llm = LoopLLM(_overflow())
+    compactor = _compactor(llm)
+    # The configured window is far larger than what the provider accepts.
+    roomy = ContextBudget(window=200_000, reserve_output=0)
+
+    await compactor.chat(messages, budget=roomy)
+
+    # Stubs alone would satisfy this budget, which the provider has just proved wrong.
+    assert len(llm.sent) == 2 and len(llm.summaries) == 1
+    assert compactor.record.covered == (2, 3, 4, 5) and compactor.record.stubs == {}
+    assert "[tool] [mesh] Peak temperature 612 K" in llm.summaries[0]
+
+
+async def test_an_overflow_after_stubbing_summarises_what_is_left():
+    messages = [*_task(), _note(), _note(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    llm = LoopLLM(_overflow())
+    compactor = _compactor(llm)
+
+    await compactor.chat(messages, budget=BUDGET)
+
+    # Before the call the stubs were enough; the overflow then summarised the notes.
+    assert len(llm.sent) == 2 and len(llm.summaries) == 1
+    assert (compactor.record.generation, compactor.record.based_on) == (2, 1)
+    assert compactor.record.covered == (2, 3) and is_summary_message(messages[2])
+    assert messages[4]["content"] == "[mesh] Peak temperature 612 K"
+
+
+async def test_a_second_overflow_is_raised():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    llm = LoopLLM(_overflow(), _overflow())
+
+    with pytest.raises(LLMContextWindowError):
+        await _compactor(llm).chat(messages, budget=UNKNOWN)
+
+    assert len(llm.sent) == 2 and len(llm.summaries) == 1
+
+
+async def test_an_overflow_with_nothing_to_take_out_is_raised_at_once():
+    messages = [*_task(), _go()]
+    llm = LoopLLM(_overflow())
+
+    with pytest.raises(LLMContextWindowError):
+        await _compactor(llm).chat(messages, budget=UNKNOWN)
+
+    assert len(llm.sent) == 1 and llm.summaries == []
+
+
+async def test_an_overflow_after_a_failed_summary_retries_with_a_stubbed_copy():
+    messages = [*_task(), *_call("a"), *[_note() for _ in range(8)], *_call("b"), _go()]
+    before = copy.deepcopy(messages)
+    llm = LoopLLM(_overflow(), _response("recovered", prompt_tokens=9_000), summary="")
+    compactor = _compactor(llm)
+    # threshold 35,000, hard limit 45,000: over the first, under the second.
+    budget = ContextBudget(window=50_000, reserve_output=0)
+    tokens = budget.estimate(messages)
+    assert budget.over_threshold(tokens) and not budget.over_hard_limit(tokens)
+
+    response = await compactor.chat(messages, budget=budget)
+
+    # One summary attempt before the call, and not a second one for the retry.
+    assert response.text == "recovered" and len(llm.summaries) == 1
+    assert llm.sent[0] is messages and llm.sent[1] is not messages
+    assert llm.sent[1][3]["content"] == "[mesh] Peak temperature 612 K"
+    assert messages == before and compactor.record is None
+
+
+async def test_a_provider_error_of_the_summary_call_does_not_fail_the_loop(caplog):
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    before = copy.deepcopy(messages)
+    # The head is too large for the summariser itself.
+    llm = LoopLLM(_response("carried on"), summary=_overflow())
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        response = await _compactor(llm).chat(messages, budget=BUDGET)
+
+    assert response.text == "carried on" and len(llm.sent) == 1
+    assert "Context compaction failed: prompt is too long" in caplog.text
+    assert messages == before
+
+
+async def test_an_overflow_of_a_stubbed_copy_is_raised_without_a_retry():
+    messages = [*_task(), _note(), _note(), _note(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    llm = LoopLLM(_overflow(), summary="")
+
+    with pytest.raises(LLMContextWindowError):
+        await _compactor(llm).chat(messages, budget=BUDGET)
+
+    assert len(llm.sent) == 1 and len(llm.summaries) == 1
+
+
+async def test_two_compactions_that_do_not_help_stop_compacting_before_a_call():
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    # The provider keeps reporting a prompt above the threshold of 14,000.
+    llm = LoopLLM(
+        _response(prompt_tokens=19_000),
+        _response(prompt_tokens=19_000),
+        _response(prompt_tokens=19_000),
+        _overflow(),
+        _response(prompt_tokens=5_000),
+    )
+    compactor = _compactor(llm)
+
+    for _ in range(3):
+        await compactor.chat(messages, budget=BUDGET)
+        messages += [_note(), _note(), _go()]
+    # The third call was over the threshold too, and was sent without a compaction.
+    assert len(llm.summaries) == 2 and len(llm.sent) == 3
+
+    # Overflow recovery still compacts, and a compaction that helps starts it again.
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 3 and len(llm.sent) == 5
+    messages += [_note(), _note(), _note(), _note(), _go()]
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 4
+
+
+async def test_a_list_with_nothing_to_compact_yet_is_not_a_failed_compaction(caplog):
+    # One newest message above the threshold: it is the tail, so there is no head.
+    messages = [*_task(), {"role": "user", "content": NOTE * 4}]
+    llm = LoopLLM()
+    compactor = _compactor(llm)
+    assert BUDGET.over_threshold(BUDGET.estimate(messages))
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        for _ in range(3):
+            await compactor.chat(messages, budget=BUDGET)
+    assert llm.summaries == [] and caplog.text == ""
+
+    # Once the list has a head, it is compacted: the three calls above cost nothing.
+    messages += [_note(), _go()]
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 1 and compactor.record.covered == (2,)
+
+
+async def test_without_usage_the_estimate_decides_whether_a_compaction_helped():
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    # A summary as long as what it replaces... leaves the list over the threshold.
+    llm = LoopLLM(summary="word " * 9_000)
+    compactor = _compactor(llm)
+
+    for _ in range(3):
+        await compactor.chat(messages, budget=BUDGET)
+        messages += [_note(), _note(), _go()]
+
+    assert len(llm.summaries) == 2 and len(llm.sent) == 3
+
+
+async def test_a_floor_above_the_threshold_turns_compaction_off_and_warns_once(caplog):
+    messages = [*_task(), _note(), _note(), _note(), _note(), *_call("a"), *_call("b"), _go()]
+    llm = LoopLLM()
+    compactor = Compactor(llm, model="vision", pinned=lambda index, message: index < 6)
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        await compactor.chat(messages, budget=BUDGET)
+        messages.append(_go())
+        await compactor.chat(messages, budget=BUDGET)
+
+    assert caplog.text.count("Context compaction is off") == 1
+    assert llm.summaries == [] and compactor.record is None
+    # Over the hard limit, each call still gets its older tool results stubbed.
+    assert [sent[7]["content"] for sent in llm.sent] == ["[mesh] Peak temperature 612 K"] * 2
+    assert messages[7]["content"] == RESULT
+
+
+async def test_another_error_of_the_call_is_raised_as_it_is():
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
+    llm = LoopLLM(RuntimeError("gateway down"))
+
+    with pytest.raises(RuntimeError, match="gateway down"):
+        await _compactor(llm).chat(messages, budget=UNKNOWN)
+
+    assert len(llm.sent) == 1 and llm.summaries == []
+
+
+async def test_compact_in_place_can_force_a_summary_and_reports_a_failure(caplog):
+    messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
+    llm = LoopLLM()
+    compactor = _compactor(llm)
+
+    assert await compactor.compact_in_place(messages, budget=BUDGET, force_summary=True)
+
+    # Stubs alone would have fitted this budget.
+    assert len(llm.summaries) == 1 and is_summary_message(messages[2])
+    assert compactor.record.covered == (2, 3, 4, 5, 6, 7) and compactor.record.stubs == {}
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        assert not await compactor.compact_in_place(messages, budget=BUDGET)
+    assert "Context compaction failed: Nothing to compact" in caplog.text
+    assert compactor.record.generation == 1
