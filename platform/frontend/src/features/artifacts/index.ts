@@ -15,7 +15,6 @@
 export { ArtifactViewerBody } from "./ArtifactViewerBody";
 export { ElementList } from "./ElementRenderer";
 export {
-  artifactToElement,
   artifactsToElements,
   canOpenInPanel,
   inlineArtifacts,
