@@ -19,6 +19,9 @@ no live agent, DeepLynx, or network. The auth/200 cases also prove the router is
 mounted in ``app/main.py``.
 """
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -623,6 +626,16 @@ async def test_conversation_content_streams_a_file_uri(monkeypatch, session_stor
     assert "content-security-policy" not in resp.headers
 
 
+_FRONTEND_SRCDOC = Path(__file__).resolve().parents[2] / "frontend/src/features/artifacts/viewers/htmlSrcDoc.ts"
+
+
+def _frontend_frame_csp() -> str:
+    """``HTML_FRAME_CSP`` as written in the frontend's htmlSrcDoc.ts."""
+    match = re.search(r'export const HTML_FRAME_CSP =\s*"([^"]+)"', _FRONTEND_SRCDOC.read_text())
+    assert match, f"HTML_FRAME_CSP not found in {_FRONTEND_SRCDOC}"
+    return match.group(1)
+
+
 def _assert_html_sandbox(headers) -> None:
     csp = headers["content-security-policy"]
     sandbox, _, rest = csp.partition(";")
@@ -630,7 +643,8 @@ def _assert_html_sandbox(headers) -> None:
     # sandboxed: the sandbox grants popups only.
     assert set(sandbox.split()) == {"sandbox", "allow-popups"}
     assert "allow-scripts" not in csp and "allow-same-origin" not in csp
-    assert "default-src 'none'" in rest
+    # The new tab gets exactly the viewer frame's directives (one CSP, two copies).
+    assert rest.strip() == _frontend_frame_csp()
     assert headers["x-content-type-options"] == "nosniff"
 
 

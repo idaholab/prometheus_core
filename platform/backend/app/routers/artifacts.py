@@ -75,6 +75,8 @@ _NOSNIFF_HEADERS = {"X-Content-Type-Options": "nosniff"}
 # viewer frame or opened in a new tab) can't run code with the user's session. Inline
 # styles and ``data:`` images and fonts are allowed; every remote load is blocked. A link
 # clicked in the new tab opens inside the same sandbox (no ``allow-popups-to-escape-sandbox``).
+# The directives after ``sandbox`` are the viewer frame's CSP, ``HTML_FRAME_CSP`` in
+# ``frontend/src/features/artifacts/viewers/htmlSrcDoc.ts``; a test keeps the two equal.
 _HTML_SANDBOX_HEADERS = {
     "Content-Security-Policy": (
         "sandbox allow-popups; default-src 'none'; img-src data:; "
