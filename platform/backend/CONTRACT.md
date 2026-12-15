@@ -67,7 +67,10 @@ has sent a newer rebind must discard the response.
 
 ## `GET /api/config` → `ConfigResponse`
 
-Static, non-session settings (no `conversation_id`).
+Static, non-session settings (no `conversation_id`). The examples show a deployment
+that sets suggestion cards. The shipped `config.yml` sets none, so
+`workflow_suggestions` is `[]` and `chat_suggestion_title` is `""` unless a deployment
+sets them, and the welcome screen then shows no cards (PPLT-640).
 
 ```json
 {
