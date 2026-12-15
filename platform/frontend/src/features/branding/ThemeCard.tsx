@@ -440,7 +440,8 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
                     {/* The note is its own column, so a long one wraps under itself, not under the hex */}
                     <span className="flex gap-1">
                       <span className="shrink-0 text-[11px] leading-4 text-content-subtle">
-                        <span className="font-mono">{worked.ink[tone]}</span> ·
+                        {/* Sized itself: index.css gives every span 14px, so it wouldn't inherit 11px */}
+                        <span className="font-mono text-[11px] leading-4">{worked.ink[tone]}</span> ·
                       </span>
                       {worked.blockedBy[tone] ? (
                         <span className="min-w-0 text-xs leading-4 text-error-ink">
