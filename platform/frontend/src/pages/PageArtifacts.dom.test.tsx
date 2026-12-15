@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 /* PageArtifacts: the page's own wiring (the placeholder artifacts, newest
- * first, the first one open, the open tab, the header title). LayoutArtifacts.dom.test.tsx
+ * first, the first one open, the open tab). LayoutArtifacts.dom.test.tsx
  * covers the list's behavior. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
