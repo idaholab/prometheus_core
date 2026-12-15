@@ -163,15 +163,15 @@ describe("workflow_plan_from_graph", () => {
     assert.equal(plan.requiresApproval, true);
   });
 
-  test("the seed plan shows its DAG mode and its required, then optional, inputs", () => {
+  test("the seed plan shows its DAG mode and its required, then optional, inputs by label and unit", () => {
     const plan = toPlan(SEED_DETAIL);
     assert.equal(plan.status, "Orchestrator: Active | Mode: DAG");
     assert.deepEqual(plan.inputs, [
-      "material_id",
-      "context.temperature_c",
-      "context.pressure_mpa (optional)",
-      "context.neutron_flux_n_cm2_s (optional)",
-      "context.operating_hours (optional)",
+      "Material ID",
+      "Coolant temperature (C)",
+      "System pressure (MPa) (optional)",
+      "Neutron flux (optional)",
+      "Operating duration (h) (optional)",
     ]);
   });
 
