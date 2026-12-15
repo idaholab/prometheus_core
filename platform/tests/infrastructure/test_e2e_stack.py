@@ -20,6 +20,7 @@ then sees. Nothing here needs Docker.
 """
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -166,3 +167,39 @@ def test_the_e2e_stack_publishes_its_ports_on_loopback_only(platform):
     """
     assert recipe_env(platform, *stack_args(platform)).get("PUBLISH_ADDR") == "127.0.0.1"
     assert not recipe_env(platform).get("PUBLISH_ADDR"), "a dev stack keeps Docker's default"
+
+
+# A published port's host side, such as "${PUBLISH_ADDR:+...}${BACKEND_PORT:-8600}:8000"
+HOST_PORT = re.compile(r"\$\{(?P<name>[A-Z0-9_]+):-(?P<default>\d+)\}:\d+$")
+
+
+def host_ports(compose: dict, env: dict[str, str], profile: str | None = None) -> dict[int, str]:
+    """The host ports a stack publishes from docker-compose.yml, each with its service.
+
+    `profile` keeps the services that profile starts (no `profiles:` means every
+    profile); without one, every service counts, as a dev stack can run either profile.
+    """
+    ports: dict[int, str] = {}
+    for name, service in compose["services"].items():
+        if profile and profile not in service.get("profiles", [profile]):
+            continue
+        for entry in service.get("ports", []):
+            match = HOST_PORT.search(str(entry))
+            assert match, f"{name} publishes {entry!r}, which has no port variable the e2e stack can set"
+            ports[int(env.get(match["name"]) or match["default"])] = name
+    return ports
+
+
+def test_the_e2e_stack_shares_no_host_port_with_a_dev_stack(platform, compose_data):
+    """`make up-e2e` runs beside a dev stack, so no port it publishes can be one a dev stack uses.
+
+    A dev stack runs on .env's ports (or the compose defaults), in either profile. The
+    e2e stack sets its own in E2E_STACK. A new published port without an e2e value
+    fails here, before it fails someone's `make up-e2e`.
+    """
+    dev = host_ports(compose_data, recipe_env(platform))
+    e2e_env = recipe_env(platform, *stack_args(platform))
+    e2e = host_ports(compose_data, e2e_env, e2e_env["PROFILE"])
+    assert "admin-db" in e2e.values() and "frontend-prod" in e2e.values()
+    shared = {port: f"{e2e[port]} (dev: {dev[port]})" for port in e2e.keys() & dev.keys()}
+    assert not shared, f"the e2e stack publishes host ports a dev stack uses: {shared}"
