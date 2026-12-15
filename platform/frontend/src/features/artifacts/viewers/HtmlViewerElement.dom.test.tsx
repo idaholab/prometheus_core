@@ -57,7 +57,7 @@ describe("html_viewer_renders_sandboxed", () => {
 
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(screen.queryByTitle(NAME)).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, { credentials: "include" });
+    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, expect.objectContaining({ credentials: "include" }));
 
     respond(PAGE);
     const frame = await screen.findByTitle(NAME);

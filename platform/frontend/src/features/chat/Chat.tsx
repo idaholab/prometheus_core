@@ -185,6 +185,15 @@ function hasFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt?.types ?? []).includes("Files");
 }
 
+// A ?prompt= query param prefills the composer (deep-link support). It only
+// fills the input, never sends, and one pair of surrounding quotes is dropped.
+function promptFromUrl(): string {
+  const prefill = new URLSearchParams(window.location.search).get("prompt") ?? "";
+  return prefill.length >= 2 && prefill.startsWith('"') && prefill.endsWith('"')
+    ? prefill.slice(1, -1)
+    : prefill;
+}
+
 // ---------------------------------------------------------------------------
 // Main Chat component
 // ---------------------------------------------------------------------------
@@ -223,7 +232,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   );
   const maxUploadBytes = config?.max_upload_bytes || DEFAULT_MAX_UPLOAD_BYTES;
 
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(promptFromUrl);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUserMessageRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -321,17 +330,13 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   // The trailing space of the completion closes the menu (slashQuery turns null).
   const completeCommand = (command: SlashCommand) => changeInput(completion(command));
 
-  // Prefill the composer from a ?prompt= query param (deep-link support) — populates
-  // the input only, never auto-sends. Runs once, then scrubs the param.
+  // `input` started from the ?prompt= param (promptFromUrl). A prefilled `/name`
+  // starts a slash session too, so fetch the commands; nothing has been fetched
+  // yet on mount. Then scrub the param so a reload or a remount doesn't fill the
+  // composer again.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    let prefill = params.get("prompt");
+    const prefill = promptFromUrl();
     if (prefill) {
-      if (prefill.startsWith('"') && prefill.endsWith('"') && prefill.length >= 2) {
-        prefill = prefill.slice(1, -1);
-      }
-      setInput(prefill);
-      // A prefilled `/name` starts a slash session too; nothing has been fetched yet on mount.
       if (slashQuery(prefill) !== null) void triggerCommands();
       window.history.replaceState(null, "", window.location.pathname);
     }

@@ -315,6 +315,8 @@ export function StatusPanel({
   useEffect(() => {
     if (revealSeq === null || !viewerShowing) return;
     viewerRef.current?.scrollIntoView?.({ block: "nearest" });
+    // The scroll is done once; clearing the request stops it scrolling again
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRevealSeq(null);
   }, [revealSeq, viewerShowing]);
 

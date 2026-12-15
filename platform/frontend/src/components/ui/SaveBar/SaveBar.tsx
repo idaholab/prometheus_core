@@ -154,6 +154,8 @@ export function SaveBar({
   // Lasts one render: a Save the page turned away leaves the fields as they were.
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
+    // Cleared after the render commits, so the press lasts exactly one render
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (pressed) setPressed(false);
   }, [pressed]);
   const [last, setLast] = useState({ status: given, fields });

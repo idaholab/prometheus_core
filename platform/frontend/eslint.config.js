@@ -141,12 +141,6 @@ export default defineConfig([
     plugins: { "react-refresh": reactRefresh },
     rules: {
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
-      // react-hooks 7 adds rules for the React Compiler, which this app doesn't
-      // use. This one flags setState called directly in an effect, which costs
-      // an extra render but is correct; the five existing cases (auth reset,
-      // chat prefill, viewer resets, text loading) work as intended. Rewriting
-      // them changes behaviour, so it's left for when the compiler is adopted
-      "react-hooks/set-state-in-effect": "off",
     },
   },
   {
