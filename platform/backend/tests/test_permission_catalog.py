@@ -60,8 +60,8 @@ def test_the_migration_seeds_the_names_the_code_uses():
     assert migration.PERMISSIONS == catalog.PERMISSIONS
 
 
-def test_the_actions_are_read_write_and_update():
-    assert catalog.ACTIONS == ("read", "write", "update")
+def test_the_actions_are_crud():
+    assert catalog.ACTIONS == ("create", "read", "update", "delete")
 
 
 def test_names_are_singular_snake_case_and_unique():

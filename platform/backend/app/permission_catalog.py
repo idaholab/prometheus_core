@@ -20,10 +20,11 @@ and ``tests/test_permission_catalog.py`` fails if the two drift apart.
 The vocabulary:
 
 * **Resources** are singular snake_case nouns, one per kind of Prometheus object.
-* **Actions** are three: ``read`` covers viewing and listing; ``write`` covers
-  creating **and deleting**; ``update`` covers changing an existing object.
-  There is no separate delete action, so a role that can create something can also
-  delete it.
+* **Actions** are the four CRUD operations, one per HTTP method: ``create``
+  (POST), ``read`` (GET, including lists), ``update`` (PATCH or PUT on an existing
+  object, including archiving it) and ``delete`` (DELETE). Keeping them separate
+  lets a role edit something without being able to delete it; a role that should
+  do both holds both.
 
 Adding a resource is cheap: a migration inserts it and its permissions. Changing the
 actions is not, because every role and route check refers to them, so they are fixed
@@ -38,11 +39,12 @@ from __future__ import annotations
 from typing import Final
 
 # Actions
+CREATE: Final = "create"
 READ: Final = "read"
-WRITE: Final = "write"
 UPDATE: Final = "update"
+DELETE: Final = "delete"
 
-ACTIONS: Final = (READ, WRITE, UPDATE)
+ACTIONS: Final = (CREATE, READ, UPDATE, DELETE)
 
 # Resources
 ARTIFACT: Final = "artifact"
@@ -56,7 +58,7 @@ WORKFLOW: Final = "workflow"
 RESOURCES: Final = (ARTIFACT, ORGANIZATION, PERMISSION, PROJECT, ROLE, USER, WORKFLOW)
 
 # Every resource takes every action, except the catalog itself: it's read-only
-# (app/routers/permissions.py), so granting write or update on it would mean nothing.
+# (app/routers/permissions.py), so granting any other action on it would mean nothing.
 PERMISSIONS: Final = tuple(
     (resource, action) for resource in RESOURCES for action in ACTIONS if resource != PERMISSION or action == READ
 )

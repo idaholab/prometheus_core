@@ -1124,14 +1124,18 @@ allows is changed through the role's permission set (PPLT-537), not here.
 **Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
 migration `dad9af4c5e4a`.
 
-| Action | Covers |
-|---|---|
-| `read` | Viewing and listing |
-| `write` | Creating **and deleting**. There's no separate delete action, so a role that can create something can also delete it |
-| `update` | Changing an existing object |
+| Action | Covers | Method |
+|---|---|---|
+| `create` | Creating an object | `POST` |
+| `read` | Viewing and listing | `GET` |
+| `update` | Changing an existing object, including archiving it | `PATCH`, `PUT` |
+| `delete` | Deleting an object | `DELETE` |
+
+The actions are separate so a role can edit something without being able to delete it.
+A role that should do both holds both.
 
 Resources are singular snake_case nouns: `artifact`, `organization`, `permission`,
-`project`, `role`, `user` and `workflow`. Each takes all three actions, except
+`project`, `role`, `user` and `workflow`. Each takes all four actions, except
 `permission`, which is read-only and so has `read` only. Agents aren't resources:
 per-user agent access is ABAC, through sensitivity tags (PPLT-705).
 

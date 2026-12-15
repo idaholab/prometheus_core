@@ -45,7 +45,7 @@ depends_on: Union[str, Sequence[str], None] = None
 # would no longer match the ids computed here.
 _NAMESPACE = uuid.UUID("6f1b2c0e-5d3a-4e7f-9b8c-1a2d3e4f5a6b")
 
-ACTIONS = ("read", "write", "update")
+ACTIONS = ("create", "read", "update", "delete")
 RESOURCES = ("artifact", "organization", "permission", "project", "role", "user", "workflow")
 # Every resource takes every action, except the read-only catalog itself
 PERMISSIONS = tuple(
