@@ -29,12 +29,17 @@ export function Login({ onSuccess }: Props) {
   const [providers, setProviders] = useState<AuthProvider[]>([]);
 
   // Best-effort: an empty list just means no "sign in with ..." buttons show,
-  // never a hard error blocking the password form.
+  // never a hard error blocking the password form. The cleanup cancels the
+  // request, so StrictMode's second mount in dev doesn't fetch it twice
   useEffect(() => {
+    const controller = new AbortController();
     api
-      .listAuthProviders()
+      .listAuthProviders(controller.signal)
       .then(setProviders)
-      .catch(() => setProviders([]));
+      .catch(() => {
+        if (!controller.signal.aborted) setProviders([]);
+      });
+    return () => controller.abort();
   }, []);
 
   const handleSubmit = async () => {

@@ -956,6 +956,19 @@ describe("slash command menu", () => {
       expect(commandRequests()).toHaveLength(1);
     });
 
+    // The quotes come off before the slash check, so a quoted /name opens the menu too
+    test('a quoted ?prompt="/he" prefill drops the quotes and shows the filtered menu', async () => {
+      server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
+      window.history.replaceState(null, "", '/?prompt="/he"');
+      renderChat();
+
+      expect(composer()).toHaveValue("/he");
+      expect(await findSlashOptions()).toHaveLength(2);
+      expect(window.location.search).toBe("");
+      await dropLaterFileAndWait();
+      expect(commandRequests()).toHaveLength(1);
+    });
+
     test("a plain ?prompt=hello prefill fills the input and does not fetch the commands", async () => {
       server.commands.mockImplementation(commandsAnswer({ available: true, commands: SLASH_COMMANDS }));
       window.history.replaceState(null, "", "/?prompt=hello");
@@ -1270,5 +1283,27 @@ describe("scroll_to_latest_inert", () => {
     fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 400 } });
     fireEvent.scroll(scrollRef.current!, { target: { scrollTop: 100 } });
     expect(button.closest("[inert]")).toBeNull();
+  });
+});
+
+// The composer starts from ?prompt= (one pair of quotes dropped), never sends
+// it, and the param is cleared so a reload doesn't fill the composer again.
+describe("prompt_param_prefills_composer", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  test("fills the composer from ?prompt= and clears it from the url", () => {
+    window.history.replaceState(null, "", '/chat?prompt="Summarize the report"');
+    renderChat();
+    expect(composer()).toHaveValue("Summarize the report");
+    expect(window.location.search).toBe("");
+    expect(window.location.pathname).toBe("/chat");
+    expect(mocks.sendTurn).not.toHaveBeenCalled();
+  });
+
+  test("an empty composer and an untouched url without ?prompt=", () => {
+    window.history.replaceState(null, "", "/chat?tab=files");
+    renderChat();
+    expect(composer()).toHaveValue("");
+    expect(window.location.search).toBe("?tab=files");
   });
 });

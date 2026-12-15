@@ -66,11 +66,14 @@ export function LayoutApp() {
     setDrawer((open) => (open === which ? null : which));
 
   // Crossing lg, or leaving Home (the only page with a status panel), closes
-  // any drawer, so the next one below lg starts closed again.
+  // any drawer, so the next one below lg starts closed again. Closed during
+  // render, so a drawer never shows for a frame after the change.
   const onHome = navId === "home";
-  useEffect(() => {
+  const [drawerFor, setDrawerFor] = useState({ docked, onHome });
+  if (drawerFor.docked !== docked || drawerFor.onHome !== onHome) {
+    setDrawerFor({ docked, onHome });
     setDrawer(null);
-  }, [docked, onHome]);
+  }
   const [chatType] = useChatType();
   const authLost = useAuthLost();
   const conversationId = useOpenConversationId();

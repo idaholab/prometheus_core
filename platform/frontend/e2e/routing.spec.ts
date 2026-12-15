@@ -31,6 +31,17 @@ test("a page keeps its URL across a reload", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Approval Queue" })).toHaveAttribute("aria-current", "page");
 });
 
+test("a ?prompt= link fills the composer, and the param leaves the URL", async ({ page }) => {
+  await stubSignedInApp(page);
+  await page.route("/api/auth/me", (route) => route.fulfill({ json: USER }));
+  await page.goto("/?prompt=Summarize%20the%20report");
+
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("Summarize the report");
+  await expect(page).toHaveURL("/");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+});
+
 test("a signed-out deep link returns to its page after sign-in", async ({ page }) => {
   await stubSignedInApp(page);
   await page.route("/api/auth/login", (route) => route.fulfill({ json: { user: USER } }));

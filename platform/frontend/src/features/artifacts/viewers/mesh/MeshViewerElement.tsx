@@ -153,6 +153,8 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
     const fileInfo = files.find((f) => f.timestep_index === currentTimestep) || files[currentTimestep];
     if (!fileInfo || !baseUrl) return;
 
+    // Clears the last timestep's error as this load starts in VTK, outside React
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setError(null);
     meshRef.current
       ?.loadTimestep(`${baseUrl}/${fileInfo.filename}`)
