@@ -17,7 +17,7 @@ The viewer playground and the end-to-end viewer tests read these files. The STL 
 built from vtk primitives and converted by the backend's own mesh code, so the mesh
 sample is what a chat turn would get. The IFC model comes from a small stdlib IFC4
 writer, and the PDF from a small hand-built one. The legacy VTK file is the same bracket,
-in a mesh format the app has no viewer for. The samples are committed; ``tests/test_viewer_samples.py`` regenerates them
+in a format the backend's mesh conversion cannot read. The samples are committed; ``tests/test_viewer_samples.py`` regenerates them
 and fails if that changes a committed file. Regenerate them with::
 
     uv run python scripts/export_viewer_samples.py
@@ -83,7 +83,7 @@ def _bracket_triangles() -> "vtk.vtkPolyData":
 
 
 def write_vtk(path: Path) -> None:
-    """Write the same bracket as a legacy ASCII VTK file, a mesh format the app has no viewer for."""
+    """Write the same bracket as a legacy ASCII VTK file, a format the backend's mesh conversion cannot read."""
     writer = vtk.vtkPolyDataWriter()
     writer.SetFileName(str(path))
     writer.SetFileTypeToASCII()
