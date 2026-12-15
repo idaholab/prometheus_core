@@ -38,7 +38,7 @@ const SIZE_CLASSES = {
     gap: "gap-3",
     icon: "rounded-full bg-tint-primary p-3.5 text-accent",
     text: "flex max-w-110 flex-col gap-3",
-    title: "text-lg font-bold",
+    title: "text-lg font-semibold",
     hint: "text-[13px] text-content-muted",
   },
 } as const;
