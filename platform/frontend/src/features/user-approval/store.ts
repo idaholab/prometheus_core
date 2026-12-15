@@ -11,26 +11,23 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Mid-execution approval requests (docs/design/user-approval.md), keyed by id.
- *
- * Fed by the `approval_requested` / `approval_resolved` SSE events (subscribed to the
- * app's event stream by `connect()`, which the signed-in shell, `LayoutApp`, calls) and by
- * `GET /api/interactions?state=pending` when the stream opens. Both the inline card and
- * the background toast read from here, so an answer in one place — or in another tab —
- * updates every view.
- *
- * Not on RTK Query yet, as the README ("Server data") records: PPLT-530 moves these
- * records into the RTK Query cache, with the events updating it, once chat has the
- * stream-to-cache bridge (PPLT-529). Until then this store lives with the signed-in
- * shell (`LayoutApp` calls `connect()` on mount and `disconnect()` on unmount) and is
- * torn down when a session ends (`endSession` calls `disconnect()` and `clear()`), and
- * components should use only this feature's hooks, so the move does not touch them.
+ * Mid-execution approval requests (docs/design/user-approval.md), keyed by id, read
+ * from the RTK Query cache (`approvalsApi`). The cached pending list holds the records,
+ * and the event stream keeps it current; each answer is a mutation under
+ * `fixedCacheKey` `answer:<id>`, whose state gives the entry's `answering` and `error`.
+ * Both the inline card and the background toast read from here, so an answer in one
+ * place, or in another tab, updates every view. The cache is emptied when a session ends.
  */
 
-import { useSyncExternalStore } from "react";
-import { api } from "@/lib/api/client";
-import { eventStream } from "@/lib/api/stream";
-import type { ApprovalRequestedEvent, ApprovalResolvedEvent, Interaction } from "@/lib/api/types";
+import { useCallback, useMemo } from "react";
+import { shallowEqual, useSelector, useStore } from "react-redux";
+import { QueryStatus } from "@reduxjs/toolkit/query/react";
+import { apiErrorMessage } from "@/lib/api/baseApi";
+import type { AppStore } from "@/lib/api/store";
+import type { Interaction } from "@/lib/api/types";
+import { approvalsApi, useListPendingInteractionsQuery, type ApprovalDecision } from "./approvalsApi";
+
+export type { ApprovalDecision } from "./approvalsApi";
 
 export interface ApprovalEntry {
   interaction: Interaction;
@@ -42,157 +39,57 @@ export interface ApprovalEntry {
 
 export type ApprovalMap = ReadonlyMap<string, ApprovalEntry>;
 
-let entries: ApprovalMap = new Map();
-/** Bumped by `clear()`, so a request started before it cannot write the previous
- * user's records back into the emptied store. */
-let generation = 0;
-const listeners = new Set<() => void>();
-let unsubscribeStream: (() => void) | null = null;
+type RootState = ReturnType<AppStore["getState"]>;
+type Mutations = RootState["api"]["mutations"];
 
-function commit(next: Map<string, ApprovalEntry>): void {
-  entries = next;
-  for (const l of listeners) l();
-}
+const useAppStore = useStore.withTypes<AppStore>();
+const useAppSelector = useSelector.withTypes<RootState>();
 
-function upsert(interaction: Interaction): void {
-  const current = entries.get(interaction.id);
-  // A resolved record never goes back to pending (a late re-send on reconnect).
-  if (current && current.interaction.state !== "pending" && interaction.state === "pending") return;
-  const next = new Map(entries);
-  next.set(interaction.id, { interaction, answering: false, error: null, ...pickFlags(current) });
-  commit(next);
-}
+const answerKey = (id: string) => `answer:${id}`;
 
-function pickFlags(current: ApprovalEntry | undefined) {
-  return current && current.interaction.state === "pending" ? { answering: current.answering } : {};
-}
-
-function onRequested(e: ApprovalRequestedEvent): void {
-  upsert(e.interaction);
-}
-
-function onResolved(e: ApprovalResolvedEvent): void {
-  const current = entries.get(e.interaction_id);
-  if (!current) return;
-  const next = new Map(entries);
-  next.set(e.interaction_id, {
-    interaction: {
-      ...current.interaction,
-      state: e.state,
-      resolved_by: e.resolved_by,
-      resolved_at: current.interaction.resolved_at ?? new Date().toISOString(),
-    },
-    answering: false,
-    error: null,
-  });
-  commit(next);
-}
-
-/** Reload pending requests (page load, stream reopen) and reconcile. Never throws.
- *
- * The bus does not replay events missed while the stream was down, so a request that
- * was answered elsewhere, expired or cancelled meanwhile is only noticed by its absence
- * here. Such an entry is dropped: the list does not say how it ended. Only entries that
- * were pending before the GET started are dropped, so an `approval_requested` that
- * arrives meanwhile is kept, and one with an answer in flight is left to its POST. */
-async function reloadPending(): Promise<void> {
-  const gen = generation;
-  const before = [...entries.values()]
-    .filter((e) => e.interaction.state === "pending")
-    .map((e) => e.interaction.id);
-  let pending: Interaction[];
-  try {
-    pending = await api.listPendingInteractions();
-  } catch {
-    return; // the stream re-sends pending requests on connect as well
-  }
-  if (gen !== generation) return;
-  for (const interaction of pending) upsert(interaction);
-  const listed = new Set(pending.map((i) => i.id));
-  const gone = before.filter((id) => {
-    const e = entries.get(id);
-    return e && e.interaction.state === "pending" && !e.answering && !listed.has(id);
-  });
-  if (gone.length === 0) return;
-  const next = new Map(entries);
-  for (const id of gone) next.delete(id);
-  commit(next);
-}
-
-async function answer(id: string, decision: ApprovalDecision): Promise<void> {
-  const current = entries.get(id);
-  if (!current || current.answering || current.interaction.state !== "pending") return;
-  const gen = generation;
-  commit(new Map(entries).set(id, { ...current, answering: true, error: null }));
-  try {
-    const record = await api.answerInteraction(id, decision);
-    if (gen !== generation) return; // signed out meanwhile
-    commit(new Map(entries).set(id, { interaction: record, answering: false, error: null }));
-  } catch (err) {
-    const latest = entries.get(id);
-    if (gen !== generation || !latest) return;
-    commit(
-      new Map(entries).set(id, {
-        ...latest,
-        answering: false,
-        error: err instanceof Error ? err.message : "Could not send your answer.",
-      }),
-    );
-  }
-}
-
-function clear(): void {
-  generation += 1;
-  commit(new Map());
-}
-
-/** Subscribe to the event stream, once. On every (re)connect the stream re-sends pending
- * requests; the REST reload on every connect follows docs/design/user-approval.md
- * (section 5.3), costs one small GET and drops requests that left `pending` while the
- * stream was down. */
-function connect(): void {
-  if (unsubscribeStream) return;
-  unsubscribeStream = eventStream.subscribe({
-    onApprovalRequested: onRequested,
-    onApprovalResolved: onResolved,
-    onOpen: () => void reloadPending(),
-  });
-}
-
-function disconnect(): void {
-  unsubscribeStream?.();
-  unsubscribeStream = null;
-}
-
-export const approvalStore = {
-  onRequested,
-  onResolved,
-  reloadPending,
-  connect,
-  disconnect,
-  answer,
-  clear,
-  get(id: string): ApprovalEntry | undefined {
-    return entries.get(id);
-  },
-};
-
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
+/** A resolved record shows no progress or error, whatever its answer did. */
+function entryFor(interaction: Interaction, mutation: Mutations[string]): ApprovalEntry {
+  const pending = interaction.state === "pending";
+  return {
+    interaction,
+    answering: pending && mutation?.status === QueryStatus.pending,
+    error:
+      pending && mutation?.status === QueryStatus.rejected
+        ? apiErrorMessage(mutation.error, "Could not send your answer.")
+        : null,
   };
 }
 
 /** All known requests (pending and resolved this session). */
 export function useApprovals(): ApprovalMap {
-  return useSyncExternalStore(subscribe, () => entries);
+  // A failed list shows nothing: the stream re-sends pending requests on every connect,
+  // a reconnect after a drop refetches the list, and a remount refetches one that never loaded.
+  const { data } = useListPendingInteractionsQuery();
+  // Only the answers of the listed rows, compared entry by entry, so another mutation
+  // (a chat rename) keeps the same map.
+  const answers = useAppSelector(
+    (s) => (data ?? []).map((i) => s.api.mutations[answerKey(i.id)]),
+    shallowEqual,
+  );
+  return useMemo(() => new Map((data ?? []).map((i, n) => [i.id, entryFor(i, answers[n])])), [data, answers]);
 }
 
-export type ApprovalDecision = "accept" | "decline";
-
 /** Accept or decline a request. Progress and errors show on its entry in
- * `useApprovals()`. A hook, so components don't depend on where the records live. */
+ * `useApprovals()`. An unknown, resolved or already answering request is left alone. */
 export function useAnswerApproval(): (id: string, decision: ApprovalDecision) => Promise<void> {
-  return answer;
+  const store = useAppStore();
+  return useCallback(
+    async (id: string, decision: ApprovalDecision) => {
+      const state = store.getState();
+      const row = approvalsApi.endpoints.listPendingInteractions
+        .select()(state)
+        .data?.find((i) => i.id === id);
+      const mutation = state.api.mutations[answerKey(id)];
+      if (!row || row.state !== "pending" || mutation?.status === QueryStatus.pending) return;
+      await store.dispatch(
+        approvalsApi.endpoints.answerInteraction.initiate({ id, decision }, { fixedCacheKey: answerKey(id) }),
+      );
+    },
+    [store],
+  );
 }

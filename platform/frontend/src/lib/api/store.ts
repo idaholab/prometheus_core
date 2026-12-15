@@ -13,7 +13,7 @@
 /**
  * The Redux store. It holds only RTK Query's cache for now. Chat's server data
  * (config, session setup, the conversation list) is in it; the running turn and
- * the transcript, the approval requests, the session and the page header keep
+ * the transcript, the session and the page header keep
  * their own stores. The cache follows the event stream through `bridgeStreamToCache`.
  * `createAppStore` makes a fresh store, so each test gets its own cache.
  */

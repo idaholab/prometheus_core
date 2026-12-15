@@ -19,7 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ConversationHistoryResponse, User } from "@/lib/api/types";
+import type { ConversationHistoryResponse, Interaction, User } from "@/lib/api/types";
 
 const api = vi.hoisted(() => ({
   login: vi.fn(),
@@ -100,13 +100,22 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   removeEventListener() {},
 }));
 
-/** What GET /api/conversations/recent answers; the sidebar's history reads it from the cache. */
-const server = { recent: { available: true, conversations: [] } as ConversationHistoryResponse };
+/** What GET /api/conversations/recent and GET /api/interactions answer; the sidebar's
+ * history and the shell's approval toasts read them from the cache. */
+const server = {
+  recent: { available: true, conversations: [] } as ConversationHistoryResponse,
+  pending: [] as Interaction[],
+};
 const fetchMock = vi.fn<typeof fetch>(async (input) => {
   const url = new URL((input as Request).url);
-  const found = url.pathname === "/api/conversations/recent";
-  return new Response(JSON.stringify(found ? server.recent : { detail: "Not stubbed" }), {
-    status: found ? 200 : 404,
+  const body =
+    url.pathname === "/api/conversations/recent"
+      ? server.recent
+      : url.pathname === "/api/interactions"
+        ? server.pending
+        : undefined;
+  return new Response(JSON.stringify(body ?? { detail: "Not stubbed" }), {
+    status: body ? 200 : 404,
     headers: { "content-type": "application/json" },
   });
 });
@@ -118,7 +127,7 @@ const { ApiError } = await import("@/lib/api/client");
 const { appStore } = await import("@/lib/api/store");
 const { baseApi } = await import("@/lib/api/baseApi");
 const { eventStream } = await import("@/lib/api/stream");
-
+const { approvalsApi } = await import("@/features/user-approval");
 const USER: User = { identifier: "someone", role: "user", provider: "local" };
 const ADMIN: User = { ...USER, role: "admin" };
 
@@ -146,6 +155,7 @@ beforeEach(() => {
   api.me.mockRejectedValue(new ApiError(401, "Not authenticated"));
   api.listAuthProviders.mockResolvedValue([]);
   server.recent = { available: true, conversations: [] };
+  server.pending = [];
 });
 
 // The app's store and its event stream are module state: each test starts with an empty cache.
@@ -504,35 +514,38 @@ test("finishing Setup opens Home", async () => {
   expect(router.state.location.pathname).toBe("/");
 });
 
-// The approval store is module state: empty it even when a toast test fails midway.
-afterEach(async () => {
-  const { approvalStore } = await import("@/features/user-approval");
-  act(() => approvalStore.clear());
-});
+/** Waits until the shell's toasts have loaded the pending list, so the seed lands on a loaded
+ * list rather than on one that a GET still out will merge over. */
+const pendingLoaded = () =>
+  waitFor(() =>
+    expect(approvalsApi.endpoints.listPendingInteractions.select()(appStore.getState()).isSuccess).toBe(true),
+  );
 
 test("a pending approval for another conversation shows a toast that opens it on Home", async () => {
   const user = userEvent.setup();
-  const { approvalStore } = await import("@/features/user-approval");
   setCurrentUser(USER);
   const router = open("/workflows");
   await screen.findByText(/^Workflows page/);
 
-  act(() =>
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: {
-        id: "ia_1",
-        kind: "approval",
-        conversation_id: "conv-other",
-        task_id: "t1",
-        agent: "thermal-agent",
-        skill: "run",
-        message: "Delete 3 files?",
-        state: "pending",
-        created_at: "2026-12-01T00:00:00Z",
-        expires_at: "2099-12-01T00:15:00Z",
-      },
-    }),
+  await pendingLoaded();
+
+  await act(() =>
+    appStore.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+        {
+          id: "ia_1",
+          kind: "approval",
+          conversation_id: "conv-other",
+          task_id: "t1",
+          agent: "thermal-agent",
+          skill: "run",
+          message: "Delete 3 files?",
+          state: "pending",
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: "2099-12-01T00:15:00Z",
+        },
+      ]),
+    ),
   );
   const toast = await screen.findByRole("alert");
   expect(toast).toHaveTextContent("thermal-agent asks for your approval");
@@ -544,28 +557,30 @@ test("a pending approval for another conversation shows a toast that opens it on
 
 test("a toast for the conversation already open just goes Home, without reloading it", async () => {
   const user = userEvent.setup();
-  const { approvalStore } = await import("@/features/user-approval");
   setCurrentUser(USER);
   chat.openConversationId = "conv-open";
   const router = open("/workflows");
   await screen.findByText(/^Workflows page/);
 
-  act(() =>
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: {
-        id: "ia_2",
-        kind: "approval",
-        conversation_id: "conv-open",
-        task_id: "t1",
-        agent: "thermal-agent",
-        skill: "run",
-        message: "Delete 3 files?",
-        state: "pending",
-        created_at: "2026-12-01T00:00:00Z",
-        expires_at: "2099-12-01T00:15:00Z",
-      },
-    }),
+  await pendingLoaded();
+
+  await act(() =>
+    appStore.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+        {
+          id: "ia_2",
+          kind: "approval",
+          conversation_id: "conv-open",
+          task_id: "t1",
+          agent: "thermal-agent",
+          skill: "run",
+          message: "Delete 3 files?",
+          state: "pending",
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: "2099-12-01T00:15:00Z",
+        },
+      ]),
+    ),
   );
   await user.click(
     within(await screen.findByRole("alert")).getByRole("button", { name: "Open conversation" }),

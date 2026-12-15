@@ -14,8 +14,8 @@
  * reopen only after `CLOSED`, and no callback of a stopped source reaching a subscriber. */
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test, vi } from "vitest";
-import { eventStream, type StreamHandlers } from "./stream.ts";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
+import { eventStream, type StreamHandlers, type StreamOpen } from "./stream.ts";
 
 class FakeEventSource {
   static CONNECTING = 0;
@@ -260,20 +260,21 @@ test("a CLOSED error from a replaced source neither reaches subscribers nor mark
 
 // Review TECH-2: `onOpen` says whether the stream dropped since the last open it delivered.
 const recordOpens = () => {
-  const afterDrop: boolean[] = [];
-  subscribe({ onOpen: (open) => afterDrop.push(open.afterDrop) });
-  return afterDrop;
+  const opens: StreamOpen[] = [];
+  subscribe({ onOpen: (open) => opens.push(open) });
+  return opens;
 };
+const afterDrops = (opens: StreamOpen[]) => opens.map((open) => open.afterDrop);
 
 test("the first open after start() reports afterDrop false", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   only().emit("open");
-  assert.deepEqual(afterDrop, [false]);
+  assert.deepEqual(afterDrops(opens), [false]);
 });
 
 test("a reopen after an unplanned drop reports afterDrop true, once", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   const first = only();
   first.emit("open");
@@ -281,12 +282,12 @@ test("a reopen after an unplanned drop reports afterDrop true, once", () => {
   // EventSource's own reconnect after a transient error.
   first.emit("error");
   first.emit("open");
-  assert.deepEqual(afterDrop, [false, true]);
+  assert.deepEqual(afterDrops(opens), [false, true]);
 
   // The open cleared the drop: a planned reopen after it reports none.
   eventStream.suspend()();
   FakeEventSource.all[1].emit("open");
-  assert.deepEqual(afterDrop, [false, true, false]);
+  assert.deepEqual(afterDrops(opens), [false, true, false]);
 
   // A CLOSED source that start() replaces.
   const second = FakeEventSource.all[1];
@@ -295,32 +296,32 @@ test("a reopen after an unplanned drop reports afterDrop true, once", () => {
   eventStream.start();
   assert.equal(FakeEventSource.all.length, 3);
   FakeEventSource.all[2].emit("open");
-  assert.deepEqual(afterDrop, [false, true, false, true]);
+  assert.deepEqual(afterDrops(opens), [false, true, false, true]);
 });
 
 test("the reopen after a suspend() release reports afterDrop false", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   only().emit("open");
   eventStream.suspend()();
   assert.equal(FakeEventSource.all.length, 2);
   FakeEventSource.all[1].emit("open");
-  assert.deepEqual(afterDrop, [false, false]);
+  assert.deepEqual(afterDrops(opens), [false, false]);
 });
 
 test("a drop before a suspend still reports afterDrop true when released", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   only().emit("open");
   only().emit("error");
   eventStream.suspend()();
   assert.equal(FakeEventSource.all.length, 2);
   FakeEventSource.all[1].emit("open");
-  assert.deepEqual(afterDrop, [false, true]);
+  assert.deepEqual(afterDrops(opens), [false, true]);
 });
 
 test("stop() clears a pending drop: the next session's first open reports false", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   only().emit("open");
   only().emit("error");
@@ -328,11 +329,11 @@ test("stop() clears a pending drop: the next session's first open reports false"
   eventStream.start();
   assert.equal(FakeEventSource.all.length, 2);
   FakeEventSource.all[1].emit("open");
-  assert.deepEqual(afterDrop, [false, false]);
+  assert.deepEqual(afterDrops(opens), [false, false]);
 });
 
 test("an error from an old source does not mark the new one dropped", () => {
-  const afterDrop = recordOpens();
+  const opens = recordOpens();
   eventStream.start();
   const old = only();
   // Keep the old source's listener: closing removes it, a late dispatch still runs it.
@@ -343,5 +344,50 @@ test("an error from an old source does not mark the new one dropped", () => {
   assert.equal(FakeEventSource.all.length, 2);
   for (const fn of oldError) fn({ type: "error" } as unknown as Event);
   FakeEventSource.all[1].emit("open");
-  assert.deepEqual(afterDrop, [false]);
+  assert.deepEqual(afterDrops(opens), [false]);
+});
+
+describe("bridge_refetch_on_reopen", () => {
+  // `first` tells the bridge an open it must not refetch on: the queries have just loaded.
+  test("first is true on the first open after start(), and again after stop() then start()", () => {
+    const opens = recordOpens();
+    eventStream.start();
+    only().emit("open");
+    assert.deepEqual(opens, [{ first: true, afterDrop: false }]);
+
+    eventStream.stop();
+    eventStream.start();
+    assert.equal(FakeEventSource.all.length, 2);
+    FakeEventSource.all[1].emit("open");
+    assert.deepEqual(opens.at(-1), { first: true, afterDrop: false });
+  });
+
+  test("a suspension released before the first open leaves that open first", () => {
+    // Bootstrap holds the stream while the session binds, so the shell's first open comes after a release.
+    const opens = recordOpens();
+    const release = eventStream.suspend();
+    eventStream.start();
+    release();
+    only().emit("open");
+    assert.deepEqual(opens, [{ first: true, afterDrop: false }]);
+  });
+
+  test("first is false on the reopen after a suspend() release and on the reopen after a drop", () => {
+    const opens = recordOpens();
+    eventStream.start();
+    only().emit("open");
+
+    eventStream.suspend()();
+    assert.equal(FakeEventSource.all.length, 2);
+    FakeEventSource.all[1].emit("open");
+    assert.deepEqual(opens.at(-1), { first: false, afterDrop: false });
+
+    FakeEventSource.all[1].emit("error");
+    FakeEventSource.all[1].emit("open");
+    assert.deepEqual(opens, [
+      { first: true, afterDrop: false },
+      { first: false, afterDrop: false },
+      { first: false, afterDrop: true },
+    ]);
+  });
 });

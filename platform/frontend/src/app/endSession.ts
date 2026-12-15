@@ -16,7 +16,6 @@
  */
 import { setCurrentUser } from "@/features/auth";
 import { chatStore } from "@/features/chat";
-import { approvalStore } from "@/features/user-approval";
 import { baseApi, newSessionEpoch } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
@@ -46,10 +45,8 @@ export async function endSession(how: SessionEnd, leave: () => void | Promise<vo
   newSessionEpoch();
   // The stream belongs to the session, so it closes with it; the next sign-in opens a new one.
   eventStream.stop();
-  // Approvals go with it either way: the next sign-in may be another user, and the
-  // approval store reloads the pending ones when the next stream opens.
-  approvalStore.disconnect();
-  approvalStore.clear();
+  // Approvals need no step of their own: they live in the server-data cache, which the
+  // reset below empties either way, as the next sign-in may be another user.
   if (how === "logout") chatStore.clear();
   else chatStore.suspendForReauth();
   setCurrentUser(null);

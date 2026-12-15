@@ -24,7 +24,6 @@ import type {
   ChatMessageRequest,
   ChatMessageResponse,
   SetupStatus,
-  Interaction,
   User,
   TurnStateResponse,
 } from "./types";
@@ -136,25 +135,5 @@ export const api = {
    * failure). Read once at those moments; `turn_done` is the normal path. */
   getTurn(turnId: string): Promise<TurnStateResponse> {
     return request<TurnStateResponse>(`/chat/turns/${encodeURIComponent(turnId)}`);
-  },
-
-  // --- interactions (mid-execution user approval) ---
-  /** GET /api/interactions?state=pending — the user's pending requests, oldest first. */
-  listPendingInteractions(): Promise<Interaction[]> {
-    return request<Interaction[]>("/interactions?state=pending");
-  },
-
-  /** POST /api/interactions/{id}. Resolves with the record either way: the resolved one
-   * on success, or (409) the one that was already resolved -- another tab answered, it
-   * expired, or the agent stopped waiting -- so the card can show what happened. */
-  async answerInteraction(id: string, decision: "accept" | "decline"): Promise<Interaction> {
-    const res = await fetch(`${API_BASE}/interactions/${encodeURIComponent(id)}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision }),
-    });
-    if (res.ok || res.status === 409) return (await res.json()) as Interaction;
-    throw await apiError(res);
   },
 };

@@ -274,7 +274,7 @@ Session-cookie auth like every other `/api` route. The backend checks that
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/interactions?state=pending` | Pending requests for the user, for page load and SSE reconnect. |
+| `GET /api/interactions?state=pending` | Pending requests for the user, read on page load, on an SSE reconnect after a drop, and on the reopen after a conversation rebind. |
 | `POST /api/interactions/{id}` | Body `{decision: "accept" \| "decline"}`. `200` with the record; `409` if no longer pending (with the actual state, so the card can show it). |
 
 ### 5.4 SSE events (added to [`backend/CONTRACT.md`](../../backend/CONTRACT.md))

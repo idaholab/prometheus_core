@@ -38,7 +38,7 @@ import { baseApi } from "@/lib/api/baseApi";
 import { ApiError } from "@/lib/api/client";
 import { appStore, createAppStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
-import { approvalStore } from "@/features/user-approval";
+import { approvalsApi } from "@/features/user-approval";
 import { chatStore, useChatState, type ChatState } from "./store/chat";
 import { Chat } from "./Chat.tsx";
 import { selectProject } from "@/features/shell";
@@ -154,6 +154,8 @@ const server = {
   upload: vi.fn<(part: UploadedPart) => Promise<Response>>(),
   /** The conversation that POST /api/conversations/{id}/resume returns. */
   conversation: null as ConversationDetailResponse | null,
+  /** What GET /api/interactions?state=pending returns: Chat's approval cards load it. */
+  pending: [] as Interaction[],
 };
 
 const fetchMock = vi.fn<typeof fetch>(async (input) => {
@@ -161,6 +163,7 @@ const fetchMock = vi.fn<typeof fetch>(async (input) => {
   const call = `${request.method} ${new URL(request.url).pathname}`;
   if (call === "GET /api/config") return json(server.config);
   if (call === "GET /api/commands") return server.commands();
+  if (call === "GET /api/interactions") return json(server.pending);
   if (call === "POST /api/uploads") {
     const file = formOf.get(request)?.get("file");
     if (file == null || typeof file === "string") return json({ detail: "No file field" }, 422);
@@ -201,6 +204,7 @@ beforeEach(() => {
   server.config = CONFIG;
   server.upload.mockReset();
   server.conversation = null;
+  server.pending = [];
   mocks.sendMessage.mockReset();
   mocks.stream = {};
   mocks.realStore = false;
@@ -1008,27 +1012,30 @@ describe("approval_card_placement", () => {
     expires_at: "2026-11-17T12:15:00Z",
   });
 
-  test("a card sits under its turn's step list; others go last, oldest first", () => {
+  test("a card sits under its turn's step list; others go last, oldest first", async () => {
     // jsdom has no scrolling; a transcript with messages scrolls to the latest one.
     Element.prototype.scrollTo = () => {};
-    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_turn", "turn-1") });
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: { ...interaction("ia_later", null), created_at: "2026-11-17T12:01:00Z" },
-    });
-    approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_loose", null) });
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: { ...interaction("ia_other", null), conversation_id: "c-2" },
-    });
-    renderChat({
-      conversationId: "c-1",
-      items: [
-        { id: "u1", kind: "user", text: "first", uploads: [] },
-        { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
-        { id: "u2", kind: "user", text: "second", uploads: [] },
-      ],
-    });
+    const store = createAppStore();
+    await store.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+        interaction("ia_turn", "turn-1"),
+        { ...interaction("ia_later", null), created_at: "2026-11-17T12:01:00Z" },
+        interaction("ia_loose", null),
+        { ...interaction("ia_other", null), conversation_id: "c-2" },
+      ]),
+    );
+    renderChat(
+      {
+        conversationId: "c-1",
+        items: [
+          { id: "u1", kind: "user", text: "first", uploads: [] },
+          { id: "tool1", kind: "tool", turnId: "turn-1", name: "Running", history: [], done: false },
+          { id: "u2", kind: "user", text: "second", uploads: [] },
+        ],
+      },
+      undefined,
+      store,
+    );
 
     const text = document.body.textContent ?? "";
     expect(text.indexOf("question ia_turn")).toBeGreaterThan(text.indexOf("Running"));
@@ -1036,22 +1043,32 @@ describe("approval_card_placement", () => {
     expect(text.indexOf("question ia_loose")).toBeGreaterThan(text.indexOf("second"));
     expect(text.indexOf("question ia_later")).toBeGreaterThan(text.indexOf("question ia_loose"));
     expect(screen.queryByText("question ia_other")).toBeNull();
-    act(() => approvalStore.clear());
   });
 
-  test("a card on an empty conversation replaces the welcome screen", () => {
+  test("a card on an empty conversation replaces the welcome screen", async () => {
     Element.prototype.scrollTo = () => {};
-    renderChat({ conversationId: "c-1" });
+    const store = createAppStore();
+    renderChat({ conversationId: "c-1" }, undefined, store);
     const welcome = screen.getByRole("heading", { level: 2 }).textContent;
-
-    act(() =>
-      approvalStore.onRequested({ type: "approval_requested", interaction: interaction("ia_new", null) }),
+    // Chat's own load of the pending list has answered, so the card seeded next lands on a loaded list.
+    await waitFor(() =>
+      expect(approvalsApi.endpoints.listPendingInteractions.select()(store.getState()).isSuccess).toBe(true),
     );
-    expect(screen.getByText("question ia_new")).toBeInTheDocument();
+
+    await act(() =>
+      store.dispatch(
+        approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+          interaction("ia_new", null),
+        ]),
+      ),
+    );
+    expect(await screen.findByText("question ia_new")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 2, name: welcome ?? "" })).toBeNull();
 
-    act(() => approvalStore.clear());
-    expect(screen.getByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
+    await act(() =>
+      store.dispatch(approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [])),
+    );
+    expect(await screen.findByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
   });
 });
 

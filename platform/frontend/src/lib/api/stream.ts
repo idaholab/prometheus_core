@@ -23,18 +23,25 @@
  * subscribers kept. `openEventStream` (`events.ts`) stays the transport; this module
  * calls it with one set of handlers that deliver each callback to every subscriber.
  *
- * `onOpen` tells a subscriber what kind of open it is. `afterDrop` is true when the
- * stream dropped since the last open it delivered: an error of the source (even one
- * `EventSource` recovers from by itself), or a source that reached `CLOSED` and that
- * `start()` reopens. Events sent while it was down are lost, and a suspension in
- * between does not bring them back. It is false for the first open after `start()` and
- * for a reopen after a `suspend()` with no drop in between.
+ * `onOpen` tells a subscriber what kind of open it is. `first` is true for the first
+ * open delivered after `start()` (again after `stop()` then `start()`), and false for
+ * every later one. `afterDrop` is true when the stream dropped since the last open it
+ * delivered: an error of the source (even one `EventSource` recovers from by itself),
+ * or a source that reached `CLOSED` and that `start()` reopens. Events sent while it
+ * was down are lost, and a suspension in between does not bring them back. It is false
+ * for the first open after `start()` and for a reopen after a `suspend()` with no drop
+ * in between. Events sent while a suspension held the stream closed are lost too: an
+ * open that is neither `first` nor `afterDrop` is such a reopen.
  */
 
 import { openEventStream, type EventStreamHandlers } from "./events";
 
-/** What `onOpen` receives: whether events may have been lost since the last open. */
+/** What `onOpen` receives: whether this is the first open since `start()`, and whether
+ * the stream dropped since the last open. */
 export interface StreamOpen {
+  /** The first open delivered since `start()` (and since the last `stop()`). */
+  first: boolean;
+  /** The stream dropped since the last open it delivered, so events may have been lost. */
   afterDrop: boolean;
 }
 
@@ -59,6 +66,8 @@ let suspensionEpoch = 0;
 /** A source reported an error since the last delivered open. A suspension keeps it, so the
  * reopen after it still reports the drop; `stop()` clears it. */
 let dropped = false;
+/** An open was delivered since the last `stop()`, so the next one is not the first. */
+let opened = false;
 
 function deliver<K extends keyof StreamHandlers>(gen: number, key: K, ...args: HandlerArgs<K>): void {
   if (gen !== generation) return;
@@ -85,9 +94,11 @@ function open(): void {
     onTurnDone: (e) => deliver(gen, "onTurnDone", e),
     onOpen: () => {
       if (gen !== generation) return;
+      const first = !opened;
       const afterDrop = dropped;
+      opened = true;
       dropped = false;
-      deliver(gen, "onOpen", { afterDrop });
+      deliver(gen, "onOpen", { first, afterDrop });
     },
     onError: (info) => {
       if (gen === generation) {
@@ -147,6 +158,7 @@ export const eventStream = {
     suspensions = 0;
     suspensionEpoch++;
     dropped = false;
+    opened = false;
     close();
   },
 
