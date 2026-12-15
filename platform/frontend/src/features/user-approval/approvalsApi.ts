@@ -69,8 +69,9 @@ interface PendingListMeta {
  * missed while down, so a request answered elsewhere, expired or cancelled meanwhile is
  * only noticed by its absence: a pending row that `fresh` does not list is dropped, since
  * the list does not say how it ended. Only the ids in `droppable` may be dropped, the rows
- * that were pending when the GET started, so a request that arrived while it was out stays;
- * without `droppable`, every unlisted pending row is. Rows resolved this session stay.
+ * that were pending when the GET started, so a request that arrived while it was out stays.
+ * `droppable` is required, so a caller that forgets it cannot drop every unlisted row; a GET
+ * whose meta is missing drops nothing. Rows resolved this session stay.
  * A dropped row whose answer is in flight comes back when the answer succeeds; if that POST
  * fails, the row stays gone and its error has nowhere to show (the `answer:<id>` mutation
  * entry holds it, but no card reads it).
@@ -78,10 +79,10 @@ interface PendingListMeta {
 export function mergePending(
   cached: Interaction[],
   fresh: Interaction[],
-  droppable?: readonly string[],
+  droppable: readonly string[],
 ): Interaction[] {
   const listed = new Set(fresh.map((i) => i.id));
-  const mayDrop = (id: string) => !listed.has(id) && (droppable?.includes(id) ?? true);
+  const mayDrop = (id: string) => !listed.has(id) && droppable.includes(id);
   const kept = cached.filter((row) => row.state !== "pending" || !mayDrop(row.id));
   return fresh.reduce(upsertRow, kept);
 }
@@ -104,7 +105,7 @@ export const approvalsApi = baseApi.injectEndpoints({
       },
       providesTags: [PENDING],
       merge: (cached, fresh, { baseQueryMeta }) =>
-        mergePending(cached, fresh, (baseQueryMeta as Partial<PendingListMeta> | undefined)?.droppable),
+        mergePending(cached, fresh, (baseQueryMeta as Partial<PendingListMeta> | undefined)?.droppable ?? []),
     }),
     answerInteraction: build.mutation<Interaction, { id: string; decision: ApprovalDecision }>({
       query: ({ id, decision }) => ({

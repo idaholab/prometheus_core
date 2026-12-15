@@ -391,7 +391,7 @@ describe("approvals_refetch_merge", () => {
     const reworded = interaction({ id: "ia_3", message: "Restart the solver now?" });
 
     // The server still lists ia_1 as pending: the cached resolved row does not go back.
-    const merged = mergePending([second, accepted, third], [reworded, fourth, first]);
+    const merged = mergePending([second, accepted, third], [reworded, fourth, first], ["ia_2", "ia_3"]);
 
     expect(merged).toEqual([accepted, reworded, fourth]);
   });

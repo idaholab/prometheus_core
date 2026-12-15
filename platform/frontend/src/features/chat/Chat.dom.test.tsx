@@ -1065,8 +1065,9 @@ describe("approval_card_placement", () => {
     expect(await screen.findByText("question ia_new")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 2, name: welcome ?? "" })).toBeNull();
 
+    // A write, not an upsert: an upsert merges, and a merge without a GET's ids drops nothing.
     await act(() =>
-      store.dispatch(approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [])),
+      store.dispatch(approvalsApi.util.updateQueryData("listPendingInteractions", undefined, () => [])),
     );
     expect(await screen.findByRole("heading", { level: 2, name: welcome ?? "" })).toBeInTheDocument();
   });
