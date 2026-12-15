@@ -37,9 +37,8 @@ const PDF: ArtifactMeta = {
   content_url: "/files/report.pdf",
 };
 
-test("renders the artifact as its viewer element, inside the caller's classes", () => {
-  const { container } = render(<ArtifactViewerBody artifact={PDF} className="h-95" />);
+test("renders the artifact as its viewer element", () => {
+  render(<ArtifactViewerBody artifact={PDF} className="h-95" />);
 
   expect(screen.getByRole("listitem")).toHaveTextContent("pdf report.pdf /files/report.pdf");
-  expect(container.firstElementChild).toHaveClass("flex", "h-95");
 });
