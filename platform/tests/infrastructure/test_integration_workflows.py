@@ -15,7 +15,17 @@
 Talks to the already-running Compose stack through the backend's published host port
 (``BACKEND_PORT`` in platform/.env). It never starts or stops a container, so it does not
 use ``docker_compose_up`` or ``env_test_file``: with no stack running, those start one and
-tear it down with its volumes. It only reads.
+tear it down with its volumes.
+
+The workflow tests only read. The workflow-input tests write: each one creates a session, a
+conversation and its chat turns. Their fixture removes every Valkey key named with that
+session's or that conversation's id, and that conversation's entry in its owner's index,
+through Valkey's published host port (``REDIS_LOCAL_PORT``, ``REDIS_PASSWORD`` in .env).
+
+The two workflow-input tests that send a chat turn need a stack with a local DeepLynx
+(``LOCAL_DEEPLYNX=true``). Every agent request writes a DeepLynx execution record first, so
+against the stub DeepLynx credentials of CI's ``platform: up`` job every chat turn ends in
+``error``. Without a local DeepLynx they skip; the detail test sends no turn and always runs.
 """
 
 import os
@@ -24,7 +34,9 @@ from pathlib import Path
 from typing import NoReturn
 
 import httpx
+import jwt
 import pytest
+import redis as redis_lib
 
 from .test_integration_backend import _env, _session_cookie
 
@@ -40,6 +52,17 @@ LIBRARY_HOST = "client-agent"
 # them only after the first refresh. The client-agent publishes no host port, so the
 # test cannot trigger a refresh; it polls the list for one interval plus a margin.
 CARD_WORKFLOW_WAIT_S = 330
+# The wire's FieldInputType (platform/backend/app/contract.py).
+FIELD_INPUT_TYPES = {"text", "number", "email", "password", "date", "datetime", "textarea", "select", "checkbox"}
+# The inputs the local template declares (workflows/comprehensive_material_analysis.yaml). Which of them is
+# required moves with the cached agent cards, whose required paths the compiler adds, so no test fixes the split.
+LOCAL_INPUT_IDS = (
+    "material_id",
+    "context.temperature_c",
+    "context.pressure_mpa",
+    "context.neutron_flux_n_cm2_s",
+    "context.operating_hours",
+)
 
 
 def _unavailable(reason: str) -> NoReturn:
@@ -169,3 +192,127 @@ def test_workflows_served_from_library_refuses_a_request_without_a_session(stack
         resp = httpx.get(f"{url}{path}", timeout=15)
 
         assert resp.status_code == 401, f"{path}: {resp.status_code} {resp.text}"
+
+
+def _input_fields(url: str, cookies: dict[str, str]) -> tuple[list[dict], list[dict]]:
+    resp = httpx.get(f"{url}/api/workflows/{LOCAL}", cookies=cookies, timeout=30)
+    assert resp.status_code == 200, resp.text
+    inputs = resp.json()["inputs"]
+    return inputs["required"], inputs["optional"]
+
+
+def _value(field: dict):
+    """The value the test sends for an input: the example the detail gives, else its default."""
+    value = field["example"] if field["example"] is not None else field["default"]
+    assert value is not None, f"{field['id']} has neither an example nor a default to send"
+    return value
+
+
+@pytest.fixture
+def chat_cookies(stack):
+    """Cookies of a fresh test session with its own conversation; its Valkey records are removed after the test."""
+    url, env, env_path = stack
+    if not env.get("REDIS_PASSWORD"):
+        _unavailable("REDIS_PASSWORD is not in the stack's .env")
+    valkey = redis_lib.Redis(
+        host="localhost", port=int(env.get("REDIS_LOCAL_PORT") or "6379"), password=env["REDIS_PASSWORD"]
+    )
+    try:
+        valkey.ping()
+    except redis_lib.RedisError as exc:
+        valkey.close()
+        _unavailable(f"Valkey does not answer on its host port: {type(exc).__name__}")
+    cookies = _cookies(env_path)
+    # The cookie is this test's own token; its unique sid names the session's keys.
+    sid = jwt.decode(next(iter(cookies.values())), options={"verify_signature": False})["sid"]
+    conversation_id = None
+    try:
+        resp = httpx.post(f"{url}/api/sessions", cookies=cookies, timeout=30)
+        assert resp.status_code == 200, resp.text
+        conversation_id = resp.json()["conversation_id"]
+        yield cookies
+    finally:
+        _remove_records(valkey, sid, conversation_id)
+        valkey.close()
+
+
+@pytest.fixture
+def local_deeplynx(stack) -> None:
+    """Skip unless the stack runs a local DeepLynx, which a chat turn needs for its execution record.
+
+    LOCAL_DEEPLYNX is resolved as the Makefile resolves it: the .env line, else the environment
+    (CI's ``platform: up deeplynx`` job sets it there and .env has no line), else false.
+    """
+    _, env, _ = stack
+    if (env.get("LOCAL_DEEPLYNX") or os.environ.get("LOCAL_DEEPLYNX")) != "true":
+        pytest.skip(
+            "the stack runs no local DeepLynx (LOCAL_DEEPLYNX is not true): every agent request "
+            "writes a DeepLynx execution record, so a chat turn ends in error"
+        )
+
+
+def _remove_records(valkey: redis_lib.Redis, sid: str, conversation_id: str | None) -> None:
+    """Delete only what this test made: keys named with its unique sid or conversation id, and its index entry."""
+    if conversation_id:
+        owner = valkey.get(f"conv_owner:{conversation_id}")
+        if owner is not None:
+            valkey.srem(f"user:convs:{owner.decode()}", conversation_id)
+    for unique in (sid, conversation_id):
+        if unique:
+            keys = list(valkey.scan_iter(match=f"*{unique}*", count=500))
+            if keys:
+                valkey.delete(*keys)
+
+
+def _start(url: str, cookies: dict[str, str], workflow_inputs: dict) -> dict:
+    resp = httpx.post(
+        f"{url}/api/chat/messages",
+        cookies=cookies,
+        json={"query": "", "workflow_id": LOCAL, "workflow_inputs": workflow_inputs},
+        timeout=180,
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_workflow_inputs_run_on_stack_detail_describes_fields(stack):
+    """The detail of the local template gives each of its inputs once, as a labelled form field."""
+    url, _, env_path = stack
+
+    required, optional = _input_fields(url, _cookies(env_path))
+
+    listed = [field["id"] for field in [*required, *optional]]
+    assert {input_id: listed.count(input_id) for input_id in LOCAL_INPUT_IDS} == dict.fromkeys(LOCAL_INPUT_IDS, 1), (
+        listed
+    )
+    for field in [*required, *optional]:
+        assert isinstance(field["label"], str) and field["label"].strip(), field
+        assert field["input_type"] in FIELD_INPUT_TYPES, field
+    assert all(field["required"] is True for field in required), required
+    assert all(field["required"] is False for field in optional), optional
+
+
+def test_workflow_inputs_run_on_stack_with_every_required_input_asks_nothing(stack, local_deeplynx, chat_cookies):
+    """A start that carries every input of the template asks for none of them; this template then waits for approval."""
+    url, _, _ = stack
+    required, optional = _input_fields(url, chat_cookies)
+    fields = {field["id"]: field for field in [*required, *optional]}
+    assert set(LOCAL_INPUT_IDS) <= set(fields), sorted(fields)
+
+    body = _start(url, chat_cookies, {input_id: _value(fields[input_id]) for input_id in LOCAL_INPUT_IDS})
+
+    assert not body.get("followup_questions"), body
+    assert body["status"] == "plan_ready", body
+
+
+def test_workflow_inputs_run_on_stack_with_one_input_asks_only_the_rest(stack, local_deeplynx, chat_cookies):
+    """A start that carries only material_id asks for the other required inputs and nothing else."""
+    url, _, _ = stack
+    required, _ = _input_fields(url, chat_cookies)
+    material = next(field for field in required if field["id"] == "material_id")
+
+    body = _start(url, chat_cookies, {"material_id": _value(material)})
+
+    assert body["status"] == "needs_info", body
+    asked = [question["id"] for question in body["followup_questions"] or []]
+    assert sorted(asked) == sorted(field["id"] for field in required if field["id"] != "material_id"), body
