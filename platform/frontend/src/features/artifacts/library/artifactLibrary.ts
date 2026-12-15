@@ -93,6 +93,7 @@ const VIEWER_NAMES: Record<LibraryArtifact["render_hint"], string | undefined> =
   mermaid: "Diagram viewer",
   thermal: "Thermal viewer",
   reference: "Reference viewer",
+  html: "HTML viewer",
   file: undefined,
   unknown: undefined,
 };
