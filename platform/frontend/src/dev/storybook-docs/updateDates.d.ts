@@ -13,8 +13,8 @@
 /** The Updates page's merges (day and PR) by entry key, served by
  * updateDatesPlugin (.storybook/updateDates.ts) in Storybook only. */
 declare module "virtual:update-dates" {
-  import type { Merge } from "./updates";
-
-  const merges: Readonly<Record<string, Merge>>;
+  // An import() type: a module declaration can't import a relative path, and
+  // skipLibCheck would hide that and leave Merge as any.
+  const merges: Readonly<Record<string, import("./updates").Merge>>;
   export default merges;
 }
