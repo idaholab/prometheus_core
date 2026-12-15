@@ -15,6 +15,7 @@
  * row, and any other failure is an `ApiQueryError` that leaves the row pending.
  * `fetch` is stubbed; the store is real. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { baseApi } from "@/lib/api/baseApi";
 import { createAppStore, type AppStore } from "@/lib/api/store";
 import type { StreamHandlers } from "@/lib/api/stream";
 import { bridgeStreamToCache } from "@/lib/api/streamCache";
@@ -372,6 +373,21 @@ describe("approvals_events_update_cache", () => {
     expect(listStatus(store)).toBe("fulfilled");
   });
 
+  test("after resetApiState, an approval_resolved changes nothing and an approval_requested starts a list without the old rows", async () => {
+    const store = await bridgedStore([first, second]);
+    store.dispatch(baseApi.util.resetApiState());
+    expect(cachedRows(store)).toBeUndefined();
+
+    stream().onApprovalResolved?.(resolved("ia_1", "accepted", "user"));
+    expect(cachedRows(store)).toBeUndefined();
+
+    const next = interaction({ id: "ia_9", message: "Delete the run?" });
+    stream().onApprovalRequested?.(requested(next));
+
+    expect(cachedRows(store)).toEqual([next]);
+    expect(calls()).toEqual([PENDING_LIST]);
+  });
+
   test("approval_resolved for an unknown id with no list loaded leaves the list without data", async () => {
     const { store, list } = bridgedFirstGet(new Response("<html>", { status: 502 }));
     await list;
@@ -394,6 +410,32 @@ describe("approvals_refetch_merge", () => {
     state: "accepted",
     resolved_by: "user",
     resolved_at: "2026-01-02T03:10:00Z",
+  });
+
+  test("mergePending with no droppable ids drops no cached row", () => {
+    expect(mergePending([first, second], [third], [])).toEqual([first, second, third]);
+  });
+
+  test("an invalidation while the list GET is out runs one more GET after it, which merges with its own snapshot", async () => {
+    const gets = [held(), held()];
+    let n = 0;
+    serve(() => gets[n++].reply);
+    const store = createAppStore();
+    const list = store.dispatch(approvalsApi.endpoints.listPendingInteractions.initiate());
+    cleanups.push(list.unsubscribe);
+    await vi.waitFor(() => expect(calls()).toEqual([PENDING_LIST]));
+
+    // Two reopens while the first GET is out add one GET, not two.
+    store.dispatch(approvalsApi.util.invalidateTags([{ type: "Interaction", id: "PENDING" }]));
+    store.dispatch(approvalsApi.util.invalidateTags([{ type: "Interaction", id: "PENDING" }]));
+    gets[0].send(json([first, second]));
+    await vi.waitFor(() => expect(calls()).toEqual([PENDING_LIST, PENDING_LIST]));
+    expect(cachedRows(store)).toEqual([first, second]);
+
+    // The second GET started with ia_1 and ia_2 cached as pending, so it may drop ia_1.
+    gets[1].send(json([second]));
+    await vi.waitFor(() => expect(cachedRows(store)).toEqual([second]));
+    expect(calls()).toEqual([PENDING_LIST, PENDING_LIST]);
   });
 
   test("mergePending keeps the cached order and resolved rows, drops unlisted pending rows, and adds new ones at the end", () => {
