@@ -49,16 +49,22 @@ export type StreamRule = { [K in ServerEvent["type"]]: RuleFor<K> }[ServerEvent[
 /** Each key's rules, reconnect and reopen tags, in the order the keys were first registered. */
 const registry = new Map<string, { rules: StreamRule[]; staleOnReconnect: Tags; staleOnReopen: Tags }>();
 
+/** The tags a key wants refetched when the stream opens again; each list defaults to none. */
+export interface StaleTags {
+  /** Refetched when the stream reconnects after a drop. */
+  staleOnReconnect?: Tags;
+  /** Refetched when the stream reopens after a rebind's `suspend()`. */
+  staleOnReopen?: Tags;
+}
+
 /**
- * Set the rules of `key`, the tags to refetch when the stream reconnects after a drop,
- * and the tags to refetch when it reopens after a rebind's `suspend()`.
+ * Set the rules of `key` and the tags it wants refetched when the stream opens again.
  * A call with a key already registered replaces what that key registered before.
  */
 export function registerStreamRules(
   key: string,
   rules: StreamRule[],
-  staleOnReconnect: Tags,
-  staleOnReopen: Tags = [],
+  { staleOnReconnect = [], staleOnReopen = [] }: StaleTags = {},
 ): void {
   registry.set(key, { rules, staleOnReconnect, staleOnReopen });
 }

@@ -148,8 +148,8 @@ const fetched = (n: number, name: ProbeName = "list") =>
 const notRefetching = (name: ProbeName = "list") => expect(probeState(name).status).toBe("fulfilled");
 
 beforeEach(() => {
-  registerStreamRules(KEY, [turnDoneRefetchesList, progressNotesList], [LIST_TAG]);
-  registerStreamRules(OTHER_KEY, [], []);
+  registerStreamRules(KEY, [turnDoneRefetchesList, progressNotesList], { staleOnReconnect: [LIST_TAG] });
+  registerStreamRules(OTHER_KEY, []);
 
   // Each probe path counts its own fetches.
   const fetches = new Map<string, number>();
@@ -206,8 +206,8 @@ test("an update rule writes the event into the cached data without a fetch", asy
 });
 
 test("registering a key again replaces its rules and reconnect tags instead of adding to them", async () => {
-  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
-  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
+  registerStreamRules(KEY, [turnDoneRefetchesList], { staleOnReconnect: [LIST_TAG] });
+  registerStreamRules(KEY, [turnDoneRefetchesList], { staleOnReconnect: [LIST_TAG] });
   await startProbes();
 
   // One rule left, so one invalidation and one refetch; a second would refetch again after it.
@@ -223,7 +223,9 @@ test("registering a key again replaces its rules and reconnect tags instead of a
 });
 
 test("the rules and reconnect tags of every key run", async () => {
-  registerStreamRules(OTHER_KEY, [{ on: "task_done", invalidate: () => [OTHER_TAG] }], [OTHER_TAG]);
+  registerStreamRules(OTHER_KEY, [{ on: "task_done", invalidate: () => [OTHER_TAG] }], {
+    staleOnReconnect: [OTHER_TAG],
+  });
   await startProbes("list", "other");
   expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -321,7 +323,7 @@ test("a planned reopen (suspend release) does not refetch the reconnect tags", a
 describe("bridge_refetch_on_reopen", () => {
   // KEY keeps LIST_TAG fresh only after a drop; OTHER_KEY opts OTHER_TAG in to the reopen after a rebind.
   beforeEach(() => {
-    registerStreamRules(OTHER_KEY, [], [], [OTHER_TAG]);
+    registerStreamRules(OTHER_KEY, [], { staleOnReopen: [OTHER_TAG] });
   });
 
   test.each([

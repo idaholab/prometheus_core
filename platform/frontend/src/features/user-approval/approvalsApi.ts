@@ -170,6 +170,5 @@ registerStreamRules(
         ),
     },
   ],
-  [PENDING],
-  [PENDING],
+  { staleOnReconnect: [PENDING], staleOnReopen: [PENDING] },
 );
