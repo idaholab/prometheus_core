@@ -65,8 +65,9 @@ function entryFor(interaction: Interaction, mutation: Mutations[string]): Approv
 
 /** All known requests (pending and resolved this session). */
 export function useApprovals(): ApprovalMap {
-  // A failed list shows nothing: the stream re-sends pending requests on every connect,
-  // a reconnect after a drop refetches the list, and a remount refetches one that never loaded.
+  // A failed list shows nothing until a request comes: the stream re-sends pending requests on
+  // every connect, and the first one after a failed GET refetches the whole list
+  // (`approvalsApi.ts`), as does a reconnect after a drop.
   const { data } = useListPendingInteractionsQuery();
   // Only the answers of the listed rows, compared entry by entry, so another mutation
   // (a chat rename) keeps the same map.

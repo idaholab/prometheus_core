@@ -352,8 +352,13 @@ describe("approvals_events_update_cache", () => {
     expect(calls()).toEqual([PENDING_LIST]);
   });
 
-  test("an approval_requested after a 502 list lands in the list", async () => {
-    const { store, list } = bridgedFirstGet(new Response("<html>", { status: 502 }));
+  test("an approval_requested after a 502 list lands in the list and refetches the whole list", async () => {
+    let gets = 0;
+    serve(() => (gets++ === 0 ? new Response("<html>", { status: 502 }) : json([first, second])));
+    const store = createAppStore();
+    cleanups.push(bridgeStreamToCache(store, fakeStream));
+    const list = store.dispatch(approvalsApi.endpoints.listPendingInteractions.initiate());
+    cleanups.push(list.unsubscribe);
     await list;
     expect(listStatus(store)).toBe("rejected");
     expect(cachedRows(store)).toBeUndefined();
@@ -361,6 +366,10 @@ describe("approvals_events_update_cache", () => {
     stream().onApprovalRequested?.(requested(second));
 
     expect(cachedRows(store)).toEqual([second]);
+    // The failed GET's request ia_1 comes back with the refetch, behind the event's row.
+    await vi.waitFor(() => expect(cachedRows(store)).toEqual([second, first]));
+    expect(calls()).toEqual([PENDING_LIST, PENDING_LIST]);
+    expect(listStatus(store)).toBe("fulfilled");
   });
 
   test("approval_resolved for an unknown id with no list loaded leaves the list without data", async () => {

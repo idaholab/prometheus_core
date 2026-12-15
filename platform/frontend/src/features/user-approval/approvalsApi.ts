@@ -152,10 +152,13 @@ registerStreamRules(
     {
       on: "approval_requested",
       // With no data yet (the first GET is out, or failed), the event writes the list. The
-      // write leaves a GET in flight running, and that GET's answer then merges over it.
+      // write leaves a GET in flight running, and that GET's answer then merges over it. After
+      // a failed GET the write marks the list loaded with this one row, so it also refetches
+      // the whole list: no remount would.
       update: (e, dispatch) =>
         dispatch((_, getState) => {
-          if (selectPendingList(getState()).data) {
+          const list = selectPendingList(getState());
+          if (list.data) {
             dispatch(
               approvalsApi.util.updateQueryData("listPendingInteractions", undefined, (rows) =>
                 upsertRow(rows, e.interaction),
@@ -167,6 +170,7 @@ registerStreamRules(
                 { endpointName: "listPendingInteractions", arg: undefined, value: [e.interaction] },
               ]),
             );
+            if (list.isError) dispatch(approvalsApi.util.invalidateTags([PENDING]));
           }
         }),
     },
