@@ -30,7 +30,7 @@ import { approvalsApi } from "./approvalsApi.ts";
 import { APPROVAL_EXPIRY_NOTICE_DELAY_MS, formatClock, resultLine } from "./expiry.ts";
 import { requestApprovalFocus } from "./focus.ts";
 import { resetNotificationPermissionAsk } from "./notifications.ts";
-import { useApprovals } from "./store.ts";
+import { useApprovals } from "./useApprovals.ts";
 
 const CREATED = Date.parse("2026-11-17T12:00:00Z");
 

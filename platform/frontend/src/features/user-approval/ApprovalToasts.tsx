@@ -17,7 +17,7 @@ import type { Interaction } from "@/lib/api/types";
 import { formatClock } from "./expiry";
 import { requestApprovalFocus } from "./focus";
 import { askNotificationPermission } from "./notifications";
-import { useAnswerApproval, useApprovals } from "./store";
+import { useAnswerApproval, useApprovals } from "./useApprovals";
 
 function useTabHidden(): boolean {
   const [hidden, setHidden] = useState(() => document.visibilityState === "hidden");

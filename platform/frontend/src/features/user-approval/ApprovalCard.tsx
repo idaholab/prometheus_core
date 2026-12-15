@@ -18,7 +18,7 @@ import type { Interaction } from "@/lib/api/types";
 import { expiryNotice, formatClock, resultLine } from "./expiry";
 import { useApprovalFocusTarget } from "./focus";
 import { askNotificationPermission } from "./notifications";
-import { useAnswerApproval, type ApprovalEntry } from "./store";
+import { useAnswerApproval, type ApprovalEntry } from "./useApprovals";
 
 /** Re-renders once when the expiry notice is due — a fixed time, not a countdown. */
 function useExpiryNotice(interaction: Interaction): boolean {

@@ -22,7 +22,7 @@ import { baseApi } from "@/lib/api/baseApi";
 import { createAppStore, type AppStore } from "@/lib/api/store";
 import type { Interaction } from "@/lib/api/types";
 import { approvalsApi } from "./approvalsApi.ts";
-import { useAnswerApproval, useApprovals } from "./store.ts";
+import { useAnswerApproval, useApprovals } from "./useApprovals.ts";
 
 const fetchMock = vi.fn<typeof fetch>();
 
