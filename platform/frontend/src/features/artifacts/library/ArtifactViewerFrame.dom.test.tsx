@@ -10,8 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The viewer frame's bar icon by kind (Figma K.1, K.3). The icon is
- * decorative, so the test reads lucide's class name for it. */
+/* The viewer frame's bar by kind (Figma K.1, K.3): it names the viewer each
+ * kind opens in. Its icon is decorative (aria-hidden), so the bar's text is
+ * what's checked. */
 import { render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { ArtifactViewerFrame } from "./ArtifactViewerFrame";
@@ -39,13 +40,13 @@ function artifact(render_hint: LibraryArtifact["render_hint"], name: string): Li
 }
 
 test.each([
-  ["ifc", "plant.ifc", "lucide-box"],
-  ["json", "sizing.json", "lucide-file-braces"],
-  ["pdf", "report.pdf", "lucide-file-text"],
-  ["image", "photo.png", "lucide-file"],
-] as const)("a %s artifact (%s) gets the %s icon in the viewer bar", (hint, name, icon) => {
-  render(<ArtifactViewerFrame artifact={artifact(hint, name)} />);
+  ["ifc", "plant.ifc", "IFC viewer"],
+  ["mesh", "part.stl", "Mesh viewer"],
+  ["json", "sizing.json", "JSON viewer"],
+  ["pdf", "report.pdf", "PDF viewer"],
+  ["image", "photo.png", "Image viewer"],
+] as const)("a %s artifact (%s) is shown in the %s", (hint, name, viewer) => {
+  render(<ArtifactViewerFrame artifact={{ ...artifact(hint, name), mesh_url: "/mesh/part" }} />);
 
-  const bar = screen.getByRole("heading", { level: 3 }).parentElement!;
-  expect(bar.querySelector("svg")!.classList).toContain(icon);
+  expect(screen.getByRole("heading", { level: 3, name: viewer })).toBeInTheDocument();
 });
