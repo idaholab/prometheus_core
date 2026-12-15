@@ -13,7 +13,8 @@
 /* Mid-execution approval (docs/design/user-approval.md) in a real browser, with the
  * backend stubbed: the event stream delivers an approval_requested event, the user
  * answers on the card, and the card collapses to its result line. Accept, Decline,
- * and an expiry (approval_resolved with state=expired) are each covered. */
+ * and an expiry (approval_resolved with state=expired) are each covered, as are an
+ * answer given in another tab and a request the refetched list no longer has. */
 import type { Page } from "@playwright/test";
 import type {
   ConfigResponse,
@@ -148,4 +149,44 @@ test("an expired request collapses to its auto-declined line", async ({ page }) 
   expired = true; // the next stream reconnect carries the expiry
   await expect(page.getByText(/^Expired: auto-declined at/)).toBeVisible({ timeout: 15_000 });
   await expect(card).toHaveCount(0);
+});
+
+test("an answer given in another tab collapses the card here without a click", async ({ page }) => {
+  let answered = false;
+  await signedIn(
+    page,
+    () =>
+      sse("approval_requested", { interaction: pending() }) +
+      (answered
+        ? sse("approval_resolved", { interaction_id: "ia_e2e", state: "accepted", resolved_by: "user" })
+        : ""),
+    () => (answered ? [] : [pending()]),
+  );
+
+  const card = page.getByRole("group", { name: "Approval request" });
+  await expect(card).toBeVisible();
+
+  answered = true; // the other tab's answer reaches this one on the next stream connect
+  await expect(page.getByText(/^Accepted by you at/)).toBeVisible({ timeout: 15_000 });
+  await expect(card).toHaveCount(0);
+});
+
+test("a card whose request the refetched list no longer has leaves without a result line", async ({
+  page,
+}) => {
+  let gone = false;
+  await signedIn(
+    page,
+    () => (gone ? "" : sse("approval_requested", { interaction: pending() })),
+    () => (gone ? [] : [pending()]),
+  );
+
+  const card = page.getByRole("group", { name: "Approval request" });
+  await expect(card).toBeVisible();
+
+  // Resolved elsewhere while this tab missed its event: the stream stops re-sending it, and
+  // the refetch when the stream opens again no longer lists it.
+  gone = true;
+  await expect(card).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText(/ by you at |auto-declined at/)).toHaveCount(0);
 });
