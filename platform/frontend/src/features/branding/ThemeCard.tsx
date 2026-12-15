@@ -67,7 +67,7 @@ export const STATUS_LOCKED_NOTE = "Passes the color check for this theme";
  * Under a locked status color that no color of its hue can make read: it keeps
  * its own color, so it keeps its meaning, and names the surface to change.
  */
-export const STATUS_BLOCKED_NOTE = "Can't read on {surface}. Change {surface} to fix it";
+export const STATUS_BLOCKED_NOTE = "Failing color check: {surface}";
 
 /** What each status's lock switch is called. */
 const STATUS_LOCK_LABELS: Record<StatusTone, string> = {
