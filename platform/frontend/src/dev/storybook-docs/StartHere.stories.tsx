@@ -12,7 +12,9 @@
 
 /* "Start here", first in the sidebar (main.ts's storySorts). */
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import merges from "virtual:update-dates";
 import { UpdatesPage, WelcomePage } from "./StartHerePages";
+import { datedUpdates, UPDATES } from "./updates";
 
 const meta = {
   title: "Start here",
@@ -25,4 +27,4 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Welcome: Story = { render: () => <WelcomePage /> };
-export const Updates: Story = { render: () => <UpdatesPage /> };
+export const Updates: Story = { render: () => <UpdatesPage updates={datedUpdates(UPDATES, merges)} /> };

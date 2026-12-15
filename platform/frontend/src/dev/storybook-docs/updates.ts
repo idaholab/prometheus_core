@@ -12,11 +12,14 @@
 
 /* What changed in the shared components, tokens and patterns, for Storybook's
  * Updates page. A change to a shared component or token adds an entry here in
- * the same PR. Newest first; an entry whose PR hasn't merged has no date yet. */
+ * the same PR, with no date or PR number: Storybook takes both from the devel
+ * merge that first added it (PPLT-694, .storybook/updateDates.ts) and shows
+ * "In review" until then. The ticket and title are how it finds the entry, so
+ * changing a merged entry's title dates it from the merge that changed it.
+ * The page sorts by date, newest first; new entries go at the top. */
 
-export interface Update {
-  /** The day it merged, YYYY-MM-DD; null while its PR is still open. */
-  date: string | null;
+/** One entry, as written here. */
+export interface UpdateNote {
   title: string;
   ticket: string;
   /** What changed, in a sentence or two. */
@@ -25,9 +28,22 @@ export interface Update {
   action: string;
 }
 
-export const UPDATES: Update[] = [
+/** Where an entry merged to devel, from git. */
+export interface Merge {
+  /** The day, YYYY-MM-DD, in Mountain time. */
+  day: string;
+  /** The PR's number; null for a commit pushed straight to devel. */
+  pr: number | null;
+}
+
+/** An entry with its merge day, YYYY-MM-DD, and PR; both null while it's in review. */
+export interface Update extends UpdateNote {
+  date: string | null;
+  pr: number | null;
+}
+
+export const UPDATES: UpdateNote[] = [
   {
-    date: null,
     title: "Drawer, and Button's aria-expanded",
     ticket: "PPLT-484",
     summary:
@@ -36,7 +52,6 @@ export const UPDATES: Update[] = [
       "A side panel that should float over the page on small screens can use Drawer instead of its own overlay. Give its toggle ariaExpanded and ariaControls.",
   },
   {
-    date: null,
     title: "The Theme card checks every color the app draws",
     ticket: "PPLT-645",
     summary:
@@ -45,7 +60,6 @@ export const UPDATES: Update[] = [
       "Nothing, unless you add a color token to index.css: give it an entry in `TOKEN_CHECKS` (`features/branding/appColorPairs.ts`) saying how it's checked or why it's exempt, or `appColorPairs.test.ts` fails.",
   },
   {
-    date: null,
     title: "Color tokens: -text is now -ink",
     ticket: "PPLT-644",
     summary:
@@ -54,7 +68,6 @@ export const UPDATES: Update[] = [
       "Rename every -text tone class or variable to -ink (text-error-text to text-error-ink). Use primary-ink where you used accent-text or accent-mark. Use bg-tint-<tone>, not -strong, for a status at rest.",
   },
   {
-    date: null,
     title: "SaveBar says why a Save was turned away",
     ticket: "PPLT-622",
     summary:
@@ -63,7 +76,6 @@ export const UPDATES: Update[] = [
       "Nothing for existing pages. When your Save refuses to go through, pass the reason as `problem` and move focus to what needs fixing.",
   },
   {
-    date: null,
     title: "Toggle",
     ticket: "PPLT-583",
     summary:
@@ -72,7 +84,6 @@ export const UPDATES: Update[] = [
       "Use it instead of DaisyUI's toggle class. For a choice in a form that's saved later, use a checkbox instead.",
   },
   {
-    date: null,
     title: "ColorField",
     ticket: "PPLT-612",
     summary:
@@ -80,7 +91,6 @@ export const UPDATES: Update[] = [
     action: "Use it instead of a color input of your own.",
   },
   {
-    date: null,
     title: "Alert",
     ticket: "PPLT-584",
     summary:
@@ -89,7 +99,6 @@ export const UPDATES: Update[] = [
       "Use Alert instead of DaisyUI's alert class for a message on the page. A floating message is still ErrorToast. Pass announce={false} for an error that's on the page from the start.",
   },
   {
-    date: null,
     title: "Named borders, fills, tints and shadows",
     ticket: "PPLT-629",
     summary:
@@ -98,7 +107,6 @@ export const UPDATES: Update[] = [
       "Use border-line, bg-fill-hover, bg-tint-<tone>, shadow-overlay and the rest instead of an opacity, opacity-N, color-mix or a Tailwind shadow size. If none fits, add a token to index.css in its own change.",
   },
   {
-    date: null,
     title: "SaveBar",
     ticket: "PPLT-588",
     summary:
@@ -107,7 +115,6 @@ export const UPDATES: Update[] = [
       "On a settings page, use SaveBar and useUnsavedChangesGuard instead of a Save button per card or a Cancel button. Actions on one item, such as deleting a row, stay with that item.",
   },
   {
-    date: null,
     title: "Gray text levels",
     ticket: "PPLT-607",
     summary:
@@ -116,7 +123,6 @@ export const UPDATES: Update[] = [
       "Use text-content-muted or text-content-subtle instead of an opacity of base-content of your own. Lighter is only for a disabled or hidden item.",
   },
   {
-    date: null,
     title: "Avatar: default atom mark",
     ticket: "PPLT-592",
     summary:
@@ -125,7 +131,6 @@ export const UPDATES: Update[] = [
       'Nothing. Initials stay the default. Pass fallback="mark" for an org or project whose default logo is the Prometheus mark.',
   },
   {
-    date: null,
     title: "Avatar",
     ticket: "PPLT-592",
     summary:
@@ -134,7 +139,6 @@ export const UPDATES: Update[] = [
       "Use it instead of a hand-made initials circle or logo box. Pass decorative when the name is shown next to it, so screen readers read the name once.",
   },
   {
-    date: null,
     title: "Text colors for each tone",
     ticket: "PPLT-602",
     summary:
@@ -143,7 +147,6 @@ export const UPDATES: Update[] = [
       "For a color as text on the page (a link, a label, an outline) or an icon that means something on its own, use its -text class instead of text-primary or text-success. A decorative icon beside its label uses text-accent. Fills and their -content text don't change.",
   },
   {
-    date: null,
     title: "FileDrop",
     ticket: "PPLT-611",
     summary:
@@ -151,7 +154,6 @@ export const UPDATES: Update[] = [
     action: "Use it instead of a file input of your own for a click-or-drop upload.",
   },
   {
-    date: null,
     title: "DetailsPopover",
     ticket: "PPLT-554",
     summary:
@@ -159,7 +161,6 @@ export const UPDATES: Update[] = [
     action: "Use it instead of a popover of your own for an explanation behind a link.",
   },
   {
-    date: null,
     title: "OnThisPage",
     ticket: "PPLT-610",
     summary:
@@ -168,7 +169,6 @@ export const UPDATES: Update[] = [
       "Give each section an id and a heading, pass the sections to OnThisPage beside the form, and don't build a section list of your own.",
   },
   {
-    date: null,
     title: "Geist and Geist Mono",
     ticket: "PPLT-561",
     summary:
@@ -177,7 +177,6 @@ export const UPDATES: Update[] = [
       "A sub-app or viewer that loads its own fonts should load Geist and Geist Mono. Use font-sans and font-mono, not a font family name.",
   },
   {
-    date: null,
     title: "Unselected chip borders",
     ticket: "PPLT-613",
     summary:
@@ -185,7 +184,6 @@ export const UPDATES: Update[] = [
     action: "Nothing.",
   },
   {
-    date: null,
     title: "SegmentedChoice",
     ticket: "PPLT-613",
     summary:
@@ -194,7 +192,6 @@ export const UPDATES: Update[] = [
       "Use it for a single choice in a form or settings page. Use Tabs to switch panels and FilterChips to filter a list.",
   },
   {
-    date: null,
     title: "Storybook",
     ticket: "PPLT-506",
     summary:
@@ -202,7 +199,6 @@ export const UPDATES: Update[] = [
     action: "Look here before you build a component of your own.",
   },
   {
-    date: null,
     title: "Tabs focus ring",
     ticket: "PPLT-615",
     summary:
@@ -210,7 +206,6 @@ export const UPDATES: Update[] = [
     action: "Nothing.",
   },
   {
-    date: null,
     title: "Tabs: dividers",
     ticket: "PPLT-614",
     summary:
@@ -218,7 +213,6 @@ export const UPDATES: Update[] = [
     action: "Nothing. Pass divider on the first tab of a group when you want one.",
   },
   {
-    date: "2026-12-08",
     title: "ListCard and ListDetailLayout",
     ticket: "PPLT-551",
     summary:
@@ -226,13 +220,34 @@ export const UPDATES: Update[] = [
     action: "If your screen hand-rolls this list/detail pattern, move it to these components.",
   },
   {
-    date: "2026-12-08",
     title: "React 19",
     ticket: "PPLT-325",
     summary: "The app moved from React 18 to React 19.",
     action: "A sub-app or viewer that shares the app's components needs React 19 too.",
   },
 ];
+
+/** What finds an entry in git: its ticket and title, never its place in the file. */
+export function updateKey(update: Pick<UpdateNote, "ticket" | "title">): string {
+  return `${update.ticket} ${update.title}`;
+}
+
+/** Each entry with its git merge (day and PR), by key, newest first with
+ * entries in review on top. Entries on the same day, or both in review, keep
+ * the file's order. */
+export function datedUpdates(notes: UpdateNote[], merges: Readonly<Record<string, Merge>>): Update[] {
+  const dated = notes.map((note) => {
+    const merge = merges[updateKey(note)];
+    return { ...note, date: merge?.day ?? null, pr: merge?.pr ?? null };
+  });
+  const rank = (u: Update) => u.date ?? "9999-99-99";
+  return dated.sort((a, b) => rank(b).localeCompare(rank(a)));
+}
+
+/** A PR's page on GitHub. */
+export function prUrl(pr: number): string {
+  return `https://github.com/idaholab/prometheus_core/pull/${pr}`;
+}
 
 /** "Dec 8, 2026", or "In review" for an entry whose PR hasn't merged. */
 export function formatUpdateDate(date: string | null): string {
