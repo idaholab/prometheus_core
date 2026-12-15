@@ -61,17 +61,17 @@ test("each entry gets the day and PR of the first copy that has it, and later ed
   const merges = firstMerges([
     {
       committed: "2026-12-10T16:47:00Z",
-      subject: "Merge pull request #587 from adampluth/feat/PPLT-511-storybook-docs",
+      subject: "Merge pull request #587 from a/feat/PPLT-511-storybook-docs",
       source: entry(`"Storybook"`, `"PPLT-506"`),
     },
     {
       committed: "2026-12-11T18:53:45Z",
-      subject: "Merge pull request #607 from adampluth/feat/PPLT-592-avatar",
+      subject: "Merge pull request #607 from a/feat/PPLT-592-avatar",
       source: entry(`"Avatar"`, `"PPLT-592"`) + entry(`"Storybook"`, `"PPLT-506"`),
     },
     {
       committed: "2026-12-12T22:49:57Z",
-      subject: "Merge pull request #621 from adampluth/feat/PPLT-644-ink-tokens",
+      subject: "Merge pull request #621 from a/feat/PPLT-644-ink-tokens",
       source: entry(`"Avatar"`, `"PPLT-592"`) + entry(`"Storybook"`, `"PPLT-506"`),
     },
   ]);
@@ -82,7 +82,7 @@ test("each entry gets the day and PR of the first copy that has it, and later ed
 });
 
 test("the PR comes from a merge's subject or a squash's, and a direct push has none", () => {
-  expect(prNumber("Merge pull request #598 from samthuey/feat/PPLT-484-small-screen-layout")).toBe(598);
+  expect(prNumber("Merge pull request #598 from a/feat/PPLT-484-small-screen-layout")).toBe(598);
   expect(prNumber("Drawer for small screens (#598)")).toBe(598);
   expect(prNumber("Update LLM configs")).toBeNull();
   expect(prNumber("Mention #12 in passing")).toBeNull();
