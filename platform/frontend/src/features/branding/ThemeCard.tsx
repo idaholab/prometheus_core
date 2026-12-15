@@ -413,21 +413,24 @@ interface StatusColorsProps {
  */
 function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {
   const worked = workedOutColors(colors, mode, status);
+  const headingId = useId();
   return (
     <div className="mt-1 flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
-        <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
+        <h4 id={headingId} className="m-0 text-[13px] leading-[17px] font-medium text-base-content">
+          Status colors
+        </h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
           Picked for you so they pass the color check and keep their meaning. Set one yourself if you need to.
         </p>
       </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-2 p-0">
         {STATUS_ORDER.map((tone) => {
           const locked = isLocked(status, tone);
           return (
             <li key={tone} className="flex flex-col gap-1.5">
               {locked ? (
-                <div className="flex items-center gap-2" data-testid={`status-${tone}`}>
+                <div className="flex items-center gap-2">
                   <span
                     aria-hidden="true"
                     className="size-6 shrink-0 rounded border border-line-strong"
