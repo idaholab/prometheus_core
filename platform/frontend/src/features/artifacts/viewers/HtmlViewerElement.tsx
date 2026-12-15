@@ -34,12 +34,14 @@
  *   in the same sandbox (only the frame lets its popups escape).
  *
  * The frame cannot fit its content's height (without `allow-same-origin` the host cannot
- * read the document), so it is 600 px high and the user drags it to resize. A body over
+ * read the document), so it is 600 px high. The user drags it to resize, or presses
+ * **Expand** (a toggle button, so the keyboard and screen readers reach it too) to make it
+ * 85% of the window's height. A body over
  * `MAX_PREVIEW_CHARS` is never parsed; the card offers Open and Download instead.
  */
 
-import { useMemo } from "react";
-import { ExternalLink, Globe } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ExternalLink, Globe, Maximize2, Minimize2 } from "lucide-react";
 import { buttonClassName } from "@/components/ui/Button";
 import type { ViewerProps } from "@/features/artifacts/elements";
 import { ArtifactTextCard } from "./ArtifactTextCard";
@@ -66,6 +68,8 @@ export function HtmlViewerElement({ element }: ViewerProps) {
   const tooLarge = text.length > MAX_PREVIEW_CHARS;
   const srcDoc = useMemo(() => (text && !tooLarge ? buildSrcDoc(text) : ""), [text, tooLarge]);
 
+  const [tall, setTall] = useState(false);
+
   const open = url ? (
     <a
       href={url}
@@ -79,8 +83,26 @@ export function HtmlViewerElement({ element }: ViewerProps) {
     </a>
   ) : null;
 
+  const actions = (
+    <>
+      {!tooLarge && (
+        <button
+          type="button"
+          onClick={() => setTall((t) => !t)}
+          className={buttonClassName({ variant: "ghost", size: "xs" })}
+          aria-pressed={tall}
+          aria-label={`Expand ${name}`}
+        >
+          {tall ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          Expand
+        </button>
+      )}
+      {open}
+    </>
+  );
+
   return (
-    <ArtifactTextCard name={name} icon={Globe} url={url} text={text} loadState={loadState} actions={open}>
+    <ArtifactTextCard name={name} icon={Globe} url={url} text={text} loadState={loadState} actions={actions}>
       {tooLarge ? (
         <div className="bg-base-100 px-4 py-3 text-sm">
           <span className="text-xs text-content-subtle">
@@ -89,7 +111,7 @@ export function HtmlViewerElement({ element }: ViewerProps) {
           </span>
         </div>
       ) : (
-        <div className="resize-y overflow-hidden h-[600px] min-h-48 bg-white">
+        <div className={`resize-y overflow-hidden ${tall ? "h-[85vh]" : "h-[600px]"} min-h-48 bg-white`}>
           <iframe
             title={name}
             sandbox={FRAME_SANDBOX}

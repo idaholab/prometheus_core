@@ -13,6 +13,7 @@
 /* The HTML viewer fetches an agent's page from its content URL and shows it in a sandboxed
  * frame: the frame's attributes and its `srcdoc` need a live React tree to check. */
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { FRAME_SANDBOX, HtmlViewerElement, MAX_PREVIEW_CHARS } from "./HtmlViewerElement.tsx";
 import { HTML_FRAME_CSP } from "./htmlSrcDoc.ts";
@@ -266,6 +267,30 @@ describe("html_viewer_renders_sandboxed", () => {
     expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")).toBe("kept");
   });
 
+  test("Expand is a keyboard toggle that makes the frame 85vh tall and back", async () => {
+    const user = userEvent.setup();
+    const { respond } = stubFetch();
+    renderHtmlViewer({ title: NAME, url: CONTENT_URL });
+
+    respond(PAGE);
+    const box = (await screen.findByTitle(NAME)).parentElement!;
+    const expand = screen.getByRole("button", { name: `Expand ${NAME}` });
+    expect(expand).toHaveAttribute("aria-pressed", "false");
+    expect(box).toHaveClass("h-[600px]");
+
+    expand.focus();
+    await user.keyboard("{Enter}");
+    // A toggle keeps its name; aria-pressed carries the state.
+    expect(expand).toHaveAttribute("aria-pressed", "true");
+    expect(expand).toHaveAccessibleName(`Expand ${NAME}`);
+    expect(box).toHaveClass("h-[85vh]");
+    expect(box).not.toHaveClass("h-[600px]");
+
+    await user.keyboard(" ");
+    expect(expand).toHaveAttribute("aria-pressed", "false");
+    expect(box).toHaveClass("h-[600px]");
+  });
+
   test("a 500 shows the error row with Download still offered, and no frame", async () => {
     const { respond } = stubFetch();
     renderHtmlViewer({ title: NAME, url: CONTENT_URL });
@@ -293,6 +318,7 @@ describe("html_viewer_renders_sandboxed", () => {
     respond("a".repeat(MAX_PREVIEW_CHARS + 1));
     expect(await screen.findByText(/This page is too large to preview \(20\.0 MB\)/)).toBeInTheDocument();
     expect(screen.queryByTitle(NAME)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: `Expand ${NAME}` })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: `Open ${NAME} in a new tab` })).toHaveAttribute(
       "href",
       CONTENT_URL,
