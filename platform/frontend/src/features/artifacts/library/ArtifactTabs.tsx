@@ -58,8 +58,21 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Another artifact named in a row: picking it opens it, as picking its card would. */
-function ArtifactLink({ artifact, onOpen }: { artifact: ArtifactRef; onOpen: (id: string) => void }) {
+/**
+ * Another artifact named in a row: picking it opens it, as picking its card
+ * would. One that isn't in the list shows as plain text, as JobLink does, so no
+ * link opens an empty panel.
+ */
+function ArtifactLink({
+  artifact,
+  knownIds,
+  onOpen,
+}: {
+  artifact: ArtifactRef;
+  knownIds: ReadonlySet<string>;
+  onOpen: (id: string) => void;
+}) {
+  if (!knownIds.has(artifact.artifact_id)) return <span>{artifact.name}</span>;
   return (
     <button type="button" onClick={() => onOpen(artifact.artifact_id)} className={`cursor-pointer ${LINK}`}>
       {artifact.name}
@@ -91,10 +104,12 @@ function ArtifactPanel({ artifact }: { artifact: LibraryArtifact }) {
 function ProvenancePanel({
   artifact,
   jobsPath,
+  knownIds,
   onOpen,
 }: {
   artifact: LibraryArtifact;
   jobsPath: string;
+  knownIds: ReadonlySet<string>;
   onOpen: (id: string) => void;
 }) {
   const { made_from, used_by, produced } = artifact.lineage;
@@ -117,7 +132,7 @@ function ProvenancePanel({
             {made_from.map((input, i) => (
               <Fragment key={input.artifact_id}>
                 {i > 0 && ", "}
-                <ArtifactLink artifact={input} onOpen={onOpen} />
+                <ArtifactLink artifact={input} knownIds={knownIds} onOpen={onOpen} />
               </Fragment>
             ))}
           </span>
@@ -143,7 +158,7 @@ function ProvenancePanel({
           <span className="flex flex-col gap-1">
             {produced.map((output) => (
               <span key={output.artifact_id} className="flex items-baseline justify-between gap-3">
-                <ArtifactLink artifact={output} onOpen={onOpen} />
+                <ArtifactLink artifact={output} knownIds={knownIds} onOpen={onOpen} />
                 {output.pending && (
                   <span className="shrink-0 text-[11px] leading-3.5 font-normal text-content-subtle">
                     pending
@@ -164,6 +179,8 @@ interface ArtifactTabsProps {
   onTabChange: (tab: ArtifactTab) => void;
   /** Opens another artifact named in its lineage. */
   onOpen: (id: string) => void;
+  /** The listed artifacts' IDs: a lineage entry outside them can't open. */
+  knownIds: ReadonlySet<string>;
   /** Where a "used by" job links to. */
   jobsPath: string;
 }
@@ -172,7 +189,7 @@ interface ArtifactTabsProps {
  * The Artifact and Provenance tabs under the artifact's header. Both show on
  * every artifact, so the tab row never changes from one artifact to the next.
  */
-export function ArtifactTabs({ artifact, tab, onTabChange, onOpen, jobsPath }: ArtifactTabsProps) {
+export function ArtifactTabs({ artifact, tab, onTabChange, onOpen, knownIds, jobsPath }: ArtifactTabsProps) {
   const label = TABS.find((t) => t.id === tab)?.label;
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -182,7 +199,7 @@ export function ArtifactTabs({ artifact, tab, onTabChange, onOpen, jobsPath }: A
         {tab === "artifact" ? (
           <ArtifactPanel artifact={artifact} />
         ) : (
-          <ProvenancePanel artifact={artifact} jobsPath={jobsPath} onOpen={onOpen} />
+          <ProvenancePanel artifact={artifact} jobsPath={jobsPath} knownIds={knownIds} onOpen={onOpen} />
         )}
       </div>
     </div>

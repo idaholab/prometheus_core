@@ -219,6 +219,24 @@ test("an artifact named in the lineage opens, and the open tab stays the same", 
   expect(row("type")).toHaveTextContent("JSON · geometry check");
 });
 
+test("an artifact in the lineage that isn't in the list shows as text, so a card click keeps focus after it", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+
+  await user.click(tab("Provenance"));
+  // ART-9 and ART-3 aren't listed: their names are plain text, not buttons.
+  expect(within(row("made from")).getByRole("button", { name: "sizing.json" })).toBeInTheDocument();
+  expect(within(row("made from")).queryByRole("button", { name: "facility_requirements.pdf" })).toBeNull();
+  expect(within(row("produced")).queryByRole("button", { name: "modal_results.json" })).toBeNull();
+  expect(row("produced")).toHaveTextContent("modal_results.json");
+
+  const card = within(screen.getByRole("region", { name: "Artifacts" })).getByRole("button", {
+    name: /sizing\.json/,
+  });
+  await user.click(card);
+  expect(card).toHaveFocus();
+});
+
 test("a job's output with no recorded inputs says so", async () => {
   const user = userEvent.setup();
   const [plant] = ARTIFACTS;

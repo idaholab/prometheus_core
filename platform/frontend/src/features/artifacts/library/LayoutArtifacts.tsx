@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Files } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -50,6 +50,7 @@ export function LayoutArtifacts({
 }: LayoutArtifactsProps) {
   // Set by a lineage link only: a card click leaves focus on the card.
   const focusHeading = useRef(false);
+  const knownIds = useMemo(() => new Set(artifacts.map((artifact) => artifact.artifact_id)), [artifacts]);
 
   if (artifacts.length === 0) {
     return (
@@ -98,6 +99,7 @@ export function LayoutArtifacts({
               artifact={selected}
               tab={tab}
               onTabChange={onTabChange}
+              knownIds={knownIds}
               onOpen={(id) => {
                 focusHeading.current = true;
                 onSelect(id);
