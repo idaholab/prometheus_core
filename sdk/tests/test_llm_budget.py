@@ -1,0 +1,383 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Token estimates, context budgets, message groups and tail selection (spec 015)."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import litellm
+import pytest
+
+from prometheus_api.llm_client import (
+    AsyncLLMClient,
+    ChatResponse,
+    ContextBudget,
+    LLMClient,
+    LLMConfig,
+    ToolDefinition,
+    UsageAnchor,
+    budget as budget_module,
+    estimate_tokens,
+    message_groups,
+    select_tail,
+)
+from prometheus_api.llm_client.budget import IMAGE_TOKENS
+
+TOOL = ToolDefinition(name="run_thermal", description="Run the thermal analysis.")
+IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 4000}}
+
+
+def _call(call_id: str, results: int = 1) -> list[dict]:
+    """An assistant message with one tool call per result, and those results."""
+    calls = [
+        {"id": f"{call_id}-{n}", "type": "function", "function": {"name": "t", "arguments": "{}"}}
+        for n in range(results)
+    ]
+    return [
+        {"role": "assistant", "content": None, "tool_calls": calls},
+        *({"role": "tool", "tool_call_id": call["id"], "content": "done"} for call in calls),
+    ]
+
+
+def _user(text: str = "next") -> dict:
+    return {"role": "user", "content": text}
+
+
+def _answer(text: str = "here you go") -> dict:
+    return {"role": "assistant", "content": text}
+
+
+def _fixed_cost(monkeypatch, tokens_per_message: int) -> None:
+    """Make every message cost the same, so tail tests read as message counts."""
+    monkeypatch.setattr(
+        budget_module, "_count", lambda messages, model, tools: tokens_per_message * len(messages)
+    )
+
+
+def test_estimate_falls_back_to_characters_without_a_model():
+    messages = [_user("x" * 400)]
+
+    # 400 characters of content + 4 of role, 4 characters per token, 4 tokens per message.
+    assert estimate_tokens(messages) == 101 + 4
+    assert estimate_tokens(messages, tools=[TOOL]) > estimate_tokens(messages)
+
+
+def test_estimate_without_a_model_counts_text_blocks():
+    blocks = [{"role": "user", "content": [{"type": "text", "text": "x" * 400}]}]
+
+    assert estimate_tokens(blocks) > estimate_tokens([_user("x" * 400)])
+
+
+def test_estimate_counts_tool_call_arguments_and_tool_results():
+    plain = [{"role": "assistant", "content": None}]
+    with_call = _call("c1")
+
+    assert estimate_tokens(with_call) > estimate_tokens(plain) + estimate_tokens(with_call[1:])
+
+
+def test_estimate_uses_the_tokenizer_for_a_model(monkeypatch):
+    seen: dict = {}
+
+    def token_counter(model, messages, tools):
+        seen.update(model=model, messages=messages, tools=tools)
+        return 1234
+
+    monkeypatch.setattr(litellm, "token_counter", token_counter)
+
+    assert estimate_tokens([_user()], model="openai/m", tools=[TOOL]) == 1234
+    assert seen["model"] == "openai/m"
+    assert seen["tools"] == [TOOL.as_schema()]
+
+
+@pytest.mark.parametrize("result", [RuntimeError("no tokenizer"), None, -1, True])
+def test_estimate_survives_a_tokenizer_that_cannot_count(monkeypatch, result):
+    def token_counter(**kwargs):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(litellm, "token_counter", token_counter)
+    messages = [_user("x" * 400)]
+
+    assert estimate_tokens(messages, model="openai/m") == estimate_tokens(messages)
+
+
+def test_estimate_with_the_real_tokenizer_handles_tool_calls():
+    messages = [_user("Run the thermal analysis."), *_call("c1", results=2)]
+
+    assert estimate_tokens(messages, model="openai/unknown-gateway-model", tools=[TOOL]) > 0
+
+
+def test_an_image_costs_a_fixed_amount_and_never_reaches_the_tokenizer(monkeypatch):
+    sent: list = []
+
+    def token_counter(model, messages, tools):
+        sent.extend(messages)
+        return 10
+
+    monkeypatch.setattr(litellm, "token_counter", token_counter)
+    render = {"role": "user", "content": [{"type": "text", "text": "Render 1"}, IMAGE, IMAGE]}
+    only_images = {"role": "user", "content": [IMAGE]}
+
+    assert estimate_tokens([render, only_images], model="openai/m") == 10 + 3 * IMAGE_TOKENS
+    assert sent[0]["content"] == [{"type": "text", "text": "Render 1"}]
+    assert sent[1]["content"] == ""
+    assert render["content"][1] is IMAGE  # the caller's message is untouched
+    assert estimate_tokens([only_images]) < IMAGE_TOKENS + 10
+
+
+def test_an_anchor_replaces_the_estimate_of_what_it_covers():
+    old = [_user("x" * 4000), _answer("y" * 4000)]
+    new = [_user("and then?")]
+    anchor = UsageAnchor(prompt_tokens=500, message_count=2)
+
+    assert estimate_tokens(old + new, anchor=anchor) == 500 + estimate_tokens(new)
+    # The provider's count already includes the tools.
+    assert estimate_tokens(old + new, tools=[TOOL], anchor=anchor) == 500 + estimate_tokens(new)
+    assert estimate_tokens(old, anchor=anchor) == 500
+
+
+def test_an_anchor_that_covers_more_than_the_list_is_ignored():
+    messages = [_user("x" * 400)]
+    stale = UsageAnchor(prompt_tokens=90_000, message_count=7)
+
+    assert estimate_tokens(messages, anchor=stale) == estimate_tokens(messages)
+
+
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        ({"prompt_tokens": 812, "completion_tokens": 20}, UsageAnchor(812, 3)),
+        ({"prompt_tokens": 0}, None),
+        ({"prompt_tokens": "812"}, None),
+        ({"prompt_tokens": True}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_usage_anchor_from_response(usage, expected):
+    response = ChatResponse(text="", model_alias="m", provider_model=None, usage=usage, raw={})
+
+    assert UsageAnchor.from_response(response, 3) == expected
+
+
+def test_budget_thresholds():
+    budget = ContextBudget(window=200_000, reserve_output=4_096)
+
+    assert budget.usable == 195_904
+    assert budget.threshold == 137_132
+    assert budget.hard_limit == 176_313
+    assert budget.tail_tokens == 10_000
+    assert budget.over_threshold(137_133) and not budget.over_threshold(137_132)
+    assert budget.over_hard_limit(176_314) and not budget.over_hard_limit(176_313)
+    assert budget.floor_fits(137_131) and not budget.floor_fits(137_132)
+
+
+@pytest.mark.parametrize(
+    ("window", "tail"),
+    [(1_000_000, 25_000), (200_000, 10_000), (128_000, 8_000), (16_000, 4_166), (None, 8_000)],
+)
+def test_tail_is_clamped_and_leaves_room_in_a_small_window(window, tail):
+    assert ContextBudget(window=window).tail_tokens == tail
+
+
+def test_an_unknown_window_never_triggers():
+    budget = ContextBudget(window=None)
+
+    assert budget.usable is None and budget.threshold is None and budget.hard_limit is None
+    assert not budget.over_threshold(10**9) and not budget.over_hard_limit(10**9)
+    assert budget.floor_fits(10**9)
+
+
+def test_a_window_smaller_than_the_reserve_cannot_fit_any_floor():
+    budget = ContextBudget(window=4_096, reserve_output=4_096)
+
+    assert budget.usable == 0 and budget.threshold == 0
+    assert not budget.floor_fits(1)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"window": 0},
+        {"window": 1000, "reserve_output": -1},
+        {"window": 1000, "threshold_fraction": 0},
+        {"window": 1000, "threshold_fraction": 0.9, "hard_limit_fraction": 0.8},
+        {"window": 1000, "hard_limit_fraction": 1.1},
+    ],
+)
+def test_budget_rejects_invalid_settings(kwargs):
+    with pytest.raises(ValueError, match="ContextBudget"):
+        ContextBudget(**kwargs)
+
+
+def _config(tmp_path) -> LLMConfig:
+    path = tmp_path / "llm_config.yaml"
+    path.write_text(
+        "model_list:\n"
+        "  - model_name: medium\n"
+        "    litellm_params:\n"
+        "      model: openai/medium-model\n"
+        "    model_info:\n"
+        "      max_input_tokens: 200000\n",
+        encoding="utf-8",
+    )
+    return LLMConfig(config_file=path)
+
+
+@pytest.mark.asyncio
+async def test_budget_for_an_alias_reads_the_client(tmp_path):
+    config = _config(tmp_path)
+    expected = ContextBudget(window=200_000, reserve_output=8_192, model="openai/medium-model")
+
+    assert ContextBudget.for_alias(LLMClient(config=config), "medium", reserve_output=8_192) == (
+        expected
+    )
+    assert (
+        await ContextBudget.afor_alias(
+            AsyncLLMClient(config=config), "medium", reserve_output=8_192
+        )
+        == expected
+    )
+
+
+def test_budget_estimate_uses_its_model(monkeypatch):
+    monkeypatch.setattr(litellm, "token_counter", lambda model, messages, tools: len(model))
+
+    assert ContextBudget(window=1000, model="abc").estimate([_user()]) == 3
+
+
+def test_groups_keep_an_assistant_message_with_its_tool_results():
+    messages = [
+        {"role": "system", "content": "s"},
+        _user(),
+        *_call("a", results=2),
+        _answer(),
+        _user(),
+        *_call("b"),
+    ]
+
+    groups = message_groups(messages)
+
+    assert groups == [range(0, 1), range(1, 2), range(2, 5), range(5, 6), range(6, 7), range(7, 9)]
+    assert [index for group in groups for index in group] == list(range(len(messages)))
+
+
+def test_groups_of_an_empty_or_orphaned_list():
+    orphan = [{"role": "tool", "tool_call_id": "x", "content": "late"}, _user()]
+
+    assert message_groups([]) == []
+    assert message_groups(orphan) == [range(0, 1), range(1, 2)]
+
+
+def test_tail_is_the_newest_run_that_fits(monkeypatch):
+    _fixed_cost(monkeypatch, 3_000)
+    messages = [_user("old"), *_call("a"), *_call("b"), *_call("c")]
+    groups = message_groups(messages)
+
+    # 8,000 tail tokens hold one two-message group (6,000), not two.
+    assert select_tail(messages, groups, ContextBudget(window=None)) == 3
+    # 25,000 hold all three call groups and the user message (21,000).
+    assert select_tail(messages, groups, ContextBudget(window=1_000_000)) == 0
+
+
+def test_tail_always_holds_the_newest_group(monkeypatch):
+    _fixed_cost(monkeypatch, 50_000)
+    messages = [_user(), *_call("a"), *_call("b")]
+
+    assert select_tail(messages, message_groups(messages), ContextBudget(window=None)) == 2
+    assert select_tail([], [], ContextBudget(window=None)) == 0
+
+
+def test_pinned_groups_cost_the_tail_nothing(monkeypatch):
+    _fixed_cost(monkeypatch, 2_000)
+    messages = [_user("old"), *_call("a"), _user("reference images"), *_call("b")]
+    groups = message_groups(messages)
+
+    def pinned(index, message):
+        return message.get("content") == "reference images"
+
+    # Unpinned, the image message uses up the room the older call group needed.
+    assert select_tail(messages, groups, ContextBudget(window=None)) == 2
+    assert select_tail(messages, groups, ContextBudget(window=None), pinned=pinned) == 1
+
+
+def test_the_tail_holds_the_newest_unpinned_group_even_after_pinned_ones(monkeypatch):
+    _fixed_cost(monkeypatch, 50_000)
+    messages = [_user("old"), *_call("a"), *_call("b"), _user("reference images")]
+
+    def pinned(index, message):
+        return message.get("content") == "reference images"
+
+    assert (
+        select_tail(messages, message_groups(messages), ContextBudget(window=None), pinned=pinned)
+        == 2
+    )
+
+
+def test_a_conversation_tail_reaches_back_to_the_last_exchange(monkeypatch):
+    _fixed_cost(monkeypatch, 3_000)
+    messages = [
+        _user("first question"),
+        *_call("a"),
+        _answer("first answer"),
+        _user("second question"),
+        *_call("b"),
+        *_call("c"),
+        *_call("d"),
+    ]
+    groups = message_groups(messages)
+    budget = ContextBudget(window=None)
+
+    assert select_tail(messages, groups, budget) == 6
+    # Back to the question in progress, then to the answer before it.
+    assert select_tail(messages, groups, budget, keep_last_exchange=True) == 2
+
+
+def test_a_conversation_tail_does_not_reach_past_an_exchange_it_already_holds(monkeypatch):
+    _fixed_cost(monkeypatch, 1_000)
+    messages = [_user("old question"), _answer("old answer"), *_call("a"), _user(), _answer()]
+    groups = message_groups(messages)
+
+    assert select_tail(messages, groups, ContextBudget(window=None), keep_last_exchange=True) == 0
+    monkeypatch.setattr(budget_module, "_count", lambda messages, model, tools: 5_000)
+    assert select_tail(messages, groups, ContextBudget(window=None), keep_last_exchange=True) == 3
+
+
+def test_a_pinned_user_message_is_not_the_last_exchange(monkeypatch):
+    _fixed_cost(monkeypatch, 5_000)
+    messages = [_user("task"), *_call("a"), *_call("b")]
+    groups = message_groups(messages)
+
+    def pinned(index, message):
+        return index == 0
+
+    assert select_tail(messages, groups, ContextBudget(window=None), keep_last_exchange=True) == 0
+    assert (
+        select_tail(
+            messages, groups, ContextBudget(window=None), pinned=pinned, keep_last_exchange=True
+        )
+        == 2
+    )
+
+
+def test_budget_module_does_not_import_the_client_at_runtime():
+    """REQ-015-09: like tools.py, so the client could import it without a cycle."""
+    tree = ast.parse(Path(budget_module.__file__).read_text(encoding="utf-8"))
+    runtime_imports = [
+        node.module for node in tree.body if isinstance(node, ast.ImportFrom) and node.level == 1
+    ]
+
+    assert "client" not in runtime_imports

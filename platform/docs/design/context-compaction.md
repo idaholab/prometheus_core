@@ -141,7 +141,7 @@ Two layers, both in the SDK:
 ```python
 from prometheus_api.llm_client import ContextBudget, Compactor
 
-budget = await ContextBudget.for_alias(llm, "medium", reserve_output=4096)
+budget = await ContextBudget.afor_alias(llm, "medium", reserve_output=4096)  # for_alias: sync client
 # budget.window, budget.threshold (70 %), budget.hard_limit (90 %), budget.tail_tokens
 
 compactor = Compactor(
@@ -167,7 +167,7 @@ record = await compactor.compact(
 )
 ```
 
-`ContextBudget`, `estimate_tokens`, `message_groups`, `select_tail`,
+`ContextBudget`, `UsageAnchor`, `estimate_tokens`, `message_groups`, `select_tail`,
 `stub_tool_results`, `Compactor`, `CompactionRecord`, `CompactionFailed` and
 `project` are exported from `prometheus_api.llm_client`. The module imports
 the client only under `TYPE_CHECKING`, like `tools.py` (REQ-014-12).
@@ -227,7 +227,7 @@ With `usable = window − reserve_output`:
 | `threshold` | 70 % of `usable` | Compact before the next call. |
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
 | overflow | provider says no | `LLMContextWindowError`: compact (or stub, if compaction already ran this call), retry once, then fail. |
-| `tail_tokens` | `clamp(5 % × window, 8K, 25K)` | Newest tokens kept verbatim. |
+| `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | Newest tokens kept verbatim. |
 
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
   measured once. If the floor alone is above `threshold`, compaction is turned
@@ -271,12 +271,13 @@ a request for its size.
   group's messages. In-process loops pass no `eligible` callback; the
   orchestrator passes one ([section 7.3](#73-who-compacts-and-when)).
 - The **tail** is the newest run of groups that fits `tail_tokens`, chosen
-  newest first. It always contains the newest unpinned user message, even
-  when that exceeds the tail budget.
-- With `keep_last_answer=True` (the orchestrator) the tail also reaches back
-  to the last plain assistant answer. In-process loops leave it off. There a
-  plain answer appears only on idle or nudge turns, so the rule would stretch
-  the tail back over most of the run.
+  newest first. It always contains the newest unpinned group, even when that
+  exceeds the tail budget. A pinned group costs the tail nothing.
+- With `keep_last_exchange=True` (the orchestrator) the tail also reaches
+  back to the newest unpinned user message and to the last plain assistant
+  answer. In-process loops leave it off. There a user message or a plain
+  answer appears only on render, idle or nudge turns, so the rule would
+  stretch the tail back over most of the run. They pin the task instead.
 - The **head** to summarise is every eligible group before the tail.
   Ineligible groups before the tail are kept verbatim, in their order, between
   the summary and the tail.
@@ -692,7 +693,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | --- | --- | --- | --- | --- |
 | 0 | **Begin a turn on catalog workflow starts.** `_workflow_start_endpoint` calls `task_tracking.begin_turn` as the A2A path does, so all stores of one request share one turn id. | client-agent | – | A fix to existing code, in its own PR. Needed by 6b. |
 | 1 | **Context window and overflow error.** `model_info.max_input_tokens` per chat alias in the `anthropic` profile (section 5.1). `FallbackModelConfig` and `load_fallback_models` read it. `context_window(alias)` on both clients. `LLMContextWindowError` in `_raise_if_provider_error` and `_check_proxy_response` (section 5.4). | sdk | – | Amend spec 005 (REQ-005-21 to 23) and the interface list of 006. |
-| 2 | **Token budget.** `budget.py`: `estimate_tokens`, `ContextBudget` (thresholds, floor check, `for_alias` via `context_window`), `message_groups`, `select_tail`. Pure, no LLM. | sdk | 1 | New SDK spec "LLM context compaction" (next free number). |
+| 2 | **Token budget.** `budget.py`: `estimate_tokens`, `UsageAnchor`, `ContextBudget` (thresholds, floor check, `for_alias` via `context_window`), `message_groups`, `select_tail`. Pure, no LLM. | sdk | 1 | New SDK spec 015 "LLM context compaction", `draft` until step 4. |
 | 3a | **Record, stubs and projection.** `compaction.py`: `CompactionRecord` (with `generation` and `based_on`), `stub_tool_results` with the `describe_result` callback, the anchor merge, `project`. Also a phase-1-only `compact()` with no LLM call. | sdk | 2 | Provider-validity property test. |
 | 3b | **Summary call.** Summary prompt, iterative update, code-filled sections, output checks, `CompactionFailed`. | sdk | 3a | Fake summariser in tests. |
 | 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. SDK minor version bump. | sdk | 1, 3b | |
