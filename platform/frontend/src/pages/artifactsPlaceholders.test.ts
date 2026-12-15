@@ -37,6 +37,9 @@ test("with samples, every placeholder has a file of its own kind", () => {
   assert.equal(byName.get("fuel_assy_mesh.vtk")?.content_url, "/s/part.vtk");
   assert.equal(byName.get("spacer_bracket.stl")?.content_url, "/s/part.stl");
   assert.deepEqual(byName.get("spacer_bracket.stl")?.json_body, { baseUrl: "/s/mesh" });
+  // Both meshes open in the mesh viewer
+  assert.equal(byName.get("fuel_assy_mesh.vtk")?.render_hint, "mesh");
+  assert.deepEqual(byName.get("fuel_assy_mesh.vtk")?.json_body, { baseUrl: "/s/mesh" });
   for (const artifact of byName.values()) assert.equal(artifact.no_file, undefined, artifact.name);
 });
 

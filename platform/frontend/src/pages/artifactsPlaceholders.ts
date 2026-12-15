@@ -10,8 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Placeholder artifacts for the Artifacts page, from Figma K.1, plus an STL
- * that opens in the mesh viewer. Created minutes to weeks before `now`, so the
+/* Placeholder artifacts for the Artifacts page, from Figma K.1, plus an STL.
+ * The VTK and the STL open in the mesh viewer. Created minutes to weeks before `now`, so the
  * cards show "40m ago" as well as dates. Each one's file is a shared viewer
  * sample (artifactSamples.ts), so its viewer and Download work on real bytes.
  * Real artifacts come from the backend once it lists them across
@@ -93,7 +93,10 @@ export const placeholderArtifacts = (
     mime_type: null,
     description: "Fuel assembly mesh",
     tags: [],
-    render_hint: "file",
+    // The backend tags VTK as a mesh. Until there's a mesh sample of its own,
+    // the viewer shows the shared one (the bracket)
+    render_hint: "mesh",
+    json_body: samples.mesh,
     size_bytes: 12.4 * MB,
     origin: { kind: "job", jobId: "JOB-4032", agent: "Mesh Generator v1.8" },
     started_by: VANCE,
