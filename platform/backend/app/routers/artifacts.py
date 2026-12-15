@@ -52,6 +52,7 @@ from starlette.background import BackgroundTask
 
 from app import uri_resolver
 from app.api_responses import AUTH_RESPONSES, error
+from app.contract import RenderHint
 from app.conversation_state import ConversationStateClient, shared_client
 from app.openapi import SESSION_COOKIE, TAG_ARTIFACTS
 from app.security import TokenClaims, current_claims
@@ -274,11 +275,22 @@ async def get_artifact_content(
 
 
 async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
-    """Stream one raw catalog dict: its resolved URI, else its inline content."""
+    """Stream one raw catalog dict: its resolved URI, else its inline content.
+
+    The security headers are applied here, once, to whatever response the body branch
+    builds, so a new serving branch cannot leave them out.
+    """
+    hint = classify_render_hint(artifact)
+    response = await _serve_body(artifact, artifact_id, hint)
+    response.headers.update(_html_sandbox_headers(hint, response.media_type or ""))
+    return response
+
+
+async def _serve_body(artifact: dict[str, Any], artifact_id: str, hint: RenderHint) -> Response:
+    """The response for one artifact, without the security headers `_serve` adds."""
     name = str(artifact.get("name") or "artifact")
     mime_type = artifact.get("mime_type") or ""
     uri = artifact.get("uri") or ""
-    hint = classify_render_hint(artifact)
     if hint == "html" and not is_html_mime(mime_type):
         # The hint came from a .html/.htm name (no MIME type, application/octet-stream or
         # one the classifier doesn't know; text/plain classifies as report): serve HTML.
@@ -311,10 +323,7 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         return FileResponse(
             path=str(local_path),
             media_type=effective_mime,
-            headers={
-                **_content_disposition(_download_filename(name, Path(local_path).suffix), disposition),
-                **_html_sandbox_headers(hint, effective_mime),
-            },
+            headers=_content_disposition(_download_filename(name, Path(local_path).suffix), disposition),
             background=BackgroundTask(shutil.rmtree, str(cache_dir), ignore_errors=True),
         )
 
@@ -326,7 +335,7 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         return Response(
             content=content,
             media_type=effective_mime,
-            headers={**_content_disposition(filename, disposition), **_html_sandbox_headers(hint, effective_mime)},
+            headers=_content_disposition(filename, disposition),
         )
 
     # 3. In catalog but nothing servable.
