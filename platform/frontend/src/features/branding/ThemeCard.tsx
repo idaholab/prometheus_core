@@ -444,7 +444,7 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
                         <span className="font-mono text-[11px] leading-4">{worked.ink[tone]}</span> ·
                       </span>
                       {worked.blockedBy[tone] ? (
-                        <span className="min-w-0 text-xs leading-4 text-error-ink">
+                        <span className="min-w-0 text-[11px] leading-4 text-error-ink">
                           {STATUS_BLOCKED_NOTE.replaceAll(
                             "{surface}",
                             THEME_COLOR_NAMES[worked.blockedBy[tone]],
