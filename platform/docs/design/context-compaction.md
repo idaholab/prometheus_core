@@ -504,14 +504,32 @@ running turn's local copy can still have them) and places the summary as in
   concurrent fresh turn can cover them. Nothing is lost: the summary has them,
   and the merge drops the running turn's local copies
   ([section 8.3](#83-concurrent-turns)).
-- The client-agent's `eligible` callback is therefore true when all of these
-  hold:
+- The client-agent's `eligible` callback
+  (`may_summarise(sources, state, stored)`) is therefore true when all of
+  these hold:
   - the message's `sources` entry has a `msg_id`;
-  - its `turn_id` is not in `task_turn_ids`;
-  - none of its calls is in `pending_calls`.
+  - its `turn_id` is neither the current turn nor in `task_turn_ids`;
+  - it neither makes nor answers a call in `pending_calls`. `llm_view` gives
+    an open call a made-up result, and that result must stay with its call.
 - `task_turn_ids` merges like `pending_calls` and the other top-level fields
   (`merge_conversation`): the turn whose pending input the user answers next
   owns it.
+- The callback reads two states: the compacting turn's own, and the stored
+  document it merged into (below). Storage can hold a pause that the turn's
+  copy has never seen.
+  - The stored `pending_calls` always count.
+  - The stored `task_turn_ids` count only while the stored document has
+    pending calls. Without them the list names a task that has ended.
+    `_store_turn_start` stores before `begin_user_turn` starts the new list,
+    so during a turn storage still names the turn before it. Counting that
+    list would keep the newest finished turn out of every compaction.
+  - The stored list never names a turn that is running, so the current turn
+    is always refused.
+- The client-agent's `describe_result` reads the JSON that `_finish` stored:
+  `FAILED: <error>`, `REJECTED by the user, not run`, `not executed: …`,
+  `the user answered: …`, or `<status> → artifacts <id> (<mime>) "<summary>"`.
+  It also keeps `inputs`, the values the user or the context supplied after
+  the model's call, because no tool-call argument has them.
 - **One compactor per conversation.** Before compacting, the turn takes
   `compaction-lock:{id}`: a random token, set with `SET NX PX` for 120 s.
   Only the token's owner can release it, after the commit. If the lock is
@@ -718,7 +736,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. `compact_in_place` for a loop's own trigger. SDK 0.18.0. | sdk | 1, 3b | Spec 015 becomes `implemented`. |
 | 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4; merges after 5 | Tests with hand-made records. |
-| 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
+| 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths (`join_task`); the `eligible` callback over `sources`, the turn's state and the stored document (`may_summarise`); the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |

@@ -47,6 +47,9 @@ class AgentState(TypedDict):
     pending_calls: List[Dict[str, Any]]
     # Assistant text that accompanied the pending calls, shown with forms/plans.
     pending_note: str
+    # Turn ids of the task in progress: the turn that took the user's request and
+    # every turn that resumed it. A compaction never summarises their messages.
+    task_turn_ids: List[str]
     # Result key (skill_id, then skill_id#2, ... for repeats) -> raw result / arguments
     # of every call in the current user turn.
     turn_tool_results: Dict[str, Any]

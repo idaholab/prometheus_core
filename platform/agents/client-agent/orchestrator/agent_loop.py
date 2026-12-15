@@ -36,7 +36,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
@@ -69,7 +69,7 @@ from workflow_library import (
     workflow_tool_name,
 )
 
-from . import runtime
+from . import runtime, task_tracking
 from .skills import invoke_skill
 from .utils import extract_result_text
 
@@ -82,6 +82,8 @@ MAX_LLM_TURNS = 12
 MAX_TRANSCRIPT_MESSAGES = 80
 SUMMARY_CHARS = 2000
 RESULT_CHARS = 6000
+# What the stub of a summarised tool result keeps of its summary or error line.
+STUB_CHARS = 200
 # Newest-inputs digest in the system prompt: skills listed, chars per skill.
 MAX_DIGEST_SKILLS = 20
 DIGEST_INPUT_CHARS = 400
@@ -408,6 +410,9 @@ def begin_user_turn(
     messages = state.setdefault("llm_messages", [])
     messages.append({"role": "user", "content": content or "(empty message)"})
     state["llm_messages"] = trim_transcript(messages)
+    # A new task: the turns of the previous one are closed.
+    state["task_turn_ids"] = []
+    join_task(state)
     state["pending_calls"] = []
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
@@ -420,6 +425,19 @@ def begin_user_turn(
             unused["tool"],
             ", ".join(sorted(unused["values"])),
         )
+
+
+def join_task(state: Dict[str, Any]) -> None:
+    """Add the current turn to the task in progress (``state["task_turn_ids"]``).
+
+    A task is one user request with every reply that resumes it: each resume runs
+    under a turn id of its own. The list names the turns whose messages a compaction
+    must leave verbatim (``may_summarise``). Outside a turn nothing is added.
+    """
+    turn_id = task_tracking.current_turn_id()
+    turn_ids = state.setdefault("task_turn_ids", [])
+    if turn_id and turn_id not in turn_ids:
+        turn_ids.append(turn_id)
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -590,6 +608,96 @@ def llm_view(
                 view.append(_untagged(stored))
                 sources.append(_source(stored))
     return view, sources
+
+
+def may_summarise(
+    sources: Sequence[MessageSource],
+    state: Mapping[str, Any],
+    stored: Optional[Mapping[str, Any]] = None,
+) -> Callable[[int, Mapping[str, Any]], bool]:
+    """The compactor's ``eligible`` callback for a message list parallel to *sources*.
+
+    *state* is the current turn's. *stored* is the stored document, when the list was
+    built from it: it can hold a pause this turn's copy has never seen. A message may
+    be summarised when all of these hold:
+
+    - It has a stored message with an id. The summary has none, and neither has a
+      message stored before messages had ids; a record could not name it.
+    - Its turn is not the current turn, not part of this turn's task
+      (``task_turn_ids``), and not part of a task that is paused in storage. A paused
+      turn's request and earlier steps stay verbatim while the task continues.
+    - It neither makes nor answers an open call (``pending_calls`` of either). A turn
+      paused for a form, an approval or a specialist's question keeps its calls
+      there, and ``llm_view`` gives each of them a made-up result.
+
+    The stored task list counts only while the stored document has pending calls.
+    Without them it names a task that has ended, which the next turn may summarise.
+
+    The compactor summarises an assistant message and its tool results together, and
+    only when all of them are eligible.
+    """
+    task_turns = {task_tracking.current_turn_id(), *(state.get("task_turn_ids") or [])}
+    open_calls = {str(call.get("id") or "") for call in state.get("pending_calls") or []}
+    if stored and stored.get("pending_calls"):
+        task_turns.update(stored.get("task_turn_ids") or [])
+        open_calls.update(str(call.get("id") or "") for call in stored["pending_calls"])
+
+    def eligible(index: int, message: Mapping[str, Any]) -> bool:
+        source = sources[index]
+        if source.msg_id is None or source.turn_id in task_turns:
+            return False
+        call_ids = [call.get("id") for call in message.get("tool_calls") or []]
+        return not any(str(call_id or "") in open_calls for call_id in (*call_ids, message.get("tool_call_id")))
+
+    return eligible
+
+
+def describe_result(tool_name: str, message: Mapping[str, Any]) -> str:
+    """What a stub keeps of one tool result of this loop, for the compactor.
+
+    The results are the JSON this module stored (``_finish``): the status, which a
+    summary must never turn into a success it was not, every artifact id with its
+    MIME type, the first line of the summary or the error, and the inputs the model
+    did not supply itself.
+    """
+    content = message.get("content")
+    try:
+        payload = json.loads(content) if isinstance(content, str) else None
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        return _first_line(str(content or ""))
+    status = str(payload.get("status") or "")
+    if status == "failed":
+        detail = (
+            payload.get("error") or "; ".join(str(e) for e in payload.get("errors") or []) or payload.get("summary")
+        )
+        return f"FAILED: {_first_line(str(detail or 'no error message'))}"
+    if status == "rejected":
+        return "REJECTED by the user, not run; do not retry without asking"
+    if status == "not_executed":
+        return f"not executed: {_first_line(str(payload.get('message') or 'superseded'))}"
+    if status == "answered":
+        answer = payload.get("reply") if "reply" in payload else json.dumps(payload.get("answers"), default=str)
+        return f"the user answered: {_first_line(str(answer))}"
+    parts = [status or "done"]
+    artifacts = [a for a in payload.get("artifacts") or [] if isinstance(a, dict) and a.get("artifact_id")]
+    if artifacts:
+        listed = ", ".join(f"{a['artifact_id']} ({a.get('mime_type') or 'unknown type'})" for a in artifacts)
+        parts.append(f"→ artifacts {listed}")
+    summary = _first_line(str(payload.get("summary") or ""))
+    if summary:
+        parts.append(json.dumps(summary, ensure_ascii=False))
+    if payload.get("inputs"):
+        # Supplied by the user or the context after the model's call, so they are in
+        # no tool-call argument: the stub is the only place left that names them.
+        parts.append(f"(inputs added after the call: {_first_line(json.dumps(payload['inputs'], default=str))})")
+    return " ".join(parts)
+
+
+def _first_line(text: str) -> str:
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return _truncate(line, STUB_CHARS)
 
 
 def _system_prompt(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> str:
