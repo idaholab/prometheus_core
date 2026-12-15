@@ -170,6 +170,61 @@ describe("html_viewer_renders_sandboxed", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["javascript:", "javascript:alert(1)"],
+    ["javascript: hidden by a tab and spaces", "  java\tscript:alert(1)"],
+    ["data:", "data:text/html,<script>alert(1)</script>"],
+    ["vbscript:", "vbscript:msgbox(1)"],
+    ["file:", "file:///etc/passwd"],
+    ["a relative path", "./other.html"],
+    ["an empty href", ""],
+  ])("a %s link loses its href and opens nothing", async (_label, href) => {
+    const { respond } = stubFetch();
+    renderHtmlViewer({ title: NAME, url: CONTENT_URL });
+
+    respond(
+      PAGE.replace(
+        "</body>",
+        `<a id="bad" href="${href}">Bad</a><svg xmlns="${SVG_NS}" xmlns:xlink="${XLINK_NS}">` +
+          `<a id="badsvg" xlink:href="${href}"><text>B</text></a></svg>` +
+          `<map name="m"><area id="badarea" href="${href}" alt="B"></map></body>`,
+      ),
+    );
+    const doc = new DOMParser().parseFromString(
+      (await screen.findByTitle(NAME)).getAttribute("srcdoc") ?? "",
+      "text/html",
+    );
+
+    for (const id of ["bad", "badsvg", "badarea"]) {
+      const link = doc.getElementById(id);
+      expect(link, id).not.toBeNull();
+      expect(link?.hasAttribute("href"), id).toBe(false);
+      expect(link?.getAttributeNS(XLINK_NS, "href"), id).toBeNull();
+      expect(link?.hasAttribute("target"), id).toBe(false);
+    }
+    expect(doc.getElementById("bad")?.textContent).toBe("Bad");
+  });
+
+  test("http, https and mailto links still open in a new tab, whatever their case", async () => {
+    const { respond } = stubFetch();
+    renderHtmlViewer({ title: NAME, url: CONTENT_URL });
+
+    respond(
+      PAGE.replace(
+        "</body>",
+        '<a id="h" href="HTTP://example.com/x">H</a><a id="m" href="mailto:ops@example.com">M</a></body>',
+      ),
+    );
+    const doc = new DOMParser().parseFromString(
+      (await screen.findByTitle(NAME)).getAttribute("srcdoc") ?? "",
+      "text/html",
+    );
+
+    expect(doc.getElementById("h")?.getAttribute("href")).toBe("HTTP://example.com/x");
+    expect(doc.getElementById("m")?.getAttribute("href")).toBe("mailto:ops@example.com");
+    for (const id of ["h", "m"]) expect(doc.getElementById(id)?.getAttribute("target")).toBe("_blank");
+  });
+
   test("refresh metas and connection hints are removed, so the page cannot redirect or reach the network", async () => {
     const { respond } = stubFetch();
     renderHtmlViewer({ title: NAME, url: CONTENT_URL });

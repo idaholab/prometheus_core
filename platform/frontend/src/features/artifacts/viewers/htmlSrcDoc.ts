@@ -17,7 +17,10 @@
  * The text is parsed with `DOMParser`, whose document runs no script and loads nothing.
  * A CSP `<meta>` goes first in `<head>`, so the framed page loads nothing from the network,
  * and every link that is not an in-page anchor opens in a new tab with
- * `rel="noopener noreferrer"`; `#` links still scroll inside the frame. "Every link" is each
+ * `rel="noopener noreferrer"`; `#` links still scroll inside the frame. Only `http:`,
+ * `https:` and `mailto:` links navigate; any other target (`javascript:`, `data:`, a relative
+ * path) loses its `href` and stays as plain text, so the boundary does not rest on how each
+ * browser treats a popup that escapes the sandbox. "Every link" is each
  * element that navigates on a click: HTML `<a href>` and `<area href>`, and SVG `<a>` (inline
  * `<svg>` parses into the SVG namespace) with `href` or `xlink:href`; SVG `<a>` takes `target`
  * and `rel` as plain attributes too. A form cannot navigate: the CSP's `form-action 'none'`
@@ -55,9 +58,30 @@ const SELF_ACTING = [
   'link[rel~="prerender" i]',
 ].join(", ");
 
-/** The link's target URL as written: `href`, else SVG's legacy `xlink:href`; null when none. */
-function linkHref(link: Element): string | null {
-  return link.getAttribute("href") ?? link.getAttributeNS(XLINK_NS, "href");
+/** Link targets that may leave the page; everything else is made inert. */
+const NAVIGABLE = /^(?:https?|mailto):/i;
+
+/** A URL as the browser reads it: tabs and newlines removed, spaces and controls trimmed. */
+function normalizeUrl(value: string): string {
+  // eslint-disable-next-line no-control-regex -- the URL parser strips exactly these
+  return value.replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "");
+}
+
+/** Remove each `href` / `xlink:href` that is neither in-page nor navigable; true if one survives. */
+function keepNavigableHref(link: Element): boolean {
+  let navigates = false;
+  for (const [ns, name] of [
+    [null, "href"],
+    [XLINK_NS, "href"],
+  ] as const) {
+    const raw = link.getAttributeNS(ns, name);
+    if (raw === null) continue;
+    const href = normalizeUrl(raw);
+    if (href.startsWith("#")) continue;
+    if (NAVIGABLE.test(href)) navigates = true;
+    else link.removeAttributeNS(ns, name);
+  }
+  return navigates;
 }
 
 export function buildSrcDoc(html: string): string {
@@ -76,8 +100,7 @@ export function buildSrcDoc(html: string): string {
 
   // `a` matches both HTML and SVG `<a>`; the namespace-aware check finds `xlink:href`.
   for (const link of doc.querySelectorAll("a, area")) {
-    const href = linkHref(link);
-    if (href === null || href.startsWith("#")) continue;
+    if (!keepNavigableHref(link)) continue;
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noopener noreferrer");
   }
