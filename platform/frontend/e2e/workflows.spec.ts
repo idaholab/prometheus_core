@@ -60,7 +60,7 @@ test("the seed plan draws every wire by its edge id, its order wires dotted and 
   await page.goto("/workflows");
   await expect(page.getByRole("button", { name: "Approve & Execute Pipeline" })).toBeVisible();
   await expect(page.getByText("Orchestrator: Active | Mode: DAG")).toBeVisible();
-  await expect(page.getByText("context.operating_hours (optional)")).toBeVisible();
+  await expect(page.getByText("Operating duration (h) (optional)")).toBeVisible();
 
   const edges = graph(page).locator(".react-flow__edge");
   await expect(graph(page).locator(".react-flow__node")).toHaveCount(SEED.graph.nodes.length);
