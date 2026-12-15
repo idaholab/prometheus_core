@@ -331,7 +331,10 @@ summary go to one call on the compactor's model. No tools are passed, and
   the previous summary; summaries are never stacked.
 - `instructions` from the caller are appended (for example gmsh's "entity tags
   are queried, never cached; never record a tag number as a fact").
-- **Code-filled sections**, appended after the LLM output, never generated:
+- **Code-filled sections**, appended after the LLM output, never generated.
+  The record keeps `summary` (the summariser's text alone), `anchors` and
+  `state` apart, and `summary_message` joins them. An update therefore hands
+  the summariser only its own earlier text:
   - `## Anchors`: every artifact id, `deeplynx://` URI and tool name in the
     head, merged with the previous record's list. Each kind keeps only its
     newest 100 entries. In the client-agent, older artifacts stay listed in
@@ -341,6 +344,13 @@ summary go to one call on the compactor's model. No tools are passed, and
   output is empty, `finish_reason == "length"`, the response has tool calls, or
   the projected list is not smaller than the input. `<think>` blocks are
   stripped, and the text goes through `redact_secrets`.
+- **The record is required.** A list that already holds a summary message is
+  compacted only with the record that made it (`previous`). Without it
+  `compact` raises `CompactionFailed` and makes no call, because the summary
+  message also carries the code-filled sections.
+- An error of the summary call itself (provider error, overflow) is not
+  wrapped. The caller treats it like `CompactionFailed`
+  ([section 7.3](#73-who-compacts-and-when)).
 - The summariser's usage is reported like every other call, so it counts in
   the conversation's totals.
 
@@ -406,6 +416,7 @@ else keeps its order:
   "summary": "## Goal\n...",
   "covered_ids": ["m_3f…", "m_91…"],
   "anchors": {"artifact_ids": ["…"], "uris": ["deeplynx://…"], "tools": ["…"]},
+  "state": null,
   "tokens_before": 151230,
   "tokens_after": 38410,
   "model": "medium",
@@ -417,6 +428,9 @@ else keeps its order:
 
 - `generation` numbers committed records 1, 2, 3, … `based_on` is the
   generation the record was built on (0 for the first).
+- `summary` is the summariser's text alone. `anchors` and `state` (the
+  caller's `state_digest()`, unused by the client-agent) are stored beside it
+  and joined to it only in the summary message.
 - `created_at` is for display only. Wall clocks differ between replicas, so it
   never decides anything.
 - `covered_ids` lists the messages this generation covered. Earlier
@@ -698,7 +712,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 1 | **Context window and overflow error.** `model_info.max_input_tokens` per chat alias in the `anthropic` profile (section 5.1). `FallbackModelConfig` and `load_fallback_models` read it. `context_window(alias)` on both clients. `LLMContextWindowError` in `_raise_if_provider_error` and `_check_proxy_response` (section 5.4). | sdk | – | Amend spec 005 (REQ-005-21 to 23) and the interface list of 006. |
 | 2 | **Token budget.** `budget.py`: `estimate_tokens`, `UsageAnchor`, `ContextBudget` (thresholds, floor check, `for_alias` via `context_window`), `message_groups`, `select_tail`. Pure, no LLM. | sdk | 1 | New SDK spec 015 "LLM context compaction", `draft` until step 4. |
 | 3a | **Record, stubs and projection.** `compaction.py`: `CompactionRecord` (with `generation` and `based_on`), `stub_tool_results` with the `describe_result` callback, the anchor merge, `project`. Also a phase-1-only `compact()` with no LLM call. | sdk | 2 | Provider-validity property test. |
-| 3b | **Summary call.** Summary prompt, iterative update, code-filled sections, output checks, `CompactionFailed`. | sdk | 3a | Fake summariser in tests. |
+| 3b | **Summary call.** Summary prompt, iterative update, code-filled sections (`CompactionRecord.state`, `summary_message(summary, anchors=, state=)`), output checks, `CompactionFailed`. `Compactor(llm, model=…, instructions=…, state_digest=…)`. | sdk | 3a | Fake summariser in tests. |
 | 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. SDK minor version bump. | sdk | 1, 3b | |
 | 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4 | Tests with hand-made records. |

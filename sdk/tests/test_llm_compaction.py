@@ -20,21 +20,52 @@ import random
 import pytest
 
 from prometheus_api.llm_client import (
+    ChatResponse,
     CompactionFailed,
     CompactionRecord,
     Compactor,
     ContextBudget,
+    ToolCall,
     is_summary_message,
     message_groups,
     project,
     stub_tool_results,
     summary_message,
 )
-from prometheus_api.llm_client.compaction import MAX_ANCHORS, SUMMARY_HEADER, merge_anchors
+from prometheus_api.llm_client.compaction import (
+    MAX_ANCHORS,
+    SUMMARY_FOOTER,
+    SUMMARY_HEADER,
+    merge_anchors,
+)
 
 IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
 # About 4,000 tokens at four characters per token.
 LONG = "Peak temperature 612 K\n" + "node data " * 1_600
+
+
+SUMMARY = "## Goal\nMesh the valve.\n## Completed Calls\n1. run_thermal(mesh) — 612 K"
+
+
+class FakeLLM:
+    """Stands in for ``AsyncLLMClient``: records each chat call and answers with *text*."""
+
+    def __init__(self, text: str = SUMMARY, *, error: Exception | None = None, **fields) -> None:
+        self.response = ChatResponse(
+            text=text, model_alias="medium", provider_model=None, usage=None, raw=None, **fields
+        )
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def chat(self, messages, **kwargs):
+        self.calls.append({"messages": messages, **kwargs})
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+def _compactor(llm: FakeLLM | None = None, **kwargs) -> Compactor:
+    return Compactor(llm or FakeLLM(), model="medium", **kwargs)
 
 
 def _system() -> dict:
@@ -94,6 +125,22 @@ def test_a_summary_message_is_a_user_message_with_string_content():
     assert not is_summary_message(_user("[CONTEXT SUMMARY is a phrase I typed"))
     assert not is_summary_message({"role": "assistant", "content": message["content"]})
     assert not is_summary_message({"role": "user", "content": [IMAGE]})
+
+
+def test_a_summary_message_carries_the_anchors_and_the_state_as_given():
+    anchors = {"artifact_ids": ["a1", "a2"], "uris": [], "tools": ["run_thermal"]}
+
+    content = summary_message("## Goal\nx", anchors=anchors, state="step 3 of 9")["content"]
+
+    assert content == (
+        f"{SUMMARY_HEADER}\n\n## Goal\nx\n\n"
+        "## Anchors\nExact names from the condensed turns.\n"
+        "- Artifact ids: a1, a2\n- Tools called: run_thermal\n\n"
+        f"## State\nstep 3 of 9\n\n{SUMMARY_FOOTER}"
+    )
+    # Nothing to list means no section, not an empty one.
+    empty = summary_message("s", anchors={"artifact_ids": [], "uris": [], "tools": []}, state="")
+    assert empty == summary_message("s")
 
 
 def test_tool_results_become_one_line_stubs():
@@ -229,21 +276,26 @@ def test_projection_appends_a_summary_placed_past_the_end():
     assert is_summary_message(project([_system()], CompactionRecord(1, 0, "s", insert_at=1))[-1])
 
 
+def _random_transcript(rng: random.Random) -> list:
+    messages = [_system(), _user("task")]
+    for step in range(rng.randint(1, 12)):
+        kind = rng.choice(["call", "call", "parallel", "answer", "image"])
+        if kind == "answer":
+            messages += [_answer(), _user(f"q{step}")]
+        elif kind == "image":
+            messages += [
+                *_call(f"c{step}"),
+                {"role": "user", "content": [{"type": "text", "text": "r"}, IMAGE]},
+            ]
+        else:
+            messages += _call(f"c{step}", results=(LONG,) * (3 if kind == "parallel" else 1))
+    return messages
+
+
 def test_projection_of_random_transcripts_stays_valid():
     rng = random.Random(15)
     for _ in range(300):
-        messages = [_system(), _user("task")]
-        for step in range(rng.randint(1, 12)):
-            kind = rng.choice(["call", "call", "parallel", "answer", "image"])
-            if kind == "answer":
-                messages += [_answer(), _user(f"q{step}")]
-            elif kind == "image":
-                messages += [
-                    *_call(f"c{step}"),
-                    {"role": "user", "content": [{"type": "text", "text": "r"}, IMAGE]},
-                ]
-            else:
-                messages += _call(f"c{step}", results=(LONG,) * (3 if kind == "parallel" else 1))
+        messages = _random_transcript(rng)
         groups = message_groups(messages)
         pinned = {0, 1} | ({rng.randrange(len(messages))} if rng.random() < 0.3 else set())
         candidates = [g for g in groups[: rng.randint(0, len(groups))] if not pinned & set(g)]
@@ -285,7 +337,7 @@ def test_the_head_excludes_fixed_ineligible_and_tail_groups(monkeypatch):
     def eligible(index, message):
         return "pending" not in str(message.get("tool_call_id") or message.get("tool_calls"))
 
-    head = Compactor(pinned=pinned).head_groups(messages, budget, eligible)
+    head = _compactor(pinned=pinned).head_groups(messages, budget, eligible)
 
     # Not the system prompt, the pinned task, the earlier summary, the pending call,
     # the pinned images or the newest group.
@@ -296,17 +348,22 @@ def test_the_head_excludes_fixed_ineligible_and_tail_groups(monkeypatch):
 async def test_stubs_alone_are_a_compaction_when_they_fit():
     messages = [_system(), _user("task"), *_call("a"), *_call("b"), _answer(), _user("new")]
     budget = ContextBudget(window=9_000, reserve_output=1_000)
-    previous = CompactionRecord(generation=3, based_on=2, summary="## Goal\nx", ineffective=1)
-    before = copy.deepcopy(messages)
-
-    record = await Compactor(keep_last_exchange=True).compact(
-        messages, budget=budget, previous=previous
+    previous = CompactionRecord(
+        generation=3, based_on=2, summary="## Goal\nx", ineffective=1, model="small", state="old"
     )
+    before = copy.deepcopy(messages)
+    llm = FakeLLM()
 
+    record = await _compactor(
+        llm, keep_last_exchange=True, state_digest=lambda: "step 3 of 9"
+    ).compact(messages, budget=budget, previous=previous)
+
+    assert llm.calls == []
     assert (record.generation, record.based_on) == (4, 3)
-    assert record.summary == "## Goal\nx" and record.covered == ()
+    # The summary and the alias that wrote it are the previous record's.
+    assert (record.summary, record.model, record.covered) == ("## Goal\nx", "small", ())
     assert set(record.stubs) == {3, 5} and record.insert_at == 1
-    assert record.ineffective == 1
+    assert record.ineffective == 1 and record.state == "step 3 of 9"
     assert record.anchors["tools"] == ["run_thermal"]
     assert record.tokens_after < record.tokens_before
     assert record.tokens_after <= budget.threshold < record.tokens_before
@@ -315,37 +372,227 @@ async def test_stubs_alone_are_a_compaction_when_they_fit():
 
 
 @pytest.mark.asyncio
-async def test_the_first_record_takes_its_summary_from_the_list():
+async def test_a_list_with_a_summary_message_needs_its_record():
     messages = [summary_message("## Goal\nfrom the list"), *_call("a"), *_call("b"), _user("new")]
+    llm = FakeLLM()
 
-    record = await Compactor().compact(
-        messages, budget=ContextBudget(window=9_000, reserve_output=1_000)
-    )
-
-    assert (record.generation, record.based_on) == (1, 0)
-    assert record.summary == "## Goal\nfrom the list" and record.insert_at == 0
+    for previous in (None, CompactionRecord(generation=1, based_on=0, summary=None)):
+        with pytest.raises(CompactionFailed, match="pass the record that made it"):
+            await _compactor(llm).compact(
+                messages, budget=ContextBudget(window=None), previous=previous
+            )
+    assert llm.calls == []
 
 
 @pytest.mark.asyncio
 async def test_nothing_eligible_is_a_failed_compaction():
     messages = [_system(), _user("task"), *_call("a")]
+    llm = FakeLLM()
 
     with pytest.raises(CompactionFailed, match="Nothing to compact"):
-        await Compactor().compact(messages, budget=ContextBudget(window=200_000))
+        await _compactor(llm).compact(messages, budget=ContextBudget(window=200_000))
     with pytest.raises(CompactionFailed, match="Nothing to compact"):
-        await Compactor().compact(
+        await _compactor(llm).compact(
             [*messages, *_call("b")], budget=ContextBudget(window=None), eligible=lambda i, m: False
+        )
+    assert llm.calls == []
+
+
+def _oversized() -> list:
+    """A list that stubs cannot bring under the budget: the big message is ineligible."""
+    return [_system(), _user("task " * 2_000), *_call("a"), *_call("b"), _user("new")]
+
+
+def _not_the_task(index, message):
+    return index != 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window, covered", [(None, (2, 3)), (1_200, (2, 3, 4, 5))])
+async def test_a_summary_covers_the_head_when_stubs_do_not_fit(window, covered):
+    messages = _oversized()
+    before = copy.deepcopy(messages)
+    llm = FakeLLM()
+
+    record = await _compactor(llm).compact(
+        messages, budget=ContextBudget(window=window, reserve_output=0), eligible=_not_the_task
+    )
+
+    assert (record.generation, record.based_on) == (1, 0)
+    assert (record.summary, record.model, record.state) == (SUMMARY, "medium", None)
+    assert record.covered == covered and record.stubs == {} and record.insert_at == 1
+    assert record.tokens_after < record.tokens_before
+    assert messages == before
+
+    projected = project(messages, record)
+    assert_valid(projected)
+    assert is_summary_message(projected[1]) and SUMMARY in projected[1]["content"]
+    # The ineligible message and the tail are the caller's own objects.
+    assert projected[2] is messages[1] and projected[-1] is messages[-1]
+    assert len(projected) == len(messages) - len(covered) + 1
+
+    # One call on the compactor's alias, with no tools and no output limit.
+    (call,) = llm.calls
+    assert set(call) == {"messages", "model"} and call["model"] == "medium"
+    system, request = call["messages"]
+    assert (system["role"], request["role"]) == ("system", "user")
+    assert "## Constraints & Requirements" in system["content"]
+    assert "## Critical Values" in system["content"]
+    # The summariser reads the stubbed head, not the raw results or the kept messages.
+    assert "<transcript>\n[assistant calls] run_thermal(" in request["content"]
+    assert "[tool] [run_thermal] Peak temperature 612 K" in request["content"]
+    assert "node data" not in request["content"] and "task task" not in request["content"]
+    assert "<previous-summary>" not in request["content"]
+
+
+@pytest.mark.asyncio
+async def test_an_update_hands_the_previous_summary_to_the_summariser():
+    previous = CompactionRecord(
+        generation=2,
+        based_on=1,
+        summary="## Goal\nold goal",
+        anchors={"artifact_ids": ["a-old"], "uris": [], "tools": ["mesh"]},
+        ineffective=1,
+        model="small",
+    )
+    earlier = summary_message(previous.summary, anchors=previous.anchors)
+    messages = [_system(), earlier, *_call("a"), *_call("b"), _user("new")]
+    llm = FakeLLM()
+
+    record = await _compactor(llm).compact(
+        messages, budget=ContextBudget(window=None), previous=previous
+    )
+
+    request = llm.calls[0]["messages"][1]["content"]
+    assert "<previous-summary>\n## Goal\nold goal\n</previous-summary>" in request
+    assert "PRESERVE every item" in request and "continue the numbering" in request
+    # The earlier summary message is not part of the transcript: it is the previous summary.
+    assert SUMMARY_HEADER not in request
+    assert (record.generation, record.based_on, record.ineffective) == (3, 2, 1)
+    assert (record.summary, record.model, record.insert_at) == (SUMMARY, "medium", 1)
+    assert record.anchors["artifact_ids"] == ["a-old"]
+    assert record.anchors["tools"] == ["mesh", "run_thermal"]
+
+    projected = project(messages, record)
+    assert [is_summary_message(m) for m in projected] == [False, True, False, False, False]
+    assert "old goal" not in projected[1]["content"]
+    assert "- Tools called: mesh, run_thermal" in projected[1]["content"]
+    assert_valid(projected)
+
+
+@pytest.mark.asyncio
+async def test_instructions_go_to_the_summariser_and_the_state_never_does():
+    render = {"role": "user", "content": [{"type": "text", "text": "render"}, IMAGE]}
+    messages = [
+        _system(),
+        _user("task"),
+        render,
+        *_call("a"),
+        *_call("b"),
+        *_call("c"),
+        _user("go"),
+    ]
+    llm = FakeLLM()
+    compactor = Compactor(
+        llm,
+        model="vision",
+        pinned=lambda index, message: index == 1,
+        instructions="  Entity tags are queried, never cached.\n",
+        state_digest=lambda: "Saved meshes: valve.msh (quality 0.82)",
+    )
+
+    record = await compactor.compact(messages, budget=ContextBudget(window=None))
+
+    (call,) = llm.calls
+    system, request = call["messages"]
+    assert call["model"] == "vision" and record.model == "vision"
+    assert system["content"].endswith(
+        "Rules for this conversation:\nEntity tags are queried, never cached."
+    )
+    assert "[user] render\n[1 image omitted]" in request["content"]
+    assert "base64" not in str(call) and "Saved meshes" not in str(call)
+    # The pinned task is neither summarised nor moved behind the summary.
+    assert "[user] task" not in request["content"]
+    assert record.covered == (2, 3, 4, 5, 6) and record.insert_at == 2
+
+    projected = project(messages, record)
+    assert projected[1] is messages[1] and is_summary_message(projected[2])
+    content = projected[2]["content"]
+    assert f"{SUMMARY}\n\n## Anchors\n" in content
+    assert "- URIs: deeplynx://o/1/items/7\n- Tools called: run_thermal" in content
+    assert content.endswith(f"## State\nSaved meshes: valve.msh (quality 0.82)\n\n{SUMMARY_FOOTER}")
+    assert_valid(projected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "llm, reason",
+    [
+        (FakeLLM(""), "returned no text"),
+        (FakeLLM("<think>all of it</think>\n  "), "returned no text"),
+        (FakeLLM(finish_reason="length"), "cut off"),
+        (FakeLLM(tool_calls=(ToolCall(id="c1", name="run_thermal", arguments={}),)), "tool calls"),
+        (FakeLLM("word " * 12_000), "did not shrink the list: "),
+    ],
+    ids=["empty", "only-thinking", "cut-off", "tool-calls", "no-shrink"],
+)
+async def test_a_summary_that_fails_a_check_is_a_failed_compaction(llm, reason):
+    messages = _oversized()
+    before = copy.deepcopy(messages)
+
+    with pytest.raises(CompactionFailed, match=reason):
+        await _compactor(llm).compact(
+            messages, budget=ContextBudget(window=1_200, reserve_output=0), eligible=_not_the_task
+        )
+    assert len(llm.calls) == 1 and messages == before
+
+
+@pytest.mark.asyncio
+async def test_thinking_and_secrets_are_removed_from_the_summary():
+    llm = FakeLLM("<think>plan\nmore</think>\n## Goal\nRun with api_key=sk-12345 at 612 K\n")
+
+    record = await _compactor(llm).compact(
+        _oversized(), budget=ContextBudget(window=None), eligible=_not_the_task
+    )
+
+    assert record.summary == "## Goal\nRun with api_key=[REDACTED] at 612 K"
+
+
+@pytest.mark.asyncio
+async def test_an_error_of_the_summary_call_is_raised_as_it_is():
+    llm = FakeLLM(error=RuntimeError("gateway down"))
+
+    with pytest.raises(RuntimeError, match="gateway down"):
+        await _compactor(llm).compact(
+            _oversized(), budget=ContextBudget(window=None), eligible=_not_the_task
         )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("window", [None, 1_200])
-async def test_stubs_that_do_not_fit_need_a_summary(window):
-    messages = [_system(), _user("task " * 2_000), *_call("a"), *_call("b"), _user("new")]
-
-    with pytest.raises(CompactionFailed, match="a summary is needed"):
-        await Compactor().compact(
-            messages,
-            budget=ContextBudget(window=window, reserve_output=0),
-            eligible=lambda index, message: index != 1,
+async def test_compacting_random_transcripts_stays_valid():
+    rng = random.Random(16)
+    summarised = stubbed = 0
+    for _ in range(300):
+        messages = _random_transcript(rng)
+        before = copy.deepcopy(messages)
+        budget = ContextBudget(window=rng.choice([None, 4_000, 20_000, 60_000]), reserve_output=0)
+        compactor = _compactor(
+            pinned=lambda index, message: index == 1, keep_last_exchange=rng.random() < 0.5
         )
+        try:
+            record = await compactor.compact(messages, budget=budget)
+        except CompactionFailed:
+            continue
+        summarised += bool(record.covered)
+        stubbed += not record.covered
+
+        projected = project(messages, record)
+
+        assert_valid(projected)
+        assert messages == before
+        assert record.tokens_after < record.tokens_before
+        changed = set(record.covered) | set(record.stubs)
+        kept = [message for index, message in enumerate(messages) if index not in changed]
+        assert all(any(message is other for other in projected) for message in kept)
+        assert projected[1] is messages[1] and projected[-1] is messages[-1]
+    assert summarised > 50 and stubbed > 20
