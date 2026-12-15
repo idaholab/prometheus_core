@@ -662,14 +662,14 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 3a | **Record, stubs and projection.** `compaction.py`: `CompactionRecord` (with `generation` and `based_on`), `stub_tool_results` with the `describe_result` callback, the anchor merge, `project`. Also a phase-1-only `compact()` with no LLM call. | sdk | 2 | Provider-validity property test. |
 | 3b | **Summary call.** Summary prompt, iterative update, code-filled sections, output checks, `CompactionFailed`. | sdk | 3a | Fake summariser in tests. |
 | 4 | **Loop helper.** `Compactor.chat`: budget check, in-place compaction keeping object identity, one overflow retry, anti-thrash. SDK minor version bump. | sdk | 1, 3b | |
-| 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 | Its own PR. |
-| 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 5 | Tests with hand-made records. |
+| 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
+| 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the "Transcript" row of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering). | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
-| 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository. |
-| 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository. |
+| 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
+| 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
 | 10 | **Recall eval.** Optional; see [section 10](#10-testing). | evals | 7 | |
 
 ```mermaid
@@ -681,7 +681,7 @@ flowchart LR
   S3a --> S3b["3b Summary call"]
   S3b --> S4
   S4 --> S5["5 Base-image bump"]
-  S5 --> S6a["6a Ids + record (inactive)"]
+  S4 --> S6a["6a Ids + record (inactive)"]
   S6a --> S6b["6b Eligibility (inactive)"]
   S6b --> S6c["6c Commit (inactive)"]
   S6c --> S6d["6d Trigger behind flag"]
@@ -692,6 +692,12 @@ flowchart LR
 ```
 
 Step 0 can land at any time. Steps 8 and 9 do not wait for the client-agent.
+
+Step 5 needs the image that `publish` builds once steps 1–4 are on `devel`,
+so it cannot be part of the stacked PRs. The client-agent steps do not wait
+for it. CI tests the agents against the checked-out `sdk/` and brings the
+platform up with `LOCAL_SDK=true`, as for every SDK change since the pinned
+`20261031-b999096` (SDK 0.15.0).
 None of the steps depends on the orchestration refactor; refactor step 4d
 picks the compaction calls up with the transcript code (C-2).
 
