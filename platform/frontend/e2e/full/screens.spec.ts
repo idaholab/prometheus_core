@@ -72,6 +72,12 @@ const SCREENS: Screen[] = [
     content: (main) => main.getByRole("region", { name: "Checkpoint queue" }),
   },
   {
+    link: "Artifacts",
+    path: "/artifacts",
+    title: "Artifacts",
+    content: (main) => main.getByRole("region", { name: "Artifacts", exact: true }),
+  },
+  {
     link: "Project Management",
     path: "/project-management",
     title: "Access Control & Team Hub",

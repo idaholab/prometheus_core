@@ -20,6 +20,7 @@ import { prefetchAdminUsers } from "@/features/admin";
 import { LayoutApp } from "@/layouts/LayoutApp";
 import { PageAgentRegistry } from "@/pages/PageAgentRegistry";
 import { PageApprovalQueue } from "@/pages/PageApprovalQueue";
+import { PageArtifacts } from "@/pages/PageArtifacts";
 import { PageDataManagement } from "@/pages/PageDataManagement";
 import { PageError } from "@/pages/PageError";
 import { PageJobsConsole } from "@/pages/PageJobsConsole";
@@ -70,6 +71,7 @@ export const routes: RouteObject[] = [
           { path: child(PATHS.agentRegistry), element: <PageAgentRegistry /> },
           { path: child(PATHS.workflows), element: <PageWorkflows /> },
           { path: child(PATHS.approvalQueue), element: <PageApprovalQueue /> },
+          { path: child(PATHS.artifacts), element: <PageArtifacts /> },
           { path: child(PATHS.projectManagement), element: <PageProjectManagement /> },
           { path: child(PATHS.dataManagement), element: <PageDataManagement /> },
           { path: child(PATHS.jobsConsole), element: <PageJobsConsole /> },
