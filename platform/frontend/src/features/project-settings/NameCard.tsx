@@ -54,7 +54,7 @@ export function NameCard({ id, branding, errors, onChange }: NameCardProps) {
         label="Short name"
         value={branding.projectShortName}
         onChange={(value) => onChange("projectShortName", value)}
-        hint={`Up to ${SHORT_NAME_MAX} characters. Used where space is tight: the collapsed rail and the browser tab.`}
+        hint={`Up to ${SHORT_NAME_MAX} characters. Used where space is tight: the collapsed rail.`}
         error={errors.projectShortName}
       />
       <TextField

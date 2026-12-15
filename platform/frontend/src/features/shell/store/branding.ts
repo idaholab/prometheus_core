@@ -34,7 +34,7 @@ import { registerSessionReset } from "@/lib/sessionState";
 export interface Branding {
   /** Shown at the top of the sidebar. */
   projectName: string;
-  /** Used where space is tight: the collapsed rail and the browser tab. */
+  /** Used where space is tight: the collapsed rail. */
   projectShortName: string;
   /** One line under the name in the sidebar. Empty hides it. */
   projectTagline: string;
@@ -287,9 +287,12 @@ export function logoCandidates(branding: Branding): string[] {
   return [branding.projectLogoUrl, branding.orgLogoUrl].filter((url): url is string => !!url);
 }
 
-/** The browser tab's title: the short name, or the project name without one. */
+/**
+ * The browser tab's title: the project name. The short name is too short for
+ * it (the built-in projects' are one letter), so it's only for the collapsed rail.
+ */
 export function documentTitleFor(branding: Branding): string {
-  return branding.projectShortName.trim() || branding.projectName;
+  return branding.projectName;
 }
 
 /**
