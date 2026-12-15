@@ -125,7 +125,7 @@ for (const theme of THEMES) {
       screen.getByText("Colors for", { selector: "p" }),
       screen.getByText("Light and dark each get their own set."),
       // A locked status color's note, the smallest text the editor draws
-      screen.getAllByText(/Passes the color check for this theme/)[0],
+      screen.getAllByText(/Passes color check/)[0],
       screen.getByText(THEME_APPLIES_NOTE),
     ]) {
       expect(contrastRatio(colorOf(text), card), text.textContent!).toBeGreaterThanOrEqual(4.5);

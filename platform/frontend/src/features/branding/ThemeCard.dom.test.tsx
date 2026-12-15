@@ -24,6 +24,7 @@ import {
   NO_SUGGESTION_NOTE,
   SECONDARY_HELP,
   STATUS_LOCKED_NOTE,
+  COLOR_CHECK_FAILED,
   STATUS_BLOCKED_NOTE,
   THEME_APPLIES_NOTE,
   ThemeCard,
@@ -194,17 +195,21 @@ const ACCENT_PROBLEM: ThemeProblem = {
 // Behavior: with no contrast problems the pass line shows and there's no warning.
 test("shows the pass line when nothing fails", () => {
   renderCard();
-  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
+  expect(
+    screen.getByText("Color check passed. Every color meets WCAG AA in light and dark."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-// Behavior: with problems, a warning lists each one and the pass line goes.
+// Behavior: with problems, a warning titled with the color check lists each
+// one, and the pass line goes.
 test("lists each contrast problem in an announced warning", () => {
   renderCard({ problems: [PROBLEM, ACCENT_PROBLEM] });
   const alert = screen.getByRole("alert");
+  expect(within(alert).getByText(COLOR_CHECK_FAILED)).toBeInTheDocument();
   expect(within(alert).getByText(/^Text on Panels is hard to read\. .*3\.9 : 1/)).toBeInTheDocument();
   expect(within(alert).getByText(/^Text on Accent is hard to read\. .*2\.1 : 1/)).toBeInTheDocument();
-  expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Color check passed/)).not.toBeInTheDocument();
 });
 
 // Behavior: the warning offers "Reset to preset", a way back to colors that pass.

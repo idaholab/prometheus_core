@@ -57,17 +57,24 @@ export const THEME_APPLIES_NOTE = "The preview shows how saved colors will look 
 export const BRANDING_NOT_STORED_NOTE =
   "Saved branding is kept in this browser only, where it allows site storage. Other people and devices see it once the server can store it.";
 
+/**
+ * The color check's two results. Both name it, so "Passes color check" on a
+ * status color points somewhere: this line, or the warning's title.
+ */
+export const COLOR_CHECK_PASSED = "Color check passed. Every color meets WCAG AA in light and dark.";
+export const COLOR_CHECK_FAILED = "Color check failed";
+
 /** The four status tones, in Figma's order. */
 const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "info"];
 
-/** Under a locked status color: the app picks it so it passes the theme's color check. */
-export const STATUS_LOCKED_NOTE = "Passes the color check for this theme";
+/** Under a locked status color: the app picks it so it passes the color check. */
+export const STATUS_LOCKED_NOTE = "Passes color check";
 
 /**
  * Under a locked status color that no color of its hue can make read: it keeps
  * its own color, so it keeps its meaning, and names the surface to change.
  */
-export const STATUS_BLOCKED_NOTE = "Failing color check: {surface}";
+export const STATUS_BLOCKED_NOTE = "Fails color check: {surface}";
 
 /** What each status's lock switch is called. */
 const STATUS_LOCK_LABELS: Record<StatusTone, string> = {
@@ -340,7 +347,11 @@ export function ThemeEditor({
             tabIndex={-1}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
-            <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
+            <Alert
+              tone="warning"
+              title={COLOR_CHECK_FAILED}
+              action={{ label: "Reset to preset", onClick: onResetToPreset }}
+            >
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {problems.map((problem) => (
                   <li key={`${problem.mode}-${problem.color}`} className="flex flex-col items-start gap-1.5">
@@ -375,7 +386,7 @@ export function ThemeEditor({
             className="m-0 flex items-center gap-2 rounded text-xs leading-4 text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
             <Check size={14} aria-hidden="true" className="shrink-0 text-success-ink" />
-            Every color the app draws passes WCAG AA, in both sets
+            {COLOR_CHECK_PASSED}
           </p>
         )}
       </div>
@@ -407,7 +418,7 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
       <div className="flex flex-col gap-0.5">
         <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-          Set to pass the color check for this theme and keep their meaning. Set one yourself if you need to.
+          Picked for you so they pass the color check and keep their meaning. Set one yourself if you need to.
         </p>
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
