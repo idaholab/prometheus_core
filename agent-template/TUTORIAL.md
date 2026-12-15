@@ -198,6 +198,7 @@ Tips:
 - Use `"description"` on every property — these descriptions are read by the LLM when constructing calls.
 - Use `"enum"` for fixed-value fields to prevent the orchestrator from guessing.
 - Add `"x_input_source": "runtime"` to a property whose value will be provided by a previous agent's output rather than by the user directly.
+- When a workflow template runs your skill, the same properties build the workflow's input form: `title` becomes the label, `description` the help text, `type` the field type, `enum` a select list, and `minimum`/`maximum` the bounds. Add `unit` (for example `"C"`) and `example` (or `examples`) to show them on the form. A template's `ui.input_overrides` wins over all of these. See [Workflow templates](https://github.com/idaholab/prometheus_core/blob/devel/platform/docs/docs/workflow-templates.md).
 
 **Fill in the specifics.** If you used `setup_agent.py`, the name, skill id, and skill name are already set — you still need to refine the `description`, `usage_notes`, `output_format`, and the `inputSchema` properties for your agent. If you copied the template by hand, replace the `TEMPLATE_*` placeholders too.
 
