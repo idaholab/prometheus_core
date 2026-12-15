@@ -1121,6 +1121,21 @@ checks refer to its names (PPLT-489), so an entry added or renamed at runtime wo
 no route or lock every caller out of one. Names are unique and stable. What a role
 allows is changed through the role's permission set (PPLT-537), not here.
 
+**Vocabulary.** The names follow DeepLynx Nexus, so a permission reads the same in both
+systems. They're defined in `app/permission_catalog.py` and seeded by migration
+`dad9af4c5e4a`.
+
+| Action | Covers |
+|---|---|
+| `read` | Viewing and listing |
+| `write` | Creating **and deleting**. There's no separate delete action, so a role that can create something can also delete it |
+| `update` | Changing an existing object |
+
+Resources are singular snake_case nouns: `artifact`, `organization`, `permission`,
+`project`, `role`, `user` and `workflow`. Each takes all three actions, except
+`permission`, which is read-only and so has `read` only. Agents aren't resources:
+per-user agent access is ABAC, through sensitivity tags (PPLT-705).
+
 **Authentication.** The session cookie. Any signed-in user can read the catalog; it has
 no role or tenant restriction, because it holds names only. Errors are the shared `401`.
 

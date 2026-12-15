@@ -19,6 +19,8 @@ catalog itself is read-only: migrations seed it, because the route checks in PPL
 name its entries, so an entry created or renamed at runtime would match no route or
 lock every caller out of one.
 
+The names, and what each action covers, are in :mod:`app.permission_catalog`.
+
 Any signed-in user can read the catalog. It holds names only, no user or tenant data,
 and the role editor (PPLT-39) needs it to offer the permissions a role can hold.
 
