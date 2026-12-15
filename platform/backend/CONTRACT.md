@@ -1121,9 +1121,8 @@ checks refer to its names (PPLT-489), so an entry added or renamed at runtime wo
 no route or lock every caller out of one. Names are unique and stable. What a role
 allows is changed through the role's permission set (PPLT-537), not here.
 
-**Vocabulary.** The names follow DeepLynx Nexus, so a permission reads the same in both
-systems. They're defined in `app/permission_catalog.py` and seeded by migration
-`dad9af4c5e4a`.
+**Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
+migration `dad9af4c5e4a`.
 
 | Action | Covers |
 |---|---|

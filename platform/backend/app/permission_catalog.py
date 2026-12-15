@@ -17,13 +17,11 @@ literal, so a typo fails at import rather than as a 403 for every caller. The
 migrations seed the same names into ``resources``, ``actions`` and ``permissions``,
 and ``tests/test_permission_catalog.py`` fails if the two drift apart.
 
-The vocabulary follows DeepLynx Nexus, so a permission reads the same in both
-systems:
+The vocabulary:
 
-* **Resources** are singular snake_case nouns, using Nexus's name wherever both
-  systems have the same object.
-* **Actions** are Nexus's three: ``read`` covers viewing and listing; ``write``
-  covers creating **and deleting**; ``update`` covers changing an existing object.
+* **Resources** are singular snake_case nouns, one per kind of Prometheus object.
+* **Actions** are three: ``read`` covers viewing and listing; ``write`` covers
+  creating **and deleting**; ``update`` covers changing an existing object.
   There is no separate delete action, so a role that can create something can also
   delete it.
 

@@ -13,7 +13,7 @@
 """seed permission catalog
 
 Seeds ``actions``, ``resources`` and ``permissions`` with the vocabulary in
-``app/permission_catalog.py`` (PPLT-534), which follows DeepLynx Nexus.
+``app/permission_catalog.py`` (PPLT-534).
 
 The names are written out here rather than imported, so this migration keeps
 seeding the same rows after the module changes; a later change gets its own
