@@ -115,6 +115,11 @@ the agent port will not be published to the host. Use external mode with
 `EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000` when you only want to
 start one agent container and test it from your host with `curl`.
 
+If the platform runs under another `COMPOSE_PROJECT_NAME`, its network is
+`<COMPOSE_PROJECT_NAME>_agent-network`. Set `PLATFORM_NETWORK` (in `.env` or on
+the command line) to that name, for example
+`PLATFORM_NETWORK=prometheus_dev_agent-network make up`.
+
 For external mode, `prometheus.host.internal` is the hostname for the host
 machine from inside a container. Every platform and agent compose service maps
 it to Docker's host gateway, on macOS and Linux alike.

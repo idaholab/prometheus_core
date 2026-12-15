@@ -1,4 +1,6 @@
 networks:
   agent-network:
     external: true
-    name: prometheus_platform_agent-network
+    # The platform creates <COMPOSE_PROJECT_NAME>_agent-network. Set
+    # PLATFORM_NETWORK to join a platform started under another project name.
+    name: ${PLATFORM_NETWORK:-prometheus_platform_agent-network}
