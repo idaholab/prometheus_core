@@ -1,6 +1,6 @@
 {
   "name": "Code Render Debug Agent",
-  "description": "Returns deterministic sample files per language so the chat UI's code viewer (highlighting and artifact routing) can be inspected visually.",
+  "description": "Returns deterministic sample files per language so the chat UI's code viewer (highlighting and artifact routing), table viewer and sandboxed HTML viewer can be inspected visually.",
   "version": "1.0.0",
   "capabilities": {
     "streaming": true,
@@ -792,6 +792,44 @@
               "mime"
             ],
             "description": "Which signals the backend routes on: 'both' (default; real file name and MIME type), 'extension' (file name only, no MIME type). 'mime' is not available for this language: no MIME type routes it to the code viewer."
+          },
+          "display": {
+            "type": "string",
+            "enum": [
+              "inline",
+              "panel"
+            ],
+            "description": "Where the sample appears: 'inline' (default) in the reply, or 'panel' to show it only in the side panel, which opens it."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "render_html_sample",
+      "name": "Render HTML Sample",
+      "description": "Return a fixed self-contained HTML page as an inline text artifact named sample.html so the chat HTML viewer's rendering and sandbox can be inspected.",
+      "usage_notes": "Debug only. Deterministic content; use 'lines' to test empty (0), short, or very large files. Use 'display': 'panel' to test the side panel viewer.",
+      "requires_approval": false,
+      "expected_duration_seconds": 1,
+      "output_format": "JSON with status, artifact_id, artifact_name, mime_type, line_count and sha256",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20000,
+            "description": "Optional exact line count. Omit for the sample's natural length. 0 returns an empty file; a smaller value cuts the page; a larger value pads it with numbered HTML comment lines (up to 20000) to test a large page in the HTML viewer."
+          },
+          "routing": {
+            "type": "string",
+            "enum": [
+              "both",
+              "extension",
+              "mime"
+            ],
+            "description": "Which signals the backend routes on: 'both' (default; real file name and MIME type), 'extension' (file name only, no MIME type), or 'mime' (MIME type text/html only, neutral name 'sample')."
           },
           "display": {
             "type": "string",

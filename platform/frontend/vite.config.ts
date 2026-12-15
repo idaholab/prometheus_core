@@ -16,8 +16,56 @@ import { defineConfig } from "vitest/config";
 import tailwindcss from "@tailwindcss/vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { playwright } from "@vitest/browser-playwright";
+import type { BrowserCommand } from "vitest/node";
+import type { Request } from "@playwright/test";
 
 const BACKEND_TARGET = process.env.VITE_BACKEND_URL || "http://localhost:8600";
+
+// Commands the browser tests (*.browser.test.tsx) call through `commands` from
+// "vitest/browser" (typed in src/test/browserCommands.d.ts). They run in Node with
+// the Playwright page, so a test can see what the page itself can't: requests made
+// by a cross-origin frame, which the page's own Performance timeline never lists.
+// They live here, not in a module of their own, because the frontend image's build
+// stage copies vite.config.ts alone.
+interface RequestLog {
+  started: Set<Request>;
+  blocked: Set<Request>;
+  onRequest: (request: Request) => void;
+  onFailed: (request: Request) => void;
+}
+
+const logs = new Map<string, RequestLog>();
+
+/** Start recording every request whose URL starts with `prefix`. */
+const startRequestLog: BrowserCommand<[prefix: string]> = (context, prefix) => {
+  if (context.provider.name !== "playwright") throw new Error("startRequestLog needs Playwright");
+  const log: RequestLog = {
+    started: new Set(),
+    blocked: new Set(),
+    onRequest: (request) => {
+      if (request.url().startsWith(prefix)) log.started.add(request);
+    },
+    // Chromium reports a load the page's CSP refuses as a request that fails with "csp".
+    onFailed: (request) => {
+      if (request.url().startsWith(prefix) && request.failure()?.errorText === "csp")
+        log.blocked.add(request);
+    },
+  };
+  logs.set(prefix, log);
+  context.page.context().on("request", log.onRequest);
+  context.page.context().on("requestfailed", log.onFailed);
+};
+
+/** Stop recording for `prefix`: the URLs of the requests that the CSP did not block. */
+const stopRequestLog: BrowserCommand<[prefix: string]> = (context, prefix) => {
+  if (context.provider.name !== "playwright") throw new Error("stopRequestLog needs Playwright");
+  const log = logs.get(prefix);
+  if (!log) return [];
+  context.page.context().off("request", log.onRequest);
+  context.page.context().off("requestfailed", log.onFailed);
+  logs.delete(prefix);
+  return [...log.started].filter((request) => !log.blocked.has(request)).map((request) => request.url());
+};
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), nodePolyfills({ include: ["events"] })],
@@ -101,6 +149,7 @@ export default defineConfig({
             headless: true,
             screenshotFailures: false,
             instances: [{ browser: "chromium" }],
+            commands: { startRequestLog, stopRequestLog },
           },
         },
       },

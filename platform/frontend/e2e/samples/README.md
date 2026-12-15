@@ -8,7 +8,7 @@ This directory holds the sample files for the artifact viewers. These files use 
 - `platform/backend/tests/test_viewer_samples.py`.
 - The end-to-end viewer tests, `platform/frontend/e2e/full/viewers.spec.ts`. The e2e stack's stub
   agent (`platform/e2e/stub-client-agent`) hands out `part.stl`, `model.ifc`, `diagram.mmd` and
-  `results.json` when a chat prompt names a mesh, an IFC model, a diagram or JSON. Its image copies them from this directory, so
+  `results.json` and `report.html` when a chat prompt names a mesh, an IFC model, a diagram, JSON or HTML. Its image copies them from this directory, so
   a renamed or removed sample also needs a change to the stub's `SAMPLES` and its `Dockerfile`.
 - What the viewer tests check depends on what a sample holds: the IFC test looks for each kind of
   element `model.ifc` has, the diagram test for every node of `diagram.mmd`, and the JSON test for values and the line count
@@ -30,6 +30,7 @@ The build stage of `platform/frontend/Dockerfile` does not copy the `e2e/` folde
 | `model.ifc` | IFC | script | An IFC4 building: 4 walls, a floor slab, 2 columns, a beam, a door, a window, a roof slab, a pump and 2 pipe segments. The file names only the project, `Viewer sample project`. It has no person, organization or owner history. |
 | `diagram.mmd` | Mermaid | by hand | A flowchart of a sample analysis workflow. |
 | `results.json` | JSON | by hand | A made-up analysis result. |
+| `report.html` | HTML | by hand | A self-contained report page with a table, an in-page link and a script probe that must not run. |
 
 The script is `platform/backend/scripts/export_viewer_samples.py`. It makes the mesh samples
 with the backend's own conversion code (`app/services/mesh/service.py`), so they agree with what a
@@ -44,7 +45,7 @@ Regenerate the samples after a change to the script or to the backend mesh conve
 2. Run `uv run python scripts/export_viewer_samples.py`.
 3. Commit the changed files in this directory.
 
-The script does not write `diagram.mmd`, `results.json` or this file. Edit them by hand.
+The script does not write `diagram.mmd`, `results.json`, `report.html` or this file. Edit them by hand.
 
 ## The drift test
 

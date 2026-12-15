@@ -19,6 +19,9 @@ no live agent, DeepLynx, or network. The auth/200 cases also prove the router is
 mounted in ``app/main.py``.
 """
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -618,6 +621,139 @@ async def test_conversation_content_streams_a_file_uri(monkeypatch, session_stor
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("application/pdf")
     assert resp.content == b"%PDF-1.4 fake"
+    # Every content response pins its declared type; only HTML gets the sandbox CSP.
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" not in resp.headers
+
+
+_FRONTEND_SRCDOC = Path(__file__).resolve().parents[2] / "frontend/src/features/artifacts/viewers/htmlSrcDoc.ts"
+
+
+def _frontend_frame_csp() -> str:
+    """``HTML_FRAME_CSP`` as written in the frontend's htmlSrcDoc.ts."""
+    match = re.search(r'export const HTML_FRAME_CSP =\s*"([^"]+)"', _FRONTEND_SRCDOC.read_text())
+    assert match, f"HTML_FRAME_CSP not found in {_FRONTEND_SRCDOC}"
+    return match.group(1)
+
+
+def _assert_html_sandbox(headers) -> None:
+    csp = headers["content-security-policy"]
+    sandbox, _, rest = csp.partition(";")
+    # Scripts stay off, the origin stays opaque, and a popup opened from the new tab stays
+    # sandboxed: the sandbox grants popups only.
+    assert set(sandbox.split()) == {"sandbox", "allow-popups"}
+    assert "allow-scripts" not in csp and "allow-same-origin" not in csp
+    # The new tab gets exactly the viewer frame's directives (one CSP, two copies).
+    assert rest.strip() == _frontend_frame_csp()
+    assert headers["x-content-type-options"] == "nosniff"
+
+
+def _html_entry(name: str, mime: str | None, **content) -> dict:
+    entry = {"artifact_id": "page", "name": name, **content}
+    return entry if mime is None else {**entry, "mime_type": mime}
+
+
+def _inline_entries(_tmp_path, name: str, mime: str | None) -> tuple[dict, dict]:
+    html = _html_entry(name, mime, text_body="<p>hi</p>")
+    md = {"artifact_id": "notes", "name": "notes", "mime_type": "text/markdown", "text_body": "# hi\n"}
+    return html, md
+
+
+def _file_entries(tmp_path, name: str, mime: str | None) -> tuple[dict, dict]:
+    page, notes = tmp_path / "sample.html", tmp_path / "notes.md"
+    page.write_text("<p>hi</p>")
+    notes.write_text("# hi\n")
+    html = _html_entry(name, mime, uri=f"file://{page}")
+    md = {"artifact_id": "notes", "name": "notes.md", "mime_type": "text/markdown", "uri": f"file://{notes}"}
+    return html, md
+
+
+@pytest.mark.parametrize(
+    ("make_entries", "name", "mime"),
+    [
+        (_inline_entries, "sample", "text/html"),
+        (_file_entries, "sample.html", "text/html"),
+        # The hint comes from the .html name alone (the debug agent's ``routing: extension``).
+        (_inline_entries, "sample.html", None),
+        (_inline_entries, "sample.html", "application/octet-stream"),
+        (_file_entries, "sample.html", None),
+        (_file_entries, "sample.html", "application/octet-stream"),
+    ],
+    ids=[
+        "text-body",
+        "file-uri",
+        "text-body-by-extension",
+        "text-body-octet-stream",
+        "file-uri-by-extension",
+        "file-uri-octet-stream",
+    ],
+)
+async def test_html_content_served_sandboxed(monkeypatch, session_store, tmp_path, make_entries, name, mime):
+    """Agent HTML is untrusted: both branches of _serve (inline Response, FileResponse) serve it
+    inline as text/html under the sandbox CSP with nosniff, whether the HTML MIME or only the
+    .html name marks it, so a new tab can't run its scripts on the app origin; a markdown
+    artifact in the same branch gets neither header."""
+    html, md = make_entries(tmp_path, name, mime)
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": html, "notes": md}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert resp.headers["content-disposition"].startswith("inline")
+    assert 'filename="sample.html"' in resp.headers["content-disposition"]
+    _assert_html_sandbox(resp.headers)
+
+    other = client.get("/api/conversations/c1/artifacts/notes/content")
+    assert other.status_code == 200
+    assert other.headers["content-type"].startswith("text/markdown")
+    assert "content-security-policy" not in other.headers
+    assert other.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(
+    ("extra", "content_type", "filename"),
+    [
+        ({"name": "sample", "mime_type": "application/xhtml+xml"}, "application/xhtml+xml", "sample.html"),
+        ({"name": "sample.htm"}, "text/html", "sample.htm"),
+        # A json_type decides the hint before the MIME; the HTML MIME still brings the CSP.
+        (
+            {"name": "sample", "mime_type": "text/html", "json_type": "prometheus.thermal_analysis.result.v1"},
+            "text/html",
+            "sample.html",
+        ),
+        # A tag never outranks a specific MIME: still html, still sandboxed.
+        ({"name": "sample", "mime_type": "text/html", "tags": ["pdf"]}, "text/html", "sample.html"),
+    ],
+    ids=["xhtml-mime", "htm-extension", "html-mime-under-json-type", "html-mime-with-tag"],
+)
+async def test_html_variants_served_sandboxed(monkeypatch, session_store, extra, content_type, filename):
+    """The other HTML forms the classifier knows (the XHTML MIME, a .htm name) and an HTML
+    MIME whose hint comes from somewhere else (a json_type, a tag) all get the sandbox CSP and
+    nosniff, inline."""
+    entry = {"artifact_id": "page", "text_body": "<p>hi</p>", **extra}
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": entry}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith(content_type)
+    assert resp.headers["content-disposition"].startswith("inline")
+    assert f'filename="{filename}"' in resp.headers["content-disposition"]
+    _assert_html_sandbox(resp.headers)
+
+
+async def test_html_hint_sandboxes_a_non_html_response(monkeypatch, session_store):
+    """The .html name alone makes the hint html, so the sandbox applies even when the body
+    served is not an HTML type (here the inline json_body, served as JSON)."""
+    entry = {"artifact_id": "page", "name": "sample.html", "json_body": {"a": 1}}
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": entry}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/json")
+    _assert_html_sandbox(resp.headers)
 
 
 async def test_conversation_content_404s_for_the_bound_session_when_valkey_is_down(monkeypatch, session_store):

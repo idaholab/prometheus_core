@@ -15,8 +15,8 @@ Code Render Debug Agent.
 
 Purpose:
 - Return a fixed, hand-written sample file per file type so the chat UI's viewers (code
-  syntax highlighting and language detection, the CSV table, artifact routing) can be
-  inspected by eye.
+  syntax highlighting and language detection, the CSV table, the sandboxed HTML viewer,
+  artifact routing) can be inspected by eye.
 - Stay deterministic: file bodies come from checked-in ``samples/`` files (no LLM, clock
   or randomness). Only artifact ids are random uuid4 values.
 
@@ -61,6 +61,8 @@ class SampleSpec:
     filename: str  # extension (or well-known basename) that routes it to the code viewer
     mime_type: Optional[str]  # None when no MIME type routes this language to `code`
     pad: str  # filler line in this language's comment syntax; takes ``{n}``
+    viewer: str = "code"  # the viewer the artifact description names
+    tag: str = "code"  # the artifact's viewer tag, between "debug" and the language
 
     @property
     def skill_id(self) -> str:
@@ -97,6 +99,7 @@ _SPECS = (
     SampleSpec("diff", "sample.diff", "text/x-diff", " padding line {n:05d}"),
     SampleSpec("log", "sample.log", None, "2026-10-07T00:00:00Z DEBUG padding line {n:05d}"),
     SampleSpec("text", "sample.txt", None, "padding line {n:05d}"),
+    SampleSpec("html", "sample.html", "text/html", "<!-- padding line {n:05d} -->", viewer="HTML", tag="html"),
 )
 
 SAMPLES: Dict[str, SampleSpec] = {spec.skill_id: spec for spec in _SPECS}
@@ -171,8 +174,19 @@ def build_body(spec: SampleSpec, lines: Optional[int] = None) -> str:
     if lines <= len(rows):
         rows = rows[:lines]
     else:
-        rows += [spec.pad.format(n=index) for index in range(1, lines - len(rows) + 1)]
+        padding = [spec.pad.format(n=index) for index in range(1, lines - len(rows) + 1)]
+        # An HTML page stays one page: the filler goes inside the body, before `</body>`.
+        at = _closing_body_index(rows) if spec.language == "html" else None
+        rows = rows + padding if at is None else rows[:at] + padding + rows[at:]
     return "\n".join(rows) + "\n" if rows else ""
+
+
+def _closing_body_index(rows: list[str]) -> Optional[int]:
+    """The index of the last line that holds ``</body>``, or ``None`` when there is none."""
+    for index in range(len(rows) - 1, -1, -1):
+        if "</body>" in rows[index].lower():
+            return index
+    return None
 
 
 def resolve_routing(spec: SampleSpec, routing: str) -> Optional[Tuple[str, Optional[str]]]:
@@ -187,7 +201,7 @@ def resolve_routing(spec: SampleSpec, routing: str) -> Optional[Tuple[str, Optio
 
 
 class CodeRenderDebugAgent(PrometheusAgent):
-    """Debug-only producer of deterministic source-file artifacts for the code viewer."""
+    """Debug-only producer of deterministic sample artifacts for the code, table and HTML viewers."""
 
     @staticmethod
     def _error(message: str, **extra: Any) -> Dict[str, Any]:
@@ -237,11 +251,11 @@ class CodeRenderDebugAgent(PrometheusAgent):
                 artifact_id=artifact_id,
                 conversation_id="",
                 name=name,
-                description=f"Deterministic {spec.language} sample for code viewer testing ({line_count} lines).",
+                description=f"Deterministic {spec.language} sample for {spec.viewer} viewer testing ({line_count} lines).",
                 mime_type=mime_type,
                 text_body=body,
                 size_bytes=len(encoded),
-                tags=["debug", "code", spec.language],
+                tags=["debug", spec.tag, spec.language],
                 metadata={"display": "panel"} if display == "panel" else {},
             ),
         )

@@ -1,6 +1,6 @@
 # Viewer playground
 
-The viewer playground is a developer page. It shows the artifact viewers (mesh, IFC, Mermaid, JSON) with sample data. It does not need an agent run or the backend. Use it to examine a viewer after you change it.
+The viewer playground is a developer page. It shows the artifact viewers (mesh, IFC, Mermaid, JSON, HTML) with sample data. It does not need an agent run or the backend. Use it to examine a viewer after you change it.
 
 The page sends each sample artifact through `artifactsToElements` and `ElementList`, the same path that the chat uses. A fetch wrapper in `sampleFetch.ts` answers the `/api/artifacts/...` URLs that the viewers request. It gives the sample files for these URLs. It gives a 404 for every other `/api/` URL. Other URLs, for example unpkg for web-ifc, go to the network. The IFC case thus needs network access.
 

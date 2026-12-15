@@ -52,10 +52,11 @@ from starlette.background import BackgroundTask
 
 from app import uri_resolver
 from app.api_responses import AUTH_RESPONSES, error
+from app.contract import RenderHint
 from app.conversation_state import ConversationStateClient, shared_client
 from app.openapi import SESSION_COOKIE, TAG_ARTIFACTS
 from app.security import TokenClaims, current_claims
-from app.services.artifacts import artifact_download_payload, artifact_identity, classify_render_hint
+from app.services.artifacts import artifact_download_payload, artifact_identity, classify_render_hint, is_html_mime
 from app.services.mesh.service import mesh_cache_root, mesh_props
 from app.sessions import SessionState, get_store
 
@@ -65,6 +66,23 @@ router = APIRouter(prefix="/api", tags=[TAG_ARTIFACTS], responses=AUTH_RESPONSES
 
 # Render hints served as a browser download rather than viewed inline.
 _DOWNLOAD_HINTS = {"file", "unknown"}
+
+# Every content response: the browser must use the declared type, never sniff one, so an
+# artifact can't turn itself into HTML (or script) by its bytes.
+_NOSNIFF_HEADERS = {"X-Content-Type-Options": "nosniff"}
+
+# Agent HTML is untrusted: an opaque-origin sandbox with scripts off, so the page (in the
+# viewer frame or opened in a new tab) can't run code with the user's session. Inline
+# styles and ``data:`` images and fonts are allowed; every remote load is blocked. A link
+# clicked in the new tab opens inside the same sandbox (no ``allow-popups-to-escape-sandbox``).
+# The directives after ``sandbox`` are the viewer frame's CSP, ``HTML_FRAME_CSP`` in
+# ``frontend/src/features/artifacts/viewers/htmlSrcDoc.ts``; a test keeps the two equal.
+_HTML_SANDBOX_HEADERS = {
+    "Content-Security-Policy": (
+        "sandbox allow-popups; default-src 'none'; img-src data:; "
+        "style-src 'unsafe-inline'; font-src data:; form-action 'none'"
+    ),
+}
 
 # One safe path segment (no separators; `..` additionally rejected below). Guards the
 # dataset_id/filename the browser sends to the mesh VTP route.
@@ -263,12 +281,28 @@ async def get_artifact_content(
 
 
 async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
-    """Stream one raw catalog dict: its resolved URI, else its inline content."""
+    """Stream one raw catalog dict: its resolved URI, else its inline content.
+
+    The security headers are applied here, once, to whatever response the body branch
+    builds, so a new serving branch cannot leave them out.
+    """
+    hint = classify_render_hint(artifact)
+    response = await _serve_body(artifact, artifact_id, hint)
+    response.headers.update(_security_headers(hint, response.media_type or ""))
+    return response
+
+
+async def _serve_body(artifact: dict[str, Any], artifact_id: str, hint: RenderHint) -> Response:
+    """The response for one artifact, without the security headers `_serve` adds."""
     name = str(artifact.get("name") or "artifact")
     mime_type = artifact.get("mime_type") or ""
     uri = artifact.get("uri") or ""
+    if hint == "html" and not is_html_mime(mime_type):
+        # The hint came from a .html/.htm name (no MIME type, application/octet-stream or
+        # one the classifier doesn't know; text/plain classifies as report): serve HTML.
+        mime_type = "text/html"
     # Downloads (file/unknown) get `attachment`; viewer/browser-renderable get `inline`.
-    disposition = "attachment" if classify_render_hint(artifact) in _DOWNLOAD_HINTS else "inline"
+    disposition = "attachment" if hint in _DOWNLOAD_HINTS else "inline"
 
     # 1. Resolvable URI → stream the local/downloaded file.
     if uri:
@@ -315,6 +349,13 @@ async def _serve(artifact: dict[str, Any], artifact_id: str) -> Response:
         status_code=http_status.HTTP_404_NOT_FOUND,
         detail=f"Artifact {artifact_id!r} has no downloadable content.",
     )
+
+
+def _security_headers(hint: str, mime_type: str) -> dict[str, str]:
+    """``nosniff`` for every content response, plus the sandbox CSP for HTML (by hint or MIME)."""
+    if hint == "html" or is_html_mime(mime_type):
+        return {**_NOSNIFF_HEADERS, **_HTML_SANDBOX_HEADERS}
+    return dict(_NOSNIFF_HEADERS)
 
 
 def _reject_unsafe_segment(value: str) -> None:
