@@ -17,7 +17,7 @@
  * The text is parsed with `DOMParser`, whose document runs no script and loads nothing.
  * A CSP `<meta>` goes first in `<head>`, so the framed page loads nothing from the network,
  * and every link that is not an in-page anchor opens in a new tab with
- * `rel="noopener noreferrer"`; `#` links still scroll inside the frame. Only `http:`,
+ * `rel="noopener noreferrer"`; `#` and `about:srcdoc#` links still scroll inside the frame. Only `http:`,
  * `https:` and `mailto:` links navigate; any other target (`javascript:`, `data:`, a relative
  * path) loses its `href` and stays as plain text, so the boundary does not rest on how each
  * browser treats a popup that escapes the sandbox. "Every link" is each
@@ -61,6 +61,9 @@ const SELF_ACTING = [
 /** Link targets that may leave the page; everything else is made inert. */
 const NAVIGABLE = /^(?:https?|mailto):/i;
 
+/** In-page links scroll the frame: `#id`, or the same anchor written against the srcdoc base. */
+const IN_PAGE = /^(?:about:srcdoc)?#/i;
+
 /** A URL as the browser reads it: tabs and newlines removed, spaces and controls trimmed. */
 function normalizeUrl(value: string): string {
   // eslint-disable-next-line no-control-regex -- the URL parser strips exactly these
@@ -77,7 +80,7 @@ function keepNavigableHref(link: Element): boolean {
     const raw = link.getAttributeNS(ns, name);
     if (raw === null) continue;
     const href = normalizeUrl(raw);
-    if (href.startsWith("#")) continue;
+    if (IN_PAGE.test(href)) continue;
     if (NAVIGABLE.test(href)) navigates = true;
     else link.removeAttributeNS(ns, name);
   }

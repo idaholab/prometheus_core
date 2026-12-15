@@ -205,6 +205,21 @@ describe("html_viewer_renders_sandboxed", () => {
     expect(doc.getElementById("bad")?.textContent).toBe("Bad");
   });
 
+  test("an about:srcdoc# link is in-page: it keeps its href and gets no new-tab target", async () => {
+    const { respond } = stubFetch();
+    renderHtmlViewer({ title: NAME, url: CONTENT_URL });
+
+    respond(PAGE.replace("</body>", '<a id="self" href="about:srcdoc#findings">Back</a></body>'));
+    const doc = new DOMParser().parseFromString(
+      (await screen.findByTitle(NAME)).getAttribute("srcdoc") ?? "",
+      "text/html",
+    );
+
+    const self = doc.getElementById("self");
+    expect(self?.getAttribute("href")).toBe("about:srcdoc#findings");
+    expect(self?.hasAttribute("target")).toBe(false);
+  });
+
   test("http, https and mailto links still open in a new tab, whatever their case", async () => {
     const { respond } = stubFetch();
     renderHtmlViewer({ title: NAME, url: CONTENT_URL });
