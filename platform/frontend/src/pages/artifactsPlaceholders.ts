@@ -94,7 +94,7 @@ export const placeholderArtifacts = (
     description: "Fuel assembly mesh",
     tags: [],
     // The backend tags VTK as a mesh. Until there's a mesh sample of its own,
-    // the viewer shows the shared one (the bracket)
+    // the viewer shows the shared one (the bracket).
     render_hint: "mesh",
     json_body: samples.mesh,
     size_bytes: 12.4 * MB,
