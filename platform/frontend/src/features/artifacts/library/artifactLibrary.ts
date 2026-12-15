@@ -75,8 +75,12 @@ export function createdText(createdAt: string): string {
   return `${date}, ${time}`;
 }
 
-/** The platform viewer for each render hint, as the viewer bar names it (Figma K.1 "IFC viewer"). */
-const VIEWER_NAMES: Partial<Record<LibraryArtifact["render_hint"], string>> = {
+/**
+ * The platform viewer for each render hint, as the viewer bar names it (Figma
+ * K.1 "IFC viewer"). Every hint is listed, so a new one fails to compile until
+ * it gets a name or undefined (no viewer: the frame's fallback).
+ */
+const VIEWER_NAMES: Record<LibraryArtifact["render_hint"], string | undefined> = {
   ifc: "IFC viewer",
   mesh: "Mesh viewer",
   json: "JSON viewer",
@@ -86,6 +90,10 @@ const VIEWER_NAMES: Partial<Record<LibraryArtifact["render_hint"], string>> = {
   report: "Report viewer",
   table: "Table viewer",
   mermaid: "Diagram viewer",
+  thermal: "Thermal viewer",
+  reference: "Reference viewer",
+  file: undefined,
+  unknown: undefined,
 };
 
 /**

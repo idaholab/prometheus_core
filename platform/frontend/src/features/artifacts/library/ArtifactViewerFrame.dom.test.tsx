@@ -45,6 +45,8 @@ test.each([
   ["json", "sizing.json", "JSON viewer"],
   ["pdf", "report.pdf", "PDF viewer"],
   ["image", "photo.png", "Image viewer"],
+  ["thermal", "run.json", "Thermal viewer"],
+  ["reference", "paper.pdf", "Reference viewer"],
 ] as const)("a %s artifact (%s) is shown in the %s", (hint, name, viewer) => {
   render(<ArtifactViewerFrame artifact={{ ...artifact(hint, name), mesh_url: "/mesh/part" }} />);
 
