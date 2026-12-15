@@ -234,8 +234,8 @@ TAGS: list[dict[str, Any]] = [
     {
         "name": TAG_PERMISSIONS,
         "description": (
-            "The permission catalog: the resources, actions and permissions that roles bundle. "
-            "Read-only; any signed-in user can read it."
+            "The permission catalog: the permissions that roles bundle, and the resources and actions "
+            "they're built from. Read-only; any signed-in user can read it."
         ),
     },
     {

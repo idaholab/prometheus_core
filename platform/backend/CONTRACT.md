@@ -1110,11 +1110,12 @@ own DeepLynx id, isn't a conflict.
 ## Permissions
 
 The permission catalog (`app/routers/permissions.py`, with the queries in
-`app/services/rbac.py`): the resources, actions and permissions that roles bundle. A
-permission is one action on one resource, such as `read` on `project`. As for
-organizations, these models are defined in the router, not in `app/contract.py`; the
-generated `openapi/openapi.json` is their machine definition. The frontend doesn't call
-these routes yet; the role editor that will call them is tracked as PPLT-39.
+`app/services/rbac.py`): the permissions that roles bundle, and the resources and
+actions they're built from. A permission is one action on one resource, such as `read`
+on `project`. As for organizations, these models are defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is their machine definition.
+The frontend doesn't call these routes yet; the role editor that will call them is
+tracked as PPLT-39.
 
 **Read-only.** Migrations seed the catalog, and there are no routes to change it: route
 checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
@@ -1141,8 +1142,8 @@ Resources are singular snake_case nouns: `artifact`, `organization`, `permission
 `permission`, which is read-only and so has `read` only. Agents aren't resources:
 per-user agent access is ABAC, through sensitivity tags (PPLT-705).
 
-**Authentication.** The session cookie. Any signed-in user can read the catalog; it has
-no role or tenant restriction, because it holds names only. Errors are the shared `401`.
+**Authentication.** These routes use the session cookie. Any signed-in user can read the
+catalog; it has no role or tenant restriction, because it holds names only. Errors are the shared `401`.
 
 **Caching.** The catalog changes only when the platform is upgraded, so a client can
 cache it for the length of a session.

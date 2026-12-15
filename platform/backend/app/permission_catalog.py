@@ -20,9 +20,9 @@ and ``tests/test_permission_catalog.py`` fails if the two drift apart.
 The vocabulary:
 
 * **Resources** are singular snake_case nouns, one per kind of Prometheus object.
-* **Actions** are the four CRUD operations, one per HTTP method: ``create``
-  (POST), ``read`` (GET, including lists), ``update`` (PATCH or PUT on an existing
-  object, including archiving it) and ``delete`` (DELETE). Keeping them separate
+* **Actions** are the four CRUD operations, each mapped to its HTTP methods:
+  ``create`` (POST), ``read`` (GET, including lists), ``update`` (PATCH or PUT on an
+  existing object, including archiving it) and ``delete`` (DELETE). Keeping them separate
   lets a role edit something without being able to delete it; a role that should
   do both holds both.
 
