@@ -38,6 +38,7 @@ from app.routers import (
     interactions,
     jwks,
     organizations,
+    permissions,
     projects,
     sessions,
     setup,
@@ -171,6 +172,7 @@ app.include_router(admin_keys.router)
 app.include_router(admin_oidc.router)
 app.include_router(organizations.router)
 app.include_router(projects.router)
+app.include_router(permissions.router)
 app.include_router(agent_registry.router)
 app.include_router(workflows.router)
 app.include_router(interactions.agent_router)

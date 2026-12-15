@@ -1173,6 +1173,80 @@ own DeepLynx id, isn't a conflict.
 | `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
 | `422` | `name can't be cleared`, or a validation error |
 
+## Permissions
+
+The permission catalog (`app/routers/permissions.py`, with the queries in
+`app/services/rbac.py`): the permissions that roles bundle, and the resources and
+actions they're built from. A permission is one action on one resource, such as `read`
+on `project`. As for organizations, these models are defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is their machine definition.
+The frontend doesn't call these routes yet; the role editor that will call them is
+tracked as PPLT-39.
+
+**Read-only.** Migrations seed the catalog, and there are no routes to change it: route
+checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
+no route or lock every caller out of one. Names are unique and stable. Ids are stable
+too: every deployment derives the same id from the same name, so a client may rely on
+them. What a role allows is changed through the role's permission set (PPLT-537), not
+here.
+
+**Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
+migration `dad9af4c5e4a`.
+
+| Action | Covers | Method |
+|---|---|---|
+| `create` | Creating an object | `POST` |
+| `read` | Viewing and listing | `GET` |
+| `update` | Changing an existing object, including archiving it | `PATCH`, `PUT` |
+| `delete` | Deleting an object | `DELETE` |
+
+The actions are separate so a role can edit something without being able to delete it.
+A role that should do both holds both.
+
+Resources are singular snake_case nouns: `artifact`, `organization`, `permission`,
+`project`, `role`, `user` and `workflow`. Each takes all four actions, except
+`permission`, which is read-only and so has `read` only. Agents aren't resources:
+per-user agent access is ABAC, through sensitivity tags (PPLT-705).
+
+**Authentication.** These routes use the session cookie. Any signed-in user can read the
+catalog; it has no role or tenant restriction, because it holds names only. Errors are the shared `401`.
+
+**Caching.** The catalog changes only when the platform is upgraded, so a client can
+cache it for the length of a session.
+
+### `GET /api/permissions` → `PermissionList`
+
+Every permission, with its resource and action, sorted by resource name and then action
+name. A role's permission set (PPLT-537) refers to permissions by `id`.
+
+```json
+{
+  "permissions": [
+    {
+      "id": "a577944e-71dd-57ef-8d99-2f7bc6829b66",
+      "resource": { "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" },
+      "action": { "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }
+    }
+  ]
+}
+```
+
+### `GET /api/permissions/resources` → `ResourceList`
+
+Every resource, sorted by name, including any that no permission uses yet.
+
+```json
+{ "resources": [{ "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" }] }
+```
+
+### `GET /api/permissions/actions` → `ActionList`
+
+Every action, sorted by name, including any that no permission uses yet.
+
+```json
+{ "actions": [{ "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }] }
+```
+
 ## Workflows
 
 A read view of the workflow templates for the browser (`app/routers/workflows.py`). A
