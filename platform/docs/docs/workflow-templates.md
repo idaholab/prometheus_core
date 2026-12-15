@@ -404,11 +404,14 @@ The client-agent sets the form `input_type` from the first row that matches:
 | Type `text`, `number`, `email`, `password`, `date`, `datetime`, `textarea`, `select`, or `checkbox` | The same value. |
 | Type `float` or `integer` | `number` |
 | Type `boolean` | `checkbox` |
-| Any other type | `text` |
+| Any other type, `array` and `object` included | `text` |
 
 Type `integer` also sets `step` to `1`, with or without options.
 
 When neither the override nor the property sets a type, the type is `text`.
+
+An `array` or `object` input therefore arrives as the text the user typed. Give such an input
+a `literal` or step binding, or an override `type` and `description` that say what to enter.
 
 ## Full example
 
