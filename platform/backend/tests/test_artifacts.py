@@ -711,6 +711,38 @@ async def test_html_content_served_sandboxed(monkeypatch, session_store, tmp_pat
     assert other.headers["x-content-type-options"] == "nosniff"
 
 
+@pytest.mark.parametrize(
+    ("extra", "content_type", "filename"),
+    [
+        ({"name": "sample", "mime_type": "application/xhtml+xml"}, "application/xhtml+xml", "sample.html"),
+        ({"name": "sample.htm"}, "text/html", "sample.htm"),
+        # A json_type decides the hint before the MIME; the HTML MIME still brings the CSP.
+        (
+            {"name": "sample", "mime_type": "text/html", "json_type": "prometheus.thermal_analysis.result.v1"},
+            "text/html",
+            "sample.html",
+        ),
+        # A tag never outranks a specific MIME: still html, still sandboxed.
+        ({"name": "sample", "mime_type": "text/html", "tags": ["pdf"]}, "text/html", "sample.html"),
+    ],
+    ids=["xhtml-mime", "htm-extension", "html-mime-under-json-type", "html-mime-with-tag"],
+)
+async def test_html_variants_served_sandboxed(monkeypatch, session_store, extra, content_type, filename):
+    """The other HTML forms the classifier knows (the XHTML MIME, a .htm name) and an HTML
+    MIME whose hint comes from somewhere else (a json_type, a tag) all get the sandbox CSP and
+    nosniff, inline."""
+    entry = {"artifact_id": "page", "text_body": "<p>hi</p>", **extra}
+    _patch_catalog(monkeypatch, owned={("alice", "c1")}, catalogs={"c1": {"page": entry}})
+    client = await _authed_client(monkeypatch, session_store)
+
+    resp = client.get("/api/conversations/c1/artifacts/page/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith(content_type)
+    assert resp.headers["content-disposition"].startswith("inline")
+    assert f'filename="{filename}"' in resp.headers["content-disposition"]
+    _assert_html_sandbox(resp.headers)
+
+
 async def test_html_hint_sandboxes_a_non_html_response(monkeypatch, session_store):
     """The .html name alone makes the hint html, so the sandbox applies even when the body
     served is not an HTML type (here the inline json_body, served as JSON)."""
