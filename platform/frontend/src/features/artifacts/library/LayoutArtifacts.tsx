@@ -30,7 +30,7 @@ interface LayoutArtifactsProps {
   onTabChange: (tab: ArtifactTab) => void;
   /** The time the cards' ages count back from. */
   now: number;
-  /** Where the empty page's buttons go. */
+  /** Where the empty page's buttons and the Provenance tab's job links go. */
   paths: { conversation: string; workflows: string; jobsConsole: string };
 }
 
