@@ -48,7 +48,7 @@ TAIL_FRACTION = 0.05
 MIN_TAIL_TOKENS = 8_000
 MAX_TAIL_TOKENS = 25_000
 
-_IMAGE_BLOCK_TYPES = frozenset({"image_url", "image", "input_image"})
+IMAGE_BLOCK_TYPES = frozenset({"image_url", "image", "input_image"})
 _CHARS_PER_TOKEN = 4
 _MESSAGE_OVERHEAD_TOKENS = 4
 
@@ -84,7 +84,7 @@ def _without_images(messages: Sequence[Message]) -> tuple[list[Message], int]:
         kept = [
             block
             for block in content
-            if not (isinstance(block, Mapping) and block.get("type") in _IMAGE_BLOCK_TYPES)
+            if not (isinstance(block, Mapping) and block.get("type") in IMAGE_BLOCK_TYPES)
         ]
         images += len(content) - len(kept)
         stripped.append({**message, "content": kept or ""})

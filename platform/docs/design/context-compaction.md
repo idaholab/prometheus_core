@@ -150,7 +150,7 @@ compactor = Compactor(
     pinned=lambda index, message: index < 2,  # never summarised (system, task, reference images)
     instructions=DOMAIN_RULES,           # extra rules for the summary prompt
     state_digest=lambda: digest(state),  # pasted into the summary verbatim
-    describe_result=None,                # one-line stub for a tool result; default: tool name + first line
+    describe_result=None,                # (tool_name, message) -> stub text; default: the first line
 )
 
 # In-process loop (gmsh, build123d): replaces the contents of `messages` in place
@@ -168,8 +168,8 @@ record = await compactor.compact(
 ```
 
 `ContextBudget`, `UsageAnchor`, `estimate_tokens`, `message_groups`, `select_tail`,
-`stub_tool_results`, `Compactor`, `CompactionRecord`, `CompactionFailed` and
-`project` are exported from `prometheus_api.llm_client`. The module imports
+`stub_tool_results`, `Compactor`, `CompactionRecord`, `CompactionFailed`,
+`project`, `summary_message` and `is_summary_message` are exported from `prometheus_api.llm_client`. The module imports
 the client only under `TYPE_CHECKING`, like `tools.py` (REQ-014-12).
 
 ## 5. Measuring and triggering
@@ -297,8 +297,8 @@ and every image block becomes a text placeholder:
 - Stubs keep the tool name, the status, every artifact id with its MIME type
   and the first line of the summary. FAILED and REJECTED stay visible, or the
   model reports success it never had.
-- The caller's `describe_result(message)` callback writes the stub when the
-  results have a known shape. The client-agent's callback reads the status, artifacts
+- The caller's `describe_result(tool_name, message)` callback words the stub
+  when the results have a known shape. The client-agent's callback reads the status, artifacts
   and summary that `_compact_result` stored. The default keeps the tool name
   and the first line of the result.
 - Tool-call arguments are never rewritten.
@@ -347,7 +347,10 @@ summary go to one call on the compactor's model. No tools are passed, and
 ### 6.4 Placement
 
 `project(messages, record)` returns
-`[pinned..., summary message, kept ineligible groups..., tail...]`:
+`[leading pinned..., summary message, kept groups..., tail...]`. The summary
+goes before the first message that is neither a system message nor pinned
+(`record.insert_at`), and replaces any earlier summary message. Everything
+else keeps its order:
 
 - The summary is its own `user` message with string content:
   `"[CONTEXT SUMMARY — reference only. Earlier turns were condensed. Your tools
@@ -358,7 +361,7 @@ summary go to one call on the compactor's model. No tools are passed, and
   gmsh's `_prune_old_images` treats every list-content user message as a
   render. build123d's `_drop_old_images` rewrites every unpinned list-content
   user message.
-- Pinned messages keep their original position before the summary.
+- A pinned message later in the list keeps its place among the kept groups.
 - Pinned and tail messages are the same objects as in the input, not copies.
   build123d recognises its reference-image message by identity
   (`message is keep`), and that check still works.
