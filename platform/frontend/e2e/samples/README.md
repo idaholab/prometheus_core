@@ -28,7 +28,7 @@ The build stage of `platform/frontend/Dockerfile` does not copy the `e2e/` folde
 | `mesh/meta.json` | mesh | script | The metadata that the backend mesh conversion writes beside the VTP. |
 | `mesh/json_body.json` | mesh | script | The MeshViewer props that the backend sends in `json_body`. The `baseUrl` is `/api/artifacts/mesh/<dataset_id>`. |
 | `model.ifc` | IFC | script | An IFC4 building: 4 walls, a floor slab, 2 columns, a beam, a door, a window, a roof slab, a pump and 2 pipe segments. The file names only the project, `Viewer sample project`. It has no person, organization or owner history. |
-| `part.vtk` | none | script | The same bracket as `part.stl`, as a legacy ASCII VTK file. The app has no viewer for it, so it shows the download card. |
+| `part.vtk` | mesh | script | The same bracket as `part.stl`, as a legacy ASCII VTK file. The placeholder `fuel_assy_mesh.vtk` opens it in the mesh viewer, which shows the bracket mesh sample. |
 | `report.pdf` | PDF | script | A one-page PDF with three lines of made-up text. |
 | `diagram.mmd` | Mermaid | by hand | A flowchart of a sample analysis workflow. |
 | `results.json` | JSON | by hand | A made-up analysis result. |
