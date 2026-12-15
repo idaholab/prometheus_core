@@ -18,8 +18,8 @@
  * PR. Storybook reads them when it starts or builds, as the
  * `virtual:update-dates` module. Without devel's history (a shallow clone, no devel branch, no git)
  * there are no dates, and every entry shows "In review". The app's What's new
- * page (PPLT-598) is to read the same entries; when it does, this plugin moves
- * to the app's vite.config.ts, so Storybook and the app both get it. */
+ * page (PPLT-598) keeps its own lists in the same format; when it's built, this
+ * plugin moves to the app's vite.config.ts and reads each list. */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { Plugin } from "vite";
