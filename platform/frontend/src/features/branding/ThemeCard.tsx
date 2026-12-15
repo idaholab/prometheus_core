@@ -71,8 +71,9 @@ const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "inf
 export const STATUS_LOCKED_NOTE = "Passes color check";
 
 /**
- * Under a locked status color that no color of its hue can make read: it keeps
- * its own color, so it keeps its meaning, and names the surface to change.
+ * Under a locked status color when a surface stops every color of its hue:
+ * names that surface. With one such surface the color is worked out for the
+ * others; with more, the tone keeps its own color. Either way it keeps its hue.
  */
 export const STATUS_BLOCKED_NOTE = "Fails color check: {surface}";
 
