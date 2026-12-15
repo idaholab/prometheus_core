@@ -463,8 +463,9 @@ describe("approvals_refetch_merge", () => {
 
   /** A store with pending ia_1 loaded, an answer to it held at the POST (under its
    * `answer:ia_1` key, as `useAnswerApproval` sends it), and a refetch that no longer
-   * lists ia_1. Returns the store, the held POST and the answer. */
-  async function answerOutWhenRefetchDropsIt() {
+   * lists ia_1, which keeps it because its answer is out. Returns the store, the held POST
+   * and the answer. */
+  async function answerOutWhenRefetchOmitsIt() {
     const store = createAppStore();
     serve(() => json([first]));
     cleanups.push(await loadPending(store, [first]));
@@ -483,24 +484,24 @@ describe("approvals_refetch_merge", () => {
     );
     cleanups.push(refetch.unsubscribe);
     await refetch;
-    expect(cachedRows(store)).toEqual([]);
+    expect(cachedRows(store)).toEqual([first]);
     return { store, post, answer };
   }
 
-  test("Q3: an unlisted row dropped by a refetch while its answer is out stays gone when the answer fails, and the error is only on its mutation entry", async () => {
-    const { store, post, answer } = await answerOutWhenRefetchDropsIt();
+  test("an unlisted row whose answer is out stays through a refetch, so a failed answer keeps the row and its error", async () => {
+    const { store, post, answer } = await answerOutWhenRefetchOmitsIt();
 
     post.send(json({ detail: "The agent is not answering" }, 500));
     await answer;
 
-    expect(cachedRows(store)).toEqual([]);
+    expect(cachedRows(store)).toEqual([first]);
     const entry = store.getState().api.mutations["answer:ia_1"];
     expect(entry?.status).toBe("rejected");
     expect(entry?.error).toEqual({ status: 500, message: "The agent is not answering" });
   });
 
-  test("Q3: an unlisted row dropped by a refetch while its answer is out comes back when the answer succeeds", async () => {
-    const { store, post, answer } = await answerOutWhenRefetchDropsIt();
+  test("an unlisted row whose answer is out stays through a refetch and resolves when the answer succeeds", async () => {
+    const { store, post, answer } = await answerOutWhenRefetchOmitsIt();
 
     post.send(json(accepted));
     await answer;

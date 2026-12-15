@@ -25,7 +25,12 @@ import { QueryStatus } from "@reduxjs/toolkit/query/react";
 import { apiErrorMessage } from "@/lib/api/baseApi";
 import type { AppStore } from "@/lib/api/store";
 import type { Interaction } from "@/lib/api/types";
-import { approvalsApi, useListPendingInteractionsQuery, type ApprovalDecision } from "./approvalsApi";
+import {
+  answerKey,
+  approvalsApi,
+  useListPendingInteractionsQuery,
+  type ApprovalDecision,
+} from "./approvalsApi";
 
 export type { ApprovalDecision } from "./approvalsApi";
 
@@ -44,8 +49,6 @@ type Mutations = RootState["api"]["mutations"];
 
 const useAppStore = useStore.withTypes<AppStore>();
 const useAppSelector = useSelector.withTypes<RootState>();
-
-const answerKey = (id: string) => `answer:${id}`;
 
 /** A resolved record shows no progress or error, whatever its answer did. */
 function entryFor(interaction: Interaction, mutation: Mutations[string]): ApprovalEntry {

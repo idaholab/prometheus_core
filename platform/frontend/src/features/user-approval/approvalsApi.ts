@@ -23,6 +23,7 @@
  * record, the resolved one or (409) the one already resolved elsewhere, replaces its
  * row. Mirrors `backend/app/routers/interactions.py` (see `backend/CONTRACT.md`).
  */
+import { QueryStatus } from "@reduxjs/toolkit/query/react";
 import { baseApi } from "@/lib/api/baseApi";
 import type { AppStore } from "@/lib/api/store";
 import { registerStreamRules } from "@/lib/api/streamCache";
@@ -31,6 +32,10 @@ import type { ApprovalResolvedEvent, Interaction } from "@/lib/api/types";
 export type ApprovalDecision = "accept" | "decline";
 
 const PENDING = { type: "Interaction", id: "PENDING" } as const;
+
+/** The `fixedCacheKey` of the answer to request `id`, so every card and toast of the
+ * request reads one mutation entry. */
+export const answerKey = (id: string) => `answer:${id}`;
 
 /** `rows` with `interaction` in place of the row of its id, or added at the end. A row that
  * is no longer pending never goes back to pending (a late re-send on reconnect): `rows`
@@ -72,9 +77,8 @@ interface PendingListMeta {
  * that were pending when the GET started, so a request that arrived while it was out stays.
  * `droppable` is required, so a caller that forgets it cannot drop every unlisted row; a GET
  * whose meta is missing drops nothing. Rows resolved this session stay.
- * A dropped row whose answer is in flight comes back when the answer succeeds; if that POST
- * fails, the row stays gone and its error has nowhere to show (the `answer:<id>` mutation
- * entry holds it, but no card reads it).
+ * The GET leaves a row whose answer is in flight out of `droppable`, so a failed answer
+ * shows its error on the card; a later refetch drops the row if it is still unlisted.
  */
 export function mergePending(
   cached: Interaction[],
@@ -95,9 +99,14 @@ export const approvalsApi = baseApi.injectEndpoints({
     /** The user's pending requests, oldest first, plus the ones resolved this session. */
     listPendingInteractions: build.query<Interaction[], void>({
       async queryFn(_arg, api, _extraOptions, baseQuery) {
-        const cached = selectPendingList(api.getState() as ReturnType<AppStore["getState"]>).data ?? [];
+        const state = api.getState() as ReturnType<AppStore["getState"]>;
+        const cached = selectPendingList(state).data ?? [];
+        // A row being answered stays, so a failed answer has a card to show its error on.
+        const answering = (id: string) => state.api.mutations[answerKey(id)]?.status === QueryStatus.pending;
         const meta: PendingListMeta = {
-          droppable: cached.filter((row) => row.state === "pending").map((row) => row.id),
+          droppable: cached
+            .filter((row) => row.state === "pending" && !answering(row.id))
+            .map((row) => row.id),
         };
         const result = await baseQuery("/interactions?state=pending");
         if (result.error) return { error: result.error };
