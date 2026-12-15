@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { expect, test } from "vitest";
-import { formatUpdateDate, UPDATES } from "./updates";
+import { datedUpdates, formatUpdateDate, prUrl, updateKey, UPDATES, type UpdateNote } from "./updates";
 
 test("dates read the American way, and an unmerged entry reads In review", () => {
   expect(formatUpdateDate("2026-12-08")).toBe("Dec 8, 2026");
@@ -19,15 +19,53 @@ test("dates read the American way, and an unmerged entry reads In review", () =>
   expect(formatUpdateDate(null)).toBe("In review");
 });
 
-test("updates are newest first, with unmerged ones at the top", () => {
-  const dated = UPDATES.map((u) => u.date ?? "9999-99-99");
-  expect(dated).toEqual([...dated].sort().reverse());
+const note = (ticket: string, title: string): UpdateNote => ({
+  ticket,
+  title,
+  summary: "It changed.",
+  action: "Nothing.",
 });
 
-test("every update names a ticket and says what to do", () => {
+test("a PR links to its page on GitHub", () => {
+  expect(prUrl(598)).toBe("https://github.com/idaholab/prometheus_core/pull/598");
+});
+
+test("an entry is found by its ticket and title", () => {
+  expect(updateKey(note("PPLT-592", "Avatar"))).toBe("PPLT-592 Avatar");
+});
+
+test("entries are newest first by merge day, in review on top, same-day ones in file order", () => {
+  const notes = [
+    note("PPLT-1", "Old"),
+    note("PPLT-2", "In review"),
+    note("PPLT-3", "Newer"),
+    note("PPLT-4", "Same day as Newer"),
+    note("PPLT-5", "Also in review"),
+  ];
+  const merges = {
+    "PPLT-1 Old": { day: "2026-12-10", pr: 587 },
+    "PPLT-3 Newer": { day: "2026-12-14", pr: 598 },
+    "PPLT-4 Same day as Newer": { day: "2026-12-14", pr: null },
+  };
+  expect(datedUpdates(notes, merges).map((u) => [u.ticket, u.date, u.pr])).toEqual([
+    ["PPLT-2", null, null],
+    ["PPLT-5", null, null],
+    ["PPLT-3", "2026-12-14", 598],
+    ["PPLT-4", "2026-12-14", null],
+    ["PPLT-1", "2026-12-10", 587],
+  ]);
+});
+
+test("with no history every entry is in review, in file order", () => {
+  const dated = datedUpdates(UPDATES, {});
+  expect(dated.every((u) => u.date === null && u.pr === null)).toBe(true);
+  expect(dated.map(updateKey)).toEqual(UPDATES.map(updateKey));
+});
+
+test("every update names a ticket and says what to do, and has a unique key", () => {
   for (const u of UPDATES) {
     expect(u.ticket).toMatch(/^PPLT-\d+$/);
     expect(u.action.length).toBeGreaterThan(0);
-    if (u.date !== null) expect(u.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   }
+  expect(new Set(UPDATES.map(updateKey)).size).toBe(UPDATES.length);
 });

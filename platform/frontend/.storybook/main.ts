@@ -15,6 +15,7 @@
  * plugins, the `@/` alias and the node polyfills are the app's. Stories sit
  * beside their component as *.stories.tsx. */
 import type { StorybookConfig } from "@storybook/react-vite";
+import { updateDatesPlugin } from "./updateDates.ts";
 
 const config: StorybookConfig = {
   framework: "@storybook/react-vite",
@@ -43,8 +44,11 @@ const config: StorybookConfig = {
   // line just above it. Storybook and its Vitest plugin both apply viteFinal.
   // The app's own list is optimizeDeps.include in vite.config.ts. It's kept
   // below, and a package in both lists is bundled once.
+  //
+  // updateDatesPlugin dates the Updates page's entries from git (updateDates.ts).
   viteFinal: (viteConfig) => ({
     ...viteConfig,
+    plugins: [...(viteConfig.plugins ?? []), updateDatesPlugin()],
     optimizeDeps: {
       ...viteConfig.optimizeDeps,
       include: [

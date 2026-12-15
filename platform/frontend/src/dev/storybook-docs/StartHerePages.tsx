@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
 import { Code, DocPage, DocSection } from "./DocPage";
-import { formatUpdateDate, type Update, UPDATES } from "./updates";
+import { formatUpdateDate, prUrl, type Update } from "./updates";
 
 /** The logo files the app serves from public/: gray letters for the light
  * theme, white for dark. CSS picks one, so it follows the toolbar. It keys off
@@ -221,23 +221,48 @@ export function WelcomePage() {
   );
 }
 
+/** "Jira:" and "GitHub:" before an entry's ticket and PR. */
+const SOURCE_LABEL = "text-xs leading-4 font-medium text-content-muted";
+
 function UpdateEntry({ update }: { update: Update }) {
   return (
     <li className="grid gap-3 border-line p-5 sm:grid-cols-[8rem_1fr] [&:not(:first-child)]:border-t">
-      <div className="flex items-start sm:pt-0.5">
+      {/* When it merged and where: the date, then its Jira ticket and GitHub PR,
+       * one per line in the left column from sm. On a phone they sit above the
+       * entry, the ticket and PR side by side under the date */}
+      <div className="flex flex-col items-start gap-2 sm:pt-0.5">
         {update.date === null ? (
           <StatusPill label={formatUpdateDate(null)} tone="info" />
         ) : (
-          <time dateTime={update.date} className="text-sm text-content-subtle">
+          <time dateTime={update.date} className="text-sm leading-5 text-content-muted">
             {formatUpdateDate(update.date)}
           </time>
         )}
+        <div className="flex flex-wrap gap-x-4 gap-y-2 sm:flex-col">
+          <span className="flex items-center gap-1.5">
+            <span className={SOURCE_LABEL}>Jira:</span>
+            <Tag label={update.ticket} mono />
+          </span>
+          {update.pr !== null && (
+            <span className="flex items-center gap-1.5">
+              <span className={SOURCE_LABEL}>GitHub:</span>
+              <a
+                href={prUrl(update.pr)}
+                target="_blank"
+                rel="noreferrer"
+                className="group inline-flex items-center gap-1 rounded text-primary-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+              >
+                <span className="sr-only">PR </span>
+                <Tag label={`#${update.pr}`} mono className="group-hover:border-line-primary" />
+                <ArrowUpRight aria-hidden="true" size={12} />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </span>
+          )}
+        </div>
       </div>
       <div className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="m-0 text-base">{update.title}</h2>
-          <Tag label={update.ticket} mono />
-        </div>
+        <h2 className="m-0 text-base">{update.title}</h2>
         <p className="m-0 text-sm text-content-muted">{update.summary}</p>
         <p className="m-0 text-sm">
           <span className="font-semibold">What to do: </span>
@@ -248,7 +273,8 @@ function UpdateEntry({ update }: { update: Update }) {
   );
 }
 
-export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
+/** The Updates page; the story passes the entries, dated from git. */
+export function UpdatesPage({ updates }: { updates: Update[] }) {
   return (
     <DocPage
       title="Updates"
@@ -260,8 +286,9 @@ export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
         ))}
       </ol>
       <p className="m-0 text-sm text-content-subtle">
-        Changing a shared component or token? Add an entry in the same pull request, in{" "}
-        <Code>src/dev/storybook-docs/updates.ts</Code>.
+        Changing a shared component or token? Add an entry at the top of{" "}
+        <Code>src/dev/storybook-docs/updates.ts</Code> in the same pull request, with no date or PR number. It
+        shows In review until it merges to devel, then the day it merged and its PR.
       </p>
     </DocPage>
   );
