@@ -199,14 +199,18 @@ test("an artifact named in the lineage opens, and the open tab stays the same", 
   await user.click(within(row("made from")).getByRole("button", { name: "sizing.json" }));
 
   expect(screen.getByRole("button", { name: /sizing\.json/ })).toHaveAttribute("aria-current", "true");
-  expect(within(details()).getByRole("heading", { name: "sizing.json" })).toBeInTheDocument();
+  // The clicked link is gone with the old artifact, so focus moves to the one it opened.
+  expect(within(details()).getByRole("heading", { name: "sizing.json" })).toHaveFocus();
   expect(tab("Provenance")).toHaveAttribute("aria-selected", "true");
   // An upload: no inputs, and nothing has used it yet.
   expect(row("made from")).toHaveTextContent("Uploaded by M. Ortiz");
   expect(row("used by")).toHaveTextContent("Not used by a job yet");
   expect(row("produced")).toHaveTextContent("Nothing yet");
 
-  await user.click(screen.getByRole("button", { name: /geometry_report\.json/ }));
+  const card = screen.getByRole("button", { name: /geometry_report\.json/ });
+  await user.click(card);
+  // A card click leaves focus on the card.
+  expect(card).toHaveFocus();
   expect(tab("Provenance")).toHaveAttribute("aria-selected", "true");
   expect(row("made from")).toHaveTextContent("1 input · plant_rc7.ifc");
   expect(row("produced")).not.toHaveTextContent("pending");

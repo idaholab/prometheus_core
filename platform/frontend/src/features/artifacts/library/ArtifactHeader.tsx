@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { formatBytes } from "@/lib/bytes";
 import { createdText, kindLabel } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
@@ -38,8 +38,23 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
  * name, and who and what produced it. Action buttons, status and the tabs come
  * in later tickets.
  */
-export function ArtifactHeader({ artifact }: { artifact: LibraryArtifact }) {
+export function ArtifactHeader({
+  artifact,
+  focusOnOpenRef,
+}: {
+  artifact: LibraryArtifact;
+  /** When set, the header focuses its heading as the artifact opens and clears it: a lineage
+   * link's button is gone once its artifact opens, so focus goes to the artifact it opened. */
+  focusOnOpenRef?: { current: boolean };
+}) {
   const { origin } = artifact;
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!focusOnOpenRef?.current) return;
+    focusOnOpenRef.current = false;
+    heading.current?.focus();
+  }, [artifact.artifact_id, focusOnOpenRef]);
 
   return (
     <header className="flex flex-col gap-2.5">
@@ -47,7 +62,13 @@ export function ArtifactHeader({ artifact }: { artifact: LibraryArtifact }) {
         <span className="font-mono text-[11px] text-content-muted">
           {artifact.artifact_id} · {kindLabel(artifact)} · {formatBytes(artifact.size_bytes)}
         </span>
-        <h2 className="m-0 text-lg font-bold wrap-break-word text-base-content">{artifact.name}</h2>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="m-0 text-lg font-bold wrap-break-word text-base-content outline-none"
+        >
+          {artifact.name}
+        </h2>
       </div>
       <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1.5">
         {origin.kind === "job" ? (

@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useRef } from "react";
 import { Files } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -47,6 +48,9 @@ export function LayoutArtifacts({
   now,
   paths,
 }: LayoutArtifactsProps) {
+  // Set by a lineage link only: a card click leaves focus on the card.
+  const focusHeading = useRef(false);
+
   if (artifacts.length === 0) {
     return (
       <EmptyState
@@ -89,12 +93,15 @@ export function LayoutArtifacts({
       detail={
         selected && (
           <div className="flex min-w-0 flex-col gap-5">
-            <ArtifactHeader artifact={selected} />
+            <ArtifactHeader artifact={selected} focusOnOpenRef={focusHeading} />
             <ArtifactTabs
               artifact={selected}
               tab={tab}
               onTabChange={onTabChange}
-              onOpen={onSelect}
+              onOpen={(id) => {
+                focusHeading.current = true;
+                onSelect(id);
+              }}
               jobsPath={paths.jobsConsole}
             />
           </div>
