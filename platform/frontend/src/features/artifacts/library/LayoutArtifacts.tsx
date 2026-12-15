@@ -10,11 +10,15 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useMemo, useRef } from "react";
-import { Files } from "lucide-react";
+import { useRef } from "react";
+import { Files, ListFilter, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { Select, type SelectOption } from "@/components/ui/Select";
+import { Tabs } from "@/components/ui/Tabs";
+import { ARTIFACT_STATUS_TABS, type ArtifactFilters, type ArtifactStatusTab } from "./artifactLibrary";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactHeader } from "./ArtifactHeader";
 import { ArtifactStatusStrip } from "./ArtifactStatusStrip";
@@ -22,8 +26,23 @@ import { ArtifactTabs, type ArtifactTab } from "./ArtifactTabs";
 import type { LibraryArtifact } from "./types";
 
 interface LayoutArtifactsProps {
-  /** In list order. */
+  /**
+   * Every artifact's ID, before the filters. None means the empty page, and a
+   * lineage entry is a link only when its artifact is here, even if the filters
+   * hide it (opening it clears them).
+   */
+  knownIds: ReadonlySet<string>;
+  /** The artifacts the filters let through, in list order. */
   artifacts: readonly LibraryArtifact[];
+  /** The search, type filter and status tab. */
+  filters: ArtifactFilters;
+  onFiltersChange: (filters: ArtifactFilters) => void;
+  /** Each status tab's count, after the search and type filter. */
+  counts: Record<ArtifactStatusTab, number>;
+  /** The type filter's choices: "All types", then the kinds there are. */
+  typeOptions: readonly SelectOption[];
+  /** The project the artifacts belong to, for the label over the list. */
+  projectName: string;
   selectedId?: string;
   onSelect: (id: string) => void;
   /** The open tab, kept as the selection changes: every artifact has both tabs. */
@@ -36,12 +55,20 @@ interface LayoutArtifactsProps {
 }
 
 /**
- * Artifacts layout (Figma K.1, K.4): the artifact list on the left, the
- * selected artifact's header and its Artifact and Provenance tabs on the right; or, with no artifacts, the empty page.
- * Display only; PageArtifacts supplies the data and state.
+ * Artifacts layout (Figma K.1, K.4, K.5): search, the type filter and the
+ * status tabs over the artifact list on the left, the selected artifact's
+ * header and its Artifact and Provenance tabs on the right; with no match, the
+ * K.5 state; with no artifacts, the empty page. Display only; PageArtifacts
+ * supplies the data and state.
  */
 export function LayoutArtifacts({
+  knownIds,
   artifacts,
+  filters,
+  onFiltersChange,
+  counts,
+  typeOptions,
+  projectName,
   selectedId,
   onSelect,
   tab,
@@ -51,9 +78,8 @@ export function LayoutArtifacts({
 }: LayoutArtifactsProps) {
   // Set by a lineage link only: a card click leaves focus on the card.
   const focusHeading = useRef(false);
-  const knownIds = useMemo(() => new Set(artifacts.map((artifact) => artifact.artifact_id)), [artifacts]);
 
-  if (artifacts.length === 0) {
+  if (knownIds.size === 0) {
     return (
       <EmptyState
         size="page"
@@ -71,26 +97,98 @@ export function LayoutArtifacts({
   }
 
   const selected = artifacts.find((artifact) => artifact.artifact_id === selectedId);
+  const tabLabel = ARTIFACT_STATUS_TABS.find((t) => t.id === filters.status)!.label;
+  const set = (change: Partial<ArtifactFilters>) => onFiltersChange({ ...filters, ...change });
 
   return (
     <ListDetailLayout
       listLabel="Artifacts"
       detailLabel="Artifact details"
       listWidth={420}
-      empty={{ title: "No artifact selected", hint: "Select an artifact to see its details." }}
-      list={
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {artifacts.map((artifact) => (
-            <li key={artifact.artifact_id}>
-              <ArtifactCard
-                artifact={artifact}
-                selected={artifact.artifact_id === selectedId}
-                onSelect={() => onSelect(artifact.artifact_id)}
-                now={now}
+      empty={{
+        title: "No artifact selected",
+        hint: "Pick one from the list to see it and its family tree.",
+        icon: <Files aria-hidden="true" size={24} strokeWidth={1.5} />,
+      }}
+      // Search, type, tabs and the label row stay pinned; only the cards scroll.
+      toolbar={
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-3">
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <SearchInput
+                  label="Search artifacts"
+                  placeholder="Search artifacts, jobs, or agents"
+                  value={filters.query}
+                  onChange={(query) => set({ query })}
+                />
+              </div>
+              <Select
+                label="Artifact type"
+                options={typeOptions}
+                value={filters.type}
+                onChange={(type) => set({ type })}
+                icon={<ListFilter size={14} />}
+                className="w-auto shrink-0"
               />
-            </li>
-          ))}
-        </ul>
+            </div>
+            <Tabs
+              label="Artifact status"
+              tabs={ARTIFACT_STATUS_TABS.map((t) => ({ ...t, count: counts[t.id] }))}
+              selected={filters.status}
+              onChange={(status) => set({ status })}
+              panelId="artifacts-list"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 font-mono text-[11px] uppercase">
+            <span className="font-mono text-[11px] text-content-muted">
+              {artifacts.length === 0 ? "No results" : `${tabLabel} artifacts · ${projectName}`}
+            </span>
+            <span className="font-mono text-[11px] text-content-subtle">Sort: Newest first</span>
+          </div>
+        </div>
+      }
+      list={
+        // 4px more than the layout's 16px, for Figma's 20px between the label row and the first card.
+        <div className="pt-1">
+          <div
+            id="artifacts-list"
+            role="tabpanel"
+            aria-label={`${tabLabel} artifacts`}
+            tabIndex={-1}
+            className="outline-none"
+          >
+            {artifacts.length === 0 ? (
+              <EmptyState
+                icon={<SearchX aria-hidden="true" size={24} strokeWidth={1.5} />}
+                title={
+                  filters.query.trim()
+                    ? `No artifacts match “${filters.query.trim()}”`
+                    : "No matching artifacts"
+                }
+                hint={`Search looks at file names, descriptions, job IDs and agent names in ${projectName}. Try fewer words, or clear the type filter.`}
+                actions={
+                  filters.query && (
+                    <Button label="Clear search" outline size="sm" onClick={() => set({ query: "" })} />
+                  )
+                }
+              />
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {artifacts.map((artifact) => (
+                  <li key={artifact.artifact_id}>
+                    <ArtifactCard
+                      artifact={artifact}
+                      selected={artifact.artifact_id === selectedId}
+                      onSelect={() => onSelect(artifact.artifact_id)}
+                      now={now}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       }
       detail={
         selected && (

@@ -11,12 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 /* Pure helpers for the Artifacts library: the card, header and status strip
- * text and the list order. JSX-free, so they're tested in Node. */
+ * text, the list order, and the search, type filter and status tabs.
+ * JSX-free, so they're tested in Node. */
 import type { DetailsPopoverContent } from "@/components/ui/DetailsPopover";
+import type { SelectOption } from "@/components/ui/Select";
 import type { StatusPillTone } from "@/components/ui/StatusPill";
 import { artifactContentUrl } from "@/lib/api/client";
 import { formatBytes } from "@/lib/bytes";
 import { meshManifestProps } from "@/features/artifacts/meshManifest";
+import { filterList, type ListFilterConfig } from "@/lib/listFilter";
 import type { ArtifactReview, LibraryArtifact } from "./types";
 
 const MINUTE = 60 * 1000;
@@ -166,4 +169,89 @@ export function pendingDetails(
       { label: "Waiting", value: waitText(review.raised_at, now) },
     ],
   };
+}
+
+/** The status tabs over the list (Figma K.1): every artifact, or one review status. */
+export type ArtifactStatusTab = "all" | ArtifactReview["status"];
+
+export const ARTIFACT_STATUS_TABS: readonly { id: ArtifactStatusTab; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "pending", label: "Pending" },
+  { id: "approved", label: "Approved" },
+  { id: "uploaded", label: "Uploaded" },
+];
+
+/** The type filter's "everything" value. */
+export const ALL_TYPES = "all";
+
+/** What search reads (Figma K.5): the file name, description, job ID and agent name. */
+export const ARTIFACT_SEARCH: ListFilterConfig<LibraryArtifact> = {
+  searchFields: [
+    (artifact) => artifact.name,
+    (artifact) => artifact.description,
+    (artifact) => (artifact.origin.kind === "job" ? artifact.origin.jobId : ""),
+    (artifact) => (artifact.origin.kind === "job" ? artifact.origin.agent : ""),
+  ],
+};
+
+/** "All types", then each kind the artifacts have (as their tags show it), A to Z. */
+export function typeOptions(artifacts: readonly LibraryArtifact[]): SelectOption[] {
+  const kinds = [...new Set(artifacts.map(kindLabel))].sort();
+  return [{ value: ALL_TYPES, label: "All types" }, ...kinds.map((kind) => ({ value: kind, label: kind }))];
+}
+
+/** The search, type and status tab over the list. */
+export interface ArtifactFilters {
+  query: string;
+  type: string;
+  status: ArtifactStatusTab;
+}
+
+export const NO_FILTERS: ArtifactFilters = { query: "", type: ALL_TYPES, status: "all" };
+
+const STATUS_IDS = new Set<string>(ARTIFACT_STATUS_TABS.map((t) => t.id));
+
+/** The filters a URL query holds (`?q=…&type=IFC&status=pending`); anything missing or unknown is "all". */
+export function filtersFromQuery(params: URLSearchParams): ArtifactFilters {
+  const status = params.get("status") ?? "";
+  return {
+    query: params.get("q") ?? "",
+    type: params.get("type") || ALL_TYPES,
+    status: STATUS_IDS.has(status) ? (status as ArtifactStatusTab) : "all",
+  };
+}
+
+/** The URL query for these filters, leaving out each one that's "all" or empty. */
+export function queryFromFilters(filters: ArtifactFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.query) params.set("q", filters.query);
+  if (filters.type !== ALL_TYPES) params.set("type", filters.type);
+  if (filters.status !== "all") params.set("status", filters.status);
+  return params;
+}
+
+/** The artifacts the search and type filter let through, before the status tab. */
+export function searchArtifacts(
+  artifacts: readonly LibraryArtifact[],
+  { query, type }: Pick<ArtifactFilters, "query" | "type">,
+): readonly LibraryArtifact[] {
+  const ofType =
+    type === ALL_TYPES ? artifacts : artifacts.filter((artifact) => kindLabel(artifact) === type);
+  return filterList(ofType, ARTIFACT_SEARCH, { query, facet: "all" });
+}
+
+/** How many artifacts each status tab holds, of those the search and type filter let through. */
+export function statusCounts(artifacts: readonly LibraryArtifact[]): Record<ArtifactStatusTab, number> {
+  const counts = { all: artifacts.length, pending: 0, approved: 0, uploaded: 0 };
+  for (const artifact of artifacts) counts[artifact.review.status] += 1;
+  return counts;
+}
+
+/** The artifacts every filter lets through, in list order. */
+export function filterArtifacts(
+  artifacts: readonly LibraryArtifact[],
+  filters: ArtifactFilters,
+): readonly LibraryArtifact[] {
+  const searched = searchArtifacts(artifacts, filters);
+  return filters.status === "all" ? searched : searched.filter((a) => a.review.status === filters.status);
 }

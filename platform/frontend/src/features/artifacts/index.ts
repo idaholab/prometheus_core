@@ -17,6 +17,15 @@ export { ElementList } from "./ElementRenderer";
 export { artifactsToElements, canOpenInPanel, inlineArtifacts, isPanelOnly } from "./artifactAdapter";
 export type { AnyElement } from "./elements";
 export { LayoutArtifacts } from "./library/LayoutArtifacts";
-export { sortNewestFirst } from "./library/artifactLibrary";
+export {
+  filterArtifacts,
+  filtersFromQuery,
+  queryFromFilters,
+  searchArtifacts,
+  sortNewestFirst,
+  statusCounts,
+  typeOptions,
+  type ArtifactFilters,
+} from "./library/artifactLibrary";
 export type { ArtifactTab } from "./library/ArtifactTabs";
 export type { ArtifactOrigin, LibraryArtifact } from "./library/types";
