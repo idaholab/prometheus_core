@@ -31,7 +31,7 @@ export const KNOWN_ISSUES: readonly KnownIssue[] = [
     screens: "all",
     themes: ["light", "dark"],
     elements: 2,
-    ticket: "PPLT-TBD",
+    ticket: "PPLT-688",
     note:
       "The settings drawer's Model and Approval Type selects (src/features/shell/SettingsPanel.tsx) " +
       "have a <label> beside them that isn't tied to them, so they have no name. The drawer is " +
@@ -44,7 +44,7 @@ export const KNOWN_ISSUES: readonly KnownIssue[] = [
     screens: "all",
     themes: ["light", "dark"],
     elements: 1,
-    ticket: "PPLT-TBD",
+    ticket: "PPLT-689",
     note:
       "The header's account button (src/features/shell/Header.tsx) is named " +
       '"Account: <user>" by its aria-label, which leaves out the initials, name and role it shows, ' +
@@ -57,7 +57,7 @@ export const KNOWN_ISSUES: readonly KnownIssue[] = [
     screens: ["Approval Queue"],
     themes: ["light", "dark"],
     elements: 1,
-    ticket: "PPLT-TBD",
+    ticket: "PPLT-690",
     note:
       "The checkpoint list's column (src/features/approval-queue/LayoutApprovalQueue.tsx) scrolls " +
       "but nothing in it takes focus, so a keyboard user can't scroll it.",
@@ -67,7 +67,7 @@ export const KNOWN_ISSUES: readonly KnownIssue[] = [
     screens: ["Home"],
     themes: ["light", "dark"],
     elements: 1,
-    ticket: "PPLT-TBD",
+    ticket: "PPLT-691",
     note:
       "The status panel's tab that isn't selected (src/features/dashboard/StatusPanel.tsx) is " +
       "DaisyUI's dimmed tab text: 3.89:1 in light and 4.45:1 in dark, under the 4.5:1 that " +
