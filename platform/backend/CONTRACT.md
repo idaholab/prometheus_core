@@ -1107,6 +1107,59 @@ own DeepLynx id, isn't a conflict.
 | `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
 | `422` | `name can't be cleared`, or a validation error |
 
+## Permissions
+
+The permission catalog (`app/routers/permissions.py`, with the queries in
+`app/services/rbac.py`): the resources, actions and permissions that roles bundle. A
+permission is one action on one resource, such as `read` on `project`. As for
+organizations, these models are defined in the router, not in `app/contract.py`. The
+frontend doesn't call these routes yet; the role editor that will call them is tracked
+as PPLT-39.
+
+**Read-only.** Migrations seed the catalog, and there are no routes to change it: route
+checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
+no route or lock every caller out of one. Names are unique and stable. What a role
+allows is changed through the role's permission set (PPLT-537), not here.
+
+**Authentication.** The session cookie. Any signed-in user can read the catalog; it has
+no role or tenant restriction, because it holds names only. Errors are the shared `401`.
+
+**Caching.** The catalog changes only when the platform is upgraded, so a client can
+cache it for the length of a session.
+
+### `GET /api/permissions` → `PermissionList`
+
+Every permission, with its resource and action, sorted by resource name and then action
+name. A role's permission set (PPLT-537) refers to permissions by `id`.
+
+```json
+{
+  "permissions": [
+    {
+      "id": "5a2c8e1f-3b7d-4f9a-8c6e-0d4b2a1f7e93",
+      "resource": { "id": "c4e1a7b2-9d3f-4a6c-8e5b-2f0d1c3a9b84", "name": "project" },
+      "action": { "id": "e8b3d1f6-2a4c-4e7b-9f1d-6c0a5b2e3d71", "name": "read" }
+    }
+  ]
+}
+```
+
+### `GET /api/permissions/resources` → `ResourceList`
+
+Every resource, sorted by name, including any that no permission uses yet.
+
+```json
+{ "resources": [{ "id": "c4e1a7b2-9d3f-4a6c-8e5b-2f0d1c3a9b84", "name": "project" }] }
+```
+
+### `GET /api/permissions/actions` → `ActionList`
+
+Every action, sorted by name, including any that no permission uses yet.
+
+```json
+{ "actions": [{ "id": "e8b3d1f6-2a4c-4e7b-9f1d-6c0a5b2e3d71", "name": "read" }] }
+```
+
 ## Workflows
 
 A read view of the workflow templates for the browser (`app/routers/workflows.py`). A
