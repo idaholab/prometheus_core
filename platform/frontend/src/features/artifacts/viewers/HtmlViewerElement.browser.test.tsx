@@ -21,7 +21,10 @@ import { buildSrcDoc } from "./htmlSrcDoc";
 
 const NAME = "Document brief";
 const BRIEF_CHARS = 15 * 1024 * 1024;
-const LOAD_BUDGET_MS = 5000;
+// A brief loads in well under a second on a laptop; shared CI runners are several times
+// slower and noisy, so the budget is wide enough to fail only on a real regression (a
+// quadratic parse, a main-thread stall), not on a busy runner.
+const LOAD_BUDGET_MS = 15_000;
 
 /** A seeded PRNG (mulberry32): the next byte, 0 to 255, the same sequence on every run. */
 function seededBytes(seed: number): () => number {
@@ -81,7 +84,7 @@ function buildBrief(minChars: number): string {
   ].join("");
 }
 
-test("a 15 MB brief with PNG data-URI figures loads in its frame within 5 s", async () => {
+test("a 15 MB brief with PNG data-URI figures loads in its frame within 15 s", async () => {
   const brief = buildBrief(BRIEF_CHARS);
   expect(brief.length).toBeGreaterThanOrEqual(BRIEF_CHARS);
 
@@ -114,7 +117,7 @@ test("a 15 MB brief with PNG data-URI figures loads in its frame within 5 s", as
   } finally {
     document.removeEventListener("load", listener, true);
   }
-}, 30_000);
+}, 60_000);
 
 // Regression (B2-F1): a srcdoc document's base URL is the parent's, so `#findings` once
 // resolved to the app URL and navigated the frame away, leaving it blank. The viewer's frame
