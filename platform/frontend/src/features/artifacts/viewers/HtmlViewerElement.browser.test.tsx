@@ -15,7 +15,8 @@
  * the budget. jsdom neither loads a frame nor decodes an image, so only Chromium can time it. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { HtmlViewerElement } from "./HtmlViewerElement";
+import { commands } from "vitest/browser";
+import { FRAME_SANDBOX, HtmlViewerElement } from "./HtmlViewerElement";
 import { buildSrcDoc } from "./htmlSrcDoc";
 
 const NAME = "Document brief";
@@ -145,4 +146,86 @@ test("an in-page #id link in the srcdoc scrolls its own frame and keeps the page
   expect(frameWindow.scrollY).toBeGreaterThan(0);
   expect(frame.contentDocument!.getElementById("findings")?.textContent).toBe("Findings");
   expect(frame.contentDocument!.body.textContent).toContain("Loop 2 ran hot.");
+});
+
+// The boundary itself (CI-1): the real viewer, with its real sandbox attribute, given a page
+// that tries every way to act. The frame has an opaque origin, so nothing inside it can be
+// read; the test watches for side effects instead. A script or handler that ran would post a
+// message to the host; a navigation would fire the frame's load event a second time; a load
+// that got through would reach the network. Playwright's request log sees a cross-origin
+// frame's requests (the host's Performance timeline does not); a load the CSP refuses shows
+// there as a request that failed with "csp", so only the others count.
+const HOSTILE_ORIGIN = "https://hostile.example";
+const HOSTILE = [
+  "<!doctype html><html><head><title>Hostile</title>",
+  `<meta http-equiv="refresh" content="0; url=${HOSTILE_ORIGIN}/refresh">`,
+  `<link rel="prefetch" href="${HOSTILE_ORIGIN}/prefetch">`,
+  `<link rel="stylesheet" href="${HOSTILE_ORIGIN}/style.css">`,
+  `<script>parent.postMessage("script ran", "*");</script>`,
+  `<script src="${HOSTILE_ORIGIN}/script.js"></script>`,
+  "</head><body><h1>Static</h1>",
+  `<img src="${HOSTILE_ORIGIN}/pixel.png" onerror="parent.postMessage('onerror ran', '*')">`,
+  `<img src="data:image/png;base64,AA==" onerror="parent.postMessage('onerror ran', '*')">`,
+  `<iframe src="${HOSTILE_ORIGIN}/frame"></iframe>`,
+  "</body></html>",
+].join("");
+
+test("a hostile page in the viewer's sandboxed frame runs nothing, loads nothing and stays put", async () => {
+  const messages: unknown[] = [];
+  const onMessage = (event: MessageEvent) => messages.push(event.data);
+  window.addEventListener("message", onMessage);
+
+  let loads = 0;
+  const listener = (event: Event) => {
+    if (event.target instanceof HTMLIFrameElement && event.target.title === "Hostile page") loads += 1;
+  };
+  document.addEventListener("load", listener, true);
+  await commands.startRequestLog(HOSTILE_ORIGIN);
+
+  try {
+    render(
+      <HtmlViewerElement
+        element={{ type: "custom", name: "HtmlViewer", props: { title: "Hostile page", source: HOSTILE } }}
+      />,
+    );
+    const frame = screen.getByTitle("Hostile page") as HTMLIFrameElement;
+    await expect.poll(() => loads).toBe(1);
+    // The frame's document is cross-origin to the host: proof of the opaque origin.
+    expect(frame.contentDocument).toBeNull();
+
+    // Give a refresh, an image error or a late script time to act, then look for any trace.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(messages, "a script or handler posted from the frame").toEqual([]);
+    expect(loads, "the frame navigated after its first load").toBe(1);
+  } finally {
+    const requests = await commands.stopRequestLog(HOSTILE_ORIGIN);
+    window.removeEventListener("message", onMessage);
+    document.removeEventListener("load", listener, true);
+    expect(requests, "a request the CSP did not block").toEqual([]);
+  }
+}, 15_000);
+
+// The sandbox attribute on its own: with no CSP at all, the viewer's frame must still run no
+// script and keep its document out of the host's reach, so neither layer leans on the other.
+test("the viewer's frame sandbox alone stops scripts and keeps the origin opaque", async () => {
+  const messages: unknown[] = [];
+  const onMessage = (event: MessageEvent) => messages.push(event.data);
+  window.addEventListener("message", onMessage);
+  let loaded = false;
+  try {
+    render(
+      <iframe
+        title="Sandbox only"
+        sandbox={FRAME_SANDBOX}
+        srcDoc={`<script>parent.postMessage("script ran", "*")</script><img src="data:," onerror="parent.postMessage('onerror ran', '*')">`}
+        onLoad={() => (loaded = true)}
+      />,
+    );
+    await expect.poll(() => loaded).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(messages, "a script ran in the sandboxed frame").toEqual([]);
+    expect((screen.getByTitle("Sandbox only") as HTMLIFrameElement).contentDocument).toBeNull();
+  } finally {
+    window.removeEventListener("message", onMessage);
+  }
 });
