@@ -44,12 +44,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
+    Action,
     GroupUser,
     OidcProvider,
     Organization,
     OrganizationUser,
     OrganizationUserRole,
+    Permission,
     Project,
+    Resource,
     User,
 )
 from app.security import User as Caller, is_platform_admin
@@ -485,3 +488,35 @@ async def update_project(db: AsyncSession, project_id: uuid.UUID, changes: dict[
     await _write_or_conflict(db, _PROJECT_CONFLICTS, _apply)
     await db.refresh(project)
     return project
+
+
+# --------------------------------------------------------------------------- #
+# Permission catalog
+# --------------------------------------------------------------------------- #
+#
+# Read-only: the catalog is seeded by migrations, because route code names its
+# entries (PPLT-489), so an entry added or renamed at runtime would either match no
+# route or lock every caller out of one. Roles, which bundle these entries, are what
+# admins change (PPLT-537).
+
+
+async def list_resources(db: AsyncSession) -> Sequence[Resource]:
+    """Every resource in the catalog, sorted by name."""
+    return (await db.scalars(select(Resource).order_by(Resource.name))).all()
+
+
+async def list_actions(db: AsyncSession) -> Sequence[Action]:
+    """Every action in the catalog, sorted by name."""
+    return (await db.scalars(select(Action).order_by(Action.name))).all()
+
+
+async def list_permissions(db: AsyncSession) -> Sequence[tuple[Permission, Resource, Action]]:
+    """Every grantable permission with its resource and action, sorted by resource
+    name, then action name. One query, however large the catalog."""
+    rows = await db.execute(
+        select(Permission, Resource, Action)
+        .join(Resource, Permission.resource_id == Resource.id)
+        .join(Action, Permission.action_id == Action.id)
+        .order_by(Resource.name, Action.name)
+    )
+    return [(permission, resource, action) for permission, resource, action in rows.all()]
