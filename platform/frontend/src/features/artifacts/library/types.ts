@@ -15,6 +15,24 @@ import type { ArtifactMeta } from "@/lib/api/types";
 /** How a library artifact came to be: made by a job, or uploaded by someone. */
 export type ArtifactOrigin = { kind: "job"; jobId: string; agent: string } | { kind: "upload"; by: string };
 
+/**
+ * Where the artifact stands on review (Figma K.1, K.3). A job's output waits
+ * on a checkpoint until someone approves it in the Approval Queue; an upload
+ * needs no review.
+ */
+export type ArtifactReview =
+  | {
+      status: "pending";
+      /** The Approval Queue checkpoint, e.g. "CKP-8852". */
+      checkpoint: string;
+      /** Who can approve it, e.g. "Reviewers · MARVEL". */
+      assigned_to: string;
+      /** ISO time the checkpoint was raised, so the wait can count from it. */
+      raised_at: string;
+    }
+  | { status: "approved"; checkpoint: string; by: string; /** ISO time. */ at: string }
+  | { status: "uploaded" };
+
 /** The Artifact tab's Details card (Figma K.1). */
 export interface ArtifactDetails {
   /** The format and what it holds, e.g. "IFC 4 · building model". */
@@ -46,7 +64,7 @@ export interface ArtifactLineage {
 /**
  * One artifact in the Artifacts library (Figma K.1). The API's ArtifactMeta,
  * plus what the library shows that ArtifactMeta doesn't carry yet: its size,
- * where it came from, who started it, its details and its lineage. Placeholder data has this shape, so
+ * where it came from, who started it, its details, its lineage and its review. Placeholder data has this shape, so
  * real data can replace it without changing the components.
  */
 export interface LibraryArtifact extends ArtifactMeta {
@@ -58,6 +76,7 @@ export interface LibraryArtifact extends ArtifactMeta {
   created_at: string;
   details: ArtifactDetails;
   lineage: ArtifactLineage;
+  review: ArtifactReview;
   /**
    * Set when no file is behind it here, so the viewer and Download are left
    * out: a placeholder in a production build, which carries no sample files.

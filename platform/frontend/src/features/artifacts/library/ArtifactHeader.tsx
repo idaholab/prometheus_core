@@ -13,8 +13,9 @@
 import { Download, MessageSquare, Terminal } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { formatBytes } from "@/lib/bytes";
-import { artifactFile, createdText, kindLabel } from "./artifactLibrary";
+import { artifactFile, createdText, kindLabel, reviewPill } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
 
 /**
@@ -38,8 +39,8 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 /**
  * The selected artifact's header (Figma K.1): its ID, kind and size, the file
  * name, who and what produced it, and its actions: Open conversation and View
- * job for a job's output, and Download whenever there's a file. Status comes
- * in PPLT-547. The tabs sit under it, in ArtifactTabs.
+ * job for a job's output, and Download whenever there's a file. Its review
+ * status pill sits top right. The tabs sit under it, in ArtifactTabs.
  */
 export function ArtifactHeader({
   artifact,
@@ -65,17 +66,20 @@ export function ArtifactHeader({
 
   return (
     <header className="flex flex-col gap-2.5">
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="font-mono text-[11px] text-content-muted">
-          {artifact.artifact_id} · {kindLabel(artifact)} · {formatBytes(artifact.size_bytes)}
-        </span>
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="m-0 text-lg font-bold wrap-break-word text-base-content outline-none"
-        >
-          {artifact.name}
-        </h2>
+      <div className="flex min-w-0 items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="font-mono text-[11px] text-content-muted">
+            {artifact.artifact_id} · {kindLabel(artifact)} · {formatBytes(artifact.size_bytes)}
+          </span>
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 text-lg font-bold wrap-break-word text-base-content outline-none"
+          >
+            {artifact.name}
+          </h2>
+        </div>
+        <StatusPill {...reviewPill(artifact.review)} />
       </div>
       <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1.5">
         {origin.kind === "job" ? (

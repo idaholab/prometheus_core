@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactHeader } from "./ArtifactHeader";
+import { ArtifactStatusStrip } from "./ArtifactStatusStrip";
 import { ArtifactTabs, type ArtifactTab } from "./ArtifactTabs";
 import type { LibraryArtifact } from "./types";
 
@@ -28,10 +29,10 @@ interface LayoutArtifactsProps {
   /** The open tab, kept as the selection changes: every artifact has both tabs. */
   tab: ArtifactTab;
   onTabChange: (tab: ArtifactTab) => void;
-  /** The time the cards' ages count back from. */
+  /** The time the cards' ages and the reviews' waits count back from. */
   now: number;
-  /** Where the empty page's buttons and the Provenance tab's job links go. */
-  paths: { conversation: string; workflows: string; jobsConsole: string };
+  /** Where the empty page's buttons, the status strip's Approval Queue link and the Provenance tab's job links go. */
+  paths: { conversation: string; workflows: string; jobsConsole: string; approvalQueue: string };
 }
 
 /**
@@ -96,7 +97,10 @@ export function LayoutArtifacts({
           // Keyed by artifact, so each one's viewer starts fresh rather than reusing
           // the last one's (a 3D viewer keeps its loaded model).
           <div key={selected.artifact_id} className="flex min-w-0 flex-col gap-5">
-            <ArtifactHeader artifact={selected} paths={paths} focusOnOpenRef={focusHeading} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <ArtifactHeader artifact={selected} paths={paths} focusOnOpenRef={focusHeading} />
+              <ArtifactStatusStrip artifact={selected} now={now} approvalQueuePath={paths.approvalQueue} />
+            </div>
             <ArtifactTabs
               artifact={selected}
               tab={tab}

@@ -30,7 +30,7 @@ vi.mock("@/features/artifacts/ArtifactViewerBody", () => ({
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 60 * 60 * 1000;
-const PATHS = { conversation: "/chat", workflows: "/flows", jobsConsole: "/jobs" };
+const PATHS = { conversation: "/chat", workflows: "/flows", jobsConsole: "/jobs", approvalQueue: "/queue" };
 const DETAILS = { scope: "Project · MARVEL", stored_in: "DeepLynx · MARVEL files" };
 
 const ARTIFACTS: LibraryArtifact[] = [
@@ -54,6 +54,12 @@ const ARTIFACTS: LibraryArtifact[] = [
       used_by: [{ jobId: "JOB-4034", label: "Structural Analysis" }],
       produced: [{ artifact_id: "ART-3", name: "modal_results.json", pending: true }],
     },
+    review: {
+      status: "approved",
+      checkpoint: "CKP-8850",
+      by: "M. Ortiz",
+      at: new Date(NOW - HOUR).toISOString(),
+    },
   },
   {
     artifact_id: "ART-1",
@@ -68,6 +74,7 @@ const ARTIFACTS: LibraryArtifact[] = [
     created_at: new Date(NOW - 3 * HOUR).toISOString(),
     details: { format: "JSON · system sizing", checksum: "sha256 e85f…12ab", ...DETAILS },
     lineage: { made_from: [], used_by: [], produced: [] },
+    review: { status: "uploaded" },
   },
   {
     artifact_id: "ART-4",
@@ -85,6 +92,12 @@ const ARTIFACTS: LibraryArtifact[] = [
       made_from: [{ artifact_id: "ART-2", name: "plant_rc7.ifc" }],
       used_by: [],
       produced: [{ artifact_id: "ART-1", name: "sizing.json" }],
+    },
+    review: {
+      status: "pending",
+      checkpoint: "CKP-8852",
+      assigned_to: "Reviewers · MARVEL",
+      raised_at: new Date(NOW - 40 * 60 * 1000).toISOString(),
     },
   },
 ];
@@ -114,6 +127,7 @@ function renderLayout(artifacts = ARTIFACTS) {
       { path: "/chat", element: <p>Chat page</p> },
       { path: "/flows", element: <p>Workflows page</p> },
       { path: "/jobs", element: <p>Jobs page</p> },
+      { path: "/queue", element: <p>Approval Queue page</p> },
     ],
     { initialEntries: ["/"] },
   );
@@ -382,4 +396,60 @@ test("with no artifacts, the empty page offers chat and workflows", async () => 
   await router.navigate("/");
   await user.click(await screen.findByRole("button", { name: "Start from chat" }));
   expect(router.state.location.pathname).toBe("/chat");
+});
+
+test("each card shows its review status, and one waiting on a review gets the warning card", () => {
+  renderLayout();
+
+  const list = screen.getByRole("region", { name: "Artifacts" });
+  const pending = within(list).getByRole("button", { name: /geometry_report\.json/ });
+  expect(pending).toHaveTextContent("Pending review");
+  expect(pending).toHaveAttribute("data-state", "warning");
+  expect(within(list).getByRole("button", { name: /plant_rc7\.ifc/ })).toHaveTextContent("Approved");
+  const upload = within(list).getByRole("button", { name: /sizing\.json/ });
+  expect(upload).toHaveTextContent("Uploaded");
+  expect(upload).toHaveAttribute("data-state", "neutral");
+});
+
+test("an approved artifact's strip says who approved it and links to the Approval Queue", async () => {
+  const router = renderLayout();
+
+  const strip = within(details()).getByRole("status");
+  expect(strip).toHaveAttribute("data-tone", "success");
+  expect(strip).toHaveTextContent(/^Approved by M\. Ortiz · .+ · CKP-8850/);
+  expect(within(details()).getByText("Approved", { selector: "header span" })).toBeInTheDocument();
+
+  await userEvent.click(within(strip).getByRole("link", { name: "View decision" }));
+  expect(router.state.location.pathname).toBe("/queue");
+});
+
+test("an upload's strip says who uploaded it and needs no review", async () => {
+  renderLayout();
+  await userEvent.click(screen.getByRole("button", { name: /sizing\.json/ }));
+
+  const strip = within(details()).getByRole("status");
+  expect(strip).toHaveAttribute("data-tone", "neutral");
+  expect(strip).toHaveTextContent(/^Uploaded by M\. Ortiz · .+ · no review needed$/);
+  expect(within(strip).queryByRole("link")).not.toBeInTheDocument();
+  expect(within(strip).queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("a pending artifact's strip shows the wait, opens its details, and goes to the Approval Queue", async () => {
+  const router = renderLayout();
+  await userEvent.click(screen.getByRole("button", { name: /geometry_report\.json/ }));
+
+  const strip = within(details()).getByRole("status");
+  expect(strip).toHaveAttribute("data-tone", "warning");
+  expect(strip).toHaveTextContent("Waiting on a review · not yet approved for use · 40m");
+  expect(within(details()).getByText("Pending review", { selector: "header span" })).toBeInTheDocument();
+
+  await userEvent.click(within(strip).getByRole("button", { name: "Details" }));
+  const popover = within(strip).getByRole("dialog", {
+    name: "Waiting on a review · not yet approved for use",
+  });
+  expect(popover).toHaveTextContent("Checkpoint CKP-8852 was raised");
+  expect(within(popover).getByText("Reviewers · MARVEL")).toBeInTheDocument();
+
+  await userEvent.click(within(strip).getByRole("button", { name: "Review in Approval Queue" }));
+  expect(router.state.location.pathname).toBe("/queue");
 });

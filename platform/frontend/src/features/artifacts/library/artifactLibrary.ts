@@ -10,12 +10,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Pure helpers for the Artifacts library: the card and header text and the
- * list order. JSX-free, so they're tested in Node. */
+/* Pure helpers for the Artifacts library: the card, header and status strip
+ * text and the list order. JSX-free, so they're tested in Node. */
+import type { DetailsPopoverContent } from "@/components/ui/DetailsPopover";
+import type { StatusPillTone } from "@/components/ui/StatusPill";
 import { artifactContentUrl } from "@/lib/api/client";
 import { formatBytes } from "@/lib/bytes";
 import { meshManifestProps } from "@/features/artifacts/meshManifest";
-import type { LibraryArtifact } from "./types";
+import type { ArtifactReview, LibraryArtifact } from "./types";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -117,4 +119,51 @@ export function viewerName(artifact: LibraryArtifact): string | undefined {
 export function artifactFile(artifact: LibraryArtifact): { href: string } | undefined {
   if (artifact.no_file) return undefined;
   return { href: artifactContentUrl(artifact) };
+}
+
+/** The review status as the card and header pill show it (Figma K.1, K.3). */
+const REVIEW_PILLS: Record<ArtifactReview["status"], { label: string; tone: StatusPillTone }> = {
+  pending: { label: "Pending review", tone: "warning" },
+  approved: { label: "Approved", tone: "success" },
+  uploaded: { label: "Uploaded", tone: "neutral" },
+};
+
+export const reviewPill = (review: ArtifactReview) => REVIEW_PILLS[review.status];
+
+/** How long a review has waited, as the strip and popover show it: "40m", "3h", "2d". Never under a minute. */
+export function waitText(since: string, now: number): string {
+  const wait = Math.max(0, now - Date.parse(since));
+  if (wait < HOUR) return `${Math.max(1, Math.floor(wait / MINUTE))}m`;
+  if (wait < DAY) return `${Math.floor(wait / HOUR)}h`;
+  return `${Math.floor(wait / DAY)}d`;
+}
+
+/** The status strip's one line for each review status (Figma K.1, K.3). */
+export function reviewStripText(artifact: LibraryArtifact, now: number): string {
+  const { review } = artifact;
+  switch (review.status) {
+    case "pending":
+      return `Waiting on a review · not yet approved for use · ${waitText(review.raised_at, now)}`;
+    case "approved":
+      return `Approved by ${review.by} · ${createdText(review.at)} · ${review.checkpoint}`;
+    case "uploaded":
+      return `Uploaded by ${artifact.started_by} · ${createdText(artifact.created_at)} · no review needed`;
+  }
+}
+
+/** The pending strip's Details popover (Figma K.7): why it waits, and on whom. */
+export function pendingDetails(
+  review: Extract<ArtifactReview, { status: "pending" }>,
+  now: number,
+): DetailsPopoverContent {
+  return {
+    kind: "info",
+    title: "Waiting on a review · not yet approved for use",
+    body: `Checkpoint ${review.checkpoint} was raised when this artifact was produced. Until someone approves it, it can be viewed and traced, but later jobs can't use it as an input.`,
+    rows: [
+      { label: "Checkpoint", value: review.checkpoint },
+      { label: "Assigned to", value: review.assigned_to },
+      { label: "Waiting", value: waitText(review.raised_at, now) },
+    ],
+  };
 }
