@@ -118,8 +118,8 @@ export const api = {
   },
 
   /** GET /api/auth/providers — public; enabled OIDC providers for <Login> to render. */
-  listAuthProviders(): Promise<AuthProvider[]> {
-    return request<AuthProvider[]>("/auth/providers");
+  listAuthProviders(signal?: AbortSignal): Promise<AuthProvider[]> {
+    return request<AuthProvider[]>("/auth/providers", { signal });
   },
 
   // --- chat turn ---

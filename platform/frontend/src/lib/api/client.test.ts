@@ -43,6 +43,15 @@ test("getTurn's 404 is an ApiError carrying the status", async () => {
   );
 });
 
+test("listAuthProviders reads GET /api/auth/providers and passes the abort signal", async () => {
+  const calls = stubFetch(200, [{ provider_id: "entra", display_name: "Entra ID" }]);
+  const { signal } = new AbortController();
+  assert.deepEqual(await api.listAuthProviders(signal), [{ provider_id: "entra", display_name: "Entra ID" }]);
+  assert.equal(calls[0][0], "/api/auth/providers");
+  assert.equal(calls[0][1]?.credentials, "include");
+  assert.equal(calls[0][1]?.signal, signal);
+});
+
 test("logout POSTs /api/auth/logout with the auth cookie", async () => {
   const calls = stubFetch(200, {});
   await logout();

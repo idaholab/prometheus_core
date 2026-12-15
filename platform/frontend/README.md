@@ -4,7 +4,7 @@ This template provides a minimal setup to get React working in Vite with HMR and
 
 The app runs on React 19 with Vite. [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) turns JSX into JavaScript and does Fast Refresh (hot reload that keeps component state), using Vite's built-in compiler (oxc). Babel would only run if the React Compiler were turned on, and it isn't.
 
-In the dev server the app runs in React's StrictMode, which mounts every component twice to show effects that don't clean up. So some requests (the sign-in providers, the first Chat History load) show up twice in the browser's network tab. Production builds mount once.
+In the dev server the app runs in React's StrictMode, which mounts every component twice to show effects that don't clean up. An effect that fetches cancels its request in its cleanup, so a request such as the sign-in providers shows up twice in the browser's network tab, the first one cancelled. Data loaded through RTK Query, such as Chat History, is requested once. Production builds mount once.
 
 ## Expanding the ESLint configuration
 
