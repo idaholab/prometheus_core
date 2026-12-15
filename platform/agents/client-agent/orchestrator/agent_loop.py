@@ -33,6 +33,7 @@ import json
 import logging
 import math
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,12 +42,18 @@ from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Opti
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
 from prometheus_api.llm_client import (
+    CompactionRecord,
+    Compactor,
+    ContextBudget,
+    LLMClientError,
     ToolCall,
     ToolDefinition,
     assistant_message,
     summary_message,
     tool_result_message,
 )
+
+import conversation_store
 
 from artifact_handling import (
     extract_artifact_field_paths,
@@ -650,6 +657,127 @@ def may_summarise(
         return not any(str(call_id or "") in open_calls for call_id in (*call_ids, message.get("tool_call_id")))
 
     return eligible
+
+
+async def compact_transcript(
+    state: Dict[str, Any],
+    *,
+    system: Dict[str, Any],
+    compactor: Compactor,
+    budget: ContextBudget,
+    tools: Sequence[ToolDefinition] = (),
+    force_summary: bool = False,
+) -> bool:
+    """Compact this conversation's transcript and store the result; false when it did not.
+
+    *system* is the system message of the next LLM call, so the estimates count it.
+    *force_summary* summarises even when stubbing the tool results would fit the
+    budget, for a provider that has just refused a request the budget allowed.
+    Under the conversation's compaction lock:
+
+    1. Read the stored document and merge *state* into it, as a store would. The
+       record is built on what is stored now, and on the stored record, not on the
+       copy this turn loaded when it started. This turn's own messages go last
+       (``_own_turn_last``).
+    2. Compact that view (``Compactor.compact``). Only closed turns are touched
+       (``may_summarise``).
+    3. Commit the record by compare-and-set (``conversation_store.commit_compaction``),
+       before the turn's own store, so a crash in between does not lose the summary.
+
+    On success *state* takes the record and the compacted transcript. Nothing changes
+    when another turn holds the lock, no closed turn is left to compact, the compaction
+    fails (``CompactionFailed`` or an error of the summary call), or another turn
+    committed a record first.
+    """
+    if task_tracking.current_turn() is None:
+        # Outside a turn nothing names this request's own messages, so none is safe.
+        return False
+    conv_id = str(state.get("conversation_id") or "")
+    with conversation_store.compaction_lock(conv_id) as acquired:
+        if not acquired:
+            logger.info("Conversation %s is being compacted by another turn", conv_id)
+            return False
+        merged, stored = conversation_store.merged_with_stored(conv_id, state)
+        if stored is None:
+            # Nothing is stored (any more), so there is nothing to commit a record to.
+            return False
+        previous = merged.get("compaction")
+        transcript = _own_turn_last(merged["llm_messages"])
+        view, sources = llm_view(transcript, previous)
+        messages = [system, *view]
+        # Index 0 is the system message, which has no stored message behind it.
+        sources = [MessageSource(None, None), *sources]
+        eligible = may_summarise(sources, state, stored)
+        if not compactor.head_groups(messages, budget, eligible):
+            return False
+        try:
+            record = await compactor.compact(
+                messages,
+                budget=budget,
+                previous=_compaction_record(previous) if previous else None,
+                eligible=eligible,
+                tools=tools,
+                force_summary=force_summary,
+            )
+        except LLMClientError as exc:
+            logger.warning("Compaction of conversation %s failed: %s", conv_id, exc)
+            return False
+        document = {
+            "generation": record.generation,
+            "based_on": record.based_on,
+            "summary": record.summary,
+            # A made-up result shares its assistant message's id: name each message once.
+            "covered_ids": list(dict.fromkeys(sources[index].msg_id for index in record.covered)),
+            "anchors": record.anchors,
+            "state": record.state,
+            "tokens_before": record.tokens_before,
+            "tokens_after": record.tokens_after,
+            "model": record.model,
+            "ineffective": record.ineffective,
+            "created_at": time.time(),
+            "turn_id": task_tracking.current_turn_id(),
+        }
+        stubs = {sources[index].msg_id: content for index, content in record.stubs.items()}
+        if not conversation_store.commit_compaction(conv_id, document, stubs):
+            logger.warning("Compaction of conversation %s was discarded: another turn compacted it first", conv_id)
+            return False
+    state["compaction"] = document
+    state["llm_messages"] = conversation_store.compacted_messages(transcript, document, stubs)
+    logger.info(
+        "Compacted conversation %s (generation %d): %d -> %d tokens, %d messages summarised, %d results stubbed",
+        conv_id,
+        record.generation,
+        record.tokens_before,
+        record.tokens_after,
+        len(document["covered_ids"]),
+        len(stubs),
+    )
+    return True
+
+
+def _own_turn_last(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """*messages* with the current turn's block moved to the end.
+
+    Storage orders the turns' blocks by turn start. A turn that started after this one
+    and has stored already therefore comes after this one's block. The next LLM call
+    must still end with this turn's own messages, as it did before the compaction. A
+    store is not affected: it takes other turns' messages from storage.
+    """
+    turn_id = task_tracking.current_turn_id()
+    others = [message for message in messages if message.get("turn_id") != turn_id]
+    return others + [message for message in messages if message.get("turn_id") == turn_id]
+
+
+def _compaction_record(document: Mapping[str, Any]) -> CompactionRecord:
+    """The stored record as the compactor's ``previous``: what the next one builds on."""
+    return CompactionRecord(
+        generation=int(document.get("generation") or 0),
+        based_on=int(document.get("based_on") or 0),
+        summary=document.get("summary"),
+        anchors={kind: list(values) for kind, values in (document.get("anchors") or {}).items()},
+        model=document.get("model"),
+        ineffective=int(document.get("ineffective") or 0),
+    )
 
 
 def describe_result(tool_name: str, message: Mapping[str, Any]) -> str:

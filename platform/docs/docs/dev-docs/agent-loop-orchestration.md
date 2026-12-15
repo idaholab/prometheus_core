@@ -176,8 +176,15 @@ The loop fits into that model as follows:
   and the `msg_id` of each message it replaced. A merge keeps the record with the higher
   `generation`, whichever turn owns the other fields, and drops the messages it covers.
   `llm_view(messages, record)` leaves those messages out and puts the summary first, as
-  a user message of its own. Nothing writes a record yet; see the design
+  a user message of its own. See the design
   (`platform/docs/design/context-compaction.md`).
+* **A record is committed by compare-and-set.** `agent_loop.compact_transcript` takes
+  the conversation's lock (`compaction_lock`), so one turn at a time pays for a summary.
+  It merges its state with the stored document without writing (`merged_with_stored`)
+  and compacts that with the SDK's `Compactor`. `commit_compaction` then writes the
+  record only while the stored record is still the one it was built on. The same
+  transaction removes the covered messages and stubs the old tool results. A turn that
+  loses that race discards its record. Nothing calls `compact_transcript` yet.
 * **`task_turn_ids` names the task in progress.** A resume (form answers, an approval, a
   free-text reply) runs under a new turn id, so the turn that took the request and every
   turn that resumed it are listed (`join_task`). A new request starts the list again.

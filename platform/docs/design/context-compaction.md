@@ -443,18 +443,26 @@ else keeps its order:
   compacting proactively ([section 5.3](#53-thresholds)) until a compaction
   works again or the record is replaced.
 
-**Commit.** One `_update_conversation` transaction (`WATCH`/`MULTI`, like
-every store):
+**Commit.** `conversation_store.commit_compaction(conv_id, record, stubs)`
+is one `_update_conversation` transaction (`WATCH`/`MULTI`, like every
+store):
 
-1. If the stored record's generation is no longer `based_on`, write nothing
-   and discard the new record. Only the summary call is lost, never a message.
+1. If the stored record's generation is no longer `based_on`, or nothing is
+   stored, write nothing and discard the new record. Only the summary call is
+   lost, never a message.
 2. Otherwise write the record.
 3. Remove the covered messages from the stored `llm_messages`.
 4. Replace each stubbed tool result's content with its stub, keeping its
-   `msg_id`.
+   `msg_id` and tags.
 
-The stubs and removals live in storage, so a phase-1-only compaction also
-shrinks the stored document. The record does not have to carry them.
+- The stubs and removals live in storage, so a phase-1-only compaction also
+  shrinks the stored document. The record does not have to carry them.
+- Only a tool result is rewritten. `llm_view` names a made-up result by its
+  assistant message's id, and that message must keep its calls.
+- The commit touches no other field. It takes no part in which turn owns the
+  conversation's state (`state_turn_id`).
+- Steps 3 and 4 are `compacted_messages(messages, record, stubs)`, which the
+  merge and the compacting turn's local state use too.
 
 With the conversation record on
 ([section 13](#13-conversation-record-in-deeplynx)), step 3 removes only
@@ -560,17 +568,34 @@ running turn's local copy can still have them) and places the summary as in
     lists it as open.
 - **Build on the newest state.** After taking the lock, the turn re-reads the
   stored document and merges its own state into it, as `store_conversation`
-  would, without writing. It rebuilds the view and `sources` from the result,
-  then compacts that view with the stored record as `previous`. So it never
-  summarises again what the stored record already covers.
+  would, without writing (`merged_with_stored`). It rebuilds the view and
+  `sources` from the result, then compacts that view with the stored record
+  as `previous`. So it never summarises again what the stored record already
+  covers.
+  - The turn's own messages go last in that view. Storage orders the turns'
+    blocks by turn start, so a turn that started later and has stored already
+    comes after this one's block. The next LLM call must still end with this
+    turn's messages. A store is not affected: it takes other turns' messages
+    from storage.
+  - The estimates count the system prompt and the tool schemas of the next
+    call. The system message has no stored message behind it, so it is never
+    summarised.
+- **When there is nothing to do.** No summary call is made when no group
+  before the tail is eligible, when nothing is stored (there is no document
+  to commit to), or outside a turn (nothing then marks the request's own
+  messages).
 - **Commit.** The record is committed with the compare-and-set of
   [section 7.2](#72-the-compaction-record) right after compaction, so a crash
   before the turn's own store does not lose the paid summary. On success,
-  local state takes the committed record, and the turn's next
-  `store_conversation` carries the same generation.
+  local state takes the committed record and the compacted transcript, and
+  the turn's next `store_conversation` carries the same generation.
 - **Failure.** On `CompactionFailed`, a summariser error or a lost
   compare-and-set, the turn logs a warning, stubs in the view only and
-  continues. `trim_transcript` remains the backstop on stored size.
+  continues. Its state and the stored document stay as they were.
+  `trim_transcript` remains the backstop on stored size.
+- **Overflow recovery.** `compact_transcript(..., force_summary=True)`
+  summarises even when stubs alone would fit the budget. Step 6d uses it
+  when the provider refuses a request that the budget allowed.
 - **User-visible status.** `store_status_update(conv_id, "Condensing earlier
   turns.")` while the summary call runs.
 
@@ -737,7 +762,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 5 | **Base-image bump.** `PROMETHEUS_API_BASE_IMAGE_HASH` in the Makefile and `ctl/platformctl/config.py`. | platform | 4 merged and published | Its own PR, outside the stack (see below). |
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4; merges after 5 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths (`join_task`); the `eligible` callback over `sources`, the turn's state and the stored document (`may_summarise`); the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
-| 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
+| 6c | **Commit, inactive.** `compaction_lock` (`compaction-lock:{id}`); `merged_with_stored` re-reads and merges before compacting; `commit_compaction`, the compare-and-set that writes the record, removes covered messages and writes stubs; `agent_loop.compact_transcript`, which runs the three with the SDK's `Compactor`. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
