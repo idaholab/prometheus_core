@@ -42,6 +42,22 @@ def _resolve_env_references(value: Any, env: Mapping[str, str] | None = None) ->
     return value
 
 
+def _max_input_tokens(alias: str, model_info: Any) -> int | None:
+    """``model_info.max_input_tokens`` of one ``model_list`` entry, if it declares one."""
+    if model_info is None:
+        return None
+    if not isinstance(model_info, dict):
+        raise ValueError(f"LLM fallback alias {alias!r} model_info must be a mapping")
+    value = model_info.get("max_input_tokens")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(
+            f"LLM fallback alias {alias!r} model_info.max_input_tokens must be a positive integer"
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class FallbackModelConfig:
     """One direct LiteLLM model entry loaded from the selected YAML config."""
@@ -49,6 +65,8 @@ class FallbackModelConfig:
     alias: str
     provider_model: str
     litellm_params: dict[str, Any]
+    # The context window from the entry's ``model_info``, when the YAML declares one.
+    max_input_tokens: int | None = None
 
 
 @dataclass
@@ -235,6 +253,7 @@ class LLMConfig:
                 alias=alias,
                 provider_model=provider_model,
                 litellm_params={str(key): value for key, value in params.items()},
+                max_input_tokens=_max_input_tokens(alias, entry.get("model_info")),
             )
 
         self._fallback_models_cache = models
