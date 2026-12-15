@@ -496,7 +496,7 @@ async def update_project(db: AsyncSession, project_id: uuid.UUID, changes: dict[
 #
 # Read-only: the catalog is seeded by migrations, because route code names its
 # entries (PPLT-489), so an entry added or renamed at runtime would either match no
-# route or lock every caller out of one. Roles, which bundle these entries, are what
+# route or lock every caller out of one. Roles, which bundle the permissions, are what
 # admins change (PPLT-537).
 
 
