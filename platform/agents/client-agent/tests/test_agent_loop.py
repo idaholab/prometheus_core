@@ -1665,6 +1665,29 @@ def test_workflow_slash_command_values_last_only_for_their_own_turn(harness, mon
     assert executed == []
 
 
+def test_unused_slash_command_values_are_logged_when_dropped(harness, monkeypatch, caplog) -> None:
+    _slash_workflow(monkeypatch)
+    harness.results.update(analyze_thermal=lambda params: {"result": {"answer": "OK."}})
+    harness.script(
+        [
+            reply(calls=[tool_call("analyze_thermal", {"material_id": "SS316", "temperature_c": 300}, "a1")]),
+            reply("Thermal check done."),
+            reply("Hello."),
+        ]
+    )
+
+    send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        send(query="Thanks.")
+
+    (record,) = [r for r in caplog.records if "start inputs" in r.getMessage()]
+    assert record.getMessage() == (
+        "Dropping the start inputs held for workflow_thermal_quick_check (context.temperature_c): "
+        "the model never called it"
+    )
+    assert "300" not in record.getMessage()
+
+
 def test_workflow_slash_command_keeps_an_unknown_key_as_an_argument_not_an_answer(harness, monkeypatch) -> None:
     executed = _slash_workflow(monkeypatch)
     harness.script([reply(calls=[tool_call("workflow_thermal_quick_check", {}, "w1")])])

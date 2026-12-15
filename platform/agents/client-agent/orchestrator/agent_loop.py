@@ -411,7 +411,14 @@ def begin_user_turn(
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
     state["turn_tool_inputs"] = {}
-    state.pop("start_inputs", None)
+    unused = state.pop("start_inputs", None)
+    if unused:
+        # The model never called the workflow the values were sent with; names only, no values.
+        logger.warning(
+            "Dropping the start inputs held for %s (%s): the model never called it",
+            unused["tool"],
+            ", ".join(sorted(unused["values"])),
+        )
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
