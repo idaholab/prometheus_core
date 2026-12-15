@@ -106,7 +106,7 @@ test("shows the Theme card's parts with the colors it's given", () => {
   for (const tone of ["Success", "Warning", "Error", "Info"]) {
     expect(screen.getByRole("switch", { name: `Set ${tone} myself` })).not.toBeChecked();
   }
-  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(4);
+  expect(screen.getAllByText(STATUS_LOCKED_NOTE)).toHaveLength(4);
 
   expect(screen.getByRole("heading", { level: 3, name: "Preview" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Use the org theme" })).toBeInTheDocument();
@@ -287,7 +287,7 @@ test("a status color's switch unlocks it to set by hand, and locks it again", as
   const warning = screen.getByRole("switch", { name: "Set Warning myself" });
   expect(warning).toBeChecked();
   expect(colorButton("Warning")).toHaveTextContent("#AA7700");
-  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(3);
+  expect(screen.getAllByText(STATUS_LOCKED_NOTE)).toHaveLength(3);
 
   await user.click(warning);
   expect(props.onStatusLockChange).toHaveBeenCalledWith("warning", true);
@@ -320,7 +320,7 @@ test("a locked status no color of its hue can make read names the surface to cha
     linked: false,
   });
   expect(screen.getAllByText(STATUS_BLOCKED_NOTE.replaceAll("{surface}", "Panels"))).toHaveLength(4);
-  expect(screen.queryByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).not.toBeInTheDocument();
+  expect(screen.queryByText(STATUS_LOCKED_NOTE)).not.toBeInTheDocument();
   expect(screen.getByTestId("status-success")).not.toHaveTextContent("#000100");
   expect(screen.getByTestId("status-error")).not.toHaveTextContent("#080000");
 });

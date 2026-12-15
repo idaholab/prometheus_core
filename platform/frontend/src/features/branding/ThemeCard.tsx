@@ -60,8 +60,8 @@ export const BRANDING_NOT_STORED_NOTE =
 /** The four status tones, in Figma's order. */
 const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "info"];
 
-/** Under a locked status color: the app works it out for the theme's surfaces. */
-export const STATUS_LOCKED_NOTE = "Worked out for this theme";
+/** Under a locked status color: the app picks it so it passes the theme's color check. */
+export const STATUS_LOCKED_NOTE = "Passes the color check for this theme";
 
 /**
  * Under a locked status color that no color of its hue can make read: it keeps
@@ -407,7 +407,7 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
       <div className="flex flex-col gap-0.5">
         <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-          Worked out for this theme so they read and keep their meaning. Set one yourself if you need to.
+          Set to pass the color check for this theme and keep their meaning. Set one yourself if you need to.
         </p>
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -426,17 +426,22 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
                     <span className="text-[13px] leading-[17px] text-base-content">
                       {FIXABLE_NAMES[tone]}
                     </span>
-                    <span className="text-[11px] leading-3.5 text-content-subtle">
-                      <span className="font-mono">{worked.ink[tone]}</span> ·{" "}
+                    {/* The note is its own column, so a long one wraps under itself, not under the hex */}
+                    <span className="flex gap-1">
+                      <span className="shrink-0 text-[11px] leading-4 text-content-subtle">
+                        <span className="font-mono">{worked.ink[tone]}</span> ·
+                      </span>
                       {worked.blockedBy[tone] ? (
-                        <span className="text-error-ink">
+                        <span className="min-w-0 text-xs leading-4 text-error-ink">
                           {STATUS_BLOCKED_NOTE.replaceAll(
                             "{surface}",
                             THEME_COLOR_NAMES[worked.blockedBy[tone]],
                           )}
                         </span>
                       ) : (
-                        STATUS_LOCKED_NOTE
+                        <span className="min-w-0 text-[11px] leading-4 text-content-subtle">
+                          {STATUS_LOCKED_NOTE}
+                        </span>
                       )}
                     </span>
                   </div>
