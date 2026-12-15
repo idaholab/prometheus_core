@@ -619,7 +619,19 @@ def test_unparseable_number_asks_again(harness) -> None:
 
     assert response.status == "needs_info"
     assert [q["field"] for q in response.followup_questions] == ["temperature_c"]
+    (question,) = response.followup_questions
+    assert question["description"] == "The value you sent isn't a number. Operating temperature."
     assert harness.invocations == []
+
+
+def test_a_blank_answer_is_asked_again_without_a_reason(harness) -> None:
+    harness.script([reply(calls=[tool_call("analyze_thermal", {"material_id": "SS316"}, "c1")])])
+
+    send(query="Analyze thermal fatigue for SS316")
+    response = send(followup_answers={"temperature_c": "  "})
+
+    (question,) = response.followup_questions
+    assert question["description"] == "Operating temperature."
 
 
 def test_coerce_answer_treats_unparseable_values_as_absent() -> None:
@@ -683,6 +695,7 @@ def test_skill_follow_up_asks_again_for_a_value_that_is_not_an_integer(harness, 
 
     assert response.status == "needs_info"
     assert [q["field"] for q in response.followup_questions] == ["cycles"]
+    assert response.followup_questions[0]["description"] == "The value you sent isn't a whole number."
     (paused,) = harness.store[CONV]["pending_calls"]
     assert paused["status"] == "needs_args"
     assert harness.invocations == []
@@ -1482,6 +1495,7 @@ def test_explicit_workflow_start_asks_again_for_an_unparseable_value(harness, mo
 
     assert response.status == "needs_info"
     assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert response.followup_questions[0]["description"].startswith("The value you sent isn't a number.")
     assert llm.requests == []
     assert executed == []
     # Only a value that filled an input is the user's answer; a key that names no input is not.

@@ -36,7 +36,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
@@ -472,6 +472,7 @@ def inject_tool_call(
     if "input_sources" in call:
         # Only the values that filled an input are the user's answers.
         call["input_sources"] = {path: "user" for path, value in inputs.items() if value is not None}
+    _note_unparsed(call, [path for path, value in inputs.items() if value is None])
     if workflow_version:
         call["workflow_version"] = workflow_version
     if selection_source:
@@ -501,6 +502,7 @@ def _fill_start_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
             continue
         inputs, extra = start_values(spec, held["values"])
         call["arguments"].update(extra)
+        _note_unparsed(call, [path for path, value in inputs.items() if value is None])
         for path, value in inputs.items():
             if value is not None:
                 _pop_nested(call["arguments"], path)
@@ -787,13 +789,32 @@ def _answer_for(answers: Mapping[str, Any], path: str) -> Any:
     return answers.get(leaf)
 
 
+def _is_given(value: Any) -> bool:
+    """Whether a sent value is there at all; None and blank text are not."""
+    return value is not None and not (isinstance(value, str) and not value.strip())
+
+
+def _note_unparsed(call: Dict[str, Any], paths: Sequence[str]) -> None:
+    """Remember the inputs whose sent value did not parse, so the form says why it asks again."""
+    unparsed = set(call.get("unparsed") or []) | set(paths)
+    if unparsed:
+        call["unparsed"] = sorted(unparsed)
+
+
+def _unparsed_help(description: Optional[str], value_type: Any) -> str:
+    """Prefix a re-asked input's help with why its earlier value was not taken."""
+    kind = "a whole number" if str(value_type or "").strip().lower() == "integer" else "a number"
+    note = f"The value you sent isn't {kind}."
+    return f"{note} {description}" if description else note
+
+
 def start_values(spec: ToolSpec, values: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Match the values sent with a workflow start onto the workflow's declared inputs.
 
     Returns ``(inputs, extra)``. ``inputs`` maps each required or optional input the values
     name, by full path, as a nested object or by its leaf key, to its value coerced by the
     input's type as a form answer is; an unparseable value maps to None, so a required
-    input stays missing and an optional one is dropped. ``extra`` holds the rest of the
+    input stays missing and an optional one is dropped. A blank value is left out. ``extra`` holds the rest of the
     values, nested as given.
     """
     types: Dict[str, Any] = {path: None for path in spec.user_required}
@@ -805,7 +826,7 @@ def start_values(spec: ToolSpec, values: Mapping[str, Any]) -> Tuple[Dict[str, A
         raw = get_nested_value(values, path)
         if raw is None:
             raw = _answer_for(values, path)
-        if raw is not None:
+        if _is_given(raw):
             inputs[path] = coerce_answer(raw, value_type)
         extra.pop(path, None)
         extra.pop(path.rsplit(".", 1)[-1], None)
@@ -843,8 +864,10 @@ def apply_answers(
                 else {str(form_field["field"]): form_field for form_field in spec.form_fields}
             )
             for path in list(call.get("missing") or []):
-                value = coerce_answer(_answer_for(answers, path), (properties.get(path) or {}).get("type"))
+                raw = _answer_for(answers, path)
+                value = coerce_answer(raw, (properties.get(path) or {}).get("type"))
                 if value is None:
+                    _note_unparsed(call, [path] if _is_given(raw) else [])
                     continue
                 if spec.kind == "skill":
                     set_nested_value(call["arguments"], path, value)
@@ -1280,16 +1303,20 @@ def _form_questions(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> L
             for question in call.get("questions") or []:
                 add(question)
         elif call["status"] == "needs_args" and spec is not None:
+            unparsed = set(call.get("unparsed") or [])
             if spec.kind == "workflow":
                 missing = set(call.get("missing") or [])
                 for form_field in spec.form_fields:
                     if form_field["field"] not in missing:
                         continue
+                    description = form_field.get("description")
+                    if form_field["field"] in unparsed:
+                        description = _unparsed_help(description, form_field.get("type"))
                     add(
                         {
                             "field": form_field["field"],
                             "question": form_field.get("label") or form_field["field"],
-                            "description": form_field.get("description"),
+                            "description": description,
                             "type": _question_type({"type": form_field.get("type"), "enum": form_field.get("options")}),
                             "options": form_field.get("options"),
                         }
@@ -1301,7 +1328,11 @@ def _form_questions(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> L
                 question = {
                     "field": path,
                     "question": prop.get("title") or path.replace(".", " ").replace("_", " ").capitalize(),
-                    "description": prop.get("description"),
+                    "description": (
+                        _unparsed_help(prop.get("description"), prop.get("type"))
+                        if path in unparsed
+                        else prop.get("description")
+                    ),
                     "type": _question_type(prop),
                 }
                 if prop.get("enum"):

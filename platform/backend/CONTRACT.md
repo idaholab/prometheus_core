@@ -155,7 +155,7 @@ form does not ask for it.
 | `workflow_id` and every required input | No follow-up form: `plan_ready` when the workflow has `requires_approval`, else the run's result. |
 | `workflow_id` and some required inputs | `needs_info`; `followup_questions` holds only the missing required inputs. |
 | `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
-| A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer. An optional input is dropped and not asked for. |
+| A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer, and its `help` starts with the reason (`The value you sent isn't a number.`, or `isn't a whole number.` for an `integer`). An optional input is dropped and not asked for. |
 | `workflow_id`, `workflow_inputs`, and a `query` that is a workflow slash command with free-text args | The slash command's workflow runs, also when it differs from `workflow_id`. The values fill that workflow's call, and the model fills only the inputs that the values leave out. Without `workflow_id`, the backend answers the `422` below. |
 | `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
 | `workflow_inputs` and `followup_answers` together | `422` with `{"detail": "Send workflow_inputs or followup_answers, not both."}` |
