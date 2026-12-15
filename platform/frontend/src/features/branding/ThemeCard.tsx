@@ -423,7 +423,8 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
           Status colors
         </h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-          Picked for you so they pass the color check and keep their meaning. Set one yourself if you need to.
+          Picked for you to keep their meaning and pass the color check where possible. Set one yourself if
+          you need to.
         </p>
       </div>
       <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-2 p-0">
