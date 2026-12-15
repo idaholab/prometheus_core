@@ -35,8 +35,8 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The selected artifact's header (Figma K.1): its ID, kind and size, the file
- * name, and who and what produced it. Action buttons, status and the tabs come
- * in later tickets.
+ * name, and who and what produced it. Action buttons and status come in later
+ * tickets; the tabs sit under it, in ArtifactTabs.
  */
 export function ArtifactHeader({
   artifact,
