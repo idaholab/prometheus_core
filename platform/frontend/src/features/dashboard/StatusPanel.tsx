@@ -18,9 +18,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Tag } from "@/components/ui/Tag";
 import { artifactContentUrl } from "@/lib/api/client";
+import { formatBytes } from "@/lib/bytes";
 import {
   conversationUploads,
-  formatBytes,
   UploadThumb,
   useChatState,
   type ChatState,

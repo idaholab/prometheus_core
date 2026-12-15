@@ -98,6 +98,3 @@ export function conversationUploads(items: ChatItem[]): ConversationUpload[] {
   }
   return [...byId.values()];
 }
-
-/** Kept here so chat's callers don't change; it lives in lib, shared with the Artifacts library. */
-export { formatBytes } from "@/lib/bytes";

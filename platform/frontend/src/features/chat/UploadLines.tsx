@@ -15,7 +15,8 @@ import { canOpenInPanel } from "@/features/artifacts";
 import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { chatStore } from "./store/chat";
-import { formatBytes, type UploadLine } from "./store/uploadLines";
+import { formatBytes } from "@/lib/bytes";
+import type { UploadLine } from "./store/uploadLines";
 import { UploadThumb } from "./UploadThumb";
 
 const ROW = "flex w-full max-w-sm items-center gap-3 rounded-lg border bg-base-200 px-3 py-2.5 text-left";

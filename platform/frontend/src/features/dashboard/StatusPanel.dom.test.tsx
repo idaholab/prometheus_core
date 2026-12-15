@@ -33,7 +33,6 @@ vi.mock("@/features/chat", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/chat")>();
   return {
     conversationUploads: actual.conversationUploads,
-    formatBytes: actual.formatBytes,
     UploadThumb: actual.UploadThumb,
     chatStore: actual.chatStore,
     useChatState: () => ({ ...mocks.state, artifactRequest: actual.useChatState().artifactRequest }),
