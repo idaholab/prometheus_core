@@ -22,7 +22,7 @@ import {
   useChatType,
   useOpenConversationId,
 } from "@/features/chat";
-import { approvalStore, ApprovalToasts } from "@/features/user-approval";
+import { ApprovalToasts } from "@/features/user-approval";
 import { STATUS_PANEL_ID } from "@/features/dashboard";
 import { Header, LeftPanel, NAV_DRAWER_ID, navLabel, SettingsPanel, useSidebarOpen } from "@/features/shell";
 import { endSession } from "@/app/endSession";
@@ -74,15 +74,6 @@ export function LayoutApp() {
   const [chatType] = useChatType();
   const authLost = useAuthLost();
   const conversationId = useOpenConversationId();
-
-  // Approvals listen to the event stream for as long as the signed-in shell is
-  // mounted, whatever chat does. Declared before the effect that opens the stream,
-  // so the approval store is subscribed when it opens. endSession also disconnects
-  // and clears it, since a session can end while the shell stays mounted.
-  useEffect(() => {
-    approvalStore.connect();
-    return () => approvalStore.disconnect();
-  }, []);
 
   // Load config + create a session, subscribe chat to the SSE stream, then
   // open it. The profile is chosen once at session start from the local

@@ -150,5 +150,5 @@ registerStreamRules(
     { on: "turn_done", invalidate: [CONVERSATION_LIST] },
     { on: "task_done", invalidate: [CONVERSATION_LIST] },
   ],
-  [CONVERSATION_LIST],
+  { staleOnReconnect: [CONVERSATION_LIST] },
 );

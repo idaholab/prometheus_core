@@ -13,17 +13,19 @@
 /* endSession() on the app's real RTK Query store (Review SEC-2): user A's cached
  * conversation list is gone for the next user, and a list request still in flight when the
  * session ends neither refills the cache nor keeps the sidebar's poll going. Only `fetch`
- * is stubbed; the store, the chat and approval stores and the stream are the real ones.
+ * is stubbed; the store, chat's store and the stream are the real ones. Approvals have no
+ * store of their own: they live in the server-data cache, which the session's reset empties.
  * Runs in jsdom: `@/features/chat` and `@/features/auth` load their React screens.
  * Outside its feature, a file may import chat only through `@/features/chat`, which exports
  * neither `chatApi` nor the sidebar's poll interval. So the list is reached through
  * `baseApi.endpoints`, which holds `chatApi`'s endpoints once `endSession` has loaded chat. */
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getCurrentUser, setCurrentUser } from "@/features/auth";
+import { approvalsApi } from "@/features/user-approval";
 import { baseApi, onUnauthorized } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
 import { eventStream } from "@/lib/api/stream";
-import type { ConversationHistoryResponse, User } from "@/lib/api/types";
+import type { ConversationHistoryResponse, Interaction, User } from "@/lib/api/types";
 import { endSession } from "./endSession.ts";
 
 const RECENT = "/api/conversations/recent";
@@ -167,4 +169,103 @@ test("a 401 to user A's request that answers while endSession is still leaving d
   });
 
   expect(sessionEnded).not.toHaveBeenCalled();
+});
+
+describe("logout_empties_approvals", () => {
+  /** User A's request, pending in the cached list. */
+  const requestA: Interaction = {
+    id: "ia-a1",
+    kind: "approval",
+    conversation_id: "conv-a1",
+    task_id: "task-a1",
+    agent: "mesh-agent",
+    skill: "mesh",
+    message: "Mesh the **bracket**?",
+    state: "pending",
+    created_at: "2026-01-02T03:04:05Z",
+    expires_at: "2026-01-02T03:09:05Z",
+  };
+  const answerKey = `answer:${requestA.id}`;
+  const pendingList = () => approvalsApi.endpoints.listPendingInteractions.select()(appStore.getState());
+
+  /** The pending-list GETs and the answer POSTs, each answered when the test says so;
+   * nothing else has a route. */
+  let listGets: ((response: Response) => void)[] = [];
+  let answerRequests: ((response: Response) => void)[] = [];
+  const answerFetch = vi.fn<typeof fetch>((input) => {
+    const request = input as Request;
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/api/interactions" && url.search === "?state=pending") {
+      return new Promise<Response>((resolve) => listGets.push(resolve));
+    }
+    if (request.method === "POST" && url.pathname === `/api/interactions/${requestA.id}`) {
+      return new Promise<Response>((resolve) => answerRequests.push(resolve));
+    }
+    return Promise.reject(new TypeError(`no route for ${request.method} ${url.pathname}`));
+  });
+
+  beforeEach(() => {
+    listGets = [];
+    answerRequests = [];
+    answerFetch.mockClear();
+    vi.stubGlobal("fetch", answerFetch);
+  });
+
+  test("logout leaves no approval in the cache, and an answer that settles after it writes nothing back", async () => {
+    // Seeded straight into the cache: no mounted hook subscribes the list, so nothing refetches it.
+    await appStore.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [requestA]),
+    );
+    expect(pendingList().data).toEqual([requestA]);
+
+    // User A accepts, and the POST is still out when the session ends.
+    const answer = appStore.dispatch(
+      approvalsApi.endpoints.answerInteraction.initiate(
+        { id: requestA.id, decision: "accept" },
+        { fixedCacheKey: answerKey },
+      ),
+    );
+    await vi.waitFor(() => expect(answerRequests).toHaveLength(1));
+    expect(appStore.getState().api.mutations[answerKey]?.status).toBe("pending");
+
+    const leave = vi.fn();
+    await endSession("logout", leave);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(pendingList().isUninitialized).toBe(true);
+    expect(pendingList().data).toBeUndefined();
+    expect(appStore.getState().api.mutations[answerKey]).toBeUndefined();
+
+    // The answer settles for user A's session, after it ended.
+    answerRequests[0](
+      json({ ...requestA, state: "accepted", resolved_by: "user", resolved_at: "2026-01-02T03:05:00Z" }),
+    );
+    await answer;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(pendingList().isUninitialized).toBe(true);
+    expect(pendingList().data).toBeUndefined();
+    expect(appStore.getState().api.mutations[answerKey]).toBeUndefined();
+    expect(answerFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("logout leaves no approval in the cache, and a list request in flight writes nothing back", async () => {
+    // The shell's list request is out; its subscriber unmounts on leaving, so nothing refetches after the reset.
+    const shell = appStore.dispatch(approvalsApi.endpoints.listPendingInteractions.initiate());
+    await vi.waitFor(() => expect(listGets).toHaveLength(1));
+    expect(pendingList().isLoading).toBe(true);
+
+    const leave = vi.fn(() => shell.unsubscribe());
+    await endSession("logout", leave);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(pendingList().isUninitialized).toBe(true);
+
+    // User A's list answers after the session ended.
+    listGets[0](json([requestA]));
+    await shell;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(pendingList().isUninitialized).toBe(true);
+    expect(pendingList().data).toBeUndefined();
+    expect(listGets).toHaveLength(1);
+  });
 });

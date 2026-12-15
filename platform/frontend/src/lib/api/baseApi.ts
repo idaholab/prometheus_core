@@ -100,6 +100,6 @@ export const baseApi = createApi({
   reducerPath: "api",
   baseQuery,
   // Each feature lists the tags its endpoints use when it injects them
-  tagTypes: ["AdminUser", "SigningKey", "OidcProvider", "Workflows", "Conversation"],
+  tagTypes: ["AdminUser", "SigningKey", "OidcProvider", "Workflows", "Conversation", "Interaction"],
   endpoints: () => ({}),
 });

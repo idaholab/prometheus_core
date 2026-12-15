@@ -14,12 +14,12 @@
  * registered for its type, an open after an unplanned drop refetches the reconnect tags and
  * any other open does not, a key registered again replaces what it registered before, and the
  * rules of every key run. The last tests bridge the real `eventStream` over a fake transport. */
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { baseApi } from "./baseApi.ts";
 import type { EventStreamHandlers } from "./events.ts";
 import { createAppStore, type AppStore } from "./store.ts";
 import { bridgeStreamToCache, registerStreamRules, type StreamRule } from "./streamCache.ts";
-import { eventStream, type StreamHandlers } from "./stream.ts";
+import { eventStream, type StreamHandlers, type StreamOpen } from "./stream.ts";
 import type { StatusEvent, TaskDoneEvent, TaskProgressEvent, TurnDoneEvent } from "./types.ts";
 
 // The bridge knows no feature; each probe stands in for a feature list with its list tag.
@@ -148,8 +148,8 @@ const fetched = (n: number, name: ProbeName = "list") =>
 const notRefetching = (name: ProbeName = "list") => expect(probeState(name).status).toBe("fulfilled");
 
 beforeEach(() => {
-  registerStreamRules(KEY, [turnDoneRefetchesList, progressNotesList], [LIST_TAG]);
-  registerStreamRules(OTHER_KEY, [], []);
+  registerStreamRules(KEY, [turnDoneRefetchesList, progressNotesList], { staleOnReconnect: [LIST_TAG] });
+  registerStreamRules(OTHER_KEY, []);
 
   // Each probe path counts its own fetches.
   const fetches = new Map<string, number>();
@@ -185,7 +185,7 @@ test("a turn_done rule refetches the tagged list; a status event with no rule do
   notRefetching();
 
   // The next fetch is the reconnect's after a drop, so the status event added none in between.
-  stream().onOpen?.({ afterDrop: true });
+  stream().onOpen?.({ first: false, afterDrop: true });
   await fetched(3);
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
@@ -199,15 +199,15 @@ test("an update rule writes the event into the cached data without a fetch", asy
   notRefetching();
 
   // The next fetch is the reconnect's after a drop, and it answers with the server's data again.
-  stream().onOpen?.({ afterDrop: true });
+  stream().onOpen?.({ first: false, afterDrop: true });
   await fetched(2);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(cached()).toEqual({ fetches: 2, note: null });
 });
 
 test("registering a key again replaces its rules and reconnect tags instead of adding to them", async () => {
-  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
-  registerStreamRules(KEY, [turnDoneRefetchesList], [LIST_TAG]);
+  registerStreamRules(KEY, [turnDoneRefetchesList], { staleOnReconnect: [LIST_TAG] });
+  registerStreamRules(KEY, [turnDoneRefetchesList], { staleOnReconnect: [LIST_TAG] });
   await startProbes();
 
   // One rule left, so one invalidation and one refetch; a second would refetch again after it.
@@ -216,14 +216,16 @@ test("registering a key again replaces its rules and reconnect tags instead of a
   notRefetching();
 
   // The next fetch is the reconnect's after a drop, so the turn_done made only one; the open makes one too.
-  stream().onOpen?.({ afterDrop: true });
+  stream().onOpen?.({ first: false, afterDrop: true });
   await fetched(3);
   notRefetching();
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
 test("the rules and reconnect tags of every key run", async () => {
-  registerStreamRules(OTHER_KEY, [{ on: "task_done", invalidate: () => [OTHER_TAG] }], [OTHER_TAG]);
+  registerStreamRules(OTHER_KEY, [{ on: "task_done", invalidate: () => [OTHER_TAG] }], {
+    staleOnReconnect: [OTHER_TAG],
+  });
   await startProbes("list", "other");
   expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -238,7 +240,7 @@ test("the rules and reconnect tags of every key run", async () => {
   expect(fetchMock).toHaveBeenCalledTimes(4);
 
   // One open after a drop refetches the reconnect tags of both keys.
-  stream().onOpen?.({ afterDrop: true });
+  stream().onOpen?.({ first: false, afterDrop: true });
   await fetched(3, "list");
   await fetched(3, "other");
   expect(fetchMock).toHaveBeenCalledTimes(6);
@@ -248,7 +250,7 @@ test("the rules and reconnect tags of every key run", async () => {
 test("an open after an unplanned drop refetches the reconnect tags", async () => {
   await startProbes();
 
-  stream().onOpen?.({ afterDrop: true });
+  stream().onOpen?.({ first: false, afterDrop: true });
   expect(probeState().status).toBe("pending");
   await fetched(2);
   expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -257,7 +259,7 @@ test("an open after an unplanned drop refetches the reconnect tags", async () =>
 test("the first open does not refetch the reconnect tags", async () => {
   await startProbes();
 
-  stream().onOpen?.({ afterDrop: false });
+  stream().onOpen?.({ first: true, afterDrop: false });
   notRefetching();
 
   // The next fetch is the turn_done's, so the open made none.
@@ -316,4 +318,46 @@ test("a planned reopen (suspend release) does not refetch the reconnect tags", a
   source().onTurnDone?.(turnDone);
   await fetched(2);
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+describe("bridge_refetch_on_reopen", () => {
+  // KEY keeps LIST_TAG fresh only after a drop; OTHER_KEY opts OTHER_TAG in to the reopen after a rebind.
+  beforeEach(() => {
+    registerStreamRules(OTHER_KEY, [], { staleOnReopen: [OTHER_TAG] });
+  });
+
+  test.each([
+    ["the first open refetches nothing", { first: true, afterDrop: false }, []],
+    ["an open after a drop refetches only the reconnect tags", { first: false, afterDrop: true }, ["list"]],
+    ["a reopen after a rebind refetches only the reopen tags", { first: false, afterDrop: false }, ["other"]],
+  ] as [string, StreamOpen, ProbeName[]][])("%s", async (_name, open, refetched) => {
+    await startProbes("list", "other");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    stream().onOpen?.(open);
+    // An invalidation starts its refetch in the same dispatch, so each probe's status says
+    // right away whether the open invalidated its tag.
+    for (const name of ["list", "other"] as const) {
+      expect(probeState(name).status).toBe(refetched.includes(name) ? "pending" : "fulfilled");
+    }
+    for (const name of refetched) await fetched(2, name);
+    expect(fetchMock).toHaveBeenCalledTimes(2 + refetched.length);
+  });
+
+  test("through the real eventStream, a reopen after a suspend release refetches the reopen tags only", async () => {
+    bridge(eventStream);
+    cleanups.push(() => eventStream.stop());
+    eventStream.start();
+    source().onOpen?.();
+    await subscribeProbes("list", "other");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    eventStream.suspend()();
+    expect(sources.filter((s) => !s.closed)).toHaveLength(1);
+    source().onOpen?.();
+    expect(probeState("other").status).toBe("pending");
+    notRefetching("list");
+    await fetched(2, "other");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

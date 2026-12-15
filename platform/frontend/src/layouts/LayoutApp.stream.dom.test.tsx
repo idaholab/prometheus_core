@@ -10,18 +10,19 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The signed-in shell owns the approval store's place on the event stream (Review TECH-4):
- * it subscribes the store while it is mounted, before the stream opens, and a session end
- * clears it. LayoutApp runs with the real chat and approval stores and the real
- * `eventStream`; the transport under it (`openEventStream`) is a fake whose handlers the
- * tests drive, and `fetch` answers the backend. Home is a stand-in, as in
- * `app/router.dom.test.tsx`. A pending reload asks the server synchronously inside the
- * open's delivery, so a count read right after an open is final. */
+/* The signed-in shell's approvals (Review TECH-4): its toasts load the pending list into the
+ * app store's cache when the shell mounts, the app store's bridge keeps that list following
+ * the event stream, and a session end empties the cache. LayoutApp runs with the real chat
+ * store, the real app store and the real `eventStream`; the transport under it
+ * (`openEventStream`) is a fake whose handlers the tests drive, and `fetch` answers the
+ * backend. Home is a stand-in, as in `app/router.dom.test.tsx`. A test that sends an event
+ * first waits for the shell's load, so the event lands on a loaded list rather than on one
+ * that a GET still out will merge over (`approvalsApi.test.ts` covers that case). */
 import { StrictMode } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { EventStreamHandlers } from "@/lib/api/events";
 import type { Interaction, User } from "@/lib/api/types";
 
@@ -54,7 +55,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
 
 const { setCurrentUser } = await import("@/features/auth");
 const { chatStore } = await import("@/features/chat");
-const { approvalStore } = await import("@/features/user-approval");
+const { approvalsApi } = await import("@/features/user-approval");
 const { endSession } = await import("@/app/endSession");
 const { baseApi } = await import("@/lib/api/baseApi");
 const { appStore } = await import("@/lib/api/store");
@@ -85,8 +86,8 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-/** What `GET /api/interactions?state=pending` answers. */
-const server = { pending: [] as Interaction[] };
+/** What `GET /api/interactions?state=pending` answers: 401 once the session is gone. */
+const server = { pending: [] as Interaction[], signedIn: true };
 
 /** "METHOD /path?query" of a request: the RTK Query cache sends a Request, the client a URL and init. */
 function callOf(input: RequestInfo | URL, init?: RequestInit): string {
@@ -97,7 +98,9 @@ function callOf(input: RequestInfo | URL, init?: RequestInit): string {
 
 const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
   const call = callOf(input, init);
-  if (call === "GET /api/interactions?state=pending") return json(server.pending);
+  if (call === "GET /api/interactions?state=pending") {
+    return server.signedIn ? json(server.pending) : json({ detail: "Not authenticated" }, 401);
+  }
   if (call === "GET /api/config") {
     return json({
       profiles: [],
@@ -139,6 +142,11 @@ const pendingGets = () =>
     ([input, init]) => callOf(input, init) === "GET /api/interactions?state=pending",
   ).length;
 
+/** Whether `call` ("METHOD /path?query") was sent. */
+const sent = (call: string) => fetchMock.mock.calls.some(([input, init]) => callOf(input, init) === call);
+/** Waits until chat's bootstrap has bound the session. */
+const sessionPosted = () => waitFor(() => expect(sent("POST /api/sessions")).toBe(true));
+
 /** The one source that is open now. */
 function liveSource(): EventStreamHandlers {
   const open = transport.sources.filter((s) => !s.closed);
@@ -157,6 +165,13 @@ async function sourceAfter(opened: number): Promise<EventStreamHandlers> {
 
 const requested = (i: Interaction) => ({ type: "approval_requested", interaction: i }) as const;
 const toast = (i: Interaction) => screen.queryByText(i.message);
+
+/** The cached pending list, as the shell's toasts read it. */
+const cachedPending = () => approvalsApi.endpoints.listPendingInteractions.select()(appStore.getState());
+/** The cached record of `i`, if any. */
+const cached = (i: Interaction) => cachedPending().data?.find((row) => row.id === i.id);
+/** Waits until the shell's pending list has loaded, so no GET of it is still out. */
+const pendingLoaded = () => waitFor(() => expect(cachedPending().isSuccess).toBe(true));
 
 /** The shell at `/`, under the app's store, in a router that can leave it for Login. */
 function mountShell({ strict = false } = {}) {
@@ -181,6 +196,7 @@ beforeEach(() => {
   transport.sources = [];
   transport.openOnConnect = false;
   server.pending = [];
+  server.signedIn = true;
   sessionStorage.clear();
   setCurrentUser(USER);
 });
@@ -190,36 +206,38 @@ afterEach(() => {
   cleanup();
   chatStore.clear();
   eventStream.stop();
-  approvalStore.disconnect();
-  approvalStore.clear();
   appStore.dispatch(baseApi.util.resetApiState());
   setCurrentUser(null);
 });
 
-test("approval events reach the store only while the shell is mounted", async () => {
+test("approval events reach the cache through the app store's bridge; the toasts leave with the shell", async () => {
   const router = mountShell();
   const source = await sourceAfter(0);
+  await pendingLoaded();
 
   act(() => source.onApprovalRequested?.(requested(OLD)));
-  expect(approvalStore.get(OLD.id)?.interaction.state).toBe("pending");
+  expect(cached(OLD)?.state).toBe("pending");
   expect(await screen.findByText(OLD.message)).toBeInTheDocument();
 
   await act(() => router.navigate("/login"));
   expect(screen.getByText("Login page")).toBeInTheDocument();
-  // The stream itself stays open (chat still listens); only approvals left it.
+  // The stream stays open (chat still listens) and the bridge belongs to the app store, so the
+  // event still reaches the cache; with the shell gone, no toast shows it.
   act(() => liveSource().onApprovalRequested?.(requested(NEW)));
 
-  expect(approvalStore.get(NEW.id)).toBeUndefined();
+  expect(cached(NEW)?.state).toBe("pending");
+  expect(toast(NEW)).not.toBeInTheDocument();
 });
 
-test("a remounted shell subscribes approvals once: an open reloads pending once, an event adds one entry", async () => {
+test("a remounted shell reads the cached list: no second load, and an event adds one entry", async () => {
   server.pending = [OLD];
   const router = mountShell();
   await sourceAfter(0);
+  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
 
   await act(() => router.navigate("/login"));
   act(() => liveSource().onOpen?.());
-  expect(pendingGets()).toBe(0); // unmounted: nothing reloads
+  expect(pendingGets()).toBe(1); // the first mount's load only
 
   await act(() => router.navigate("/"));
   await screen.findByText("Home page");
@@ -228,19 +246,19 @@ test("a remounted shell subscribes approvals once: an open reloads pending once,
   expect(await screen.findByText(OLD.message)).toBeInTheDocument();
 
   act(() => liveSource().onApprovalRequested?.(requested(NEW)));
-  expect(screen.getAllByText(NEW.message)).toHaveLength(1);
+  expect(await screen.findAllByText(NEW.message)).toHaveLength(1);
   expect(screen.getAllByRole("alert")).toHaveLength(2);
 });
 
-test("under StrictMode's mount, unmount and mount the shell leaves one approval subscription", async () => {
+test("under StrictMode's mount, unmount and mount the shell loads the pending list once", async () => {
   server.pending = [OLD];
   mountShell({ strict: true });
   const source = await sourceAfter(0);
 
   act(() => source.onOpen?.());
 
-  expect(pendingGets()).toBe(1);
   expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+  expect(pendingGets()).toBe(1);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
 });
 
@@ -248,7 +266,7 @@ test.each([
   ["the test opens the first source after mount", false],
   ["the first source opens while the stream starts it", true],
 ])(
-  "approvals are subscribed before the stream first opens, so that open reloads pending once (%s)",
+  "the shell loads the pending list once, and the stream's first open does not load it again (%s)",
   async (_how, openOnConnect) => {
     transport.openOnConnect = openOnConnect;
     server.pending = [OLD];
@@ -257,28 +275,24 @@ test.each([
 
     if (!openOnConnect) act(() => source.onOpen?.());
 
-    await waitFor(() => expect(approvalStore.get(OLD.id)?.interaction.state).toBe("pending"));
+    await waitFor(() => expect(cached(OLD)?.state).toBe("pending"));
     expect(pendingGets()).toBe(1);
     expect(await screen.findByText(OLD.message)).toBeInTheDocument();
   },
 );
 
-// On a first mount chat's bootstrap holds the stream closed until its session answers,
-// so both effects have run before any source opens, whatever their order. A shell that
-// mounts again while chat is still ready skips that hold (`bootstrap` returns at once),
-// so the stream opens inside the effect that starts it: only effect order decides
-// whether approvals hear that open.
-test("a remount with chat already ready subscribes approvals before the stream opens", async () => {
+// A shell that mounts again while chat is still ready skips bootstrap's hold on the stream
+// (`bootstrap` returns at once), so the stream opens inside the effect that starts it. The
+// toasts read the list the first mount cached, so that open loads nothing again.
+test("a remount with chat already ready opens one source and shows the cached pending list", async () => {
+  server.pending = [OLD];
   const router = mountShell();
   await sourceAfter(0);
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
+  await sessionPosted();
   await act(() => router.navigate("/login"));
   eventStream.stop(); // the stream closed; chat keeps its session
 
   transport.openOnConnect = true;
-  server.pending = [OLD];
   const opened = transport.sources.length;
   await act(() => router.navigate("/"));
   await sourceAfter(opened);
@@ -288,49 +302,51 @@ test("a remount with chat already ready subscribes approvals before the stream o
   expect(await screen.findByText(OLD.message)).toBeInTheDocument();
 });
 
-test("approval events reach the store with chat off the stream", async () => {
+test("approval events reach the cache with chat off the stream", async () => {
   server.pending = [OLD];
   mountShell();
   const source = await sourceAfter(0);
   chatStore.disconnect();
 
   act(() => source.onOpen?.());
-  expect(pendingGets()).toBe(1);
   expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+  expect(pendingGets()).toBe(1);
 
   act(() => source.onApprovalRequested?.(requested(NEW)));
 
-  expect(approvalStore.get(NEW.id)?.interaction.state).toBe("pending");
-  expect(screen.getByText(NEW.message)).toBeInTheDocument();
+  expect(cached(NEW)?.state).toBe("pending");
+  expect(await screen.findByText(NEW.message)).toBeInTheDocument();
 });
 
 test.each(["lost", "logout"] as const)(
-  "a %s session end clears approvals; the next sign-in reloads pending once on its first open",
+  "a %s session end empties the cached approvals; the next sign-in's shell loads pending once",
   async (how) => {
     const router = mountShell();
     const first = await sourceAfter(0);
+    await pendingLoaded();
     act(() => first.onApprovalRequested?.(requested(OLD)));
     expect(await screen.findByText(OLD.message)).toBeInTheDocument();
 
+    server.signedIn = false;
     await act(() => endSession(how, () => router.navigate("/login")));
     expect(screen.getByText("Login page")).toBeInTheDocument();
-    expect(approvalStore.get(OLD.id)).toBeUndefined();
+    expect(cached(OLD)).toBeUndefined();
 
     // The next sign-in: the shell mounts again and its stream opens.
     server.pending = [NEW];
+    server.signedIn = true;
     const opened = transport.sources.length;
     const getsBefore = pendingGets();
     setCurrentUser(USER);
     await act(() => router.navigate("/"));
     const next = await sourceAfter(opened);
-    // Gone before the new stream's reload could have dropped it.
-    expect(approvalStore.get(OLD.id)).toBeUndefined();
+    expect(cached(OLD)).toBeUndefined();
     expect(toast(OLD)).not.toBeInTheDocument();
 
     act(() => next.onOpen?.());
 
-    expect(pendingGets() - getsBefore).toBe(1);
     expect(await screen.findByText(NEW.message)).toBeInTheDocument();
+    expect(pendingGets() - getsBefore).toBe(1);
     expect(toast(OLD)).not.toBeInTheDocument();
   },
 );
@@ -340,32 +356,45 @@ const recentGets = () =>
     callOf(input, init).startsWith("GET /api/conversations/recent"),
   ).length;
 
+/** No request of the app store's cache is in flight. */
+const cacheSettled = () => {
+  const { queries, mutations } = appStore.getState().api;
+  return [...Object.values(queries), ...Object.values(mutations)].every((e) => e?.status !== "pending");
+};
+
 // Review CI-3: the shell starts the stream, and the app store's bridge refetches the sidebar
 // list only on an open that follows a drop (Review TECH-2), since the stream does not replay.
 test("the shell's first stream open does not refetch the conversation list", async () => {
   server.pending = [OLD];
   mountShell();
   const source = await sourceAfter(0);
-  // The session's bind refetches the list; wait until that has landed.
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
-  await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
+  // The session's bind refetches the list; wait until that has landed and nothing is in flight.
+  await sessionPosted();
+  await waitFor(() => {
+    expect(recentGets()).toBeGreaterThan(0);
+    expect(cacheSettled()).toBe(true);
+  });
+  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
   const before = recentGets();
 
   act(() => source.onOpen?.());
+  // Then a drop and a reopen, which refetches the list once. A refetch the first open had
+  // started would still be in flight, and RTK Query refetches again after it, so the log
+  // would show two; once the cache has settled after the reopen, it shows every one sent.
+  act(() => source.onError?.({ closed: false, event: new Event("error") }));
+  act(() => source.onOpen?.());
+  await waitFor(() => {
+    expect(recentGets()).toBeGreaterThan(before);
+    expect(cacheSettled()).toBe(true);
+  });
 
-  // The open's approval reload has answered and rendered, so any refetch it started has been sent.
-  expect(await screen.findByText(OLD.message)).toBeInTheDocument();
-  expect(recentGets()).toBe(before);
+  expect(recentGets()).toBe(before + 1);
 });
 
 test("after a stream drop, the reopen refetches the conversation list once", async () => {
   mountShell();
   const source = await sourceAfter(0);
-  await waitFor(() =>
-    expect(fetchMock.mock.calls.some(([i, n]) => callOf(i, n) === "POST /api/sessions")).toBe(true),
-  );
+  await sessionPosted();
   act(() => source.onOpen?.());
   await waitFor(() => expect(recentGets()).toBeGreaterThan(0));
   const before = recentGets();
@@ -376,4 +405,39 @@ test("after a stream drop, the reopen refetches the conversation list once", asy
 
   await waitFor(() => expect(recentGets()).toBe(before + 1));
   expect(screen.getByText("Home page")).toBeInTheDocument();
+});
+
+describe("bridge_refetch_on_reopen", () => {
+  // A conversation switch closes the stream for the rebind and reopens it after. The reopen
+  // refetches the pending approvals (an approval_resolved sent meanwhile is lost), but chat
+  // registers no reopen tags: the resume's own invalidation is the one list refetch.
+  test("a conversation switch refetches the pending list on the reopen and the conversation list only once", async () => {
+    server.pending = [OLD];
+    mountShell();
+    const source = await sourceAfter(0);
+    await sessionPosted();
+    act(() => source.onOpen?.());
+    await waitFor(() => {
+      expect(recentGets()).toBeGreaterThan(0);
+      expect(cacheSettled()).toBe(true);
+    });
+    expect(await screen.findByText(OLD.message)).toBeInTheDocument();
+    const recentBefore = recentGets();
+    const pendingBefore = pendingGets();
+
+    const opened = transport.sources.length;
+    await act(() => chatStore.loadConversation("c-other"));
+    const reopened = await sourceAfter(opened);
+    act(() => reopened.onOpen?.());
+
+    // The reopen's pending-list GET has gone out and nothing is in flight, so every list
+    // refetch the switch started has been sent: a reopen refetch of the conversation list
+    // that overlapped the resume's would have queued a second one after it.
+    await waitFor(() => {
+      expect(pendingGets()).toBe(pendingBefore + 1);
+      expect(cacheSettled()).toBe(true);
+    });
+    expect(sent("POST /api/conversations/c-other/resume")).toBe(true);
+    expect(recentGets()).toBe(recentBefore + 1);
+  });
 });

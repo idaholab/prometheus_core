@@ -16,9 +16,12 @@
  * Each feature API registers its rules under its own key when its module loads:
  * an event type, and the tags it invalidates or a cache update it makes. It also
  * registers the tags that the stream keeps fresh. The stream does not replay what
- * was sent while it was down, so a reconnect after a drop invalidates all of those
- * tags. The first open after `start()` and a reopen after a rebind's `suspend()` do
- * not: the queries have just loaded, and the rebind invalidates what it changes.
+ * was sent while it was down, so a reconnect after a drop invalidates every key's
+ * `staleOnReconnect` tags. A reopen after a rebind's `suspend()` (an open that is
+ * neither the first nor after a drop) invalidates every key's `staleOnReopen` tags: a
+ * key opts in when an event lost while the rebind held the stream closed leaves its
+ * data wrong, since the rebind invalidates only what it changes. The first open after
+ * `start()` invalidates nothing: the queries have just loaded.
  * A second registration under the same key (a hot reload, a test) replaces that
  * key's rules and tags. This module knows no feature.
  */
@@ -43,15 +46,27 @@ type RuleFor<K extends ServerEvent["type"]> = {
 /** What one event type does to the cache. */
 export type StreamRule = { [K in ServerEvent["type"]]: RuleFor<K> }[ServerEvent["type"]];
 
-/** Each key's rules and reconnect tags, in the order the keys were first registered. */
-const registry = new Map<string, { rules: StreamRule[]; staleOnReconnect: Tags }>();
+/** Each key's rules, reconnect and reopen tags, in the order the keys were first registered. */
+const registry = new Map<string, { rules: StreamRule[]; staleOnReconnect: Tags; staleOnReopen: Tags }>();
+
+/** The tags a key wants refetched when the stream opens again; each list defaults to none. */
+export interface StaleTags {
+  /** Refetched when the stream reconnects after a drop. */
+  staleOnReconnect?: Tags;
+  /** Refetched when the stream reopens after a rebind's `suspend()`. */
+  staleOnReopen?: Tags;
+}
 
 /**
- * Set the rules of `key`, and the tags to refetch when the stream reconnects after a drop.
+ * Set the rules of `key` and the tags it wants refetched when the stream opens again.
  * A call with a key already registered replaces what that key registered before.
  */
-export function registerStreamRules(key: string, rules: StreamRule[], staleOnReconnect: Tags): void {
-  registry.set(key, { rules, staleOnReconnect });
+export function registerStreamRules(
+  key: string,
+  rules: StreamRule[],
+  { staleOnReconnect = [], staleOnReopen = [] }: StaleTags = {},
+): void {
+  registry.set(key, { rules, staleOnReconnect, staleOnReopen });
 }
 
 function runRules(dispatch: AppDispatch, e: ServerEvent): void {
@@ -66,9 +81,10 @@ function runRules(dispatch: AppDispatch, e: ServerEvent): void {
 }
 
 /**
- * Subscribe `store` to `stream`: run the registered rules for each event, and
- * invalidate every reconnect tag on an open that follows a drop (`afterDrop`).
- * It only subscribes, so it stays idle until the stream starts. Returns the unsubscribe.
+ * Subscribe `store` to `stream`: run the registered rules for each event, invalidate
+ * every reconnect tag on an open that follows a drop (`afterDrop`), and every reopen
+ * tag on an open that is neither the first nor after a drop. It only subscribes, so
+ * it stays idle until the stream starts. Returns the unsubscribe.
  */
 export function bridgeStreamToCache(
   store: AppStore,
@@ -82,11 +98,10 @@ export function bridgeStreamToCache(
     onApprovalRequested: run,
     onApprovalResolved: run,
     onTurnDone: run,
-    onOpen: ({ afterDrop }) => {
-      if (!afterDrop) return;
-      store.dispatch(
-        baseApi.util.invalidateTags([...registry.values()].flatMap((entry) => entry.staleOnReconnect)),
-      );
+    onOpen: ({ first, afterDrop }) => {
+      if (first && !afterDrop) return;
+      const stale = afterDrop ? "staleOnReconnect" : "staleOnReopen";
+      store.dispatch(baseApi.util.invalidateTags([...registry.values()].flatMap((entry) => entry[stale])));
     },
   });
 }

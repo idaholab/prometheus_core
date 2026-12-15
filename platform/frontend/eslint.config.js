@@ -69,8 +69,6 @@ const SERVER_DATA_ALLOWLIST = {
     // permanent: the session check after the event stream closes (onStreamError)
     "me",
   ],
-  // until PPLT-530: approval requests
-  "src/features/user-approval/store.ts": ["listPendingInteractions", "answerInteraction"],
 };
 
 /* The method rule matches the identifier api, so an allowlisted file imports api under its own
