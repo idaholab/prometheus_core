@@ -551,7 +551,7 @@ An HTML response (`render_hint` `html`, or a `text/html` / `application/xhtml+xm
 response MIME, whatever the hint) also carries a sandbox CSP:
 
 ```text
-Content-Security-Policy: sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'
+Content-Security-Policy: sandbox allow-popups; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'
 ```
 
 An `html` artifact is served `Content-Disposition: inline`. The disposition follows the
@@ -566,7 +566,8 @@ not as raw text.
 Agent HTML is untrusted. The `sandbox` directive gives the page an opaque origin and
 turns scripts off. The page cannot run code with the user's session, in the viewer
 frame or in a new tab opened on this URL. Inline styles and `data:` images and fonts
-load. Every remote load and every form submit is blocked. No other response carries
+load. Every remote load and every form submit is blocked. A link clicked in a new tab
+opened on this URL opens inside the same sandbox. No other response carries
 the CSP. The session-scoped route below serves the same headers.
 
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`

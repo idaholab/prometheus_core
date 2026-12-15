@@ -29,8 +29,9 @@
  *   `#` links scroll inside the frame because `buildSrcDoc` sets `<base href="about:srcdoc">`
  *   (a srcdoc page otherwise resolves them against the app's URL and navigates away).
  * - **Open** and Download go to the content route, which serves HTML with a
- *   `Content-Security-Policy: sandbox ...` header and `X-Content-Type-Options: nosniff`, so
- *   the page is sandboxed in a new tab as well.
+ *   `Content-Security-Policy: sandbox allow-popups; ...` header and `X-Content-Type-Options:
+ *   nosniff`, so the page is sandboxed in a new tab as well, and a link clicked there opens
+ *   in the same sandbox (only the frame lets its popups escape).
  *
  * The frame cannot fit its content's height (without `allow-same-origin` the host cannot
  * read the document), so it is 600 px high and the user drags it to resize. A body over

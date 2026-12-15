@@ -626,8 +626,9 @@ async def test_conversation_content_streams_a_file_uri(monkeypatch, session_stor
 def _assert_html_sandbox(headers) -> None:
     csp = headers["content-security-policy"]
     sandbox, _, rest = csp.partition(";")
-    # Scripts stay off and the origin stays opaque: the sandbox grants popups only.
-    assert set(sandbox.split()) == {"sandbox", "allow-popups", "allow-popups-to-escape-sandbox"}
+    # Scripts stay off, the origin stays opaque, and a popup opened from the new tab stays
+    # sandboxed: the sandbox grants popups only.
+    assert set(sandbox.split()) == {"sandbox", "allow-popups"}
     assert "allow-scripts" not in csp and "allow-same-origin" not in csp
     assert "default-src 'none'" in rest
     assert headers["x-content-type-options"] == "nosniff"

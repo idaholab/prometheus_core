@@ -73,10 +73,11 @@ _NOSNIFF_HEADERS = {"X-Content-Type-Options": "nosniff"}
 
 # Agent HTML is untrusted: an opaque-origin sandbox with scripts off, so the page (in the
 # viewer frame or opened in a new tab) can't run code with the user's session. Inline
-# styles and ``data:`` images and fonts are allowed; every remote load is blocked.
+# styles and ``data:`` images and fonts are allowed; every remote load is blocked. A link
+# clicked in the new tab opens inside the same sandbox (no ``allow-popups-to-escape-sandbox``).
 _HTML_SANDBOX_HEADERS = {
     "Content-Security-Policy": (
-        "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; "
+        "sandbox allow-popups; default-src 'none'; img-src data:; "
         "style-src 'unsafe-inline'; font-src data:; form-action 'none'"
     ),
 }
