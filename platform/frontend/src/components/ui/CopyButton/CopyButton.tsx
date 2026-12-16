@@ -107,6 +107,9 @@ export function CopyButton({
     };
   }, []);
 
+  // A writeText that never settles leaves the button idle with no feedback;
+  // a later click still wins and drops the hung result. No timeout: the
+  // browsers' clipboard calls settle in practice.
   const copy = async () => {
     const click = ++clicks.current;
     let next: CopyState = "failed";
