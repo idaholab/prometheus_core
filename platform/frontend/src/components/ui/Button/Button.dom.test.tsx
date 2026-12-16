@@ -13,7 +13,7 @@
 /* Button as a user meets it: its name, its state, what a click does, and the
  * tooltip that names an icon-only button. How each variant looks, and the
  * tooltip showing on hover and focus, are in Button.browser.test.tsx. */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bell } from "lucide-react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -73,6 +73,40 @@ test("an icon-only button's tooltip repeats its name", () => {
     "Notifications",
   );
   expect(screen.getByRole("button", { name: "Save" }).parentElement).not.toHaveAttribute("data-tip");
+});
+
+// Behavior: srLabel is read after the label by screen readers only, so a row's
+// "Edit" button is named for its row while sighted users see just "Edit".
+test("srLabel follows the label in the accessible name, and only the label is visible", () => {
+  render(<Button label="Edit" srLabel="a.vance" />);
+
+  const edit = screen.getByRole("button", { name: "Edit a.vance" });
+  // The label is a bare text node; the srLabel sits in a visually hidden span
+  const label = [...edit.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+  expect(label?.textContent).toBe("Edit");
+  const hidden = within(edit).getByText("a.vance");
+  expect(hidden).toHaveClass("sr-only");
+  expect(hidden.textContent).toBe(" a.vance");
+});
+
+// Behavior: on an icon-only button, srLabel follows ariaLabel in the name,
+// while the tooltip still shows ariaLabel alone.
+test("an icon-only button's srLabel follows ariaLabel in its name, and the tooltip stays ariaLabel", () => {
+  render(
+    <>
+      <Button icon={<Bell />} ariaLabel="Copy key" srLabel="9f3c2a71" />
+      <Button icon={<Bell />} ariaLabel="Notifications" />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Copy key 9f3c2a71" }).closest("[data-tip]")).toHaveAttribute(
+    "data-tip",
+    "Copy key",
+  );
+  expect(screen.getByRole("button", { name: "Notifications" }).closest("[data-tip]")).toHaveAttribute(
+    "data-tip",
+    "Notifications",
+  );
 });
 
 // Behavior: a button is type="button" unless told otherwise, so it never

@@ -85,3 +85,41 @@ test("team registry shows query and role in its controls, reports edits, and swa
   expect(screen.getByText("Try another search or role")).toBeInTheDocument();
   expect(screen.getByRole("searchbox", { name: "Search team" })).toBeInTheDocument();
 });
+
+test("each team row shows Edit and Revoke as shared Buttons named for the member, with Revoke in the error variant", () => {
+  render(
+    <TeamMembersRegistry
+      members={MEMBERS}
+      roles={ROLES}
+      query=""
+      onQueryChange={vi.fn()}
+      role="all"
+      onRoleChange={vi.fn()}
+      noMatches={false}
+    />,
+  );
+
+  const table = screen.getByRole("table", { name: "Team members" });
+  for (const member of MEMBERS) {
+    for (const action of ["Edit", "Revoke"]) {
+      const button = within(table).getByRole("button", { name: `${action} ${member.name}` });
+      // The visible label is a bare text node; the member's name is in an
+      // sr-only span (Button's srLabel), not in an aria-label
+      const label = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+      expect(label?.textContent).toBe(action);
+      expect(button).not.toHaveAttribute("aria-label");
+      expect(within(button).getByText(member.name)).toHaveClass("sr-only");
+    }
+    expect(within(table).getByRole("button", { name: `Revoke ${member.name}` })).toHaveClass("btn-error");
+    expect(within(table).getByRole("button", { name: `Edit ${member.name}` })).not.toHaveClass("btn-error");
+  }
+
+  // Each row holds exactly these buttons, in this order. screen.getByRole
+  // throws unless the name is unique on the page, so no two rows share a button name
+  for (const row of within(table).getAllByRole("row").slice(1)) {
+    const member = within(row).getAllByRole("cell")[0].textContent;
+    expect(within(row).getAllByRole("button")).toEqual(
+      ["Edit", "Revoke"].map((label) => screen.getByRole("button", { name: `${label} ${member}` })),
+    );
+  }
+});

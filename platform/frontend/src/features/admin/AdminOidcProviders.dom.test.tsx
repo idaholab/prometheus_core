@@ -258,6 +258,67 @@ test("deleting a provider asks first, then sends the request and refetches the l
   ]);
 });
 
+const ACME_SSO = provider("Acme SSO (Test)", {
+  id: "acme-sso",
+  provider_id: "acme-sso",
+  issuer_url: "https://acme-sso.example",
+  client_id: "acme-sso-client",
+});
+
+test("the Identity providers table names each row's Edit and Delete text buttons for its provider, Delete in the error variant", async () => {
+  serve({ "GET /api/admin/oidc-providers": [respond(200, [ACME_SSO, provider("Globex ID")])] });
+  renderProviders();
+
+  const table = await screen.findByRole("table", { name: "Identity providers" });
+  const row = within(table).getByRole("cell", { name: "Acme SSO (Test)" }).closest("tr") as HTMLElement;
+  for (const action of ["Edit", "Delete"]) {
+    const button = within(row).getByRole("button", { name: `${action} Acme SSO (Test)` });
+    // The visible label is a bare text node; the provider's name is in an
+    // sr-only span (Button's srLabel), not in an aria-label
+    const label = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    expect(label?.textContent).toBe(action);
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(within(button).getByText("Acme SSO (Test)")).toHaveClass("sr-only");
+  }
+  expect(within(row).getByRole("button", { name: "Delete Acme SSO (Test)" })).toHaveClass("btn-error");
+  expect(within(row).getByRole("button", { name: "Edit Acme SSO (Test)" })).not.toHaveClass("btn-error");
+  // Each row's Actions cell holds exactly Edit and Delete, named for its provider.
+  // screen.getByRole throws unless the name is unique on the page, so no two rows
+  // share a row-action name
+  for (const displayName of ["Acme SSO (Test)", "Globex ID"]) {
+    const providerRow = within(table).getByRole("cell", { name: displayName }).closest("tr") as HTMLElement;
+    expect(within(providerRow).getAllByRole("button")).toEqual(
+      ["Edit", "Delete"].map((label) => screen.getByRole("button", { name: `${label} ${displayName}` })),
+    );
+  }
+});
+
+test("the Identity providers table's Delete asks first, and a cancelled confirm sends no request", async () => {
+  const user = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  serve({ "GET /api/admin/oidc-providers": [respond(200, [ACME_SSO])] });
+  renderProviders();
+  const table = await screen.findByRole("table", { name: "Identity providers" });
+
+  await user.click(within(table).getByRole("button", { name: "Delete Acme SSO (Test)" }));
+
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(confirm.mock.calls[0][0]).toContain("Acme SSO (Test)");
+  expect(requests()).toEqual(["GET /api/admin/oidc-providers"]);
+  expect(within(table).getByRole("cell", { name: "Acme SSO (Test)" })).toBeInTheDocument();
+});
+
+test("the Identity providers table shows No identity providers configured. when the list is empty", async () => {
+  serve({ "GET /api/admin/oidc-providers": [respond(200, [])] });
+  renderProviders();
+
+  const table = await screen.findByRole("table", { name: "Identity providers" });
+  expect(screen.getByText("No identity providers configured.")).toBeInTheDocument();
+  // Only the header row: no provider rows and no row actions
+  expect(within(table).getAllByRole("row")).toHaveLength(1);
+  expect(within(table).queryByRole("button", { name: /^(Edit|Delete) / })).not.toBeInTheDocument();
+});
+
 test("a failed delete shows its message and keeps the list", async () => {
   const user = userEvent.setup();
   vi.spyOn(window, "confirm").mockReturnValue(true);

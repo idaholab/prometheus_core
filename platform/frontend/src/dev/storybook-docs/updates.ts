@@ -44,6 +44,21 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "DataTable",
+    ticket: "PPLT-291",
+    summary:
+      "DataTable now draws with DaisyUI's table classes (`table table-{size}`, `table-zebra`, `table-pin-rows`) and keeps its own classes only where DaisyUI can't match F.1 or the named tokens. It takes six new props: `size` (xs to lg, default md), `zebra`, `pinRows` (default on), `framed` (default on; off inside a card), `maxRows` (drawn after sort and filter) and `uppercaseHeaders` (default on). A column with `wrap` lets long text wrap instead of staying on one line, and a column with `compare(a, b)` sorts by that ascending comparator, reversed for descending, with undefined values last. `dataTableClasses()` hands out the same classes, so chat's Markdown tables match.",
+    action:
+      "A hand-drawn table moves onto DataTable. DataTable calls a column's `cell` as a plain function, so a cell renderer must not call hooks: put a cell that needs one in a component of its own.",
+  },
+  {
+    title: "Button: srLabel",
+    ticket: "PPLT-291",
+    summary:
+      'Button takes `srLabel`, context read after its name by screen readers only. A text button still shows its label, so a row\'s Edit is heard as "Edit a.vance". An icon button is named `ariaLabel` then `srLabel`, while its tooltip still shows `ariaLabel` alone, so "Copy key" is heard as "Copy key 9f3c2a71".',
+    action: "A row button passes the row's name as srLabel.",
+  },
+  {
     title: "Drawer, and Button's aria-expanded",
     ticket: "PPLT-484",
     summary:

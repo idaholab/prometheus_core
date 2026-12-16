@@ -20,8 +20,9 @@
 
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 
 type CodeProps = { children?: ReactNode; className?: string };
 
@@ -59,6 +60,14 @@ function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
   );
 }
 
+type CellProps = { children?: ReactNode; style?: React.CSSProperties };
+
+/* A chat table is drawn with DataTable's classes, not with DataTable itself:
+ * react-markdown hands over finished cells (inline code, links) as React
+ * children, not rows and columns, so there is nothing to sort or search.
+ * Headers keep their case, and `style` carries GFM column alignment. */
+const tableClasses = dataTableClasses("sm", { uppercaseHeaders: false });
+
 const markdownComponents = {
   // react-markdown only makes a <pre> for a code block, always with one <code>
   // inside (raw HTML in the text stays text), so the child is that element.
@@ -71,11 +80,26 @@ const markdownComponents = {
     <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>
   ),
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="overflow-x-auto my-2">
-      <table className="table table-sm">{children}</table>
+    <div className={`${tableClasses.frame} my-2 overflow-x-auto`}>
+      <table className={tableClasses.table}>{children}</table>
     </div>
   ),
-  thead: ({ children }: { children?: React.ReactNode }) => <thead className="bg-base-300">{children}</thead>,
+  th: ({ children, style }: CellProps) => (
+    <th className={tableClasses.th} style={style}>
+      {children}
+    </th>
+  ),
+  // Only body rows hover, as in DataTable. GFM's header row is the one row of
+  // <th> cells, so a row decides from its own cells and needs no parent.
+  tr: ({ children, node }: { children?: ReactNode } & ExtraProps) => {
+    const isHeader = node?.children.some((cell) => cell.type === "element" && cell.tagName === "th");
+    return <tr className={isHeader ? undefined : tableClasses.tr}>{children}</tr>;
+  },
+  td: ({ children, style }: CellProps) => (
+    <td className={tableClasses.td} style={style}>
+      {children}
+    </td>
+  ),
   h1: ({ children }: { children?: React.ReactNode }) => (
     <h1 className="text-xl font-bold mt-4 mb-2">{children}</h1>
   ),

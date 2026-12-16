@@ -14,6 +14,7 @@
  * the theme switch and the router. Button's full set of states comes in
  * PPLT-509. */
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Copy } from "lucide-react";
 import { Button } from "./Button";
 import type { ButtonStyle, ButtonVariant } from "./buttonStyle";
 
@@ -33,6 +34,16 @@ export const Primary: Story = {};
 /** navTo needs the router; the preview wraps every story in one. */
 export const Link: Story = {
   args: { label: "Open Jobs Console", variant: "neutral", navTo: "/jobs-console" },
+};
+
+/** A row's button: screen readers hear "Edit a.vance", sighted users see Edit. */
+export const WithSrLabel: Story = {
+  render: () => <Button size="xs" outline label="Edit" srLabel="a.vance" />,
+};
+
+/** A row's icon button: the tooltip says "Copy key", screen readers hear "Copy key k-2026-01". */
+export const IconWithSrLabel: Story = {
+  render: () => <Button variant="ghost" size="xs" ariaLabel="Copy key" srLabel="k-2026-01" icon={<Copy />} />,
 };
 
 const VARIANTS: ButtonVariant[] = [

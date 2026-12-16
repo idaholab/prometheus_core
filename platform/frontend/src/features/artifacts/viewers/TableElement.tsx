@@ -13,7 +13,7 @@
 /**
  * src/features/artifacts/viewers/TableElement.tsx
  *
- * Renders a `table` artifact (render_hint === "table") — CSV / TSV — as a sortable table
+ * Renders a `table` artifact (render_hint === "table") — CSV / TSV — as a sortable DataTable
  * with a toggle to the raw text. Like `CodeElement`, the body comes from the inline
  * `source` prop or is fetched from the content proxy (see `useArtifactText`), and the
  * card header (name, copy, download) matches it.
@@ -24,9 +24,10 @@
  */
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Table as TableIcon } from "lucide-react";
+import { Table as TableIcon } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import type { ViewerProps } from "@/features/artifacts/elements";
-import { numericColumns, parseDelimited, sortRows } from "@/lib/table/csv";
+import { compareCells, numericColumns, parseDelimited } from "@/lib/table/csv";
 import { ArtifactTextCard } from "./ArtifactTextCard";
 import { useArtifactText } from "./useArtifactText";
 
@@ -39,7 +40,6 @@ interface TableProps {
 }
 
 type Mode = "table" | "raw";
-type SortState = { column: number; direction: "asc" | "desc" } | null;
 
 export const MAX_TABLE_ROWS = 1000;
 const MAX_PARSE_CHARS = 5_000_000;
@@ -55,24 +55,29 @@ export function TableElement({ element }: ViewerProps) {
 
   const [chosenMode, setMode] = useState<Mode>("table");
   const mode: Mode = tooLarge ? "raw" : chosenMode;
-  const [sort, setSort] = useState<SortState>(null);
 
   const parsed = useMemo(
     () => (tooLarge || !text ? null : parseDelimited(text, delimiter)),
     [text, delimiter, tooLarge],
   );
-  const numeric = useMemo(() => (parsed ? numericColumns(parsed.header, parsed.rows) : []), [parsed]);
-  const sorted = useMemo(
-    () => (parsed && sort ? sortRows(parsed.rows, sort.column, sort.direction) : (parsed?.rows ?? [])),
-    [parsed, sort],
-  );
-
-  // none -> ascending -> descending -> none
-  const cycleSort = (column: number) =>
-    setSort((current) => {
-      if (!current || current.column !== column) return { column, direction: "asc" };
-      return current.direction === "asc" ? { column, direction: "desc" } : null;
-    });
+  // Columns by index, so a blank or repeated header still has a unique id. Every column sorts
+  // with compareCells (numbers by value before text, text in natural order); an empty cell's
+  // value is undefined, which DataTable sorts last both ways, so compareCells never sees one.
+  // The cell draws the source text, so `588.0` keeps its decimal.
+  const columns = useMemo<DataTableColumn<string[]>[]>(() => {
+    if (!parsed) return [];
+    const numeric = numericColumns(parsed.header, parsed.rows);
+    return parsed.header.map((label, i): DataTableColumn<string[]> => ({
+      id: String(i),
+      header: label || "(blank)",
+      value: (row) => row[i] || undefined,
+      cell: (row) => row[i],
+      compare: (a, b) => compareCells(a[i], b[i]),
+      sortable: true,
+      align: numeric[i] ? "right" : undefined,
+      className: numeric[i] ? "tabular-nums" : undefined,
+    }));
+  }, [parsed]);
 
   const toggle = !tooLarge && (
     <div className="join" role="group" aria-label="View mode">
@@ -119,55 +124,19 @@ export function TableElement({ element }: ViewerProps) {
 
       {mode === "table" && parsed && (
         <>
-          <div className="overflow-auto max-h-96 bg-base-100">
-            <table className="table table-xs table-zebra table-pin-rows">
-              <thead>
-                <tr>
-                  {parsed.header.map((label, column) => {
-                    const active = sort?.column === column ? sort : null;
-                    return (
-                      <th
-                        key={column}
-                        aria-sort={
-                          active ? (active.direction === "asc" ? "ascending" : "descending") : "none"
-                        }
-                        className={numeric[column] ? "text-right" : ""}
-                      >
-                        <button
-                          onClick={() => cycleSort(column)}
-                          className="inline-flex items-center gap-1 font-semibold whitespace-nowrap hover:text-primary-ink"
-                          title="Sort by this column"
-                        >
-                          {label || <span className="text-content-subtle">(blank)</span>}
-                          {active &&
-                            (active.direction === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
-                        </button>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.slice(0, MAX_TABLE_ROWS).map((row, r) => (
-                  <tr key={r}>
-                    {row.map((cell, c) => (
-                      <td
-                        key={c}
-                        className={`whitespace-nowrap ${numeric[c] ? "text-right tabular-nums" : ""}`}
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {parsed.rows.length === 0 && (
-            <div className="bg-base-100 px-4 py-2 text-xs text-content-subtle border-t border-base-300">
-              No rows
-            </div>
-          )}
+          <DataTable
+            data={parsed.rows}
+            columns={columns}
+            label={name}
+            size="xs"
+            zebra
+            pinRows
+            framed={false}
+            uppercaseHeaders={false}
+            maxHeight="24rem"
+            maxRows={MAX_TABLE_ROWS}
+            empty="No rows"
+          />
           {parsed.rows.length > MAX_TABLE_ROWS && (
             <div className="bg-base-100 px-4 py-2 text-xs text-content-subtle border-t border-base-300">
               Showing {fmt.format(MAX_TABLE_ROWS)} of {fmt.format(parsed.rows.length)} rows — download for the
