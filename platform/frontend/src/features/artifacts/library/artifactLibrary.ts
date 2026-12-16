@@ -110,11 +110,11 @@ export function viewerName(artifact: LibraryArtifact): string | undefined {
 }
 
 /**
- * Where the artifact's bytes are, for the viewer and Download, and what kind
- * of file it is. Undefined when there is nothing to fetch: an artifact with no
- * content route here (a placeholder with no sample file behind it).
+ * Where the artifact's bytes are, for the viewer and Download. Undefined when
+ * there is nothing to fetch: an artifact with no content route here (a
+ * placeholder with no sample file behind it).
  */
-export function artifactFile(artifact: LibraryArtifact): { href: string; kind: string } | undefined {
+export function artifactFile(artifact: LibraryArtifact): { href: string } | undefined {
   if (artifact.no_file) return undefined;
-  return { href: artifactContentUrl(artifact), kind: kindLabel(artifact) };
+  return { href: artifactContentUrl(artifact) };
 }
