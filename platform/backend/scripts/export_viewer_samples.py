@@ -13,7 +13,7 @@
 
 """Write the shared viewer samples to ``../frontend/e2e/samples/``.
 
-The viewer playground and the end-to-end viewer tests read these files. The STL is
+The viewer playground, the end-to-end viewer tests and the Artifacts page's placeholders read these files. The STL is
 built from vtk primitives and converted by the backend's own mesh code, so the mesh
 sample is what a chat turn would get. The IFC model comes from a small stdlib IFC4
 writer, and the PDF from a small hand-built one. The legacy VTK file is the same bracket,
