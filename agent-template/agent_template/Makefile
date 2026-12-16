@@ -90,6 +90,11 @@ else ifeq ($(NETWORK_MODE),internal)
 	if ! printf '%s\n' "$$nets" | grep -Fxq -- "$${p}_agent-network"; then \
 		printf '\nThe Prometheus Platform must be launched first when internal network mode is selected.\n'; \
 		printf "(Looking for the Docker network '%s_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)\n" "$$p"; \
+		others=$$(printf '%s\n' "$$nets" | sed -n 's/_agent-network$$//p' | sort); \
+		if [ -n "$$others" ]; then \
+			echo "Platforms running now (set PROMETHEUS_PLATFORM_PROJECT to one of these):"; \
+			printf '%s\n' "$$others" | sed 's/^/  /'; \
+		fi; \
 		echo "For standalone agent testing/debugging launch with:"; \
 		printf 'EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make %s\n\n' "$(MAKECMDGOALS)"; \
 		exit 1; \

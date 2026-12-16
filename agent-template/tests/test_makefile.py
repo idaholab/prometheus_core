@@ -129,3 +129,20 @@ def test_missing_platform_message_has_real_newlines_under_any_shell(tmp_path, sh
     assert "must be launched first" in out
     assert "(Looking for the Docker network 'prometheus_platform_agent-network'" in out
     assert "make validate-network" in out
+
+
+def test_missing_platform_message_lists_the_platforms_that_are_running(tmp_path):
+    networks = "bridge\nprometheus_dev_agent-network\nother_agent-network\nhost"
+    result, _ = run_validate(tmp_path, networks=networks)
+    out = result.stdout
+    assert result.returncode != 0
+    assert "Platforms running now" in out
+    assert "  prometheus_dev\n" in out
+    assert "  other\n" in out
+    assert "bridge" not in out
+
+
+def test_missing_platform_message_omits_the_list_when_none_are_running(tmp_path):
+    result, _ = run_validate(tmp_path, networks="bridge\nhost")
+    assert result.returncode != 0
+    assert "Platforms running now" not in result.stdout
