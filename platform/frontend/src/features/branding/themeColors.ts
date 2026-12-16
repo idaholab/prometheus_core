@@ -23,9 +23,10 @@
  * - Each tone's text color is the tone itself where it reads at 4.5 : 1 on
  *   Page, Panels and Lines and on its own tint over Page and Panels, else the
  *   nearest of the same hue and chroma that does: lighter in dark, darker in
- *   light. When one surface stops every color of the hue (a mid-gray Panels,
+ *   light. When a surface stops every color of the hue (a mid-gray Panels,
  *   say), that surface is named and the color is worked out for the others,
- *   rather than ending on black or white, so it keeps its meaning. Its mark
+ *   rather than ending on black or white, so it keeps its meaning. With more
+ *   than one, the one it reads worst on is named. Its mark
  *   (a dot or bar) is the same color, as in the app.
  * - Neutral and the status colors (info, success, warning, error) start from
  *   the app's own for that set. Status colors are locked by default and
@@ -141,14 +142,14 @@ const readsOnAll = (color: string, backgrounds: readonly string[]) =>
 
 /**
  * A tone's text color: its own color moved until it reads on the three
- * surfaces and its tint. When nothing of its hue reads on all of them and one
- * surface is what stops it, that surface is named and the color is worked out
- * for the others: the nearest of its hue that reads on them. So a green on a
- * gray Panels stays a green that reads on Page and Lines, rather than the
- * black the search would end on. When more than one surface stops it, the
- * tone keeps its own color. The key is "mode tone page panels lines". Kept
- * per key, since a suggestion's search moves one color at a time, so the
- * other tones keep the same answer at every step.
+ * surfaces and its tint. When nothing of its hue reads on all of them, the
+ * surfaces the search's end still fails on are what stop it. The one of those
+ * it reads worst on is named, and the color is worked out for the others: the
+ * nearest of its hue that reads on them. So a green on a gray Panels stays a
+ * green that reads on Page and Lines, rather than the black the search would
+ * end on. The key is "mode tone page panels lines". Kept per key, since a
+ * suggestion's search moves one color at a time, so the other tones keep the
+ * same answer at every step.
  */
 const workedOutInk = remembered((key): Ink => {
   const [mode, tone, page, panels, lines] = key.split(" ") as [ThemeMode, string, string, string, string];
@@ -158,28 +159,27 @@ const workedOutInk = remembered((key): Ink => {
   const color = nearestPassing(tone, all, direction);
   if (readsOnAll(color, all())) return { color, blockedBy: null };
 
-  // The surfaces (with their tints) the search's end still fails on. When
-  // that's one surface, it's what stops the hue: work the color out for the rest
-  const fails = (surface: SurfaceKey) =>
-    contrastRatio(color, colors[surface]) < AA_TEXT_RATIO ||
-    ((TINT_SURFACES as readonly SurfaceKey[]).includes(surface) &&
-      contrastRatio(color, mix(tone, colors[surface], TINT_LEVELS.tint)) < AA_TEXT_RATIO);
-  const blocking = SURFACE_KEYS.filter(fails);
-  // The end already reads everywhere but `surface`, so a search over the rest
-  // finds the color nearest the tone that does
-  if (blocking.length === 1) {
-    const [surface] = blocking;
-    const rest = () => [
-      ...SURFACE_KEYS.filter((key) => key !== surface).map((key) => colors[key]),
-      ...TINT_SURFACES.filter((key) => key !== surface).map((key) =>
-        mix(tone, colors[key], TINT_LEVELS.tint),
-      ),
-    ];
-    return { color: nearestPassing(tone, rest, direction), blockedBy: surface };
-  }
-  // More than one surface stops it: keep the tone, named by the one it reads worst on
+  // The surfaces (with their tints) the search's end still fails on stop the
+  // hue. Work the color out for the rest: the end already reads there, so a
+  // search over them finds the color nearest the tone that does. With every
+  // surface blocking there's nothing left, and the tone keeps its own color
+  const blocking = SURFACE_KEYS.filter(
+    (surface) =>
+      contrastRatio(color, colors[surface]) < AA_TEXT_RATIO ||
+      ((TINT_SURFACES as readonly SurfaceKey[]).includes(surface) &&
+        contrastRatio(color, mix(tone, colors[surface], TINT_LEVELS.tint)) < AA_TEXT_RATIO),
+  );
+  const open = (key: SurfaceKey) => !blocking.includes(key);
+  const rest = () => [
+    ...SURFACE_KEYS.filter(open).map((key) => colors[key]),
+    ...TINT_SURFACES.filter(open).map((key) => mix(tone, colors[key], TINT_LEVELS.tint)),
+  ];
+  // Named by the blocking surface the tone reads worst on
   const worst = (surface: SurfaceKey) => contrastRatio(tone, colors[surface]);
-  return { color: tone, blockedBy: blocking.reduce((a, b) => (worst(b) < worst(a) ? b : a)) };
+  return {
+    color: nearestPassing(tone, rest, direction),
+    blockedBy: blocking.reduce((a, b) => (worst(b) < worst(a) ? b : a)),
+  };
 }, 10_000);
 
 /** Every color worked out for one set of a theme. */

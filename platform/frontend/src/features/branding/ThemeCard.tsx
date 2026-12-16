@@ -72,8 +72,8 @@ export const STATUS_LOCKED_NOTE = "Passes color check";
 
 /**
  * Under a locked status color when a surface stops every color of its hue:
- * names that surface. With one such surface the color is worked out for the
- * others; with more, the tone keeps its own color. Either way it keeps its hue.
+ * names that surface (with more than one, the one it reads worst on). The color
+ * is worked out for the other surfaces, so it keeps its hue.
  */
 export const STATUS_BLOCKED_NOTE = "Fails color check: {surface}";
 
@@ -408,9 +408,8 @@ interface StatusColorsProps {
 /**
  * The status colors (success, warning, error, info). Each is locked by
  * default and worked out for the theme's surfaces, so it reads and keeps its
- * meaning. When one surface stops every color of its hue, it is worked out
- * for the other surfaces and names that one; when more than one stops it, it
- * keeps its own color. Its switch unlocks it to set by hand, and the contrast
+ * meaning. When surfaces stop every color of its hue, it is worked out for
+ * the other surfaces and names the one it reads worst on. Its switch unlocks it to set by hand, and the contrast
  * check then covers it like any other color.
  */
 function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {

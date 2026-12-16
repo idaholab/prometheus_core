@@ -15,7 +15,7 @@
  * picked. */
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { contrastRatio } from "./contrast";
+import { AA_TEXT_RATIO, contrastRatio } from "./contrast";
 import { hexToOklch } from "./linkedBase";
 import {
   APP_NEUTRAL_TEXT,
@@ -143,9 +143,9 @@ test("a blocked status names the surface it reads worst on", () => {
   expect(workedOutColors(colors, "light").blockedBy.success).toBe("lines");
 });
 
-// Behavior: when two surfaces each stop the hue, the tone keeps its own color
-// and names the one it reads worst on.
-test("a status two surfaces block keeps its own color", () => {
+// Behavior: when two surfaces each stop the hue, the tone is worked out for
+// Page, where the app's green already reads, so it keeps its own color.
+test("a status two surfaces block keeps a color that reads on the rest", () => {
   const colors = { ...PLACEHOLDER_PROJECT_THEME.light, panels: "#5A5A5A", lines: "#6A6A6A" };
   const worked = workedOutColors(colors, "light");
   expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
@@ -160,6 +160,16 @@ test("a status that can't read on the rest either keeps its own color", () => {
   const worked = workedOutColors(colors, "light");
   expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
   expect(worked.blockedBy.success).toBe("page");
+});
+
+// Behavior: a status two surfaces block is worked out for the third, so it
+// reads there: a light gray Page under near-black Panels and Lines gets a
+// darker green that reads on Page, not the app's own green.
+test("a status two surfaces block is worked out for the surface left", () => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME.light, page: "#9A9A9A", panels: "#202020", lines: "#101010" };
+  const { ink } = workedOutColors(colors, "light");
+  expect(ink.success).not.toBe(APP_STATUS_COLORS.light.success);
+  expect(contrastRatio(ink.success, colors.page)).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
 });
 
 // Behavior: only a surface that stops the hue is named. In Light, a light gray
