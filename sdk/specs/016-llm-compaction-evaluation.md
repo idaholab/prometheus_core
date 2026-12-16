@@ -1,11 +1,11 @@
 # 016 — LLM compaction evaluation kit
 
-status: draft
+status: implemented
 sources: prometheus_api/llm_client/compaction_eval.py, tests/test_llm_compaction_eval.py, tests/test_llm_compaction_eval_probes.py, tests/test_llm_compaction_eval_replay.py, tests/test_llm_compaction_eval_ask.py, tests/test_llm_compaction_eval_report.py, ../platform/docs/design/context-compaction-eval.md
 depends-on: 006, 007, 014, 015
 
 ## Purpose
-Give every loop that compacts its context (015) the same means to measure what compaction loses and costs: record a conversation's chat calls once, then replay them under different strategies and grade the answers by rule. The client-agent and the specialist agents live in different repositories and share this kit through the SDK. This spec is `draft` while the kit is built; so far it covers the recorder, the recording format, probes with their answer key and graders, the strategies with their replay, the probe and follow-up calls, and the scores with their report. The report's Markdown form follows (step 10f of the benchmark plan).
+Give every loop that compacts its context (015) the same means to measure what compaction loses and costs: record a conversation's chat calls once, then replay them under different strategies and grade the answers by rule. The client-agent and the specialist agents live in different repositories and share this kit through the SDK. It covers the recorder, the recording format, probes with their answer key and graders, the strategies with their replay, the probe and follow-up calls, the scores with their report, and the report as Markdown. What is run with it (the corpus, the arms, the windows) is the benchmark plan's concern.
 
 ## Requirements
 - REQ-016-01: `RecordingClient(llm, *, name="", metadata=None, keep_image_data=False, clock=time.perf_counter)` MUST stand in for an `AsyncLLMClient`. Its `chat(text_or_messages, model=None, trace_tags=None, *, tools=None, tool_choice=None, **kwargs)` MUST call `llm.chat` once with those same arguments (the caller's own message list and tools, not copies) and return its response unchanged. `small`, `medium`, `large`, `vision` and calling the client MUST go through `chat` as they do on `AsyncLLMClient`. Every other attribute MUST be the wrapped client's.
@@ -47,6 +47,8 @@ Give every loop that compacts its context (015) the same means to measure what c
 - REQ-016-37: The answer numbers of an entry MUST be shares. Of the graded probes (every verdict but `unanswered`) that are `stated`: `recall` (verdict `correct`), also as `by_category`, `by_fate`, `by_survival` (`present` or `gone`, by `survives`) and `decay` (by `summaries`, for those with at least one), each a mapping with sorted string keys that holds only the groups that occur. Of the graded probes that are not `stated`: `fabrication` (verdict `fabricated`). Of the graded, `stated` and `corrected` probes: `stale` (verdict `stale`). Of all `stated` probes: `survival` (`survives`). Of all probes: `unanswered`. Of all follow-ups: `continuation` (verdict `correct`).
 - REQ-016-38: `size` MUST hold `context` (the tokens sent at the last step as a share of the tokens recorded there), `compaction` (the tokens after the compactions as a share of the tokens before them) and `over_threshold` (the share of steps whose tokens sent are above the row's `threshold`; none with an unknown one). `cost` MUST hold, as sums per repeat, `loop_tokens` (the tokens sent at every step but the last, which no call sent), `summary_calls`, `summary_prompt_tokens`, `summary_reply_tokens` and `summary_seconds`; `against_baseline`, the loop and summary tokens of the rows that have a baseline as a share of those baselines', where a row's baseline is the first row of the arm `baseline` with the same conversation and window; `summarised_runs`, the number of rows with summary calls and a baseline; and `break_even`, over those rows and not per repeat: the number of calls, counted from the call of the row's first summary call, after which it has spent no more than its baseline over the same calls. A row that never gets there adds no value.
 - REQ-016-39: `summary_failures` and `probe_errors` of an entry MUST count the rows' `failures` and `errors` by reason, sorted by reason. The reason is the line up to its second `": "`: an error's type and the first part of its message.
+- REQ-016-40: `markdown(report)` MUST return a `report` (REQ-016-36), also one read back from JSON, as Markdown text that ends with one line break: a title, a line with the numbers of runs and conversations and the baseline's name, and the sections `Answers` (runs, repeats, recall, fabrication, stale, follow-up, unanswered), `Recall by category`, `Recall by where the answer is` (survival, and recall by survival), `Recall by what became of the message` (recall by fate and by number of summaries), `Size` and `Cost`, each with one table that has one row per entry, in the report's order, starting with the arm and its window (`unknown` without one). A `Failures` section MUST follow only when an entry has summary failures or probe errors, with one line per arm, kind and reason, the reason on one line.
+- REQ-016-41: A cell MUST be the mean over the repeats, followed by the lowest and the highest in brackets when those two differ as printed, and a dash for `None`. Shares are whole percentages, token and call counts whole numbers with thousands separators, seconds and break-even calls numbers with one decimal; the break-even cell also says how many of the runs with summary calls got there, and is a dash when there are none. The category columns MUST be those that occur in any entry, in the order of `CATEGORIES`; the fate columns those that occur, in the order `kept`, `stubbed`, `summarised`, `dropped`; the summary columns those that occur, in numeric order.
 
 ## Behavior
 - BEH-016-01: GIVEN a loop that appends a tool call and its result between two `chat` calls WHEN both are recorded THEN the second call's first messages are the same objects as the first call's, and the saved file holds each message once.
@@ -64,6 +66,7 @@ Give every loop that compacts its context (015) the same means to measure what c
 - BEH-016-13: GIVEN the follow-up "Redo the SS316 run at 600 °C." expecting `thermal(material="SS316", temperature_c=600)` THEN a call with `temperature_c="600.0"` and an extra `mesh` argument is `correct`, one with `temperature_c=550` is `wrong_arguments`, a `corrosion` call is `wrong_tool`, and a text reply is `no_call`.
 - BEH-016-14: GIVEN the loop of BEH-016-10 with four stated facts (the pinned task's limit and the results of runs 1, 5 and 8) and one never stated, a summary that names the result of run 1 only, and a model that answers exactly what its context states THEN recall is 100 % for `full` and `stubs`, 75 % for `today` (run 1 is cut) and `compact` (run 5 is summarised away), and 50 % for `tail-only` and for `compact` on a `BlankSummariser`; `compact`'s recall is 100 % for kept facts, 50 % for summarised ones, 100 % after two summaries and 0 % after one; and no arm fabricates.
 - BEH-016-15: GIVEN the same runs THEN `compact` sends 7,305 tokens over the loop's calls against 10,936 for `today`, makes two summary calls of 2,786 tokens together, costs 92 % of `today` in all, and has paid for its first summary call after two calls.
+- BEH-016-16: GIVEN two arms of one conversation, each run twice, where `today` recalls 1 of 3 and then 2 of 3 stated facts THEN its row of the `Answers` table reads `| `today` | 2,000 | 2 | 2 | 50% (33%–67%) | ...`, and a number that is the same on both repeats is printed without a range.
 
 ## Interfaces
 - `prometheus_api.llm_client.compaction_eval.RecordingClient(llm: AsyncLLMClient, *, name: str = "", metadata: Mapping[str, Any] | None = None, keep_image_data: bool = False, clock: Callable[[], float] = time.perf_counter)`
@@ -97,6 +100,7 @@ Give every loop that compacts its context (015) the same means to measure what c
 - `grade_call(follow_up: FollowUp, call: ToolCall | None) -> str`, `NO_CALL`, `WRONG_TOOL`, `WRONG_ARGUMENTS`
 - `score(replayed: Replay, facts: Sequence[Fact], answers: Answers, *, budget: ContextBudget, arm: str | None = None, conversation: str = "", repeat: int = 0, follow_ups: Mapping[str, str] | None = None, summary_calls: Sequence[RecordedCall] = ()) -> dict[str, Any]`
 - `report(runs: Iterable[Mapping[str, Any]], *, baseline: str = "today") -> dict[str, Any]`
+- `markdown(report: Mapping[str, Any]) -> str`
 
 ## Constraints
 - A recording is meant to be committed to a repository. Record made-up data only: the recorder redacts secrets in error messages (007) but does not inspect message content.
@@ -115,7 +119,9 @@ Give every loop that compacts its context (015) the same means to measure what c
 - A synchronous recorder. Every loop that compacts is asynchronous (015).
 - Recording embedding calls.
 - Reading recordings of another `format`. A format change re-records the corpus.
-- Judging answers with a model. The graders that follow are rules.
+- Judging answers with a model. The graders are rules.
+- Pass thresholds. The report gives numbers; what counts as good enough is decided from a pilot run (benchmark plan, step 10h).
+- Statistics beyond a mean and a range. With three repeats there is nothing more to say.
 
 ## Open questions
 - A local branch (`feature/llm-usage-recording`, not pushed) claims spec number 015, which compaction took. If it lands and takes 016, this spec takes the next free number.

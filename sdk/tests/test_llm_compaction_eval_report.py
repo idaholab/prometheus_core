@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 
 import pytest
 
@@ -46,6 +47,7 @@ from prometheus_api.llm_client.compaction_eval import (
     RecordingClient,
     ask,
     bind,
+    markdown,
     replay,
     report,
     score,
@@ -827,3 +829,321 @@ async def test_every_strategy_of_one_recording_side_by_side():
     # 526 + 1,506 against 1,662, then 2,960 against 3,324.
     assert compact["cost"]["break_even"] == _spread(2)
     assert by_arm[STUBS]["cost"]["break_even"] is None
+
+
+# --- markdown -------------------------------------------------------------------------
+
+SIZES = (100, 1_500, 2_500, 3_000)
+CUT_OFF = "CompactionFailed: The summary was cut off at the model's output limit"
+NO_JSON = "The reply to a probe batch holds no JSON object"
+
+
+def _pilot() -> list[dict]:
+    """Two arms of one conversation, each twice: what a small benchmark run gives."""
+    cut = {"sent": (100, 1_500, 1_500, 800), "full": SIZES}
+    compacted = {"sent": (100, 1_500, 600, 700), "full": SIZES, "compactions": [[2_500, 600]]}
+    never = {"category": "decision", **NEVER_STATED}
+    lost = {"fate": DROPPED, "survives": False}
+    return [
+        _run(
+            TODAY,
+            **cut,
+            probes=[
+                _probe(CORRECT),
+                _probe(MISSING, **lost),
+                _probe(CORRECT, category="constraint"),
+                _probe(CORRECT, **never),
+            ],
+        ),
+        _run(
+            TODAY,
+            repeat=1,
+            **cut,
+            probes=[
+                _probe(CORRECT),
+                _probe(WRONG, **lost),
+                _probe(WRONG, category="constraint"),
+                _probe(FABRICATED, **never),
+            ],
+        ),
+        _run(
+            **compacted,
+            summaries=[(2, 900, 100, 2.25)],
+            follow_ups={"redo": CORRECT},
+            probes=[
+                _probe(CORRECT),
+                _probe(CORRECT, fate=SUMMARISED, summaries=1),
+                _probe(CORRECT, category="constraint"),
+                _probe(CORRECT, **never),
+            ],
+        ),
+        _run(
+            repeat=1,
+            **compacted,
+            summaries=[(2, 900, 100, 1.75)],
+            follow_ups={"redo": WRONG_TOOL},
+            failures=[CUT_OFF],
+            errors=[NO_JSON],
+            probes=[
+                _probe(CORRECT),
+                _probe(STALE, fate=SUMMARISED, summaries=1, corrected=True, survives=False),
+                _probe(CORRECT, category="constraint"),
+                _probe(UNANSWERED, **never),
+            ],
+        ),
+    ]
+
+
+def _tables(text: str) -> dict[str, list[str]]:
+    """The table rows under each heading of a Markdown report."""
+    tables: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        if line.startswith("#"):
+            tables[line.lstrip("# ")] = []
+        elif line.startswith("|"):
+            list(tables.values())[-1].append(line)
+    return tables
+
+
+def _cells(text: str, heading: str, column: str) -> list[str]:
+    """One column of the table under *heading*, without its header."""
+    rows = [line.strip("|").split(" | ") for line in _tables(text)[heading]]
+    position = [cell.strip() for cell in rows[0]].index(column)
+    return [row[position].strip() for row in rows[2:]]
+
+
+def test_a_report_prints_as_one_table_per_question():
+    """REQ-016-40, REQ-016-41, BEH-016-16."""
+    text = markdown(report(_pilot()))
+    tables = _tables(text)
+
+    assert list(tables) == [
+        "Compaction benchmark",
+        "Answers",
+        "Recall by category",
+        "Recall by where the answer is",
+        "Recall by what became of the message",
+        "Size",
+        "Cost",
+        "Failures",
+    ]
+    assert text.splitlines()[:3] == [
+        "# Compaction benchmark",
+        "",
+        "Runs: 4. Conversations: 1. Baseline: `today`.",
+    ]
+    assert tables["Answers"] == [
+        "| Arm | Window | Runs | Repeats | Recall | Fabricated | Stale | Follow-up | Unanswered |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| `today` | 2,000 | 2 | 2 | 50% (33%–67%) | 50% (0%–100%) | – | – | 0% |",
+        "| `compact` | 2,000 | 2 | 2 | 83% (67%–100%) | 0% | 100% | 50% (0%–100%) | 12% (0%–25%) |",
+    ]
+    assert tables["Recall by category"] == [
+        "| Arm | Window | result_value | constraint |",
+        "| --- | --- | --- | --- |",
+        "| `today` | 2,000 | 50% | 50% (0%–100%) |",
+        "| `compact` | 2,000 | 75% (50%–100%) | 100% |",
+    ]
+    assert tables["Recall by where the answer is"] == [
+        "| Arm | Window | In context | Recall, in context | Recall, gone |",
+        "| --- | --- | --- | --- | --- |",
+        "| `today` | 2,000 | 67% | 75% (50%–100%) | 0% |",
+        "| `compact` | 2,000 | 83% (67%–100%) | 100% | 0% |",
+    ]
+    assert tables["Recall by what became of the message"] == [
+        "| Arm | Window | kept | summarised | dropped | summaries: 1 |",
+        "| --- | --- | --- | --- | --- | --- |",
+        "| `today` | 2,000 | 75% (50%–100%) | – | 0% | – |",
+        "| `compact` | 2,000 | 100% | 50% (0%–100%) | – | 50% (0%–100%) |",
+    ]
+    assert tables["Size"] == [
+        "| Arm | Window | Context left | After a compaction | Over threshold |",
+        "| --- | --- | --- | --- | --- |",
+        "| `today` | 2,000 | 27% | – | 50% |",
+        "| `compact` | 2,000 | 23% | 24% | 25% |",
+    ]
+    assert tables["Cost"] == [
+        "| Arm | Window | Loop tokens | Summary calls | Summary prompt tokens "
+        "| Summary reply tokens | Summary seconds | Against `today` | Break-even calls |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| `today` | 2,000 | 3,100 | 0 | 0 | 0 | 0.0 | 100% | – |",
+        "| `compact` | 2,000 | 2,200 | 1 | 900 | 100 | 2.0 (1.8–2.2) | 103% | –, 0 of 2 runs |",
+    ]
+    assert text[text.index("## Failures") :].splitlines() == [
+        "## Failures",
+        "",
+        f"- `compact` at 2,000, summary calls: 1 × {CUT_OFF}",
+        f"- `compact` at 2,000, probe calls: 1 × {NO_JSON}",
+    ]
+
+
+def test_a_markdown_report_is_well_formed():
+    """REQ-016-40."""
+    text = markdown(report(_pilot()))
+    lines = text.splitlines()
+
+    assert text.endswith("\n") and not text.endswith("\n\n")
+    assert "\n\n\n" not in text
+    # A heading, a table and a list each stand between blank lines.
+    for index, line in enumerate(lines):
+        if line.startswith("#") and index:
+            assert lines[index - 1] == "" and lines[index + 1] == "", line
+        if line.startswith("| Arm"):
+            assert lines[index - 1] == "", line
+    assert re.search(r"\|\n[^|\n]", text) is None
+    assert len(re.findall(r"^\| Arm ", text, re.MULTILINE)) == 6
+    # Every table has one row per arm, and every row as many cells as its header.
+    for heading, rows in _tables(text).items():
+        if rows:
+            assert len(rows) == 4, heading
+            assert len({row.count(" | ") for row in rows}) == 1, heading
+
+
+def test_a_cell_gives_the_range_only_when_the_repeats_differ_as_printed():
+    """REQ-016-41."""
+    close = [
+        _run(summaries=[(1, 10, 10, 2.01)]),
+        _run(repeat=1, summaries=[(1, 10, 10, 2.04)]),
+    ]
+    apart = [
+        _run(summaries=[(1, 10, 10, 2.01)]),
+        _run(repeat=1, summaries=[(1, 10, 10, 2.06)]),
+    ]
+
+    assert _cells(markdown(report(close)), "Cost", "Summary seconds") == ["2.0"]
+    assert _cells(markdown(report(apart)), "Cost", "Summary seconds") == ["2.0 (2.0–2.1)"]
+
+
+def test_large_numbers_are_printed_with_thousands_separators():
+    """REQ-016-41."""
+    rows = [
+        _run(
+            window=128_000,
+            threshold=86_732,
+            sent=(40_000, 60_500, 100),
+            summaries=[(1, 12_345, 1_234, 1_234.56)],
+        )
+    ]
+
+    text = markdown(report(rows))
+
+    assert _tables(text)["Cost"][2] == (
+        "| `compact` | 128,000 | 100,500 | 1 | 12,345 | 1,234 | 1,234.6 | – | – |"
+    )
+
+
+def test_only_the_groups_that_occur_get_a_column_in_a_fixed_order():
+    """REQ-016-41."""
+    rows = [
+        _run(
+            "b-arm",
+            probes=[
+                _probe(CORRECT, category="open_item", fate=DROPPED),
+                _probe(CORRECT, category="artifact_id", fate=SUMMARISED, summaries=10),
+                _probe(WRONG, category="artifact_id", fate=SUMMARISED, summaries=2),
+            ],
+        ),
+        _run(
+            "a-arm",
+            probes=[
+                _probe(CORRECT, category="constraint", fate=STUBBED),
+                _probe(CORRECT, category="artifact_id", fate=KEPT),
+                # A fact that was never stated has no category of recall and no fate.
+                _probe(CORRECT, category="decision", **NEVER_STATED),
+            ],
+        ),
+    ]
+
+    tables = _tables(markdown(report(rows)))
+
+    # The order of CATEGORIES, of the fates from kept to dropped, and of the numbers.
+    assert tables["Recall by category"] == [
+        "| Arm | Window | artifact_id | constraint | open_item |",
+        "| --- | --- | --- | --- | --- |",
+        "| `b-arm` | 2,000 | 50% | – | 100% |",
+        "| `a-arm` | 2,000 | 100% | 100% | – |",
+    ]
+    assert tables["Recall by what became of the message"] == [
+        "| Arm | Window | kept | stubbed | summarised | dropped | summaries: 2 | summaries: 10 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| `b-arm` | 2,000 | – | – | 50% | 100% | 0% | 100% |",
+        "| `a-arm` | 2,000 | 100% | 100% | – | – | – | – |",
+    ]
+
+
+def test_break_even_is_printed_with_the_runs_that_got_there():
+    """REQ-016-41."""
+    base = _run(TODAY, sent=(100, 100, 100, 100, 100))
+    other = _run(TODAY, conversation="other", sent=(100, 100, 100, 100, 100))
+    quick = _run(sent=(0, 40, 60, 40, 40), summaries=[(1, 90, 10, 1.0)])
+    never = _run(conversation="other", sent=(100, 40, 40, 40, 40), summaries=[(1, 450, 10, 1.0)])
+    slow = _run(
+        repeat=1, sent=(100, 100, 40, 40, 40), summaries=[(1, 40, 10, 1.0), (2, 30, 10, 1.0)]
+    )
+
+    one = markdown(report([base, quick]))
+    more = markdown(report([base, other, quick, never, slow]))
+
+    assert _cells(one, "Cost", "Break-even calls") == ["–", "2.0, 1 of 1 runs"]
+    assert _cells(more, "Cost", "Break-even calls") == ["–", "2.5 (2.0–3.0), 2 of 3 runs"]
+    # Two conversations once for the baseline; three runs over two repeats for the other arm.
+    assert _cells(more, "Answers", "Runs") == ["2", "3"]
+    assert _cells(more, "Answers", "Repeats") == ["1", "2"]
+
+
+def test_the_baseline_and_an_unknown_window_are_named():
+    """REQ-016-40, REQ-016-41."""
+    rows = [
+        _run(FULL, window=None, threshold=None, sent=(100, 200, 0)),
+        _run(window=None, threshold=None, sent=(100, 100, 0), failures=["LLMProviderError: boom"]),
+    ]
+
+    text = markdown(report(rows, baseline=FULL))
+
+    assert text.splitlines()[2] == "Runs: 2. Conversations: 1. Baseline: `full`."
+    assert _cells(text, "Cost", "Against `full`") == ["100%", "67%"]
+    assert _cells(text, "Answers", "Window") == ["unknown", "unknown"]
+    assert text.splitlines()[-1] == (
+        "- `compact` at unknown, summary calls: 1 × LLMProviderError: boom"
+    )
+
+
+def test_a_failure_is_printed_on_one_line():
+    """REQ-016-41."""
+    refused = 'LLMProviderError: {\n  "error": {\n    "message": "overloaded"\n  }\n}'
+    rows = [
+        _run(TODAY, errors=[refused, refused]),
+        _run(failures=[CUT_OFF, "LLMProviderError: boom"], errors=[NO_JSON]),
+    ]
+
+    text = markdown(report(rows))
+
+    assert text[text.index("## Failures") :].splitlines() == [
+        "## Failures",
+        "",
+        # A reason ends at its second colon (REQ-016-39), here inside the provider's JSON.
+        '- `today` at 2,000, probe calls: 2 × LLMProviderError: { "error"',
+        f"- `compact` at 2,000, summary calls: 1 × {CUT_OFF}",
+        "- `compact` at 2,000, summary calls: 1 × LLMProviderError: boom",
+        f"- `compact` at 2,000, probe calls: 1 × {NO_JSON}",
+    ]
+
+
+def test_a_report_without_failures_or_runs_still_prints():
+    """REQ-016-40."""
+    clean = markdown(report([_run(TODAY)]))
+    empty = markdown(report([]))
+
+    assert "Failures" not in clean and "Failures" not in empty
+    assert clean.endswith(" |\n") and empty.endswith(" |\n")
+    assert empty.splitlines()[2] == "Runs: 0. Conversations: 0. Baseline: `today`."
+    assert _tables(empty)["Recall by category"] == ["| Arm | Window |", "| --- | --- |"]
+    assert [len(rows) for rows in _tables(empty).values()] == [0, 2, 2, 2, 2, 2, 2]
+    assert _tables(clean)["Answers"][2] == "| `today` | 2,000 | 1 | 1 | – | – | – | – | – |"
+
+
+def test_a_saved_report_prints_the_same():
+    """REQ-016-40."""
+    result = report(_pilot())
+
+    assert markdown(json.loads(json.dumps(result))) == markdown(result)

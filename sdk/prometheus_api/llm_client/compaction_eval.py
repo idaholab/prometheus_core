@@ -30,8 +30,9 @@ model would see after the last call, with what became of every message.
 ``ask`` puts the probes to a model that sees only that context, and ``follow_up_call``
 sends a scripted next user turn to see which tool the loop would call.
 
-``score`` turns one such run into a JSON row, and ``report`` sets the rows of every
-strategy side by side: the answers, the sizes and the cost.
+``score`` turns one such run into a JSON row, ``report`` sets the rows of every
+strategy side by side (the answers, the sizes and the cost), and ``markdown`` prints
+that report as tables.
 
 Nothing here is exported from :mod:`prometheus_api.llm_client`; import this module by
 name. It must not import :mod:`prometheus_api.llm_client.client` at runtime.
@@ -1491,3 +1492,155 @@ def report(runs: Iterable[_Row], *, baseline: str = TODAY) -> dict[str, Any]:
         "arms": [_arm(arm, window, members, bases) for (arm, window), members in groups.items()],
         "runs": rows,
     }
+
+
+def _cell(spread: Mapping[str, float] | None, form: str = ".0%") -> str:
+    """A number of a report: its mean, and the range when the repeats differ as printed."""
+    if spread is None:
+        return "–"
+    mean, low, high = (format(spread[name], form) for name in ("mean", "min", "max"))
+    return mean if low == high else f"{mean} ({low}–{high})"
+
+
+def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+    """A Markdown table as lines, with the blank line after it."""
+    lines = [headers, ["---"] * len(headers), *rows]
+    return [*("| " + " | ".join(line) + " |" for line in lines), ""]
+
+
+def markdown(report: Mapping[str, Any]) -> str:
+    """A ``report`` as Markdown: answers, recall in detail, size, cost and failures.
+
+    One row per arm and window. A cell is the mean over the repeats, followed by the
+    lowest and the highest in brackets when they differ as printed, and a dash where
+    the report has no value. Only the categories, fates and numbers of summaries that
+    occur get a column. A failure's reason is printed on one line.
+    """
+    arms = report["arms"]
+    labels = [
+        [f"`{arm['arm']}`", f"{arm['window']:,}" if arm["window"] else "unknown"] for arm in arms
+    ]
+
+    def table(headers: Sequence[str], cells: Callable[[_Row], Sequence[str]]) -> list[str]:
+        rows = [[*label, *cells(arm)] for label, arm in zip(labels, arms)]
+        return _table(["Arm", "Window", *headers], rows)
+
+    def occurring(names: Iterable[str], group: str) -> list[str]:
+        return [name for name in names if any(name in arm[group] for arm in arms)]
+
+    def recall(group: str, names: Sequence[str]) -> Callable[[_Row], list[str]]:
+        return lambda arm: [_cell(arm[group].get(name)) for name in names]
+
+    def cost(arm: _Row) -> list[str]:
+        spent = arm["cost"]
+        reached = spent["break_even"]["n"] if spent["break_even"] else 0
+        return [
+            _cell(spent["loop_tokens"], ",.0f"),
+            _cell(spent["summary_calls"], ",.0f"),
+            _cell(spent["summary_prompt_tokens"], ",.0f"),
+            _cell(spent["summary_reply_tokens"], ",.0f"),
+            _cell(spent["summary_seconds"], ",.1f"),
+            _cell(spent["against_baseline"]),
+            f"{_cell(spent['break_even'], '.1f')}, {reached} of {spent['summarised_runs']} runs"
+            if spent["summarised_runs"]
+            else "–",
+        ]
+
+    def recall_cells(arm: _Row) -> list[str]:
+        names = ("recall", "fabrication", "stale", "continuation", "unanswered")
+        return [_cell(arm[name]) for name in names]
+
+    categories = occurring(CATEGORIES, "by_category")
+    fates = occurring((KEPT, STUBBED, SUMMARISED, DROPPED), "by_fate")
+    depths = [
+        str(depth) for depth in sorted({int(depth) for arm in arms for depth in arm["decay"]})
+    ]
+    failures = [
+        f"- {' at '.join(label)}, {kind}: {count} × {' '.join(reason.split())}"
+        for label, arm in zip(labels, arms)
+        for kind, group in (("summary calls", "summary_failures"), ("probe calls", "probe_errors"))
+        for reason, count in arm[group].items()
+    ]
+    lines = [
+        "# Compaction benchmark",
+        "",
+        f"Runs: {len(report['runs'])}. Conversations: {len(report['conversations'])}. "
+        f"Baseline: `{report['baseline']}`.",
+        "",
+        "A cell is the mean over the repeats, with the lowest and the highest in brackets "
+        "when they differ, and a dash where there is nothing to count. Tokens are estimates.",
+        "",
+        "## Answers",
+        "",
+        "Shares of the graded answers. Recall: stated facts answered correctly. Fabricated: "
+        "facts never stated that got an answer. Stale: corrected facts answered with the old "
+        "value. Follow-up: scripted next turns answered with the right tool call. Unanswered: "
+        "probes that got no answer, which are not graded.",
+        "",
+        *table(
+            ["Runs", "Repeats", "Recall", "Fabricated", "Stale", "Follow-up", "Unanswered"],
+            lambda arm: [
+                str(arm["runs"]),
+                str(arm["repeats"]),
+                *recall_cells(arm),
+            ],
+        ),
+        "## Recall by category",
+        "",
+        *table(categories, recall("by_category", categories)),
+        "## Recall by where the answer is",
+        "",
+        "In context: the share of the stated facts whose answer is still literally in what "
+        "the model saw. Then the recall of those facts, and of the facts whose answer is gone.",
+        "",
+        *table(
+            ["In context", "Recall, in context", "Recall, gone"],
+            lambda arm: [
+                _cell(arm["survival"]),
+                *recall("by_survival", ["present", "gone"])(arm),
+            ],
+        ),
+        "## Recall by what became of the message",
+        "",
+        "The message that stated the fact was kept, stubbed, summarised or dropped. For a "
+        "summarised one, recall is also given by the number of summaries it went through.",
+        "",
+        *table(
+            [*fates, *(f"summaries: {depth}" for depth in depths)],
+            lambda arm: [*recall("by_fate", fates)(arm), *recall("decay", depths)(arm)],
+        ),
+        "## Size",
+        "",
+        "Context left: the last list as sent, as a share of the list as recorded. After a "
+        "compaction: the tokens after the compactions as a share of the tokens before them. "
+        "Over threshold: the share of the lists that were sent above the threshold.",
+        "",
+        *table(
+            ["Context left", "After a compaction", "Over threshold"],
+            lambda arm: [
+                _cell(arm["size"][name]) for name in ("context", "compaction", "over_threshold")
+            ],
+        ),
+        "## Cost",
+        "",
+        "Sums per repeat. Against the baseline: the loop's lists and the summary calls as a "
+        "share of what the baseline sent for the same conversations. Break-even: the calls, "
+        "counted from a run's first summary call, until it had spent no more than the "
+        "baseline over the same calls, and how many of the runs with summary calls got there.",
+        "",
+        *table(
+            [
+                "Loop tokens",
+                "Summary calls",
+                "Summary prompt tokens",
+                "Summary reply tokens",
+                "Summary seconds",
+                f"Against `{report['baseline']}`",
+                "Break-even calls",
+            ],
+            cost,
+        ),
+    ]
+    if failures:
+        lines += ["## Failures", "", *failures, ""]
+    return "\n".join(lines)

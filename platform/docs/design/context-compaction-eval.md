@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Plan, not built. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -149,7 +149,7 @@ through the base image. The kit is therefore one SDK module,
 `prometheus_api.llm_client.compaction_eval`, described by SDK spec
 [016](../../../sdk/specs/016-llm-compaction-evaluation.md). It
 holds the recorder, the recording format, probes and graders, the strategies,
-the replay and the report. It is imported by name and is not part of
+the replay and the report (JSON, and Markdown tables). It is imported by name and is not part of
 `prometheus_api.llm_client`'s exports. The orchestrator's scripts, simulated
 skills and recordings live in `platform/agents/client-agent/evals/`.
 
