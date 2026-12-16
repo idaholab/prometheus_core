@@ -42,8 +42,10 @@ def _bashes() -> list[str]:
 BASHES = _bashes()
 pytestmark = pytest.mark.skipif(not BASHES, reason="needs bash")
 
-# Logs its arguments to $FAKE_LOG, then behaves as the script expects
-LOG_CALL = '{ echo --; printf "%s\\n" "$(basename "$0")" "$@"; } >> "$FAKE_LOG"\n'
+# Logs its arguments to $FAKE_LOG, then behaves as the script expects. One
+# printf, so one append: cluster-check's port-forward runs in the background,
+# and two fakes logging at once would interleave a record made of several writes
+LOG_CALL = 'printf "%s\\n" -- "$(basename "$0")" "$@" >> "$FAKE_LOG"\n'
 
 FAKE_K3D = (
     "#!/bin/sh\n" + LOG_CALL + 'if [ "$1 $2" = "cluster get" ]; then\n'
@@ -86,8 +88,9 @@ def run_script(request, project_root, tmp_path):
     # cluster-check runs python3 twice: -c for a free port (real), and check_platform.py (logged)
     fakes["python3"] = (
         "#!/bin/sh\n"
+        # free_port(): the real python3
         f'[ "$1" = -c ] && exec "{sys.executable}" "$@"\n'
-        '{ echo --; printf "%s\\n" python3 "$@"; } >> "$FAKE_LOG"\n'
+        'printf "%s\\n" -- python3 "$@" >> "$FAKE_LOG"\n'
     )
     for name, body in fakes.items():
         tool = bin_dir / name
