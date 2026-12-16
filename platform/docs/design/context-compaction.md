@@ -783,10 +783,12 @@ what must never be summarised and adds a state digest.
   - A lost compare-and-set writes nothing.
   - A paused turn, including a catalog-started workflow, is never summarised.
   - The lock key is not listed by the backend's `conversation:*` scan.
-- **Recall eval (optional, step 10).** Long real conversations; questions about
-  the compacted region (artifact ids, parameter values, user constraints,
-  decisions) answered from the projected context only; compared against
-  today's 80-message trim.
+- **Benchmark (step 10).** Recorded conversations are replayed under each
+  strategy, and questions about the condensed region (artifact ids, parameter
+  values, user constraints, decisions) are answered from the projected context
+  only. It also measures size, cost and task quality, against today's
+  80-message trim. The method, the corpus and the steps are in
+  [Context Compaction Benchmark](context-compaction-eval.md).
 
 ## 11. Implementation plan
 
@@ -812,7 +814,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
-| 10 | **Recall eval.** Optional; see [section 10](#10-testing). | evals | 7 | |
+| 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10l in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
 
 ```mermaid
 flowchart LR
@@ -831,7 +833,9 @@ flowchart LR
   S6d --> S7["7 On by default + docs"]
   S5 --> S8["8 gmsh"]
   S5 --> S9["9 build123d"]
-  S7 --> S10["10 Recall eval"]
+  S4 --> S10["10 Benchmark"]
+  S6d --> S10
+  S10 -. "results" .-> S7
 ```
 
 Step 0 can land at any time. Steps 8 and 9 do not wait for the client-agent.
@@ -859,7 +863,8 @@ picks the compaction calls up with the loop (C-2).
   If it lands first, the budget reads `prompt_tokens` through it; otherwise the
   budget reads the raw `usage` dict and switches over later.
 - **Q-2 Summariser cost.** C-4 uses the loop's own alias. If summaries prove
-  as good on `small` in the recall eval, the default can change per loop.
+  as good on `small` in the [benchmark](context-compaction-eval.md), the
+  default can change per loop.
 - **Q-3 Archive. Decided 2026-12-17.** Covered messages are dropped from
   `llm_messages`, and kept in DeepLynx as message records
   ([section 13](#13-conversation-record-in-deeplynx)). No Valkey archive key
