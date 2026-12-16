@@ -148,7 +148,7 @@ export function CopyButton({
           // While a result shows, its visible text is the name (WCAG 2.5.3)
           ariaLabel={state === "idle" ? ariaLabel : undefined}
           // The label takes the result's ink too (Figma CopyButton). A text
-          // utility outranks DaisyUI's button colour, at rest and on hover.
+          // utility outranks DaisyUI's button color, at rest and on hover.
           // No wrap, so "Couldn't copy" stays one line in a narrow header.
           className={state === "idle" ? "whitespace-nowrap" : `whitespace-nowrap ${INK[state]}`}
           onClick={() => void copy()}
