@@ -12,8 +12,26 @@
 
 import type { ArtifactMeta } from "@/lib/api/types";
 
+/**
+ * The job step that made an artifact (Figma K.2's agent run). The optional
+ * fields fill in the run's popover when the job reports them.
+ */
+export interface ArtifactRun {
+  kind: "job";
+  jobId: string;
+  agent: string;
+  /** The step in the job's workflow, from 1. */
+  step?: number;
+  /** The run's settings in a line, e.g. "grid 0.5 m · clearance 1.5 m". */
+  parameters?: string;
+  /** The container image the agent ran in, shortened, e.g. "img 4f2a…9c1e". */
+  image?: string;
+  /** How long the step took, e.g. "11m 42s". */
+  duration?: string;
+}
+
 /** How a library artifact came to be: made by a job, or uploaded by someone. */
-export type ArtifactOrigin = { kind: "job"; jobId: string; agent: string } | { kind: "upload"; by: string };
+export type ArtifactOrigin = ArtifactRun | { kind: "upload"; by: string };
 
 /**
  * Where the artifact stands on review (Figma K.1, K.3). A job's output waits
@@ -51,7 +69,10 @@ export interface ArtifactRef {
   name: string;
 }
 
-/** The Provenance tab's rows (Figma K.1 lineage card): one step back and one step forward. */
+/**
+ * One step back and one step forward (Figma K.1 lineage card), which the
+ * Provenance tab reads out to screen readers beside the family tree.
+ */
 export interface ArtifactLineage {
   /** The artifacts it was made from; none for an upload. */
   made_from: ArtifactRef[];

@@ -11,6 +11,9 @@
 // SPDX-License-Identifier: MIT
 
 /* Placeholder artifacts for the Artifacts page, from Figma K.1, plus an STL.
+ * Their lineage agrees both ways (an input's used_by and produced match its
+ * outputs' made_from and jobs), so the family tree (K.2) reads the same from
+ * any artifact.
  * The VTK and the STL open in the mesh viewer. Created minutes to weeks before `now`, so the
  * cards show "40m ago" as well as dates. Each one's file is a shared viewer
  * sample (artifactSamples.ts), so its viewer and Download work on real bytes.
@@ -62,7 +65,15 @@ export const placeholderArtifacts = (
     tags: [],
     render_hint: "json",
     size_bytes: 1.2 * MB,
-    origin: { kind: "job", jobId: "JOB-4034", agent: "Structural Analysis Agent v0.9" },
+    origin: {
+      kind: "job",
+      jobId: "JOB-4034",
+      agent: "Structural Analysis Agent v0.9",
+      step: 1,
+      parameters: "Ansys MAPDL · modal, 12 modes",
+      image: "img 9b07…e3d4",
+      duration: "38m 05s",
+    },
     started_by: VANCE,
     created_at: at(now, 40 * MINUTE),
     details: { format: "JSON · modal analysis results", checksum: "sha256 b41d…09e2", ...MARVEL },
@@ -83,7 +94,15 @@ export const placeholderArtifacts = (
     tags: [],
     render_hint: "ifc",
     size_bytes: 24.8 * MB,
-    origin: { kind: "job", jobId: "JOB-4033", agent: "BIM & Layout Agent v1.2" },
+    origin: {
+      kind: "job",
+      jobId: "JOB-4033",
+      agent: "BIM & Layout Agent v1.2",
+      step: 2,
+      parameters: "grid 0.5 m · clearance 1.5 m",
+      image: "img 4f2a…9c1e",
+      duration: "11m 42s",
+    },
     started_by: VANCE,
     created_at: at(now, 2 * HOUR),
     details: { format: "IFC 4 · building model", checksum: "sha256 7c1e…a04f", ...MARVEL },
@@ -152,8 +171,9 @@ export const placeholderArtifacts = (
       used_by: [
         { jobId: "JOB-4033", label: "BIM & Layout" },
         { jobId: "JOB-4032", label: "Mesh Generation" },
+        { jobId: "JOB-4031", label: "CAD Export" },
       ],
-      produced: [PLANT, { ...MESH, pending: true }],
+      produced: [PLANT, { ...MESH, pending: true }, BRACKET],
     },
     review: { status: "uploaded" },
   },
@@ -198,7 +218,7 @@ export const placeholderArtifacts = (
     tags: [],
     render_hint: "json",
     size_bytes: 38 * KB,
-    origin: { kind: "job", jobId: "JOB-4028", agent: "Geometry Validator v1.1" },
+    origin: { kind: "job", jobId: "JOB-4027", agent: "Geometry Validator v1.1" },
     started_by: VANCE,
     created_at: at(now, 27 * DAY + HOUR),
     details: { format: "JSON · geometry check", checksum: "sha256 c03b…7f18", ...MARVEL },

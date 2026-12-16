@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Files, ListFilter, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -28,15 +28,16 @@ import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactHeader } from "./ArtifactHeader";
 import { ArtifactStatusStrip } from "./ArtifactStatusStrip";
 import { ArtifactTabs, type ArtifactTab } from "./ArtifactTabs";
+import type { ProvenanceView } from "./provenance/familyTree";
 import type { LibraryArtifact } from "./types";
 
 interface LayoutArtifactsProps {
   /**
-   * Every artifact's ID, before the filters. None means the empty page, and a
-   * lineage entry is a link only when its artifact is here, even if the filters
-   * hide it (opening it clears them).
+   * Every artifact, before the filters. None means the empty page. The family
+   * tree follows lineage through all of them, and a lineage entry can open any
+   * of them, even one the filters hide (opening it clears them).
    */
-  knownIds: ReadonlySet<string>;
+  library: readonly LibraryArtifact[];
   /** The artifacts the filters let through, in list order. */
   artifacts: readonly LibraryArtifact[];
   /** The search, type filter and status tab. */
@@ -53,6 +54,9 @@ interface LayoutArtifactsProps {
   /** The open tab, kept as the selection changes: every artifact has both tabs. */
   tab: ArtifactTab;
   onTabChange: (tab: ArtifactTab) => void;
+  /** The family tree's direction and depth, kept as the selection changes, as the tab is. */
+  provenanceView: ProvenanceView;
+  onProvenanceViewChange: (view: ProvenanceView) => void;
   /** The time the cards' ages and the reviews' waits count back from. */
   now: number;
   /** Where the empty page's buttons, the status strip's Approval Queue link and the Provenance tab's job links go. */
@@ -67,7 +71,7 @@ interface LayoutArtifactsProps {
  * supplies the data and state.
  */
 export function LayoutArtifacts({
-  knownIds,
+  library,
   artifacts,
   filters,
   onFiltersChange,
@@ -78,6 +82,8 @@ export function LayoutArtifacts({
   onSelect,
   tab,
   onTabChange,
+  provenanceView,
+  onProvenanceViewChange,
   now,
   paths,
 }: LayoutArtifactsProps) {
@@ -85,6 +91,7 @@ export function LayoutArtifacts({
   const focusHeading = useRef(false);
   // Clear search unmounts its own button, so focus moves to the list instead of falling to the page.
   const list = useRef<HTMLDivElement>(null);
+  const knownIds = useMemo(() => new Set(library.map((artifact) => artifact.artifact_id)), [library]);
 
   if (knownIds.size === 0) {
     return (
@@ -224,14 +231,19 @@ export function LayoutArtifacts({
             </div>
             <ArtifactTabs
               artifact={selected}
+              library={library}
               tab={tab}
               onTabChange={onTabChange}
+              provenanceView={provenanceView}
+              onProvenanceViewChange={onProvenanceViewChange}
+              now={now}
               knownIds={knownIds}
               onOpen={(id) => {
                 focusHeading.current = true;
                 onSelect(id);
               }}
               jobsPath={paths.jobsConsole}
+              approvalQueuePath={paths.approvalQueue}
             />
           </div>
         )
