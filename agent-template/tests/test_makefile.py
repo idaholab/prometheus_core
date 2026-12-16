@@ -74,29 +74,39 @@ def run_validate(tmp_path, dotenv=None, networks="", make_args=(), extra_env=Non
     ],
 )
 def test_dotenv_value_reaches_the_network_lookup_as_compose_reads_it(tmp_path, line, project):
-    result, log = run_validate(
-        tmp_path, dotenv=line + "\n", networks=f"{project}_agent-network"
-    )
+    result, _ = run_validate(tmp_path, dotenv=line + "\n", networks=f"{project}_agent-network")
+    # The stub lists only "<project>_agent-network", so success means the value
+    # was read without its quotes or comment.
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"{project}_agent-network" in log
-    assert "#" not in log and '"' not in log and "'" not in log
 
 
 def test_default_project_when_unset_or_blank(tmp_path):
-    result, log = run_validate(
+    result, _ = run_validate(
         tmp_path, dotenv="PROMETHEUS_PLATFORM_PROJECT=\n", networks="prometheus_platform_agent-network"
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "prometheus_platform_agent-network" in log
 
 
 def test_command_line_beats_dotenv(tmp_path):
-    result, log = run_validate(
+    result, _ = run_validate(
         tmp_path,
         dotenv="PROMETHEUS_PLATFORM_PROJECT=fromfile\n",
         networks="fromcli_agent-network",
         make_args=["PROMETHEUS_PLATFORM_PROJECT=fromcli"],
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "fromcli_agent-network" in log
-    assert "fromfile" not in log
+
+
+@pytest.mark.parametrize("bad", ["x;echo INJECTED", "a b", "Dev", "-x", "a.b", "$(whoami)", "a|b", "dev*"])
+def test_unsafe_project_names_are_rejected_before_docker_runs(tmp_path, bad):
+    result, log = run_validate(tmp_path, networks="x_agent-network", make_args=[f"PROMETHEUS_PLATFORM_PROJECT={bad}"])
+    assert result.returncode != 0
+    assert "must be a Docker Compose project name" in result.stdout + result.stderr
+    assert log == ""
+
+
+def test_network_is_matched_by_exact_name_not_regex(tmp_path):
+    # "de" must not match a network called "dev_agent-network", nor "d.v" match "dev".
+    result, _ = run_validate(tmp_path, networks="dev_agent-network", make_args=["PROMETHEUS_PLATFORM_PROJECT=de"])
+    assert result.returncode != 0
+    assert "must be launched first" in result.stdout

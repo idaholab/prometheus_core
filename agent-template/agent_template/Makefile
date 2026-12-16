@@ -81,9 +81,14 @@ validate-network:
 ifeq ($(NETWORK_MODE),invalid)
 	$(error EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT must be set together, or neither set)
 else ifeq ($(NETWORK_MODE),internal)
-	@if [ -z "$$(docker network ls -q -f name=^$(PROMETHEUS_PLATFORM_PROJECT)_agent-network$$)" ]; then \
+	@p="$$PROMETHEUS_PLATFORM_PROJECT"; \
+	if ! printf '%s\n' "$$p" | grep -Eq '^[a-z0-9][a-z0-9_-]*$$'; then \
+		echo "PROMETHEUS_PLATFORM_PROJECT must be a Docker Compose project name ([a-z0-9][a-z0-9_-]*), got: $$p"; \
+		exit 1; \
+	fi; \
+	if ! docker network ls --format '{{.Name}}' | grep -Fxq -- "$${p}_agent-network"; then \
 		echo "\nThe Prometheus Platform must be launched first when internal network mode is selected."; \
-		echo "(Looking for the Docker network '$(PROMETHEUS_PLATFORM_PROJECT)_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)"; \
+		echo "(Looking for the Docker network '$${p}_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)"; \
 		echo "For standalone agent testing/debugging launch with:"; \
 		echo "EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make $(MAKECMDGOALS)\n"; \
 		exit 1; \
