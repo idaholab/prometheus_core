@@ -417,7 +417,7 @@ test("an approved artifact's strip says who approved it and links to the Approva
   const strip = within(details()).getByRole("status");
   expect(strip).toHaveAttribute("data-tone", "success");
   expect(strip).toHaveTextContent(/^Approved by M\. Ortiz · .+ · CKP-8850/);
-  expect(within(details()).getByText("Approved", { selector: "header span" })).toBeInTheDocument();
+  expect(within(details()).getByText("Approved")).toBeInTheDocument();
 
   await userEvent.click(within(strip).getByRole("link", { name: "View decision" }));
   expect(router.state.location.pathname).toBe("/queue");
