@@ -190,7 +190,7 @@ export interface WorkedOutColors {
   tone: Record<InkTone, string>;
   /** Each tone's text color, which its mark uses too. */
   ink: Record<InkTone, string>;
-  /** For a worked-out tone that no color of its hue can make read, the surface it can't read on. */
+  /** For a worked-out tone when a surface stops every color of its hue, that surface. */
   blockedBy: Partial<Record<InkTone, SurfaceKey>>;
 }
 
