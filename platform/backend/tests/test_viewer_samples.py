@@ -14,7 +14,8 @@
 
 ``scripts/export_viewer_samples.py`` writes the generated samples from the backend's own
 mesh conversion code and a stdlib IFC writer; the files are committed for the viewer
-playground and the end-to-end viewer tests. These tests keep the committed files honest.
+playground, the end-to-end viewer tests and the Artifacts page's placeholders. These tests keep
+the committed files honest.
 
 - The committed samples equal what the script writes now, so a change to the mesh conversion,
   the MeshViewer props or the IFC writer fails here until someone regenerates the samples.
