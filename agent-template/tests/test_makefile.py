@@ -32,8 +32,8 @@ exit "${STUB_EXIT:-0}"
 """
 
 
-def run_validate(tmp_path, dotenv=None, networks="", make_args=(), extra_env=None):
-    """Run ``make validate-network`` in a copy of the template and return the result."""
+def run_validate(tmp_path, dotenv=None, networks="", make_args=(), extra_env=None, goal="validate-network"):
+    """Run ``make <goal>`` in a copy of the template and return the result."""
     work = tmp_path / "agent"
     work.mkdir()
     shutil.copy(TEMPLATE / "Makefile", work / "Makefile")
@@ -53,7 +53,7 @@ def run_validate(tmp_path, dotenv=None, networks="", make_args=(), extra_env=Non
         **(extra_env or {}),
     }
     result = subprocess.run(
-        ["make", "validate-network", *make_args],
+        ["make", goal, *make_args],
         cwd=work,
         env=env,
         capture_output=True,
@@ -156,3 +156,18 @@ def test_success_says_which_network_the_agent_joins(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Joining the Docker network 'dev_agent-network' (platform project 'dev')." in result.stdout
+
+
+@pytest.mark.parametrize("goal", ["down", "logs"])
+def test_down_and_logs_do_not_need_the_platform_to_be_running(tmp_path, goal):
+    result, log = run_validate(tmp_path, goal=goal, make_args=["-n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "must be launched first" not in result.stdout
+    assert log == ""  # a dry run never asked docker about networks
+
+
+@pytest.mark.parametrize("goal", ["down", "logs", "up"])
+def test_a_half_set_external_mode_still_stops_every_goal(tmp_path, goal):
+    result, _ = run_validate(tmp_path, goal=goal, make_args=["-n"], extra_env={"EXTERNAL_AGENT_HOST": "localhost"})
+    assert result.returncode != 0
+    assert "must be set together" in result.stdout + result.stderr

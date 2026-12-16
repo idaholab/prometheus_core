@@ -118,7 +118,9 @@ start one agent container and test it from your host with `curl`.
 If the platform runs under another `COMPOSE_PROJECT_NAME`, its network is
 `<COMPOSE_PROJECT_NAME>_agent-network`. Set `PROMETHEUS_PLATFORM_PROJECT` (in
 `.env` or on the command line) to that project name, for example
-`PROMETHEUS_PLATFORM_PROJECT=prometheus_dev make up`.
+`PROMETHEUS_PLATFORM_PROJECT=prometheus_dev make up`. Put it in the agent's
+`.env` instead of the command line so that `make down` and `make logs` use the
+same project. Those two don't need the platform to be running.
 
 For external mode, `prometheus.host.internal` is the hostname for the host
 machine from inside a container. Every platform and agent compose service maps

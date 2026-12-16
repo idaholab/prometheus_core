@@ -59,7 +59,7 @@ endif
 
 COMPOSE_FILES := $(strip -f $(COMPOSE_BASE) $(COMPOSE_NET))
 
-.PHONY: help validate-network check-base-image up up-fg down logs
+.PHONY: help validate-mode validate-network check-base-image up up-fg down logs
 
 help: ##@ (Default) Print listing of key targets with their descriptions
 	@printf "\nUsage: make <command>\n"
@@ -77,10 +77,15 @@ help: ##@ (Default) Print listing of key targets with their descriptions
 ##@ Compose
 ##@
 
-validate-network:
+validate-mode:
 ifeq ($(NETWORK_MODE),invalid)
 	$(error EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT must be set together, or neither set)
-else ifeq ($(NETWORK_MODE),internal)
+endif
+
+# Only the goals that start the agent need the platform's network to exist;
+# down and logs work on an agent whose platform has already stopped.
+validate-network: validate-mode
+ifeq ($(NETWORK_MODE),internal)
 	@p="$$PROMETHEUS_PLATFORM_PROJECT"; \
 	if ! printf '%s\n' "$$p" | grep -Eq '^[a-z0-9][a-z0-9_-]*$$'; then \
 		echo "PROMETHEUS_PLATFORM_PROJECT must be a Docker Compose project name ([a-z0-9][a-z0-9_-]*), got: $$p"; \
@@ -121,9 +126,9 @@ up-fg: validate-network check-base-image
 	$(COMPOSE) $(COMPOSE_FILES) up --build
 
 down: ##@ Stop and remove the agent
-down: validate-network
+down: validate-mode
 	$(COMPOSE) $(COMPOSE_FILES) down
 
 logs: ##@ Tail agent logs (SERVICE=name for one service)
-logs: validate-network
+logs: validate-mode
 	$(COMPOSE) $(COMPOSE_FILES) logs -f $(SERVICE)
