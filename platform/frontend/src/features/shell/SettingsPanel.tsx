@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useChatType } from "@/features/chat";
 import { ChatTypeSelect } from "@/features/chat";
 import { Button } from "@/components/ui/Button";
@@ -38,6 +38,10 @@ export function SettingsPanel({ onClose }: Props) {
   const [chatType, setChatType] = useChatType();
   const [savedModel, setSavedModel] = useState(DEFAULT_MODEL);
   const [savedApprovalType, setSavedApprovalType] = useState(DEFAULT_APPROVAL_TYPE);
+  const id = useId();
+  const modelId = `${id}-model`;
+  const approvalTypeId = `${id}-approval-type`;
+  const chatTypeId = `${id}-chat-type`;
 
   const handleReset = () => {
     setModel(DEFAULT_MODEL);
@@ -59,12 +63,16 @@ export function SettingsPanel({ onClose }: Props) {
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
       <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
-        <h3 className="pb-2">Settings</h3>
+        {/* Focused when the drawer opens (LayoutApp) */}
+        <h3 tabIndex={-1} className="pb-2">
+          Settings
+        </h3>
         <div className="form-control">
-          <label className="label pb-1">
+          <label htmlFor={modelId} className="label pb-1">
             <span className="label-text">Model</span>
           </label>
           <select
+            id={modelId}
             className="select select-bordered w-full"
             value={model}
             onChange={(e) => setModel(e.target.value)}
@@ -77,10 +85,11 @@ export function SettingsPanel({ onClose }: Props) {
           </select>
         </div>
         <div className="form-control">
-          <label className="label pb-1">
+          <label htmlFor={approvalTypeId} className="label pb-1">
             <span className="label-text">Approval Type</span>
           </label>
           <select
+            id={approvalTypeId}
             className="select select-bordered w-full"
             value={approvalType}
             onChange={(e) => setApprovalType(e.target.value)}
@@ -92,10 +101,11 @@ export function SettingsPanel({ onClose }: Props) {
             ))}
           </select>
         </div>
-        <div className="form-control">
-          <label className="label pb-1">
+        {/* A set of radio buttons, so the group is named by its label */}
+        <div role="radiogroup" aria-labelledby={chatTypeId} className="form-control">
+          <span id={chatTypeId} className="label pb-1">
             <span className="label-text">Chat Type</span>
-          </label>
+          </span>
           <ChatTypeSelect value={chatType} onChange={setChatType} />
         </div>
       </div>

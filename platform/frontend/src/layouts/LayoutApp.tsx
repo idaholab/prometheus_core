@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "@/lib/api/client";
 import { eventStream } from "@/lib/api/stream";
@@ -61,9 +61,27 @@ export function LayoutApp() {
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
   const [drawer, setDrawer] = useState<OpenDrawer>(null);
   const [rightOpen, setRightOpen] = useState(false);
+  const settingsRef = useRef<HTMLElement>(null);
+  const settingsOpener = useRef<HTMLElement | null>(null);
   const closeDrawer = () => setDrawer(null);
   const toggleDrawer = (which: Exclude<OpenDrawer, null>) =>
     setDrawer((open) => (open === which ? null : which));
+
+  // Opening the settings drawer moves focus to its heading, so keyboard and
+  // screen reader users land in it. Closing it makes it inert, which would
+  // drop focus to the page, so focus goes back to what opened it.
+  useEffect(() => {
+    // The drawer is always rendered, so its ref is set by the time this runs
+    const drawer = settingsRef.current!;
+    if (rightOpen) {
+      settingsOpener.current = document.activeElement as HTMLElement | null;
+      drawer.querySelector<HTMLElement>("h3")!.focus();
+      return;
+    }
+    const focused = document.activeElement;
+    if (focused === document.body || drawer.contains(focused)) settingsOpener.current?.focus();
+    settingsOpener.current = null;
+  }, [rightOpen]);
 
   // Crossing lg, or leaving Home (the only page with a status panel), closes
   // any drawer, so the next one below lg starts closed again. Closed during
@@ -182,7 +200,13 @@ export function LayoutApp() {
           </main>
         </div>
 
+        {/* Closed, the settings drawer is only zero wide, so it's inert: out of
+            the Tab order and the accessibility tree (PPLT-688). It stays
+            mounted because it holds the confirmed settings. */}
         <aside
+          ref={settingsRef}
+          aria-label="Settings"
+          inert={!rightOpen}
           className={`${rightOpen ? "w-64 border-l bg-base-200 border-base-300" : "w-0"} transition-[width] duration-200 overflow-hidden flex flex-col`}
         >
           <SettingsPanel onClose={() => setRightOpen(false)} />

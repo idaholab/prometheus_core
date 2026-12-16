@@ -249,7 +249,7 @@ It also works on a whole file's `meta`. Don't use `"off"`, which hides the probl
 - a screen reader announces things in a way that makes sense, including live updates and errors
 - text alternatives and labels are actually meaningful, not just present
 - the page still works zoomed to 200% or at phone width
-- a control that's out of sight can't be reached with Tab. axe only checks what's in the page, not whether it shows: the closed settings drawer is still reachable today (see the known issues), and `e2e/full/chat.spec.ts` checks the chat's scroll-to-latest button by tabbing past it
+- a control that's out of sight can't be reached with Tab. axe only checks what's in the page, not whether it shows: a hidden panel that stays mounted is made `inert`, as the closed settings drawer is in `src/layouts/LayoutApp.tsx`, and `e2e/full/chat.spec.ts` checks the chat's scroll-to-latest button by tabbing past it
 
 Those need a person to test by hand with a keyboard and a screen reader, so a manual keyboard and screen reader audit is still needed before a release. Passing scans don't replace it.
 
