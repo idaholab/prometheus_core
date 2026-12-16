@@ -606,7 +606,10 @@ KUBECTL                   := kubectl --context $(KUBE_CONTEXT) -n $(CLUSTER_NAME
 
 cluster-up: ##@ Create (or start) the local k3d cluster with its image registry on localhost:5001
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
-	@$(INFRA_SCRIPTS)/cluster-up.sh
+	@# Make doesn't export what it reads from .env, so the proxy is passed on by hand.
+	@# The line is silent (@) because the proxy URL can hold a password
+	@HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
+		$(INFRA_SCRIPTS)/cluster-up.sh
 
 cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
 cluster-dev: init-env $(BASE_IMAGE_DEP)

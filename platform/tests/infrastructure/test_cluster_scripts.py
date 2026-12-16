@@ -10,7 +10,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Run infrastructure/scripts/cluster-up.sh and cluster-check.sh with fake tools.
+"""Run the cluster scripts in infrastructure/scripts with fake tools.
+
+cluster-up.sh, cluster-check.sh and check-sse-stream.sh run directly, and
+cluster-up.sh once more through ``make cluster-up``.
 
 Each test runs under every bash on the machine: the one on PATH and /bin/bash.
 On macOS /bin/bash is 3.2, the bash that ``#!/usr/bin/env bash`` finds on a Mac
@@ -22,6 +25,7 @@ The fakes log each call, one argument per line after a ``--`` line.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,8 +58,14 @@ FAKE_K3D = (
     "fi\n"
     "exit 0\n"
 )
-# Off the INL network: the CA download fails
-FAKE_CURL = "#!/bin/sh\nexit 7\n"
+# Logs the no_proxy settings it got too. By default it fails as off the INL
+# network, where the CA download does; check-sse-stream.sh reads $CURL_STATUS
+FAKE_CURL = (
+    "#!/bin/sh\n"
+    'printf "%s\\n" -- curl "no_proxy=$no_proxy" "NO_PROXY=$NO_PROXY" "$@" >> "$FAKE_LOG"\n'
+    'printf "%s" "$CURL_STATUS"\n'
+    'exit "${CURL_EXIT:-7}"\n'
+)
 FAKE_KUBECTL = (
     "#!/bin/sh\n" + LOG_CALL + 'case "$*" in\n'
     # Stays up like a real port-forward, until the script's EXIT trap kills it
@@ -223,3 +233,99 @@ def test_cluster_check_passes_only_the_deployed_agents(run_script):
     forwards = [c for c in _calls(run_script.log, "kubectl") if "port-forward" in c]
     assert len(forwards) == 1
     assert forwards[0][-2] == "svc/backend"
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({}, "localhost,127.0.0.1"),
+        (
+            {"no_proxy": "corp.example", "NO_PROXY": "other.example"},
+            "localhost,127.0.0.1,corp.example,other.example",
+        ),
+    ],
+)
+def test_sse_check_never_sends_localhost_through_a_proxy(run_script, env, expected):
+    """curl gets localhost in both no_proxy and NO_PROXY, after what was there.
+
+    Without it, curl sends http://localhost:8080 through http_proxy, login
+    included. The fake curl answers the bootstrap with 409, so the script
+    stops after that one call.
+    """
+    result = run_script(
+        "check-sse-stream.sh",
+        http_proxy="http://user:pw@proxy.example:8080",
+        CURL_STATUS="409",
+        CURL_EXIT="0",
+        **env,
+    )
+    assert result.returncode == 1
+    assert "already set up" in result.stderr
+    (call,) = _calls(run_script.log, "curl")
+    assert call[:2] == [f"no_proxy={expected}", f"NO_PROXY={expected}"]
+
+
+FAKE_SCRIPT = """#!/bin/sh
+# One argument per proxy variable; their values hold no spaces
+printf '%s\\n' -- "$(basename "$0")" $(env | grep -i '^[a-z_]*_proxy=' | sort) >> "$FAKE_LOG"
+"""
+
+
+@pytest.fixture
+def make_cluster_up(project_root, tmp_path):
+    """A function that runs ``make cluster-up`` in a copy of platform/, with fake scripts.
+
+    The Makefile is copied next to an .env holding ``env_file``. The fake
+    check-local-prereqs.sh and cluster-up.sh log the proxy variables they
+    were given. ``run(env_file, **env)`` returns the finished make; ``run.log``
+    is the log.
+    """
+    if shutil.which("make") is None:
+        pytest.skip("needs make")
+    platform = tmp_path / "platform"
+    platform.mkdir()
+    shutil.copy(Path(project_root) / "Makefile", platform)
+    scripts = tmp_path / "infrastructure" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("check-local-prereqs.sh", "cluster-up.sh"):
+        (scripts / name).write_text(FAKE_SCRIPT)
+        (scripts / name).chmod(0o755)
+    log = tmp_path / "calls.log"
+
+    def run(env_file: str, **env: str) -> subprocess.CompletedProcess[str]:
+        (platform / ".env").write_text(env_file)
+        # No proxy or make settings from the host
+        clean = {k: v for k, v in os.environ.items() if not re.match(r"(?i).*_proxy$|MAKE", k)}
+        return subprocess.run(
+            ["make", "cluster-up"],
+            cwd=platform,
+            env={**clean, "FAKE_LOG": str(log), **env},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    run.log = log
+    return run
+
+
+def test_make_cluster_up_passes_the_env_file_proxy(make_cluster_up):
+    """A proxy set only in .env reaches cluster-up.sh, without make printing it.
+
+    Make reads .env but doesn't export it, so before the recipe passed them on,
+    cluster-up.sh never saw them and the k3d node had no proxy.
+    """
+    result = make_cluster_up("HTTPS_PROXY=http://user:pw@proxy.example:8080\nNO_PROXY=corp.example\n")
+    assert result.returncode == 0, result.stderr
+    (call,) = _calls(make_cluster_up.log, "cluster-up.sh")
+    assert "HTTPS_PROXY=http://user:pw@proxy.example:8080" in call
+    assert "NO_PROXY=corp.example" in call
+    assert "pw@" not in result.stdout + result.stderr
+
+
+def test_make_cluster_up_keeps_the_shell_proxy(make_cluster_up):
+    """With no proxy in .env, the one set in the shell still reaches cluster-up.sh."""
+    result = make_cluster_up("LOCAL_SDK=true\n", HTTP_PROXY="http://proxy.example:3128")
+    assert result.returncode == 0, result.stderr
+    (call,) = _calls(make_cluster_up.log, "cluster-up.sh")
+    assert "HTTP_PROXY=http://proxy.example:3128" in call

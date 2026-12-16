@@ -168,9 +168,9 @@ container.
 | `DEBUG_AGENTS` | Makefile | no | host | `false` | Never. Includes `agents/debug-agents/*`. |
 | `OPTIONAL_AGENTS` | Makefile | no | host | `false` | Never. Includes `agents/optional/*`. |
 | `PROMETHEUS_SYSTEM_TESTING` | Makefile | no | host | `false` | Never. Publishes the client-agent for host-driven system tests. |
-| `HTTP_PROXY` | image builds | no | host | blank | Behind a corporate proxy. |
-| `HTTPS_PROXY` | image builds | no | host | blank | Behind a corporate proxy. |
-| `NO_PROXY` | image builds | no | host | blank | Behind a corporate proxy. |
+| `HTTP_PROXY` | image builds, the k3d node (`make cluster-up`) | no | host | blank | Behind a corporate proxy. |
+| `HTTPS_PROXY` | image builds, the k3d node (`make cluster-up`) | no | host | blank | Behind a corporate proxy. |
+| `NO_PROXY` | image builds, the k3d node (`make cluster-up`) | no | host | blank | Behind a corporate proxy. |
 | `USE_BUILD_CACHE` | Makefile | no | host | `true` | Never. `false` builds without the registry build cache. |
 | `BUILD_CACHE` | image builds | no | host | `ghcr.io/idaholab/prometheus_core/buildcache-prometheus` | Never. Required by `docker-compose.build-cache.yml` (`:?`). |
 | `BUILD_CACHE_PLATFORM` | image builds | no | host | `amd64` or `arm64`, from `uname -m` | Never. Required by `docker-compose.build-cache.yml` (`:?`). |

@@ -19,6 +19,13 @@ set -euo pipefail
 base="${1:-http://localhost:8080}"
 wait_seconds="${2:-6}"
 
+# curl sends localhost through http_proxy too unless no_proxy lists it, which
+# would carry the login to the proxy. curl reads no_proxy first and NO_PROXY
+# second, so both get localhost and both keep what either one listed.
+no_proxy="localhost,127.0.0.1${no_proxy:+,$no_proxy}${NO_PROXY:+,$NO_PROXY}"
+NO_PROXY="$no_proxy"
+export no_proxy NO_PROXY
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 jar="$work/cookies"
