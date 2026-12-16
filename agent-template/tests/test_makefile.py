@@ -15,6 +15,9 @@
 A stub ``docker`` first on PATH records its arguments, so no daemon is needed.
 """
 
+import json
+import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -171,3 +174,55 @@ def test_a_half_set_external_mode_still_stops_every_goal(tmp_path, goal):
     result, _ = run_validate(tmp_path, goal=goal, make_args=["-n"], extra_env={"EXTERNAL_AGENT_HOST": "localhost"})
     assert result.returncode != 0
     assert "must be set together" in result.stdout + result.stderr
+
+
+def _makefile_default():
+    match = re.search(r"^PROMETHEUS_PLATFORM_PROJECT := (\S+)$", (TEMPLATE / "Makefile").read_text(), re.M)
+    assert match, "the Makefile no longer sets a default project"
+    return match.group(1)
+
+
+def test_makefile_and_compose_agree_on_the_default_project():
+    compose = (TEMPLATE / "docker-compose.net_internal.yml").read_text()
+    assert f"${{PROMETHEUS_PLATFORM_PROJECT:-{_makefile_default()}}}_agent-network" in compose
+
+
+def _has_docker_compose():
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "compose", "version"], capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _has_docker_compose(), reason="needs the docker CLI with the compose plugin (no daemon)")
+@pytest.mark.parametrize(
+    ("project", "network"),
+    [(None, "prometheus_platform_agent-network"), ("dev", "dev_agent-network")],
+)
+def test_compose_resolves_the_network_name(tmp_path, project, network):
+    work = tmp_path / "agent"
+    work.mkdir()
+    shutil.copy(TEMPLATE / "docker-compose.net_internal.yml", work)
+    # Compose drops a network no service uses, so attach a stub service as agents do.
+    (work / "service.yml").write_text("services:\n  agent:\n    image: scratch\n    networks: [agent-network]\n")
+    env = {k: v for k, v in os.environ.items() if k != "PROMETHEUS_PLATFORM_PROJECT"}
+    if project:
+        env["PROMETHEUS_PLATFORM_PROJECT"] = project
+    result = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            "service.yml",
+            "-f",
+            "docker-compose.net_internal.yml",
+            "config",
+            "--format",
+            "json",
+        ],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["networks"]["agent-network"]["name"] == network
