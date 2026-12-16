@@ -15,8 +15,9 @@
  * shadow-overlay and so on), never an opacity of a color, opacity-N,
  * color-mix, an rgba() or #rrggbbaa color, or a shadow of Tailwind's or your
  * own. That's how the same role ended up at several levels before. This
- * fails on any of them in any file under src (Markdown, tests, stories,
- * src/test and index.css itself, which defines the tokens, aside), except the states listed below,
+ * fails on any of them in any file under src that can style the app (tests,
+ * stories, src/test and index.css itself, which defines the tokens, aside),
+ * except the states listed below,
  * each with its reason. grayText.test.ts checks gray text the same way, and
  * surfaceTokens.browser.test.tsx checks text on every tint. */
 import assert from "node:assert/strict";
@@ -149,14 +150,20 @@ function rawTransparency(source: string): string[] {
   );
 }
 
+/** Whether a file can style the app, so the rule reads it. Only these types are
+ * read, so a data file kept under src, such as an IFC model in the viewer
+ * playground, isn't mistaken for code: its #1064 entity references look like
+ * #rgba colors (PPLT-727). Tests and stories are left out, as they aren't the app. */
+function isStyleSource(name: string): boolean {
+  return /\.(tsx?|jsx?|css|svg|mdx|html)$/.test(name) && !/\.(test|stories)\.(tsx?|mdx)$/.test(name);
+}
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     const file = relative(SRC_DIR, path);
     if (entry.isDirectory()) return file === "test" ? [] : sourceFiles(path);
-    // Markdown is docs; everything else that can style the app (an SVG, MDX, a JS file) is checked
-    const isSource = !/\.md$/.test(entry.name) && !/\.(test|stories)\.(tsx?|mdx)$/.test(entry.name);
-    return isSource && file !== "index.css" ? [file] : [];
+    return isStyleSource(entry.name) && file !== "index.css" ? [file] : [];
   });
 }
 
@@ -188,6 +195,33 @@ test("every_exemption_is_used_as_many_times_as_it_says", () => {
       .map(([match, times]) => `${file}: ${match} is allowed ${times}, used ${counts[match] ?? 0}`);
   });
   assert.deepEqual(wrong, [], "update the counts in surfaceTokens.test.ts, or remove the exemption");
+});
+
+// The rule reads the files that can style the app and nothing else
+test("the_rule_reads_style_files_and_skips_data_files_docs_tests_and_stories", () => {
+  for (const name of [
+    "Button.tsx",
+    "paths.ts",
+    "index.css",
+    "logo.svg",
+    "Intro.mdx",
+    "page.html",
+    "old.js",
+    "Old.jsx",
+  ]) {
+    assert.equal(isStyleSource(name), true, `${name} should be read`);
+  }
+  for (const name of [
+    "two-buildings.ifc",
+    "model.json",
+    "notes.md",
+    "Button.test.tsx",
+    "Button.browser.test.tsx",
+    "Button.stories.tsx",
+    "Intro.stories.mdx",
+  ]) {
+    assert.equal(isStyleSource(name), false, `${name} should be skipped`);
+  }
 });
 
 // The patterns catch what they should, so an empty result above means
