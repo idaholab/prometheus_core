@@ -21,7 +21,7 @@ This decision assumes sign-in is already handled. When a user signs in through t
 
 Every backend route declares how it is authorized, using a FastAPI dependency attached in the route decorator. The check runs before the route's own code.
 
-Every declaration calls one shared decision function, the policy decision point (PDP) of [ADR-007](0007-design-platform-jwts.md) §9.1, which returns allow or deny along with the rule that decided. The declarations only gather the caller, the action and the resource, and enforce the answer.
+Every declaration calls one shared decision function, the policy decision point (PDP) of [ADR-007](0007-design-platform-jwts.md) §9.1, which returns allow or deny along with the rule that decided. The declarations only gather the caller, the action and the resource, and enforce the answer. The decision function writes an audit record for every denial, with the user, the acting agent, the resource, the action, the decision and the rule that decided.
 
 Routes that act for a user declare the permission they need as a resource and an action, for example `workflow` + `create`. Routes name permissions, never role names, with one exception: `sys_admin()`, described below. Which roles grant which permissions is data in the database.
 
@@ -39,7 +39,7 @@ Each route declares exactly one of six declarations, chosen by who calls it. The
    async def create_workflow(project_id: UUID, body: WorkflowCreate): ...
    ```
 
-2. Delegated routes are called by an agent acting for a user. The request carries the agent's workload identity and an agent token, both as defined in [ADR-007](0007-design-platform-jwts.md). The agent token names the user (`sub`) and the acting agent (`act.sub`). They declare `delegated(resource, action)`, a single declaration that makes every check for the request, so no part of it can be left out. It verifies the workload identity, builds `PrometheusClaims` for the user and agent the agent token names, and runs the same permission check as a user route, looking up that user's roles in the target project. It also requires the project in the path to be the Prometheus project the agent's run is bound to, so an agent working in one project can't act in another. ADR-007's run bindings (J-13) name each external service's project, such as the DeepLynx project, not a Prometheus project; how a run is bound to a Prometheus project is follow-on work.
+2. Delegated routes are called by an agent acting for a user. The request carries the agent's workload identity and an agent token, both as defined in [ADR-007](0007-design-platform-jwts.md). The agent token names the user (`sub`) and the acting agent (`act.sub`). They declare `delegated(resource, action)`, a single declaration that makes every check for the request, so no part of it can be left out. It verifies the workload identity, and refuses the request unless the agent token's `act.sub` equals that identity (ADR-007 J-3), so an agent can't use a token minted for another agent. It then builds `PrometheusClaims` for the user and agent the agent token names, and runs the same permission check as a user route, looking up that user's roles in the target project. It also requires the project in the path to be the Prometheus project the agent's run is bound to, so an agent working in one project can't act in another. ADR-007's run bindings (J-13) name each external service's project, such as the DeepLynx project, not a Prometheus project; how a run is bound to a Prometheus project is follow-on work. If the run has no Prometheus project binding, `delegated()` refuses the request with a 403; it never skips the check.
 
    ```python
    @router.post(
@@ -70,7 +70,7 @@ Routes that need a signed-in user but have no project or organization scope, suc
 async def me(): ...
 ```
 
-Platform administration routes (`/api/admin/*`: users, signing keys and identity providers) declare `sys_admin()`. This is the one check made against a role rather than a permission. Sys admin is a fixed property of the user, not a role defined in the RBAC tables, so no role edit can lock every administrator out.
+Platform administration routes (`/api/admin/*`: users, signing keys and identity providers) declare `sys_admin()`. This is the one check made against a role rather than a permission. Sys admin is a fixed property of the user, not a role defined in the RBAC tables, so no role edit can lock every administrator out. Until the follow-on below decides otherwise, a sys admin keeps today's access: they can see every organization and project, and any other action inside one needs a role there, like any other user.
 
 ```python
 @router.post("/api/admin/users", dependencies=[Depends(sys_admin())])
@@ -83,7 +83,7 @@ A permission check on a project covers only objects in that project:
 - A route that loads an object by its ID checks that the object belongs to the project in the path, and returns `404 Not Found` when it doesn't.
 - List queries filter by project in the database query itself.
 
-A request with missing or invalid credentials gets `401 Unauthorized`; the session check never returns 403. A user who isn't a member of the target project or organization gets `404 Not Found`, the same response as for one that doesn't exist, so project IDs can't be probed. A member whose roles lack the required permission gets `403 Forbidden`. On delegated routes, a bad workload identity or a bad agent token is a 401; for the user the agent token names, a non-member gets a 404 and a member without the permission gets a 403. On `sys_admin()` routes, a signed-in user who isn't a sys admin gets a 403. `authenticated()` routes only ever return 401. Service routes return 401 for a bad workload identity, and 403 when an authenticated workload isn't allowed the action, for example registering a name another workload already holds.
+A request with missing or invalid credentials gets `401 Unauthorized`; the session check never returns 403. A user who isn't a member of the target project or organization gets `404 Not Found`, the same response as for one that doesn't exist, so project IDs can't be probed. A member whose roles lack the required permission gets `403 Forbidden`. On delegated routes, a bad workload identity, a bad agent token, or an agent token whose `act.sub` doesn't match the workload identity is a 401; for the user the agent token names, a non-member gets a 404 and a member without the permission gets a 403. On `sys_admin()` routes, a signed-in user who isn't a sys admin gets a 403. `authenticated()` routes only ever return 401. Service routes return 401 for a bad workload identity, and 403 when an authenticated workload isn't allowed the action, for example registering a name another workload already holds.
 
 Every route must declare exactly one of `require(...)`, `delegated(...)`, `authenticated()`, `sys_admin()`, `service()` or `public()`. A test walks every registered route, including declarations taken as parameters anywhere in the route's dependency tree, and fails the build if one declares none of them, or more than one. Each declaration accepts only its own kind of credential: a session cookie never satisfies `delegated()` or `service()`, and an agent token never satisfies `require()`. At runtime, an app-level dependency refuses with a 401 any request whose matched route has no declaration, so a route the test misses fails closed instead of open.
 
@@ -112,13 +112,15 @@ The backend exposes the signed-in user's effective permissions per project, so t
 
 - Every user and delegated route has to contain its project and/or organization in some way. Most current routes aren't scoped to these yet, so they will need to change.
 - The declaration alone doesn't stop a route from returning another project's objects. Every route that loads an object by ID, and every list query, must apply the project rules above itself.
-- Each permission check adds a lookup to every request unless it is cached.
+- Project-scoped delegated routes refuse every request until runs are bound to a Prometheus project.
+- Each permission check adds a role lookup to every request. The result may be reused within that request, but never cached across requests, so a role change always applies from the next request.
 
 ### Follow-on work
 
 - How resources are scoped to projects and organizations, including the URL structure.
 - Whether organization-level and platform-wide roles grant access to the projects under them.
 - Whether specialist agents enforce permissions on calls they receive through `/a2a`.
-- Whether a sys admin also passes every `require()` check, and how the sys-admin flag is assigned and audited.
+- Whether a sys admin's access inside organizations and projects should change from seeing them only, and how the sys-admin flag is assigned and audited.
+- Which allowed actions are sensitive enough to also be audit-logged.
 - How a run is bound to a Prometheus project, so that `delegated()` can check the path's project against it.
 - How an agent's own grant is defined for backend routes, so that `delegated()` can also check that the agent may perform the action, and `service()` that a workload may call a given service route.
