@@ -4211,7 +4211,7 @@
           "organizations"
         ],
         "summary": "Create an organization",
-        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`.",
+        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin\nrole, which grants everything in the organization and its projects; find it in\n`GET /api/organizations/{org_id}/roles` by `is_admin`.",
         "operationId": "create_organization",
         "security": [
           {
@@ -6065,7 +6065,7 @@
           "roles"
         ],
         "summary": "Create an organization role",
-        "description": "Create a role in the organization. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its organization can't change afterwards.",
+        "description": "Create a role in the organization. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its organization can't change afterwards.\n`Admin` is reserved: the organization already has its Admin role.",
         "operationId": "create_organization_role",
         "security": [
           {
@@ -6210,11 +6210,26 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "`name` is the reserved name `Admin`, in any case. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin is a reserved role name",
+                    "value": {
+                      "detail": "Admin is a reserved role name"
+                    }
+                  }
+                },
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             }
@@ -6343,7 +6358,7 @@
           "roles"
         ],
         "summary": "Create a project role",
-        "description": "Create a role in the project. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its project can't change afterwards.",
+        "description": "Create a role in the project. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its project can't change afterwards.\n`Admin` is reserved for the organization's Admin role.",
         "operationId": "create_project_role",
         "security": [
           {
@@ -6488,11 +6503,26 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "`name` is the reserved name `Admin`, in any case. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin is a reserved role name",
+                    "value": {
+                      "detail": "Admin is a reserved role name"
+                    }
+                  }
+                },
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             }
@@ -6621,7 +6651,7 @@
           "roles"
         ],
         "summary": "Update a role",
-        "description": "Change a role's name or description. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. `description` can be cleared with `null`; `name` can't, and sending `null`\nfor it is a 422. A role's organization or project can't change. To change what the\nrole allows, use `PUT /api/roles/{role_id}/permissions`.",
+        "description": "Change a role's name or description. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. `description` can be cleared with `null`; `name` can't, and sending `null`\nfor it is a 422. A role's organization or project can't change. To change what the\nrole allows, use `PUT /api/roles/{role_id}/permissions`.\n\nThe Admin role's description can change, but its name can't, and no other role can\nbe renamed to `Admin`.",
         "operationId": "update_role",
         "security": [
           {
@@ -6748,7 +6778,7 @@
             }
           },
           "409": {
-            "description": "Another role in the same organization or project has this name.",
+            "description": "Another role in the same organization or project has this name, or the role is the Admin role, which can't be renamed.",
             "content": {
               "application/json": {
                 "examples": {
@@ -6756,6 +6786,12 @@
                     "summary": "Another role in this organization or project already has this name",
                     "value": {
                       "detail": "Another role in this organization or project already has this name"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "The Admin role can't be renamed",
+                    "value": {
+                      "detail": "The Admin role can't be renamed"
                     }
                   }
                 },
@@ -6766,7 +6802,7 @@
             }
           },
           "422": {
-            "description": "`name` was sent as `null`. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "description": "`name` was sent as `null`, or as the reserved name `Admin`. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
                 "examples": {
@@ -6774,6 +6810,12 @@
                     "summary": "name can't be cleared",
                     "value": {
                       "detail": "name can't be cleared"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Admin is a reserved role name",
+                    "value": {
+                      "detail": "Admin is a reserved role name"
                     }
                   }
                 },
@@ -6797,7 +6839,7 @@
           "roles"
         ],
         "summary": "Delete a role",
-        "description": "Delete a role and its permission set. Requires the platform `admin` role.\n\nRefused while any user or group holds the role, in its organization or project:\nrevoke those grants first.",
+        "description": "Delete a role and its permission set. Requires the platform `admin` role.\n\nRefused while any user or group holds the role, in its organization or project:\nrevoke those grants first. The Admin role can't be deleted.",
         "operationId": "delete_role",
         "security": [
           {
@@ -6907,7 +6949,7 @@
             }
           },
           "409": {
-            "description": "A user or group still holds the role.",
+            "description": "A user or group still holds the role, or it's the Admin role, which can't be deleted.",
             "content": {
               "application/json": {
                 "examples": {
@@ -6915,6 +6957,12 @@
                     "summary": "Revoke the role's grants first",
                     "value": {
                       "detail": "Revoke the role's grants first"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "The Admin role can't be deleted",
+                    "value": {
+                      "detail": "The Admin role can't be deleted"
                     }
                   }
                 },
@@ -6943,7 +6991,7 @@
           "roles"
         ],
         "summary": "List a role's permissions",
-        "description": "The permissions the role grants, each with its resource and action, sorted as\nthe catalog is. Open to whoever can see the role.",
+        "description": "The permissions the role grants, each with its resource and action, sorted as\nthe catalog is. The Admin role grants every permission, so it lists the whole\ncatalog. Open to whoever can see the role.",
         "operationId": "list_role_permissions",
         "security": [
           {
@@ -7058,7 +7106,7 @@
           "roles"
         ],
         "summary": "Replace a role's permissions",
-        "description": "Replace the role's whole permission set. Requires the platform `admin` role.\n\nA permission left out of `permission_ids` is removed, and an empty list removes them\nall. If any id isn't in the catalog, nothing changes and the answer is 422. Sending\nthe same set again changes nothing, so the request is safe to repeat. Answers with\nthe role's new permission set.",
+        "description": "Replace the role's whole permission set. Requires the platform `admin` role.\n\nA permission left out of `permission_ids` is removed, and an empty list removes them\nall. If any id isn't in the catalog, nothing changes and the answer is 422. Sending\nthe same set again changes nothing, so the request is safe to repeat. Answers with\nthe role's new permission set. The Admin role's set can't be changed: it has every\npermission.",
         "operationId": "set_role_permissions",
         "security": [
           {
@@ -7185,7 +7233,7 @@
             }
           },
           "409": {
-            "description": "Another request changed the role's permissions at the same time. Sending the request again is safe.",
+            "description": "Another request changed the role's permissions at the same time, which is safe to retry, or the role is the Admin role, whose permissions are fixed.",
             "content": {
               "application/json": {
                 "examples": {
@@ -7193,6 +7241,12 @@
                     "summary": "The role's permissions changed during this request; send it again",
                     "value": {
                       "detail": "The role's permissions changed during this request; send it again"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "The Admin role has every permission, so its permissions can't be changed",
+                    "value": {
+                      "detail": "The Admin role has every permission, so its permissions can't be changed"
                     }
                   }
                 },
@@ -11198,6 +11252,11 @@
             "title": "Description",
             "description": "Free-text description."
           },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "description": "Whether this is the organization's Admin role, which grants everything in the organization and its projects. Every organization has exactly one, created with it. Use this field rather than comparing names."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -11209,6 +11268,7 @@
         "required": [
           "id",
           "name",
+          "is_admin",
           "created_at"
         ],
         "title": "RoleOut",

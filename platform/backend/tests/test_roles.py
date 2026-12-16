@@ -129,7 +129,8 @@ async def test_admin_creates_and_reads_an_organization_role(monkeypatch, wire_db
     assert body["description"] == "Designs cores"
     assert body["organization_id"] == str(org.id)
     assert body["project_id"] is None
-    assert set(body) == {"id", "organization_id", "project_id", "name", "description", "created_at"}
+    assert body["is_admin"] is False
+    assert set(body) == {"id", "organization_id", "project_id", "name", "description", "is_admin", "created_at"}
 
     assert client.get(f"/api/roles/{body['id']}").json() == body
     assert client.get(f"/api/roles/{body['id']}/permissions").json() == {"permissions": []}
@@ -490,3 +491,107 @@ async def test_another_integrity_error_on_put_is_not_a_409(monkeypatch, wire_db_
     monkeypatch.setattr(db, "flush", _flush_fails)
     with pytest.raises(IntegrityError):
         await rbac.set_role_permissions(db, role.id, [])
+
+
+# --------------------------------------------------------------------------- #
+# The Admin role
+# --------------------------------------------------------------------------- #
+
+
+async def _org_via_api(monkeypatch, db) -> tuple[TestClient, str]:
+    """An organization created through the API, so it has its Admin role."""
+    provider = await make_provider(db)
+    client = _admin(monkeypatch)
+    resp = client.post("/api/organizations", json={"name": "Reactor Design", "oidc_provider_id": str(provider.id)})
+    assert resp.status_code == 201
+    return client, resp.json()["id"]
+
+
+def _admin_role(client: TestClient, org_id: str) -> dict:
+    roles = client.get(f"/api/organizations/{org_id}/roles").json()["roles"]
+    admins = [role for role in roles if role["is_admin"]]
+    assert len(admins) == 1
+    return admins[0]
+
+
+async def test_a_new_organization_has_one_admin_role(monkeypatch, wire_db_session):
+    client, org_id = await _org_via_api(monkeypatch, wire_db_session)
+
+    role = _admin_role(client, org_id)
+    assert role["name"] == rbac.ADMIN_ROLE_NAME
+    assert role["organization_id"] == org_id
+    assert role["description"] == rbac.ADMIN_ROLE_DESCRIPTION
+
+
+async def test_other_roles_are_not_admin(monkeypatch, wire_db_session):
+    client, org_id = await _org_via_api(monkeypatch, wire_db_session)
+
+    body = client.post(f"/api/organizations/{org_id}/roles", json={"name": "Design Engineer"}).json()
+    assert body["is_admin"] is False
+
+
+@pytest.mark.parametrize("name", ["Admin", "admin", "  ADMIN ", "aDmIn"])
+async def test_the_admin_name_is_reserved_in_orgs_and_projects(monkeypatch, wire_db_session, name):
+    db = wire_db_session
+    client, org_id = await _org_via_api(monkeypatch, db)
+    project = client.post(f"/api/organizations/{org_id}/projects", json={"name": "Core Design"}).json()
+
+    for path in (f"/api/organizations/{org_id}/roles", f"/api/projects/{project['id']}/roles"):
+        resp = client.post(path, json={"name": name})
+        assert (resp.status_code, resp.json()["detail"]) == (422, rbac.ADMIN_NAME_RESERVED), path
+
+
+async def test_no_role_can_be_renamed_to_admin(monkeypatch, wire_db_session):
+    client, org_id = await _org_via_api(monkeypatch, wire_db_session)
+    other = client.post(f"/api/organizations/{org_id}/roles", json={"name": "Design Engineer"}).json()
+
+    resp = client.patch(f"/api/roles/{other['id']}", json={"name": "admin"})
+    assert (resp.status_code, resp.json()["detail"]) == (422, rbac.ADMIN_NAME_RESERVED)
+
+
+async def test_the_admin_role_keeps_its_name_but_its_description_can_change(monkeypatch, wire_db_session):
+    client, org_id = await _org_via_api(monkeypatch, wire_db_session)
+    admin = _admin_role(client, org_id)
+
+    resp = client.patch(f"/api/roles/{admin['id']}", json={"name": "Owners"})
+    assert (resp.status_code, resp.json()["detail"]) == (409, rbac.ADMIN_ROLE_NOT_RENAMABLE)
+    # Re-sending its own name isn't a rename
+    resp = client.patch(f"/api/roles/{admin['id']}", json={"name": "Admin", "description": "Org owners"})
+    assert resp.status_code == 200
+    assert resp.json()["description"] == "Org owners"
+    assert resp.json()["is_admin"] is True
+
+
+async def test_the_admin_role_cant_be_deleted(monkeypatch, wire_db_session):
+    client, org_id = await _org_via_api(monkeypatch, wire_db_session)
+    admin = _admin_role(client, org_id)
+
+    resp = client.delete(f"/api/roles/{admin['id']}")
+    assert (resp.status_code, resp.json()["detail"]) == (409, rbac.ADMIN_ROLE_NOT_DELETABLE)
+    assert client.get(f"/api/roles/{admin['id']}").status_code == 200
+
+
+async def test_the_admin_role_has_every_permission_and_they_cant_be_changed(monkeypatch, wire_db_session):
+    db = wire_db_session
+    catalog = await _catalog(db)
+    client, org_id = await _org_via_api(monkeypatch, db)
+    admin = _admin_role(client, org_id)
+
+    perms = client.get(f"/api/roles/{admin['id']}/permissions").json()
+    assert perms == client.get("/api/permissions").json()
+    assert len(perms["permissions"]) == len(catalog)
+
+    resp = client.put(f"/api/roles/{admin['id']}/permissions", json={"permission_ids": []})
+    assert (resp.status_code, resp.json()["detail"]) == (409, rbac.ADMIN_ROLE_PERMISSIONS_FIXED)
+    db.expire_all()
+    assert await db.scalar(select(func.count()).select_from(RolePermission)) == 0
+
+
+async def test_a_project_role_named_admin_by_hand_is_not_admin(wire_db_session):
+    """Only an organization's own role can be its Admin role."""
+    db = wire_db_session
+    org = await _org(db)
+    project = await make_project(db, org)
+    role = await make_role(db, project=project, name="Admin")
+
+    assert rbac.is_admin_role(role) is False

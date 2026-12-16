@@ -79,6 +79,9 @@ _ROLE_NAME_TAKEN: Responses = error(
     "Another role in the same organization or project has this name.",
     rbac.ROLE_NAME_TAKEN,
 )
+_ADMIN_NAME_RESERVED: Responses = unprocessable(
+    "`name` is the reserved name `Admin`, in any case.", rbac.ADMIN_NAME_RESERVED
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -99,6 +102,13 @@ class RoleOut(BaseModel):
     )
     name: str = Field(description="Display name. Unique within the role's organization or project.")
     description: Optional[str] = Field(default=None, description="Free-text description.")
+    is_admin: bool = Field(
+        description=(
+            "Whether this is the organization's Admin role, which grants everything in the organization and "
+            "its projects. Every organization has exactly one, created with it. Use this field rather than "
+            "comparing names."
+        )
+    )
     created_at: datetime = Field(description="When the role was created.")
 
 
@@ -161,6 +171,7 @@ def _role_out(role: Role) -> RoleOut:
         project_id=role.project_id,
         name=role.name,
         description=role.description,
+        is_admin=rbac.is_admin_role(role),
         created_at=role.created_at,
     )
 
@@ -195,7 +206,7 @@ async def list_organization_roles(
     summary="Create an organization role",
     response_model=RoleOut,
     status_code=status.HTTP_201_CREATED,
-    responses={**ADMIN_RESPONSES, **_ORG_NOT_FOUND, **_ROLE_NAME_TAKEN},
+    responses={**ADMIN_RESPONSES, **_ORG_NOT_FOUND, **_ROLE_NAME_TAKEN, **_ADMIN_NAME_RESERVED},
     dependencies=[Depends(require_admin)],
 )
 async def create_organization_role(
@@ -205,6 +216,7 @@ async def create_organization_role(
 
     The role starts with no permissions; set them with
     `PUT /api/roles/{role_id}/permissions`. Its organization can't change afterwards.
+    `Admin` is reserved: the organization already has its Admin role.
     """
     role = await rbac.create_organization_role(db, org_id, name=payload.name, description=payload.description)
     return _role_out(role)
@@ -230,7 +242,7 @@ async def list_project_roles(
     summary="Create a project role",
     response_model=RoleOut,
     status_code=status.HTTP_201_CREATED,
-    responses={**ADMIN_RESPONSES, **_PROJECT_NOT_FOUND, **_ROLE_NAME_TAKEN},
+    responses={**ADMIN_RESPONSES, **_PROJECT_NOT_FOUND, **_ROLE_NAME_TAKEN, **_ADMIN_NAME_RESERVED},
     dependencies=[Depends(require_admin)],
 )
 async def create_project_role(
@@ -240,6 +252,7 @@ async def create_project_role(
 
     The role starts with no permissions; set them with
     `PUT /api/roles/{role_id}/permissions`. Its project can't change afterwards.
+    `Admin` is reserved for the organization's Admin role.
     """
     role = await rbac.create_project_role(db, project_id, name=payload.name, description=payload.description)
     return _role_out(role)
@@ -265,8 +278,18 @@ async def get_role(
     responses={
         **ADMIN_RESPONSES,
         **_ROLE_NOT_FOUND,
-        **_ROLE_NAME_TAKEN,
-        **unprocessable("`name` was sent as `null`.", rbac.ROLE_NAME_NOT_CLEARABLE),
+        **error(
+            status.HTTP_409_CONFLICT,
+            "Another role in the same organization or project has this name, or the role is the Admin role, "
+            "which can't be renamed.",
+            rbac.ROLE_NAME_TAKEN,
+            rbac.ADMIN_ROLE_NOT_RENAMABLE,
+        ),
+        **unprocessable(
+            "`name` was sent as `null`, or as the reserved name `Admin`.",
+            rbac.ROLE_NAME_NOT_CLEARABLE,
+            rbac.ADMIN_NAME_RESERVED,
+        ),
     },
     dependencies=[Depends(require_admin)],
 )
@@ -277,6 +300,9 @@ async def update_role(role_id: RoleId, payload: RoleUpdate, db: AsyncSession = D
     change. `description` can be cleared with `null`; `name` can't, and sending `null`
     for it is a 422. A role's organization or project can't change. To change what the
     role allows, use `PUT /api/roles/{role_id}/permissions`.
+
+    The Admin role's description can change, but its name can't, and no other role can
+    be renamed to `Admin`.
     """
     return _role_out(await rbac.update_role(db, role_id, payload.model_dump(exclude_unset=True)))
 
@@ -288,7 +314,12 @@ async def update_role(role_id: RoleId, payload: RoleUpdate, db: AsyncSession = D
     responses={
         **ADMIN_RESPONSES,
         **_ROLE_NOT_FOUND,
-        **error(status.HTTP_409_CONFLICT, "A user or group still holds the role.", rbac.ROLE_IN_USE),
+        **error(
+            status.HTTP_409_CONFLICT,
+            "A user or group still holds the role, or it's the Admin role, which can't be deleted.",
+            rbac.ROLE_IN_USE,
+            rbac.ADMIN_ROLE_NOT_DELETABLE,
+        ),
     },
     dependencies=[Depends(require_admin)],
 )
@@ -296,7 +327,7 @@ async def delete_role(role_id: RoleId, db: AsyncSession = Depends(get_db_session
     """Delete a role and its permission set. Requires the platform `admin` role.
 
     Refused while any user or group holds the role, in its organization or project:
-    revoke those grants first.
+    revoke those grants first. The Admin role can't be deleted.
     """
     await rbac.delete_role(db, role_id)
 
@@ -316,7 +347,8 @@ async def list_role_permissions(
     role_id: RoleId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
 ) -> PermissionList:
     """The permissions the role grants, each with its resource and action, sorted as
-    the catalog is. Open to whoever can see the role."""
+    the catalog is. The Admin role grants every permission, so it lists the whole
+    catalog. Open to whoever can see the role."""
     await rbac.visible_role(db, role_id, user)
     return permission_list(await rbac.list_role_permissions(db, role_id))
 
@@ -330,8 +362,10 @@ async def list_role_permissions(
         **_ROLE_NOT_FOUND,
         **error(
             status.HTTP_409_CONFLICT,
-            "Another request changed the role's permissions at the same time. Sending the request again is safe.",
+            "Another request changed the role's permissions at the same time, which is safe to retry, or the "
+            "role is the Admin role, whose permissions are fixed.",
             rbac.ROLE_PERMISSIONS_CHANGED,
+            rbac.ADMIN_ROLE_PERMISSIONS_FIXED,
         ),
         **unprocessable("An id in `permission_ids` isn't a permission in the catalog.", rbac.UNKNOWN_PERMISSION),
     },
@@ -345,6 +379,7 @@ async def set_role_permissions(
     A permission left out of `permission_ids` is removed, and an empty list removes them
     all. If any id isn't in the catalog, nothing changes and the answer is 422. Sending
     the same set again changes nothing, so the request is safe to repeat. Answers with
-    the role's new permission set.
+    the role's new permission set. The Admin role's set can't be changed: it has every
+    permission.
     """
     return permission_list(await rbac.set_role_permissions(db, role_id, payload.permission_ids))

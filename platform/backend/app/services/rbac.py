@@ -109,6 +109,17 @@ ROLE_NAME_NOT_CLEARABLE = "name can't be cleared"
 ROLE_IN_USE = "Revoke the role's grants first"
 ROLE_PERMISSIONS_CHANGED = "The role's permissions changed during this request; send it again"
 UNKNOWN_PERMISSION = "permission_ids names a permission that isn't in the catalog"
+ADMIN_NAME_RESERVED = "Admin is a reserved role name"
+ADMIN_ROLE_NOT_RENAMABLE = "The Admin role can't be renamed"
+ADMIN_ROLE_NOT_DELETABLE = "The Admin role can't be deleted"
+ADMIN_ROLE_PERMISSIONS_FIXED = "The Admin role has every permission, so its permissions can't be changed"
+
+ADMIN_ROLE_NAME = "Admin"
+"""The name of each organization's Admin role, which grants everything in the
+organization and its projects (enforced by PPLT-489). The role is recognized by this
+name until a flag replaces it, so the name is reserved: see :func:`is_admin_name`."""
+
+ADMIN_ROLE_DESCRIPTION = "Every permission in this organization and all of its projects."
 
 # Organization fields whose columns are NOT NULL, so a partial update can't clear them
 _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
@@ -306,6 +317,10 @@ async def create_organization(
         deeplynx_organization_id=deeplynx_organization_id,
     )
     await _write_or_conflict(db, {_DEEPLYNX_ORG_UNIQUE: DEEPLYNX_ORG_TAKEN}, lambda: db.add(org))
+    # Every organization has its Admin role from the start, in the same transaction, so
+    # none exists without one
+    db.add(Role(organization_id=org.id, name=ADMIN_ROLE_NAME, description=ADMIN_ROLE_DESCRIPTION))
+    await db.flush()
     await db.refresh(org)
     return org
 
@@ -560,6 +575,18 @@ async def list_permissions(db: AsyncSession) -> Sequence[PermissionRow]:
 # follows the scope: a role is visible to whoever can see its organization or project.
 
 
+def is_admin_name(name: str) -> bool:
+    """Whether *name* is the reserved Admin name, ignoring case and surrounding spaces,
+    so "admin" and " ADMIN " can't be created beside it."""
+    return name.strip().casefold() == ADMIN_ROLE_NAME.casefold()
+
+
+def is_admin_role(role: Role) -> bool:
+    """Whether *role* is its organization's Admin role. Only the organization's own
+    roles qualify; a project role can't take the name."""
+    return role.organization_id is not None and role.project_id is None and is_admin_name(role.name)
+
+
 async def get_role(db: AsyncSession, role_id: uuid.UUID) -> Role:
     role = await db.get(Role, role_id)
     if role is None:
@@ -616,6 +643,8 @@ async def _role_name_taken(db: AsyncSession, role: Role, name: str, *, exclude: 
 
 
 async def _create_role(db: AsyncSession, role: Role) -> Role:
+    if is_admin_name(role.name):
+        raise Invalid(ADMIN_NAME_RESERVED)
     if await _role_name_taken(db, role, role.name):
         raise Conflict(ROLE_NAME_TAKEN)
     await _write_or_conflict(db, _ROLE_CONFLICTS, lambda: db.add(role))
@@ -647,6 +676,11 @@ async def update_role(db: AsyncSession, role_id: uuid.UUID, changes: dict[str, A
     if "name" in changes and changes["name"] is None:
         raise Invalid(ROLE_NAME_NOT_CLEARABLE)
     role = await get_role(db, role_id)
+    if "name" in changes and changes["name"] != role.name:
+        if is_admin_role(role):
+            raise Conflict(ADMIN_ROLE_NOT_RENAMABLE)
+        if is_admin_name(changes["name"]):
+            raise Invalid(ADMIN_NAME_RESERVED)
     if "name" in changes and await _role_name_taken(db, role, changes["name"], exclude=role_id):
         raise Conflict(ROLE_NAME_TAKEN)
 
@@ -677,6 +711,8 @@ async def delete_role(db: AsyncSession, role_id: uuid.UUID) -> None:
     ``role_permissions`` rows belong to it, so they're deleted with it.
     """
     role = await get_role(db, role_id)
+    if is_admin_role(role):
+        raise Conflict(ADMIN_ROLE_NOT_DELETABLE)
     if await _role_in_use(db, role_id):
         raise Conflict(ROLE_IN_USE)
     # As in remove_member: a grant added after the pre-check would make the delete
@@ -694,8 +730,10 @@ async def delete_role(db: AsyncSession, role_id: uuid.UUID) -> None:
 
 async def list_role_permissions(db: AsyncSession, role_id: uuid.UUID) -> Sequence[PermissionRow]:
     """The role's permissions with their resources and actions, in the catalog's
-    order. The caller's access is checked by the router."""
-    await get_role(db, role_id)
+    order. The Admin role has every permission, so it answers with the whole catalog.
+    The caller's access is checked by the router."""
+    if is_admin_role(await get_role(db, role_id)):
+        return await list_permissions(db)
     stmt = (
         _permission_rows()
         .join(RolePermission, RolePermission.permission_id == Permission.id)
@@ -712,9 +750,10 @@ async def set_role_permissions(
 
     Every id must name a permission in the catalog, or nothing changes and
     :class:`Invalid` is raised. Repeated ids count once. An empty list leaves the role
-    with no permissions.
+    with no permissions. The Admin role's set is fixed: it has every permission.
     """
-    await get_role(db, role_id)
+    if is_admin_role(await get_role(db, role_id)):
+        raise Conflict(ADMIN_ROLE_PERMISSIONS_FIXED)
     wanted = set(permission_ids)
     if wanted:
         known = set((await db.scalars(select(Permission.id).where(Permission.id.in_(wanted)))).all())
