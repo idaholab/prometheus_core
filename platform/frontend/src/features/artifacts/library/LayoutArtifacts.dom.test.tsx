@@ -310,7 +310,7 @@ test("a file with no viewer shows the frame's fallback with Download, not a blan
   ]);
 
   const viewer = within(panel()).getByRole("region", { name: "No preview" });
-  expect(viewer).toHaveTextContent("No viewer for VTK files yet");
+  expect(viewer).toHaveTextContent("This file can't be shown here yet");
   expect(viewer).not.toHaveTextContent("Viewing");
   expect(within(viewer).getByRole("link", { name: "Download" })).toHaveAttribute(
     "href",
@@ -330,7 +330,7 @@ test.each([
   renderLayout([{ ...plant, name: "part.stl", render_hint: "mesh", json_body }]);
 
   expect(within(panel()).getByRole("region", { name: "No preview" })).toHaveTextContent(
-    "No viewer for STL files yet",
+    "This file can't be shown here yet",
   );
 });
 

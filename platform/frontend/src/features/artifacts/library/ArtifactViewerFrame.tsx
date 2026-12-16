@@ -67,7 +67,7 @@ export function ArtifactViewerFrame({ artifact }: { artifact: LibraryArtifact })
         <div className="flex h-95 flex-col items-center justify-center gap-2.5 bg-base-100 px-6 text-center">
           <ViewerIcon artifact={artifact} size={40} />
           <p className="m-0 text-[13px] leading-[17px] text-content-subtle">
-            {file ? `No viewer for ${file.kind} files yet` : "This file isn't available here yet"}
+            {file ? "This file can't be shown here yet" : "This file isn't available here yet"}
           </p>
           {file && (
             <Button
