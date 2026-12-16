@@ -63,3 +63,69 @@ test("a user sends a message and gets the agent's reply", async ({ page }) => {
   await expect(main.getByLabel("Assistant is thinking")).toHaveCount(0);
   await expect(message).toBeEditable();
 });
+
+/**
+ * Behavior: the scroll-to-latest button can be reached with Tab only while it
+ * shows.
+ * - Given a signed-in user on Home, with a chat long enough to scroll,
+ * - when the chat is at its latest message and they press Shift+Tab from the
+ *   message box back to the latest turn, past where the button sits,
+ * - then focus never lands on "Scroll to latest message", which is out of
+ *   sight there,
+ * - and when they scroll the chat up, the button shows,
+ * - and the same Shift+Tab from the message box then reaches it.
+ *
+ * Why end-to-end: axe doesn't check whether a hidden control can be focused,
+ * and whether the chat scrolls depends on the real layout (PPLT-325 review).
+ */
+test("Tab skips the scroll-to-latest button at the latest message and reaches it once it shows", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  const message = main.getByRole("textbox", { name: "Message" });
+  const scrollToLatest = main.getByRole("button", { name: "Scroll to latest message" });
+  // The wrapper that fades the button in and out (Chat.tsx). While it's out the
+  // wrapper is inert, which takes the button out of the accessibility tree, so
+  // getByRole can't find it then; this finds it by its label instead
+  const buttonWrapper = main.locator('div:has(> * > [aria-label="Scroll to latest message"])');
+
+  // Three turns are taller than the chat at Desktop Chrome's size
+  for (let turn = 1; turn <= 3; turn++) {
+    await message.fill(`Scroll test ${turn} ${Date.now()}`);
+    await message.press("Enter");
+    await expect(main.getByText(STUB_ANSWER, { exact: true })).toHaveCount(turn, { timeout: 30_000 });
+    await expect(main.getByLabel("Assistant is thinking")).toHaveCount(0);
+    await expect(message).toBeEditable();
+  }
+
+  // The latest turn's last control above the button; the button sits between it and the composer
+  const lastTurnControl = main.getByRole("button", { name: "Stub agent is answering." }).last();
+
+  /** Tabs back (Shift+Tab) from the message box to the latest turn's control,
+   * the stretch of the page the button is in, and says whether focus landed on
+   * the button on the way. Both ends are on screen, so tabbing doesn't scroll
+   * the chat. (Tabbing round the whole page would: it reaches the first turn,
+   * which scrolls the chat up, and the button then shows, as it should.) */
+  async function tabbingReachesButton() {
+    await message.focus();
+    for (let press = 0; press < 10; press++) {
+      await page.keyboard.press("Shift+Tab");
+      if (await scrollToLatest.evaluate((button) => button === document.activeElement)) return true;
+      if (await lastTurnControl.evaluate((control) => control === document.activeElement)) return false;
+    }
+    throw new Error("Shift+Tab didn't reach the latest turn from the message box in 10 presses");
+  }
+
+  // At the latest message: the button is out of sight and Tab skips it
+  await expect(buttonWrapper).toHaveCSS("opacity", "0");
+  expect(await tabbingReachesButton(), "Tab reached the hidden scroll-to-latest button").toBe(false);
+
+  // Scrolled up, with the wheel over the chat as a user would: the button shows and Tab reaches it
+  await main.getByText(STUB_ANSWER, { exact: true }).last().hover();
+  await page.mouse.wheel(0, -600);
+  await expect(buttonWrapper).toHaveCSS("opacity", "1");
+  expect(await tabbingReachesButton(), "Tab didn't reach the scroll-to-latest button once it showed").toBe(
+    true,
+  );
+});

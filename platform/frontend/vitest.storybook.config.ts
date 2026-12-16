@@ -24,7 +24,9 @@ const configDir = path.join(import.meta.dirname, ".storybook");
 // The names below are also in src/test/storyProjects.ts, which the warnings
 // reporter uses to read the theme back; storyProjects.test.ts checks they agree.
 // They aren't imported from there because this file is type-checked on its own
-// (tsconfig.node.json), apart from src.
+// (tsconfig.node.json), apart from src. The themes are A11Y_THEMES, the
+// shared accessibility settings' (src/test/a11yConfig.ts), which the test also
+// checks this copy against.
 const STORY_THEMES = ["light", "dark"] as const;
 const FIXTURE_TAG = "a11y-fixture";
 const FIXTURE_PROJECT = "storybook-fixture";
