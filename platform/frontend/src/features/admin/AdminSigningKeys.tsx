@@ -120,7 +120,7 @@ export function AdminSigningKeys() {
       header: "Actions",
       cell: (key) => (
         <div className="flex items-center gap-1">
-          <CopyButton text={key.public_key_pem} ariaLabel={`Copy key ${key.kid}`} />
+          <CopyButton text={key.public_key_pem} ariaLabel="Copy key" srLabel={key.kid} />
           {!key.is_active && !key.retired_at && (
             <Button
               size="xs"

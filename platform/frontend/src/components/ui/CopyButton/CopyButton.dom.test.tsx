@@ -149,41 +149,50 @@ describe("copy_button_states", () => {
     },
   );
 
-  test("copy_button_states: the labelled size shows Copy, Copied and Couldn't copy, and its name follows the result text", async () => {
+  test("copy_button_states: the labelled size shows Copy, Copied and Couldn't copy, each starting its name before the srLabel", async () => {
     const writeText = vi.fn<Clipboard["writeText"]>(() => Promise.resolve());
     const user = setup({ writeText });
-    render(<CopyButton text='{"id": "9f3c1a"}' ariaLabel="Copy JSON" label="Copy" />);
+    render(<CopyButton text='{"id": "9f3c1a"}' label="Copy" srLabel="JSON" />);
     const button = (name: string) => screen.getByRole("button", { name });
-    expect(button("Copy JSON")).toHaveTextContent(/^Copy$/);
+    /** The button's visible text: its own text, without the sr-only srLabel. */
+    const visible = (name: string) =>
+      [...button(name).childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join("");
+    expect(visible("Copy JSON")).toBe("Copy");
 
     await click(user, "Copy JSON");
     expect(writeText).toHaveBeenCalledWith('{"id": "9f3c1a"}');
-    expect(button("Copied")).toHaveTextContent(/^Copied$/);
+    expect(visible("Copied JSON")).toBe("Copied");
     expect(screen.queryByRole("button", { name: "Copy JSON" })).toBeNull();
 
     advance(COPY_FEEDBACK_MS);
-    expect(button("Copy JSON")).toHaveTextContent(/^Copy$/);
+    expect(visible("Copy JSON")).toBe("Copy");
 
     writeText.mockRejectedValue(new Error("denied"));
     await click(user, "Copy JSON");
-    expect(button("Couldn't copy")).toHaveTextContent(/^Couldn't copy$/);
+    expect(visible("Couldn't copy JSON")).toBe("Couldn't copy");
     expect(screen.queryByRole("button", { name: "Copy JSON" })).toBeNull();
     // The button shows only "Couldn't copy"; the status adds what to do instead
     expect(status()).toHaveTextContent(/^Couldn't copy\. Select the text and copy it yourself\.$/);
 
     advance(COPY_FEEDBACK_MS);
-    expect(button("Copy JSON")).toHaveTextContent(/^Copy$/);
+    expect(visible("Copy JSON")).toBe("Copy");
   });
 
-  test("copy_button_states: the icon-only tooltip repeats the name, and tooltip={false} drops it", () => {
+  test("copy_button_states: the icon-only tooltip shows ariaLabel, and srLabel follows it in the name only", () => {
     const { rerender } = render(<CopyButton text="9f3c1a" ariaLabel="Copy key ID" />);
     expect(screen.getByRole("button", { name: "Copy key ID" }).parentElement).toHaveAttribute(
       "data-tip",
       "Copy key ID",
     );
 
-    rerender(<CopyButton text="9f3c1a" ariaLabel="Copy key ID" tooltip={false} />);
-    expect(screen.getByRole("button", { name: "Copy key ID" }).closest("[data-tip]")).toBeNull();
+    rerender(<CopyButton text="9f3c1a" ariaLabel="Copy key" srLabel="9f3c1a" />);
+    expect(screen.getByRole("button", { name: "Copy key 9f3c1a" }).parentElement).toHaveAttribute(
+      "data-tip",
+      "Copy key",
+    );
   });
 
   test("copy_button_states: unmounting while Copied leaves no pending timer", async () => {

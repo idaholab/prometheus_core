@@ -80,7 +80,7 @@ export function JSONViewer({ element }: ViewerProps) {
           {ready && <span className="badge badge-sm badge-ghost">{lines.length} lines</span>}
           {ready && !valid && <span className="badge badge-sm badge-warning badge-outline">unparsed</span>}
         </button>
-        {ready && <CopyButton text={text} label="Copy" ariaLabel="Copy JSON" className="shrink-0" />}
+        {ready && <CopyButton text={text} label="Copy" srLabel="JSON" className="shrink-0" />}
       </div>
 
       {expanded && loadState === "loading" && (

@@ -185,7 +185,7 @@ export function MermaidElement({ element }: ViewerProps) {
           <CopyButton
             text={diagram}
             label="Copy"
-            ariaLabel="Copy diagram source"
+            srLabel="diagram source"
             className="absolute right-2 top-2 z-10"
           />
         )}

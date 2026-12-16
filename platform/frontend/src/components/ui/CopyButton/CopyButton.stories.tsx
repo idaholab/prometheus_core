@@ -70,7 +70,9 @@ const copyAndRead =
     const canvas = within(canvasElement);
     const held = holdNextReset();
     try {
-      await userEvent.click(canvas.getByRole("button", { name: args.ariaLabel }));
+      // The name is the label or ariaLabel, then the srLabel
+      const name = [args.label ?? args.ariaLabel, args.srLabel].filter(Boolean).join(" ");
+      await userEvent.click(canvas.getByRole("button", { name }));
       await expect(navigator.clipboard.writeText).toHaveBeenCalledWith(args.text);
       // The reset is scheduled with the result, so it's held once this passes
       await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent(status));
@@ -96,25 +98,25 @@ export const IconOnlyFailed: Story = {
 };
 
 /** With a label: an outlined button, for a copy that stands on its own in a toolbar or a card. */
-export const Labelled: Story = { args: { label: "Copy" } };
+export const Labelled: Story = { args: { label: "Copy", srLabel: "JSON", ariaLabel: undefined } };
 
 /** With a label, after a copy: the check and "Copied" for 2 seconds. */
 export const LabelledCopied: Story = {
-  args: { label: "Copy" },
+  args: { label: "Copy", srLabel: "JSON", ariaLabel: undefined },
   parameters: { clipboard: "copies" satisfies Clipboard },
   play: copyAndRead("Copied"),
 };
 
 /** With a label, after a refused copy: the X and "Couldn't copy" for 2 seconds. */
 export const LabelledFailed: Story = {
-  args: { label: "Copy" },
+  args: { label: "Copy", srLabel: "JSON", ariaLabel: undefined },
   parameters: { clipboard: "refuses" satisfies Clipboard },
   play: copyAndRead("Couldn't copy"),
 };
 
-/** Beside the value it copies, where a tooltip would only repeat it: `tooltip={false}`. */
-export const NoTooltip: Story = {
-  args: { text: "9f3c1a", ariaLabel: "Copy key ID 9f3c1a", tooltip: false },
+/** In a table row: `srLabel` names the row's key for screen readers ("Copy key 9f3c1a"), while the tooltip says "Copy key". */
+export const WithSrLabel: Story = {
+  args: { text: "9f3c1a", ariaLabel: "Copy key", srLabel: "9f3c1a" },
   decorators: [
     (Story) => (
       <div className="flex items-center gap-1 text-sm text-base-content">

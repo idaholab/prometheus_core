@@ -70,7 +70,7 @@ interface ButtonCommonProps extends ButtonStyle {
 }
 
 interface TextButtonProps extends ButtonCommonProps {
-  /** Visible text, which starts the accessible name unless `ariaLabel` overrides it. */
+  /** Visible text, which starts the accessible name. */
   label: string;
   /**
    * Read after `label` by screen readers only, e.g. the row the button acts
@@ -79,14 +79,9 @@ interface TextButtonProps extends ButtonCommonProps {
   srLabel?: string;
   icon?: ReactNode;
   iconPosition?: "left" | "right";
-  /**
-   * Overrides the name when the label alone is ambiguous ("Copy" beside a
-   * JSON file). Keep the label's words in it.
-   */
-  ariaLabel?: string;
+  ariaLabel?: never;
   shape?: never;
   tooltipPlacement?: never;
-  tooltip?: never;
   muted?: never;
 }
 
@@ -95,22 +90,14 @@ interface IconButtonProps extends ButtonCommonProps {
   icon: ReactNode;
   iconPosition?: never;
   /**
-   * The button's name, also shown as the hover/focus tooltip unless
-   * `tooltip={false}`. With `srLabel` the name is `${ariaLabel} ${srLabel}`
-   * and the tooltip stays `ariaLabel`.
+   * The button's name, also shown as the hover/focus tooltip. With `srLabel`
+   * the name is `${ariaLabel} ${srLabel}` and the tooltip stays `ariaLabel`.
    */
   ariaLabel: string;
   /** Read after `ariaLabel` by screen readers only, e.g. the row the button acts on. */
   srLabel?: string;
   shape?: "square" | "circle";
   tooltipPlacement?: ButtonTooltipPlacement;
-  /**
-   * Show ariaLabel as a hover and focus tooltip. Default true. Pass false when
-   * the button sits beside the value it acts on (Figma F.3 key copy). No app
-   * code passes it yet; the Signing keys Key ID cell (PPLT-291) is the first
-   * planned caller.
-   */
-  tooltip?: boolean;
   /**
    * Ghost only: dim the icon to 60% until hover (default). Pass `false` for a
    * one-off button outside an icon toolbar, e.g. the header bell.
@@ -238,7 +225,7 @@ function ButtonView(props: ButtonProps) {
       className={classes}
       onClick={onClick}
       disabled={disabled || loading}
-      aria-label={iconOnly ? name : props.ariaLabel}
+      aria-label={iconOnly ? name : undefined}
       aria-pressed={active || undefined}
       aria-busy={loading || undefined}
       aria-expanded={ariaExpanded}
@@ -248,7 +235,7 @@ function ButtonView(props: ButtonProps) {
     </button>
   );
 
-  if (!iconOnly || props.tooltip === false) return button;
+  if (!iconOnly) return button;
 
   // The tooltip lives on a wrapper: DaisyUI shows it on hover or when anything
   // inside has keyboard focus, and a disabled button gets no hover of its own.

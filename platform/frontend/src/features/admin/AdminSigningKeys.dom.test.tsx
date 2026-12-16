@@ -256,7 +256,7 @@ describe("copy key row action", () => {
         labels.map((label) => screen.getByRole("button", { name: `${label} ${kid}` })),
       );
       const copy = screen.getByRole("button", { name: `Copy key ${kid}` });
-      expect(copy.closest("[data-tip]")).toHaveAttribute("data-tip", `Copy key ${kid}`);
+      expect(copy.closest("[data-tip]")).toHaveAttribute("data-tip", "Copy key");
     }
   });
 

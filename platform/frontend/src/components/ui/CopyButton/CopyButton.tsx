@@ -45,14 +45,11 @@ interface CopyButtonCommonProps {
   /** The value written to the clipboard. */
   text: string;
   /**
-   * Accessible name, saying what it copies ("Copy key ID"). The icon-only size
-   * keeps it after a copy and shows it as its tooltip. The labelled size is
-   * named by its visible result text ("Copied") while that shows, since a
-   * visible label must be part of the name (WCAG 2.5.3). Either way the status
-   * region announces the result, so in the labelled size a screen reader may
-   * read "Copied" twice: once for the new name, once for the status.
+   * Read after the name by screen readers only: what it copies ("JSON", a
+   * key's ID). Button's srLabel, so the visible label or the tooltip always
+   * starts the name (WCAG 2.5.3).
    */
-  ariaLabel: string;
+  srLabel?: string;
   /**
    * Layout only (margins, positioning), on the wrapper. The wrapper carries
    * `data-state` (idle, copied or failed), so a parent that hides the button
@@ -62,16 +59,24 @@ interface CopyButtonCommonProps {
 }
 
 interface LabelledCopyButtonProps extends CopyButtonCommonProps {
-  /** Visible text ("Copy"): gives the icon + label size. */
+  /**
+   * Visible text ("Copy"): gives the icon + label size. While a result shows,
+   * the text reads "Copied" or "Couldn't copy", so the name becomes
+   * "Copied JSON" with `srLabel` "JSON".
+   */
   label: string;
-  tooltip?: never;
+  ariaLabel?: never;
   tooltipPlacement?: never;
 }
 
 interface IconCopyButtonProps extends CopyButtonCommonProps {
   label?: undefined;
-  /** Show `ariaLabel` as a tooltip. Default true. Pass false beside the value it copies. */
-  tooltip?: boolean;
+  /**
+   * The name and the tooltip ("Copy key"); with `srLabel` the name is
+   * `${ariaLabel} ${srLabel}`. It stays the same after a copy: the status
+   * region announces the result.
+   */
+  ariaLabel: string;
   /** Where the tooltip shows. Default top. */
   tooltipPlacement?: ButtonTooltipPlacement;
 }
@@ -84,16 +89,16 @@ export type CopyButtonProps = LabelledCopyButtonProps | IconCopyButtonProps;
  * refused, or the clipboard is unavailable in a non-secure context) for
  * COPY_FEEDBACK_MS, then goes back to the copy icon. Icon-only by default
  * (ghost xs, with a tooltip): it shows only the check or the X, and its
- * tooltip keeps the name. With `label`, an outlined sm button whose text reads
- * "Copied" or "Couldn't copy" for that time, and is named by it. Only the
- * labelled size shows the words; each size announces its own result, every
+ * name and tooltip stay the same. With `label`, an outlined sm button whose
+ * text reads "Copied" or "Couldn't copy" for that time, which starts its name.
+ * Only the labelled size shows the words; each size announces its own result, every
  * copy, through an sr-only status region.
  */
 export function CopyButton({
   text,
   ariaLabel,
+  srLabel,
   label,
-  tooltip,
   tooltipPlacement,
   className,
 }: CopyButtonProps) {
@@ -155,8 +160,7 @@ export function CopyButton({
           size="sm"
           icon={icon}
           label={state === "idle" ? label : RESULT[state]}
-          // While a result shows, its visible text is the name (WCAG 2.5.3)
-          ariaLabel={state === "idle" ? ariaLabel : undefined}
+          srLabel={srLabel}
           // The label takes the result's ink too (Figma CopyButton). A text
           // utility outranks DaisyUI's button color, at rest and on hover.
           // No wrap, so "Couldn't copy" stays one line in a narrow header.
@@ -169,7 +173,7 @@ export function CopyButton({
           size="xs"
           icon={icon}
           ariaLabel={ariaLabel}
-          tooltip={tooltip}
+          srLabel={srLabel}
           tooltipPlacement={tooltipPlacement}
           onClick={() => void copy()}
         />

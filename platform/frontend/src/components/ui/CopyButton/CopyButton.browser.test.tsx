@@ -32,13 +32,13 @@ test("copy_button_states: real clipboard: a click writes the text and announces 
   expect(await navigator.clipboard.readText()).toBe("9f3c1a");
 });
 
-test("copy_button_states: real clipboard: the labelled size writes the text and is named by Copied", async () => {
-  render(<CopyButton text='{"a": 1}' label="Copy" ariaLabel="Copy JSON" />);
+test("copy_button_states: real clipboard: the labelled size writes the text and is named Copied JSON", async () => {
+  render(<CopyButton text='{"a": 1}' label="Copy" srLabel="JSON" />);
 
   await userEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
   await expect.poll(() => screen.getByRole("status").textContent).toBe("Copied");
-  // While the result shows, its visible text is the name (WCAG 2.5.3)
-  expect(screen.getByRole("button", { name: "Copied" })).toHaveTextContent("Copied");
+  // While the result shows, its visible text starts the name (WCAG 2.5.3)
+  expect(screen.getByRole("button", { name: "Copied JSON" })).toBeInTheDocument();
   expect(await navigator.clipboard.readText()).toBe('{"a": 1}');
 });
 
@@ -47,9 +47,9 @@ test("copy_button_states: real browser: a refused copy shows Couldn't copy in th
   vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
     new DOMException("Write permission denied.", "NotAllowedError"),
   );
-  render(<CopyButton text="9f3c1a" label="Copy" ariaLabel="Copy key ID" />);
+  render(<CopyButton text="9f3c1a" label="Copy" srLabel="key ID" />);
 
   await userEvent.click(screen.getByRole("button", { name: "Copy key ID" }));
-  await expect.poll(() => screen.queryByRole("button", { name: "Couldn't copy" })).not.toBeNull();
+  await expect.poll(() => screen.queryByRole("button", { name: "Couldn't copy key ID" })).not.toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy");
 });

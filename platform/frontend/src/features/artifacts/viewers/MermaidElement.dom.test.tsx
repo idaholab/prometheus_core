@@ -109,7 +109,7 @@ describe("viewer_copy_sites: Mermaid code view", () => {
 
     expect(writeText).toHaveBeenCalledWith("graph TD\n  A-->B");
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copied diagram source" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy diagram source" })).not.toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
@@ -121,7 +121,7 @@ describe("viewer_copy_sites: Mermaid code view", () => {
     await copyFromCodeView(() => Promise.reject(new Error("denied")));
 
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
-    expect(screen.getByRole("button", { name: "Couldn't copy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Couldn't copy diagram source" })).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.getByRole("button", { name: "Copy diagram source" })).toBeInTheDocument();

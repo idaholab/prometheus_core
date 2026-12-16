@@ -208,7 +208,7 @@ describe("viewer_copy_sites: JSON viewer", () => {
     await user.click(screen.getByRole("button", { name: "Copy JSON" }));
     expect(writeText).toHaveBeenCalledWith(PRETTY);
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copied JSON" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy JSON" })).not.toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
@@ -222,7 +222,7 @@ describe("viewer_copy_sites: JSON viewer", () => {
 
     await user.click(screen.getByRole("button", { name: "Copy JSON" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
-    expect(screen.getByRole("button", { name: "Couldn't copy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Couldn't copy JSON" })).toBeInTheDocument();
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
