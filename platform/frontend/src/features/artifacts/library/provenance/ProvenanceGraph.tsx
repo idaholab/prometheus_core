@@ -276,10 +276,17 @@ export function ProvenanceGraph({
   );
 
   // fitView only runs on load, so refit when the box changes size (as the workflow graph does).
+  // The first report is the size the load fit already used, so only a change refits: a
+  // second fit right after load would close a record someone had just opened.
   useEffect(() => {
     const box = boxRef.current;
     if (!box || !flow) return;
-    const observer = new ResizeObserver(() => void flow.fitView(FIT_VIEW_OPTIONS));
+    let last = "";
+    const observer = new ResizeObserver(([entry]) => {
+      const size = `${entry.contentRect.width}x${entry.contentRect.height}`;
+      if (last && size !== last) void flow.fitView(FIT_VIEW_OPTIONS);
+      last = size;
+    });
     observer.observe(box);
     return () => observer.disconnect();
   }, [flow]);

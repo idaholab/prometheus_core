@@ -14,7 +14,7 @@
  * list, picking one, its header and actions, its Artifact tab (viewer and
  * details) and Provenance tab, and the empty page. The viewer itself is
  * stubbed: which viewer an artifact gets is tested with the adapter. */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -330,9 +330,6 @@ test("a new direction closes an open record", async () => {
     const tree = within(details()).getByRole("group", { name: "Family tree" });
     const thisNode = () => within(tree).findByRole("button", { name: /^This artifact: plant_rc7\.ifc/ });
     await thisNode();
-    // Let the first fit happen, as it would before anyone could pick a node.
-    await waitFor(() => expect(flow.observers.some(({ targets }) => targets.has(tree))).toBe(true));
-    await act(flow.settle);
 
     // From the keyboard, as a click on the toolbar would close the record anyway.
     await user.click(await thisNode());

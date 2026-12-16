@@ -45,8 +45,9 @@ export function measureReactFlow({ width = 232, height = 74 } = {}) {
     observe(target: Element) {
       this.watched.targets.add(target);
       // A browser reports the size once an element is watched, after the
-      // render that started watching it (React Flow is ready by then).
-      setTimeout(() => this.report(target));
+      // render that started watching it (React Flow is ready by then). A
+      // microtask, not a timer, so a test waits on no clock for it.
+      queueMicrotask(() => this.report(target));
     }
     unobserve(target: Element) {
       this.watched.targets.delete(target);
@@ -75,24 +76,14 @@ export function measureReactFlow({ width = 232, height = 74 } = {}) {
 
   return {
     observers,
-    /** Plays a resize of `element` to every observer watching it. */
-    resize(element: Element) {
+    /** Plays a resize of `element` to `size` (its current size by default) to every observer watching it. */
+    resize(element: Element, size: DOMRectReadOnly = element.getBoundingClientRect()) {
       for (const { callback, targets } of observers) {
         if (targets.has(element)) {
-          const entry = {
-            target: element,
-            contentRect: element.getBoundingClientRect(),
-          } as ResizeObserverEntry;
+          const entry = { target: element, contentRect: size } as ResizeObserverEntry;
           callback([entry], {} as ResizeObserver);
         }
       }
-    },
-    /**
-     * Waits out the reports already due and then a frame: React Flow fits the
-     * view a frame after a fit is asked for. Run it in act().
-     */
-    settle() {
-      return new Promise<void>((resolve) => setTimeout(() => requestAnimationFrame(() => resolve())));
     },
     restore() {
       globalThis.ResizeObserver = saved.ResizeObserver;

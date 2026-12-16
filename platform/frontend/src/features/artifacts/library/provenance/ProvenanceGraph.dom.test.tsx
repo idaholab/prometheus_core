@@ -103,12 +103,7 @@ async function draw(options: { tree?: FamilyTree; knownIds?: string[]; onOpen?: 
   await waitFor(() =>
     expect(screen.queryAllByRole("button", { expanded: false })).toHaveLength(tree.nodes.length),
   );
-  const box = screen.getByRole("group", { name: "Family tree" });
-  // The graph asks for a fit once its box reports a size, and a fit closes a
-  // record; let it happen before a test picks a node, as a person couldn't pick sooner.
-  await waitFor(() => expect(flow.observers.some(({ targets }) => targets.has(box))).toBe(true));
-  await act(flow.settle);
-  return box;
+  return screen.getByRole("group", { name: "Family tree" });
 }
 
 /** A node's button. Each pick redraws the nodes, which React Flow then measures again, so this waits for it. */
@@ -265,6 +260,20 @@ test("Escape closes the record back to its node, and a click outside closes it",
   expect(screen.getByRole("dialog", { name: "Reviewers" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Elsewhere" }));
   expect(record()).toBeNull();
+});
+
+// Behavior: a box that changes size refits the tree, which closes an open
+// record, and a report of the same size (the first one after load) doesn't.
+test("a new box size refits and closes an open record, and the same size doesn't", async () => {
+  const user = userEvent.setup();
+  const box = await draw();
+
+  await user.click(await node(/^Agent run: JOB-1/));
+  act(() => flow.resize(box));
+  expect(record()).not.toBeNull();
+
+  act(() => flow.resize(box, DOMRect.fromRect({ width: 640, height: 480 })));
+  await waitFor(() => expect(record()).toBeNull());
 });
 
 // Behavior: the zoom buttons and a resize work the graph without errors, and
