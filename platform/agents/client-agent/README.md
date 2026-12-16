@@ -56,6 +56,7 @@ agents/client-agent/
   tool_discovery.py                Agent discovery and A2A transport wrapping
   workflow_library/                Declarative workflow template compiler/executor
   workflows/                       Built-in workflow YAML definitions
+  evals/                           Benchmark conversations of the loop; not in the image
   tests/                           Focused client-agent tests
 ```
 

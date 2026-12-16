@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills (first part of 10g). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format and recorder (first two parts of 10g). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -125,6 +125,18 @@ produce artifacts; a sweep produces up to twelve. An unknown material, a
 temperature above a material's validated range and a sweep that is too long
 fail, which gives the conversations errors to recover from. There is no live
 stack and no exported conversation.
+
+A script is a YAML file in `evals/scripts/`: the user's turns, then the probes
+and follow-ups about the conversation. A turn is something the user says, an
+approval, a rejection or the values of a form, and names the status it must
+end with when that is not a reply. `evals/record.py` sends the turns through
+`chat_flow.chat`, so the loop, its prompt, its argument checks, its forms and
+its approvals are the real ones. The conversation is stored in memory,
+compaction is off and no message is trimmed, so a recording holds the
+conversation in full. A conversation that goes another way than its script is
+not saved. A recording carries a digest of what its script sends; `--check`
+binds a script's probes and follow-ups to the recording that is there, without
+a model call, so they can be corrected without recording again.
 
 1. Screening many materials in a row (repeated results of one tool).
 2. "Redo it with…" references to runs far back.
