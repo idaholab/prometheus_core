@@ -20,7 +20,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SegmentedChoice, type SegmentedChoiceOption } from "@/components/ui/SegmentedChoice";
 import { Toggle } from "@/components/ui/Toggle";
 import { StepBar } from "@/features/jobs";
-import { readableTextOn, themeTextColors } from "./contrast";
+import { readableTextOn, THEME_COLOR_NAMES, themeTextColors } from "./contrast";
 import { FIXABLE_NAMES } from "./appColorPairs";
 import { problemMessage, type ThemeProblem } from "./themeCheck";
 import { isLocked, STATUS_TONES, workedOutColors } from "./themeColors";
@@ -57,11 +57,25 @@ export const THEME_APPLIES_NOTE = "The preview shows how saved colors will look 
 export const BRANDING_NOT_STORED_NOTE =
   "Saved branding is kept in this browser only, where it allows site storage. Other people and devices see it once the server can store it.";
 
+/**
+ * The color check's two results. Both name it, so "Passes color check" on a
+ * status color points somewhere: this line, or the warning's title.
+ */
+export const COLOR_CHECK_PASSED = "Color check passed. Every color meets WCAG AA in light and dark.";
+export const COLOR_CHECK_FAILED = "Color check failed";
+
 /** The four status tones, in Figma's order. */
 const STATUS_ORDER: readonly StatusTone[] = ["success", "warning", "error", "info"];
 
-/** Under a locked status color: the app works it out for the theme's surfaces. */
-export const STATUS_LOCKED_NOTE = "Worked out for this theme";
+/** Under a locked status color: the app picks it so it passes the color check. */
+export const STATUS_LOCKED_NOTE = "Passes color check";
+
+/**
+ * Under a locked status color when a surface stops every color of its hue:
+ * names that surface (with more than one, the one it reads worst on). The color
+ * is worked out for the other surfaces, so it keeps its hue.
+ */
+export const STATUS_BLOCKED_NOTE = "Fails color check: {surface}";
 
 /** What each status's lock switch is called. */
 const STATUS_LOCK_LABELS: Record<StatusTone, string> = {
@@ -334,7 +348,11 @@ export function ThemeEditor({
             tabIndex={-1}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
-            <Alert tone="warning" action={{ label: "Reset to preset", onClick: onResetToPreset }}>
+            <Alert
+              tone="warning"
+              title={COLOR_CHECK_FAILED}
+              action={{ label: "Reset to preset", onClick: onResetToPreset }}
+            >
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {problems.map((problem) => (
                   <li key={`${problem.mode}-${problem.color}`} className="flex flex-col items-start gap-1.5">
@@ -369,7 +387,7 @@ export function ThemeEditor({
             className="m-0 flex items-center gap-2 rounded text-xs leading-4 text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
           >
             <Check size={14} aria-hidden="true" className="shrink-0 text-success-ink" />
-            Every color the app draws passes WCAG AA, in both sets
+            {COLOR_CHECK_PASSED}
           </p>
         )}
       </div>
@@ -389,28 +407,32 @@ interface StatusColorsProps {
 
 /**
  * The status colors (success, warning, error, info). Each is locked by
- * default and worked out for the theme's surfaces, so it always reads and
- * keeps its meaning. Its switch unlocks it to set by hand, and the contrast
+ * default and worked out for the theme's surfaces, so it reads and keeps its
+ * meaning. When surfaces stop every color of its hue, it is worked out for
+ * the other surfaces and names the one it reads worst on. Its switch unlocks it to set by hand, and the contrast
  * check then covers it like any other color.
  */
 function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusColorsProps) {
   const worked = workedOutColors(colors, mode, status);
+  const headingId = useId();
   return (
     <div className="mt-1 flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
-        <h4 className="m-0 text-[13px] leading-[17px] font-medium text-base-content">Status colors</h4>
+        <h4 id={headingId} className="m-0 text-[13px] leading-[17px] font-medium text-base-content">
+          Status colors
+        </h4>
         <p className="m-0 text-[11px] leading-3.5 text-content-subtle">
-          Worked out for this theme so they always read, and keep their meaning. Set one yourself if you need
-          to.
+          Picked for you to keep their meaning and pass the color check where possible. Set one yourself if
+          you need to.
         </p>
       </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-2 p-0">
         {STATUS_ORDER.map((tone) => {
           const locked = isLocked(status, tone);
           return (
             <li key={tone} className="flex flex-col gap-1.5">
               {locked ? (
-                <div className="flex items-center gap-2" data-testid={`status-${tone}`}>
+                <div className="flex items-center gap-2">
                   <span
                     aria-hidden="true"
                     className="size-6 shrink-0 rounded border border-line-strong"
@@ -420,8 +442,24 @@ function StatusColors({ colors, mode, status, onLockChange, onChange }: StatusCo
                     <span className="text-[13px] leading-[17px] text-base-content">
                       {FIXABLE_NAMES[tone]}
                     </span>
-                    <span className="text-[11px] leading-3.5 text-content-subtle">
-                      <span className="font-mono">{worked.ink[tone]}</span> · {STATUS_LOCKED_NOTE}
+                    {/* The note is its own column, so a long one wraps under itself, not under the hex */}
+                    <span className="flex gap-1">
+                      <span className="shrink-0 text-[11px] leading-4 text-content-subtle">
+                        {/* Sized itself: index.css gives every span 14px, so it wouldn't inherit 11px */}
+                        <span className="font-mono text-[11px] leading-4">{worked.ink[tone]}</span> ·
+                      </span>
+                      {worked.blockedBy[tone] ? (
+                        <span className="min-w-0 text-[11px] leading-4 text-error-ink">
+                          {STATUS_BLOCKED_NOTE.replaceAll(
+                            "{surface}",
+                            THEME_COLOR_NAMES[worked.blockedBy[tone]],
+                          )}
+                        </span>
+                      ) : (
+                        <span className="min-w-0 text-[11px] leading-4 text-content-subtle">
+                          {STATUS_LOCKED_NOTE}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>

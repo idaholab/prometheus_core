@@ -24,6 +24,8 @@ import {
   NO_SUGGESTION_NOTE,
   SECONDARY_HELP,
   STATUS_LOCKED_NOTE,
+  COLOR_CHECK_FAILED,
+  STATUS_BLOCKED_NOTE,
   THEME_APPLIES_NOTE,
   ThemeCard,
   ThemeEditor,
@@ -105,7 +107,7 @@ test("shows the Theme card's parts with the colors it's given", () => {
   for (const tone of ["Success", "Warning", "Error", "Info"]) {
     expect(screen.getByRole("switch", { name: `Set ${tone} myself` })).not.toBeChecked();
   }
-  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(4);
+  expect(screen.getAllByText(STATUS_LOCKED_NOTE)).toHaveLength(4);
 
   expect(screen.getByRole("heading", { level: 3, name: "Preview" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Use the org theme" })).toBeInTheDocument();
@@ -193,17 +195,21 @@ const ACCENT_PROBLEM: ThemeProblem = {
 // Behavior: with no contrast problems the pass line shows and there's no warning.
 test("shows the pass line when nothing fails", () => {
   renderCard();
-  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
+  expect(
+    screen.getByText("Color check passed. Every color meets WCAG AA in light and dark."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-// Behavior: with problems, a warning lists each one and the pass line goes.
+// Behavior: with problems, a warning titled with the color check lists each
+// one, and the pass line goes.
 test("lists each contrast problem in an announced warning", () => {
   renderCard({ problems: [PROBLEM, ACCENT_PROBLEM] });
   const alert = screen.getByRole("alert");
+  expect(within(alert).getByText(COLOR_CHECK_FAILED)).toBeInTheDocument();
   expect(within(alert).getByText(/^Text on Panels is hard to read\. .*3\.9 : 1/)).toBeInTheDocument();
   expect(within(alert).getByText(/^Text on Accent is hard to read\. .*2\.1 : 1/)).toBeInTheDocument();
-  expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Color check passed/)).not.toBeInTheDocument();
 });
 
 // Behavior: the warning offers "Reset to preset", a way back to colors that pass.
@@ -286,7 +292,7 @@ test("a status color's switch unlocks it to set by hand, and locks it again", as
   const warning = screen.getByRole("switch", { name: "Set Warning myself" });
   expect(warning).toBeChecked();
   expect(colorButton("Warning")).toHaveTextContent("#AA7700");
-  expect(screen.getAllByText(new RegExp(`· ${STATUS_LOCKED_NOTE}$`))).toHaveLength(3);
+  expect(screen.getAllByText(STATUS_LOCKED_NOTE)).toHaveLength(3);
 
   await user.click(warning);
   expect(props.onStatusLockChange).toHaveBeenCalledWith("warning", true);
@@ -307,4 +313,27 @@ test("each problem offers its suggestion, or says there's none", async () => {
   expect(props.onApplySuggestion).toHaveBeenCalledWith(PROBLEM);
   expect(within(alert).getByText(NO_SUGGESTION_NOTE)).toBeInTheDocument();
   expect(within(alert).getByRole("button", { name: "Reset to preset" })).toBeInTheDocument();
+});
+
+/** A status color's row in the Status colors list, found by its name. */
+function statusRow(name: string): HTMLElement {
+  const rows = within(screen.getByRole("list", { name: "Status colors" })).getAllByRole("listitem");
+  const row = rows.find((item) => within(item).queryByText(name, { exact: true }));
+  if (!row) throw new Error(`No status row named ${name}`);
+  return row;
+}
+
+// Behavior (PPLT-678): on a mid-gray Panels no color of a status hue reads on
+// every surface, so each locked status shows a color of its hue (not black)
+// and says which surface to change.
+test("a locked status no color of its hue can make read names the surface to change", () => {
+  renderCard({
+    mode: "light",
+    colors: { ...PLACEHOLDER_PROJECT_THEME.light, panels: "#5A5A5A" },
+    linked: false,
+  });
+  expect(screen.getAllByText(STATUS_BLOCKED_NOTE.replaceAll("{surface}", "Panels"))).toHaveLength(4);
+  expect(screen.queryByText(STATUS_LOCKED_NOTE)).not.toBeInTheDocument();
+  expect(statusRow("Success")).not.toHaveTextContent("#000100");
+  expect(statusRow("Error")).not.toHaveTextContent("#080000");
 });

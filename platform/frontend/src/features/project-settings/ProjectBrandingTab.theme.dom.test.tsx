@@ -108,7 +108,9 @@ test("opens on the saved theme with nothing unsaved and the status colors locked
   renderSection();
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   expect(colorButton("Primary")).toHaveTextContent("#0E7490");
-  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
+  expect(
+    screen.getByText("Color check passed. Every color meets WCAG AA in light and dark."),
+  ).toBeInTheDocument();
   expect(alert()).not.toBeInTheDocument();
   expect(saveBar()).not.toBeInTheDocument();
   for (const status of ["Success", "Warning", "Error", "Info"]) {
@@ -250,9 +252,9 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
   await setColor(user, "Panels", "#808080");
 
   expect(alert()).toHaveTextContent(
-    /^Text on Panels is hard to read\. Pick a darker Panels to save\. \(Contrast 3\.9 : 1, needs 4\.5 : 1\.\) \d+ other pairs fail on it too\./,
+    /^Color check failedText on Panels is hard to read\. Pick a darker Panels to save\. \(Contrast 3\.9 : 1, needs 4\.5 : 1\.\) \d+ other pairs fail on it too\./,
   );
-  expect(screen.queryByText(/passes WCAG AA/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Color check passed/)).not.toBeInTheDocument();
   expect(preview().style.getPropertyValue("--color-base-content")).toBe("#FFFFFF");
 
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -266,7 +268,9 @@ test("a failing color is named with its ratio, and Save is blocked until it pass
 
   await setColor(user, "Panels", "#1E293B");
   expect(alert()).not.toBeInTheDocument();
-  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toBeInTheDocument();
+  expect(
+    screen.getByText("Color check passed. Every color meets WCAG AA in light and dark."),
+  ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toHaveTextContent("Changes saved");
   expect(savedProjectTheme().colors.dark.panels).toBe("#1E293B");
@@ -487,7 +491,7 @@ test("a suggested color applies in one click, the check passes and Save works", 
 
   expect(alert()).not.toBeInTheDocument();
   // The button that was clicked is gone, so focus lands on the pass line
-  expect(screen.getByText("Every color the app draws passes WCAG AA, in both sets")).toHaveFocus();
+  expect(screen.getByText("Color check passed. Every color meets WCAG AA in light and dark.")).toHaveFocus();
   expect(colorButton("Panels")).toHaveTextContent(suggested.slice(1));
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(saveBar()).toHaveTextContent("Changes saved");
