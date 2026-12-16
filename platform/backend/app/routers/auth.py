@@ -36,7 +36,7 @@ from app.db import get_db_session
 from app.db.models import OidcProvider
 from app.openapi import TAG_AUTH
 from app.security import (
-    OIDC_FLOW_COOKIE,
+    oidc_flow_cookie_name,
     User,
     current_user,
     get_provider,
@@ -214,7 +214,7 @@ async def login_via_provider(
 
     redirect = RedirectResponse(url=auth_url)
     redirect.set_cookie(
-        key=OIDC_FLOW_COOKIE,
+        key=oidc_flow_cookie_name(),
         value=flow_cookie_value,
         httponly=True,
         samesite="lax",
@@ -253,5 +253,5 @@ async def oauth_callback(provider: str, request: Request, db: AsyncSession = Dep
     # session cookie on its next /api/auth/me probe and renders <ProjectView>.
     redirect = RedirectResponse(url="/")
     set_session_cookie(redirect, token)
-    redirect.delete_cookie(key=OIDC_FLOW_COOKIE, path="/api/auth")
+    redirect.delete_cookie(key=oidc_flow_cookie_name(), path="/api/auth")
     return redirect

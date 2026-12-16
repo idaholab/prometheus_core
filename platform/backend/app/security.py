@@ -84,7 +84,7 @@ class IdentityProvider(Protocol):
     providers return ``None`` unconditionally, they have no password path).
     ``callback`` completes a redirect-based OIDC handshake, given the inbound
     callback ``Request`` (query params ``code``/``state``, and the
-    ``OIDC_FLOW_COOKIE`` set by the ``/login/{provider_id}`` redirect) --
+    flow cookie (``oidc_flow_cookie_name()``) set by the ``/login/{provider_id}`` redirect) --
     raises on any failure (:class:`~fastapi.HTTPException` for a request-level
     problem, ``NotImplementedError`` for a provider that has no redirect flow
     at all, e.g. the password provider) rather than returning ``None``, since
@@ -161,8 +161,19 @@ def get_provider(name: str) -> Optional["IdentityProvider"]:
 #: the same way as the session cookie (settings.jwt_secret) so it can't be
 #: forged -- there is deliberately no server-side flow-state store (matches
 #: the single-replica, in-memory-everything-else pattern used across the app).
-OIDC_FLOW_COOKIE = "oidc_flow"
+#:
+#: Its name derives from the session cookie's, so two platforms on one host
+#: (browsers share cookies across ports) each keep their own login attempt: with
+#: a fixed name, starting a login on one replaced the other's in-flight state and
+#: the second callback failed with "Login flow expired". Read it through
+#: ``oidc_flow_cookie_name()``, which follows ``settings.cookie_name``.
+_OIDC_FLOW_COOKIE_SUFFIX = "_oidc_flow"
 _OIDC_FLOW_TTL_SECONDS = 300
+
+
+def oidc_flow_cookie_name() -> str:
+    """Name of this stack's OIDC flow cookie: ``<session cookie name>_oidc_flow``."""
+    return f"{settings.cookie_name}{_OIDC_FLOW_COOKIE_SUFFIX}"
 
 
 def _callback_url(request: Request, provider_id: str) -> str:
@@ -247,7 +258,7 @@ class GenericOidcProvider:
                 status_code=status.HTTP_400_BAD_REQUEST, detail=f"Identity provider returned an error: {error}"
             )
 
-        flow_cookie = request.cookies.get(OIDC_FLOW_COOKIE)
+        flow_cookie = request.cookies.get(oidc_flow_cookie_name())
         if not flow_cookie:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
