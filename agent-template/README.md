@@ -122,6 +122,13 @@ If the platform runs under another `COMPOSE_PROJECT_NAME`, its network is
 `.env` instead of the command line so that `make down` and `make logs` use the
 same project. Those two don't need the platform to be running.
 
+To run the same agent against two platforms at once, give each copy its own
+Compose project: a separate copy of the agent folder with its own `.env`, or a
+distinct `COMPOSE_PROJECT_NAME` in that `.env`, for example
+`COMPOSE_PROJECT_NAME=dev-my-agent`. Two copies that share a Compose project
+replace each other's containers on `make up`. Each also needs a distinct host
+port when it publishes one (external mode).
+
 For external mode, `prometheus.host.internal` is the hostname for the host
 machine from inside a container. Every platform and agent compose service maps
 it to Docker's host gateway, on macOS and Linux alike.
