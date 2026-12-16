@@ -6,6 +6,8 @@ This directory holds the sample files for the artifact viewers. These files use 
 - `platform/frontend/src/dev/viewer-playground/sampleFetch.test.ts`.
 - `platform/frontend/src/features/artifacts/playgroundCases.test.ts`.
 - `platform/backend/tests/test_viewer_samples.py`.
+- The Artifacts page's placeholders, through `samplesAt` in `platform/frontend/src/pages/artifactSamples.ts`
+  (`report.pdf`, `part.vtk`, `part.stl`, `model.ifc`, `results.json` and the `mesh/` folder).
 - The end-to-end viewer tests, `platform/frontend/e2e/full/viewers.spec.ts`. The e2e stack's stub
   agent (`platform/e2e/stub-client-agent`) hands out `part.stl`, `model.ifc`, `diagram.mmd` and
   `results.json` and `report.html` when a chat prompt names a mesh, an IFC model, a diagram, JSON or HTML. Its image copies them from this directory, so
