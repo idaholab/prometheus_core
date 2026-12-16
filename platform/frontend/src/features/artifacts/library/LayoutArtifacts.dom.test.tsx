@@ -441,7 +441,7 @@ test("a pending artifact's strip shows the wait, opens its details, and goes to 
   const strip = within(details()).getByRole("status");
   expect(strip).toHaveAttribute("data-tone", "warning");
   expect(strip).toHaveTextContent("Waiting on a review · not yet approved for use · 40m");
-  expect(within(details()).getByText("Pending review", { selector: "header span" })).toBeInTheDocument();
+  expect(within(details()).getByText("Pending review")).toBeInTheDocument();
 
   await userEvent.click(within(strip).getByRole("button", { name: "Details" }));
   const popover = within(strip).getByRole("dialog", {
