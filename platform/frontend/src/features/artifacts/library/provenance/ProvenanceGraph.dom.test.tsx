@@ -11,14 +11,14 @@
 // SPDX-License-Identifier: MIT
 
 /* The family tree's behavior: picking nodes, their records, closing a record,
- * and the zoom buttons. jsdom has no layout, so React Flow leaves the nodes
- * hidden until it would have measured them; they're reached with
- * `hidden: true`. ProvenanceGraph.browser.test.tsx checks the real layout,
- * colors and where a record opens. */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+ * and the zoom buttons. React Flow shows a node once it has measured it, so
+ * measureReactFlow gives every node a size. ProvenanceGraph.browser.test.tsx
+ * checks the real layout, colors and where a record opens. */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LibraryArtifact } from "@/features/artifacts/library/types";
+import { measureReactFlow } from "@/test/reactFlowLayout";
 import { familyTree, type FamilyTree } from "./familyTree";
 import { ProvenanceGraph } from "./ProvenanceGraph";
 
@@ -67,33 +67,19 @@ const LIBRARY = [
   }),
 ];
 
-/** Each ResizeObserver callback and what it watches, so a test can play a resize of the graph's box. */
-let resizes: { callback: () => void; target?: Element }[] = [];
-
+let flow: ReturnType<typeof measureReactFlow>;
 beforeEach(() => {
-  resizes = [];
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      private entry: { callback: () => void; target?: Element };
-      constructor(callback: () => void) {
-        this.entry = { callback };
-        resizes.push(this.entry);
-      }
-      observe(target: Element) {
-        this.entry.target = target;
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  flow = measureReactFlow();
 });
 afterEach(() => {
-  vi.unstubAllGlobals();
+  // Unmount first, so nothing makes a ResizeObserver after the stand-in is gone.
+  cleanup();
+  flow.restore();
   vi.restoreAllMocks();
 });
 
-function draw(options: { tree?: FamilyTree; knownIds?: string[]; onOpen?: (id: string) => void } = {}) {
+/** Draws the tree and waits for React Flow to show its nodes. */
+async function draw(options: { tree?: FamilyTree; knownIds?: string[]; onOpen?: (id: string) => void } = {}) {
   const {
     tree = familyTree(LIBRARY, "PLANT"),
     knownIds = ["REQ", "PLANT", "OUT"],
@@ -112,18 +98,21 @@ function draw(options: { tree?: FamilyTree; knownIds?: string[]; onOpen?: (id: s
       />
     </MemoryRouter>,
   );
-  return screen.getByRole("group", { name: "Family tree" });
+  // Every node is a button with aria-expanded; they show once all are measured.
+  await waitFor(() =>
+    expect(screen.queryAllByRole("button", { expanded: false })).toHaveLength(tree.nodes.length),
+  );
+  const box = screen.getByRole("group", { name: "Family tree" });
+  // The graph asks for a fit once its box reports a size, and a fit closes a
+  // record; let it happen before a test picks a node, as a person couldn't pick sooner.
+  await waitFor(() => expect(flow.observers.some(({ targets }) => targets.has(box))).toBe(true));
+  await act(flow.settle);
+  return box;
 }
 
-/** A node's button by its label. Hidden elements have no accessible name in jsdom, so this reads the attribute. */
-function node(name: RegExp): HTMLElement {
-  const found = [...document.querySelectorAll<HTMLElement>("button[aria-label]")].filter((button) =>
-    name.test(button.getAttribute("aria-label")!),
-  );
-  expect(found).toHaveLength(1);
-  return found[0];
-}
-const record = () => screen.queryByRole("dialog", { hidden: true });
+/** A node's button. Each pick redraws the nodes, which React Flow then measures again, so this waits for it. */
+const node = (name: RegExp) => screen.findByRole("button", { name });
+const record = () => screen.queryByRole("dialog");
 
 /** Places the box and every node, as a browser would, so the record can sit beside its node. */
 function placeNodes(nodeLeft: number) {
@@ -136,53 +125,57 @@ function placeNodes(nodeLeft: number) {
 
 // Behavior: every node is a button named by what it is, its title and its
 // detail line, under the Ancestors and Descendants headings.
-test("every node is a named button, under the section headings", () => {
-  draw();
+test("every node is a named button, under the section headings", async () => {
+  await draw();
 
-  expect(node(/^This artifact: PLANT\.json, PLANT file · 1 KB$/)).toHaveAttribute("aria-expanded", "false");
-  expect(node(/^Input · uploaded: REQ\.json, REQ file · M\. Ortiz$/)).toBeInTheDocument();
-  expect(node(/^Agent run: JOB-1 Agent, JOB-1 · /)).toBeInTheDocument();
-  expect(node(/^Artifact · pending review: OUT\.json/)).toBeInTheDocument();
-  expect(node(/^Decision · approved: M\. Ortiz · Approver/)).toBeInTheDocument();
-  expect(node(/^Decision · pending: Reviewers, CKP-OUT · waiting 40m$/)).toBeInTheDocument();
+  expect(await node(/^This artifact: PLANT\.json, PLANT file · 1 KB$/)).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(await node(/^Input · uploaded: REQ\.json, REQ file · M\. Ortiz$/)).toBeInTheDocument();
+  expect(await node(/^Agent run: JOB-1 Agent, JOB-1 · /)).toBeInTheDocument();
+  expect(await node(/^Artifact · pending review: OUT\.json/)).toBeInTheDocument();
+  expect(await node(/^Decision · approved: M\. Ortiz · Approver/)).toBeInTheDocument();
+  expect(await node(/^Decision · pending: Reviewers, CKP-OUT · waiting 40m$/)).toBeInTheDocument();
   expect(screen.getByText("Ancestors")).toBeInTheDocument();
   expect(screen.getByText("Descendants")).toBeInTheDocument();
 });
 
 // Behavior: picking a run opens its record beside it, with the Jobs Console
 // link; picking it again closes it; picking another node switches to it.
-test("a node's record opens, closes on a second pick, and switches to another node", () => {
+test("a node's record opens, closes on a second pick, and switches to another node", async () => {
   placeNodes(500);
-  draw();
+  await draw();
 
-  fireEvent.click(node(/^Agent run: JOB-1/));
-  const run = screen.getByRole("dialog", { name: "JOB-1 Agent", hidden: true });
+  fireEvent.click(await node(/^Agent run: JOB-1/));
+  const run = screen.getByRole("dialog", { name: "JOB-1 Agent" });
   expect(run).toHaveTextContent("Agent run · JOB-1");
   expect(run).toHaveTextContent("started byDr. A. Vance");
-  expect(within(run).getByRole("link", { name: "Open in Jobs Console", hidden: true })).toHaveAttribute(
+  expect(within(run).getByRole("link", { name: "Open in Jobs Console" })).toHaveAttribute(
     "href",
     "/jobs-console",
   );
-  expect(node(/^Agent run: JOB-1/)).toHaveAttribute("aria-expanded", "true");
+  expect(await node(/^Agent run: JOB-1/)).toHaveAttribute("aria-expanded", "true");
   // To the node's left, which has room: 500 - 232 - 16.
   expect(run).toHaveStyle({ left: "252px", top: "120px" });
 
-  fireEvent.click(node(/^Agent run: JOB-1/));
+  fireEvent.click(await node(/^Agent run: JOB-1/));
   expect(record()).toBeNull();
 
-  fireEvent.click(node(/^Agent run: JOB-1/));
-  fireEvent.click(node(/^Decision · pending/));
-  expect(
-    within(record()!).getByRole("link", { name: "Open in Approval Queue", hidden: true }),
-  ).toHaveAttribute("href", "/approval-queue");
+  fireEvent.click(await node(/^Agent run: JOB-1/));
+  fireEvent.click(await node(/^Decision · pending/));
+  expect(within(record()!).getByRole("link", { name: "Open in Approval Queue" })).toHaveAttribute(
+    "href",
+    "/approval-queue",
+  );
 });
 
 // Behavior: with no room on its left, a record opens to the node's right.
-test("a record opens to the right of a node with no room on its left", () => {
+test("a record opens to the right of a node with no room on its left", async () => {
   placeNodes(100);
-  draw();
+  await draw();
 
-  fireEvent.click(node(/^Agent run: JOB-1/));
+  fireEvent.click(await node(/^Agent run: JOB-1/));
 
   // 100 + 232 + 16.
   expect(record()).toHaveStyle({ left: "348px" });
@@ -190,39 +183,39 @@ test("a record opens to the right of a node with no room on its left", () => {
 
 // Behavior: another artifact's record has Open, which opens it; the selected
 // artifact's and one outside the library's have none.
-test("Open opens another artifact, and is missing where it can't", () => {
+test("Open opens another artifact, and is missing where it can't", async () => {
   const onOpen = vi.fn();
-  draw({ onOpen, knownIds: ["PLANT", "OUT"] });
+  await draw({ onOpen, knownIds: ["PLANT", "OUT"] });
 
-  fireEvent.click(node(/^Artifact · pending review/));
-  fireEvent.click(within(record()!).getByRole("button", { name: "Open", hidden: true }));
+  fireEvent.click(await node(/^Artifact · pending review/));
+  fireEvent.click(within(record()!).getByRole("button", { name: "Open" }));
   expect(onOpen).toHaveBeenCalledWith("OUT");
 
-  fireEvent.click(node(/^Input · uploaded: REQ/));
-  expect(within(record()!).queryByRole("button", { name: "Open", hidden: true })).toBeNull();
-  expect(within(record()!).queryByRole("link", { hidden: true })).toBeNull();
+  fireEvent.click(await node(/^Input · uploaded: REQ/));
+  expect(within(record()!).queryByRole("button", { name: "Open" })).toBeNull();
+  expect(within(record()!).queryByRole("link")).toBeNull();
 
-  fireEvent.click(node(/^This artifact/));
-  expect(within(record()!).queryByRole("button", { name: "Open", hidden: true })).toBeNull();
+  fireEvent.click(await node(/^This artifact/));
+  expect(within(record()!).queryByRole("button", { name: "Open" })).toBeNull();
 });
 
 // Behavior: Escape closes the record and puts focus back on its node; Escape
 // with nothing open, and a click inside the record, leave things as they are;
 // a click anywhere else closes it.
-test("Escape closes the record back to its node, and a click outside closes it", () => {
-  const box = draw();
+test("Escape closes the record back to its node, and a click outside closes it", async () => {
+  const box = await draw();
 
   fireEvent.keyDown(box, { key: "Escape" });
-  fireEvent.click(node(/^Agent run: JOB-1/));
+  fireEvent.click(await node(/^Agent run: JOB-1/));
   fireEvent.keyDown(box, { key: "Enter" });
   expect(record()).not.toBeNull();
   fireEvent.keyDown(box, { key: "Escape" });
   expect(record()).toBeNull();
-  expect(node(/^Agent run: JOB-1/)).toHaveFocus();
+  expect(await node(/^Agent run: JOB-1/)).toHaveFocus();
 
-  fireEvent.click(node(/^Agent run: JOB-1/));
+  fireEvent.click(await node(/^Agent run: JOB-1/));
   fireEvent.pointerDown(within(record()!).getByText("JOB-1 Agent"));
-  fireEvent.pointerDown(node(/^Decision · pending/));
+  fireEvent.pointerDown(await node(/^Decision · pending/));
   expect(record()).not.toBeNull();
   fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
   expect(record()).toBeNull();
@@ -231,16 +224,12 @@ test("Escape closes the record back to its node, and a click outside closes it",
 // Behavior: the zoom buttons and a resize work the graph without errors, and
 // a tree with one side only has only that side's heading.
 test("the zoom buttons and a resize run, and a one-sided tree has one heading", async () => {
-  draw({ tree: familyTree(LIBRARY, "PLANT", "ancestors") });
+  const box = await draw({ tree: familyTree(LIBRARY, "PLANT", "ancestors") });
 
   for (const name of ["Zoom in", "Zoom out", "Fit to view"]) {
     fireEvent.click(screen.getByRole("button", { name }));
   }
-  // Only the graph's own observer: React Flow's need a real layout.
-  const box = screen.getByRole("group", { name: "Family tree" });
-  // It starts watching once React Flow is ready, a tick after the first render.
-  await waitFor(() => expect(resizes.some(({ target }) => target === box)).toBe(true));
-  for (const { callback, target } of resizes) if (target === box) callback();
+  flow.resize(box);
 
   expect(screen.getByText("Ancestors")).toBeInTheDocument();
   expect(screen.queryByText("Descendants")).toBeNull();
