@@ -31,6 +31,7 @@ import pytest
 
 
 def _bashes() -> list[str]:
+    """The bash on PATH and /bin/bash, once each when they're the same binary."""
     found: dict[str, str] = {}
     for candidate in (shutil.which("bash"), "/bin/bash"):
         if candidate and os.access(candidate, os.X_OK):
@@ -63,6 +64,7 @@ FAKE_KUBECTL = (
 
 
 def _calls(log: Path, tool: str) -> list[list[str]]:
+    """Every logged call to the fake ``tool``, as its list of arguments, oldest first."""
     if not log.exists():
         return []
     calls = [c.strip("\n").split("\n") for c in log.read_text().split("--\n") if c]
@@ -71,6 +73,12 @@ def _calls(log: Path, tool: str) -> list[list[str]]:
 
 @pytest.fixture(params=BASHES)
 def run_script(request, project_root, tmp_path):
+    """A function that runs one script under one bash, with the fakes first on PATH.
+
+    ``run(script, *args, **env)`` returns the finished process; ``run.log``
+    is the calls log. ``env`` adds to a clean environment, so the host's
+    proxy settings and caches never reach the script.
+    """
     bash = request.param
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -109,12 +117,18 @@ def run_script(request, project_root, tmp_path):
 
 
 def _k3d_create_args(run) -> list[str]:
+    """The arguments of the one ``k3d cluster create`` call, after ``cluster create``."""
     creates = [c for c in _calls(run.log, "k3d") if c[:2] == ["cluster", "create"]]
     assert len(creates) == 1, _calls(run.log, "k3d")
     return creates[0][2:]
 
 
 def test_cluster_up_creates_the_cluster_without_a_proxy(run_script):
+    """With no proxy set, cluster-up creates the cluster from the config alone.
+
+    This is the path that hit ``${var,,}`` on bash 3.2 and stopped with
+    "bad substitution". Off the INL network no CA is mounted either.
+    """
     result = run_script("cluster-up.sh")
     assert result.returncode == 0, result.stderr
     args = _k3d_create_args(run_script)
@@ -124,6 +138,12 @@ def test_cluster_up_creates_the_cluster_without_a_proxy(run_script):
 
 
 def test_cluster_up_passes_a_lowercase_proxy_to_the_node(run_script):
+    """A lowercase https_proxy reaches the node as HTTPS_PROXY, with NO_PROXY.
+
+    The lowercase lookup is the line that used ``${var,,}``. The host's
+    no_proxy comes first in NO_PROXY, followed by the in-cluster addresses,
+    and the unset HTTP_PROXY isn't passed at all.
+    """
     result = run_script("cluster-up.sh", https_proxy="http://proxy.example:8080", no_proxy="corp.example")
     assert result.returncode == 0, result.stderr
     envs = [a for p, a in zip(*[iter(_k3d_create_args(run_script)[2:])] * 2) if p == "--env"]
@@ -135,6 +155,7 @@ def test_cluster_up_passes_a_lowercase_proxy_to_the_node(run_script):
 
 
 def test_cluster_up_leaves_a_running_cluster_alone(run_script):
+    """When every server is up, cluster-up only looks at the cluster and exits."""
     result = run_script("cluster-up.sh", K3D_SERVERS="1/1")
     assert result.returncode == 0, result.stderr
     assert "already running" in result.stdout
@@ -142,12 +163,14 @@ def test_cluster_up_leaves_a_running_cluster_alone(run_script):
 
 
 def test_cluster_up_starts_a_stopped_cluster(run_script):
+    """When the cluster exists but its servers are down, cluster-up starts it."""
     result = run_script("cluster-up.sh", K3D_SERVERS="0/1")
     assert result.returncode == 0, result.stderr
     assert ["cluster", "start", "prometheus"] in _calls(run_script.log, "k3d")
 
 
 def _check_platform_args(run) -> list[str]:
+    """The arguments cluster-check gave check_platform.py, after the script path."""
     calls = _calls(run.log, "python3")
     assert len(calls) == 1, calls
     assert calls[0][1].endswith("check_platform.py")
@@ -155,6 +178,12 @@ def _check_platform_args(run) -> list[str]:
 
 
 def test_cluster_check_with_no_agents_deployed(run_script):
+    """With none of the given agents deployed, check_platform.py gets no agent directories.
+
+    The empty ``agent_dirs`` array was "unbound" under ``set -u`` on bash 3.2.
+    Also checks that the exit trap kills the port-forward: the fake one sleeps
+    for 30 seconds and holds stderr open, so a missed kill hits the timeout.
+    """
     result = run_script(
         "cluster-check.sh",
         "k3d-prometheus",
@@ -170,6 +199,11 @@ def test_cluster_check_with_no_agents_deployed(run_script):
 
 
 def test_cluster_check_passes_only_the_deployed_agents(run_script):
+    """Only the agents with a deployment reach check_platform.py, in the order given.
+
+    material-data-agent counts as deployed through its data-agent deployment,
+    thermal-agent isn't deployed, and only the backend is port-forwarded.
+    """
     result = run_script(
         "cluster-check.sh",
         "k3d-prometheus",
