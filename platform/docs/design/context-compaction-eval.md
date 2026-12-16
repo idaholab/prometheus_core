@@ -165,20 +165,21 @@ tests and recordings.
 | 10b | **Probes and graders.** `Probe`, binding to a recording, rule-based grading, literal survival. No model. | sdk | 10a |
 | 10c | **Strategies and replay.** `full`, `today`, `stubs`, `compact` and `tail-only`; call-by-call replay that compacts where the loop would; size per call. `compact-small` and the damaged control are `compact` with another compactor. | sdk | 10b |
 | 10d | **Probe and follow-up calls.** Probe batches answered as JSON; a scripted next turn and the grade of the tool call it leads to. | sdk | 10c |
-| 10e | **Report.** Scores per strategy and fact category, with size and cost, as JSON and Markdown. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10d |
-| 10f | **Orchestrator recorder.** Simulated skills, the script format, the recorder; 2 pilot scripts with their recordings. | client-agent | 10e, design step 6b |
-| 10g | **Pilot.** The replay runner; the pilot run; the measured spread; thresholds fixed. | client-agent, docs | 10f |
-| 10h | **Full run.** The other 8 scripts and recordings; results and the answer to Q-2 in this document. | client-agent, docs | 10g |
-| 10i | **Orchestrator, live.** Flag off against on. | client-agent | 10h, design step 6d |
-| 10j | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10e in an image |
-| 10k | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10e in an image |
-| 10l | **build123d, live.** Its geometric checks, off against on. | cad-agent repository | design step 9 |
-| 10m | **gmsh, live.** `final_score` over 3 repeats per arm. | gmsh repository | design step 8 |
+| 10e | **Scores and report.** One JSON row per run. Per arm and window: recall (also by category, by what became of the fact and by the summaries it went through), fabrication, stale values, follow-up calls, size and cost, each as a mean with its range over the repeats. | sdk | 10d |
+| 10f | **Report as Markdown.** The same report as tables. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10e |
+| 10g | **Orchestrator recorder.** Simulated skills, the script format, the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
+| 10h | **Pilot.** The replay runner; the pilot run; the measured spread; thresholds fixed. | client-agent, docs | 10g |
+| 10i | **Full run.** The other 8 scripts and recordings; results and the answer to Q-2 in this document. | client-agent, docs | 10h |
+| 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
+| 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
+| 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |
+| 10m | **build123d, live.** Its geometric checks, off against on. | cad-agent repository | design step 9 |
+| 10n | **gmsh, live.** `final_score` over 3 repeats per arm. | gmsh repository | design step 8 |
 
 Rough sizes (estimates, not measurements): recording the orchestrator corpus
 takes about 800 model calls, once. One full replay takes about 500 calls per
-repeat. 10m is about 18 meshing runs of up to an hour each, so it runs only if
-10k looks promising.
+repeat. 10n is about 18 meshing runs of up to an hour each, so it runs only if
+10l looks promising.
 
 CI makes no model calls. It runs the kit's and the runner's tests against a
 fake model.

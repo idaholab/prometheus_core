@@ -30,6 +30,9 @@ model would see after the last call, with what became of every message.
 ``ask`` puts the probes to a model that sees only that context, and ``follow_up_call``
 sends a scripted next user turn to see which tool the loop would call.
 
+``score`` turns one such run into a JSON row, and ``report`` sets the rows of every
+strategy side by side: the answers, the sizes and the cost.
+
 Nothing here is exported from :mod:`prometheus_api.llm_client`; import this module by
 name. It must not import :mod:`prometheus_api.llm_client.client` at runtime.
 """
@@ -41,8 +44,9 @@ import json
 import math
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -106,6 +110,8 @@ STRATEGIES = (FULL, TODAY, STUBS, COMPACT, TAIL_ONLY)
 # What ``Replay.fate`` returns for a message of the transcript.
 KEPT, STUBBED, SUMMARISED, DROPPED = "kept", "stubbed", "summarised", "dropped"
 BLANK_SUMMARY = "## Goal\nNot recorded."
+# The steps of a replay at which the compactor called its model.
+_PAID_EVENTS = ("summary", "failed")
 
 # ``eligible(view)``: the compactor's ``eligible`` callback for one projected list.
 EligibleFor = Callable[[Sequence[Message]], EligiblePredicate | None]
@@ -1213,3 +1219,275 @@ def grade_call(follow_up: FollowUp, call: ToolCall | None) -> str:
         for name, value in follow_up.arguments.items()
     )
     return CORRECT if matches else WRONG_ARGUMENTS
+
+
+def score(
+    replayed: Replay,
+    facts: Sequence[Fact],
+    answers: Answers,
+    *,
+    budget: ContextBudget,
+    arm: str | None = None,
+    conversation: str = "",
+    repeat: int = 0,
+    follow_ups: Mapping[str, str] | None = None,
+    summary_calls: Sequence[RecordedCall] = (),
+) -> dict[str, Any]:
+    """One run as a JSON row for ``report``: a replay, the answers it led to, and its cost.
+
+    *facts* are bound to ``replayed.transcript`` and *answers* come from ``ask`` on
+    ``replayed.context``. *arm* names what is compared: the strategy by default,
+    ``compact-small``, say, for a compactor on another alias. *follow_ups* maps a
+    follow-up's id to its ``grade_call``. *summary_calls* are the calls this replay's
+    compactor made, as a ``RecordingClient`` around its client recorded them: one per
+    ``summary`` or ``failed`` step, in order. Their tokens are *budget*'s estimates,
+    like every size of the replay, so the two can be added.
+    """
+    paid = [index for index, step in enumerate(replayed.steps) if step.event in _PAID_EVENTS]
+    if len(paid) != len(summary_calls):
+        raise ValueError(
+            f"The replay called its summariser {len(paid)} times and {len(summary_calls)} "
+            "calls were recorded; wrap the compactor's client in a RecordingClient"
+        )
+    summaries = []
+    for step, call in zip(paid, summary_calls):
+        answer = call.answer()
+        summaries.append(
+            {
+                "step": step,
+                "prompt_tokens": budget.estimate(call.messages),
+                "reply_tokens": budget.estimate([answer]) if answer else 0,
+                "seconds": call.seconds,
+                "usage": call.usage,
+                "error": call.error,
+            }
+        )
+    return {
+        "arm": arm or replayed.strategy,
+        "strategy": replayed.strategy,
+        "conversation": conversation,
+        "window": budget.window,
+        "threshold": budget.threshold,
+        "repeat": repeat,
+        "probes": [
+            {
+                "id": fact.probe.id,
+                "category": fact.probe.category,
+                "verdict": answers.verdict(fact),
+                "stated": bool(fact.expected),
+                "corrected": bool(fact.probe.stale),
+                "survives": survives(fact, replayed.context),
+                "fate": None if fact.index is None else replayed.fate(fact.index),
+                "summaries": 0 if fact.index is None else replayed.summaries.get(fact.index, 0),
+            }
+            for fact in facts
+        ],
+        "follow_ups": dict(follow_ups or {}),
+        "steps": [asdict(step) for step in replayed.steps],
+        "compactions": [[record.tokens_before, record.tokens_after] for record in replayed.records],
+        "summary_calls": summaries,
+        "failures": list(replayed.failures),
+        "errors": list(answers.errors),
+    }
+
+
+_Row = Mapping[str, Any]
+
+
+def _ratio(part: float, whole: float) -> float | None:
+    return part / whole if whole else None
+
+
+def _spread(values: Iterable[float | None]) -> dict[str, float] | None:
+    """The mean, lowest and highest of the values that exist; ``None`` without any."""
+    known = [value for value in values if value is not None]
+    if not known:
+        return None
+    return {"mean": sum(known) / len(known), "min": min(known), "max": max(known), "n": len(known)}
+
+
+def _share(
+    batches: Iterable[Iterable[_Row]], among: Callable[[_Row], Any], hit: Callable[[_Row], Any]
+) -> dict[str, float] | None:
+    """Per batch, the share of the rows that pass *among* which *hit*; then their spread."""
+    shares = []
+    for batch in batches:
+        chosen = [row for row in batch if among(row)]
+        shares.append(_ratio(sum(1 for row in chosen if hit(row)), len(chosen)))
+    return _spread(shares)
+
+
+def _spent(run: _Row) -> list[int]:
+    """The tokens each step cost: the list its call sent, and the summary calls before it.
+
+    The last step is the list after the last reply, which no call has sent.
+    """
+    spent = [step["tokens_sent"] for step in run["steps"][:-1]] + [0]
+    for call in run["summary_calls"]:
+        spent[call["step"]] += call["prompt_tokens"] + call["reply_tokens"]
+    return spent
+
+
+def _break_even(run: _Row, base: _Row) -> int | None:
+    """After how many calls a run's summaries have paid for themselves against *base*.
+
+    Counted from the call of the first summary: the first call after which the run has
+    spent no more than *base* over those same calls. ``None`` when it never has.
+    """
+    first = min(call["step"] for call in run["summary_calls"])
+    ours = theirs = 0
+    pairs = zip(_spent(run)[first:], _spent(base)[first:])
+    for count, (mine, other) in enumerate(pairs, 1):
+        ours, theirs = ours + mine, theirs + other
+        if ours <= theirs:
+            return count
+    return None
+
+
+def _over(run: _Row) -> int:
+    """How many of a run's lists were over the threshold as they were sent."""
+    limit = run["threshold"]
+    return sum(limit is not None and step["tokens_sent"] > limit for step in run["steps"])
+
+
+def _reasons(lines: Iterable[str]) -> dict[str, int]:
+    """How often each reason occurs: an error's type and its message up to a colon."""
+    return dict(sorted(Counter(": ".join(line.split(": ")[:2]) for line in lines).items()))
+
+
+def _arm(
+    arm: str, window: int | None, runs: Sequence[_Row], bases: Mapping[Any, _Row]
+) -> dict[str, Any]:
+    """One arm at one window: every number as its spread over the repeats."""
+    repeats = [
+        [run for run in runs if run["repeat"] == repeat]
+        for repeat in sorted({run["repeat"] for run in runs})
+    ]
+    probes = [[probe for run in batch for probe in run["probes"]] for batch in repeats]
+    graded = [[probe for probe in batch if probe["verdict"] != UNANSWERED] for batch in probes]
+    stated = [[probe for probe in batch if probe["stated"]] for batch in graded]
+    pairs = [
+        [(run, bases[key]) for run in batch if (key := (run["conversation"], window)) in bases]
+        for batch in repeats
+    ]
+    summarised = [pair for batch in pairs for pair in batch if pair[0]["summary_calls"]]
+
+    def recall(keep: Callable[[_Row], Any]) -> dict[str, float] | None:
+        return _share(stated, keep, lambda probe: probe["verdict"] == CORRECT)
+
+    def grouped(key: Callable[[_Row], Any]) -> dict[str, Any]:
+        names = {name for batch in stated for probe in batch if (name := key(probe)) is not None}
+        return {str(name): recall(lambda probe: key(probe) == name) for name in sorted(names)}
+
+    def total(count: Callable[[_Row], float]) -> dict[str, float] | None:
+        return _spread(sum(count(run) for run in batch) for batch in repeats)
+
+    return {
+        "arm": arm,
+        "window": window,
+        "runs": len(runs),
+        "repeats": len(repeats),
+        "recall": recall(lambda probe: True),
+        "by_category": grouped(lambda probe: probe["category"]),
+        "by_fate": grouped(lambda probe: probe["fate"]),
+        "by_survival": grouped(lambda probe: "present" if probe["survives"] else "gone"),
+        "decay": grouped(lambda probe: probe["summaries"] or None),
+        "fabrication": _share(
+            graded, lambda probe: not probe["stated"], lambda probe: probe["verdict"] == FABRICATED
+        ),
+        "stale": _share(
+            stated, lambda probe: probe["corrected"], lambda probe: probe["verdict"] == STALE
+        ),
+        "survival": _share(probes, lambda probe: probe["stated"], lambda probe: probe["survives"]),
+        "unanswered": _share(
+            probes, lambda probe: True, lambda probe: probe["verdict"] == UNANSWERED
+        ),
+        "continuation": _spread(
+            _ratio(
+                sum(verdict == CORRECT for run in batch for verdict in run["follow_ups"].values()),
+                sum(len(run["follow_ups"]) for run in batch),
+            )
+            for batch in repeats
+        ),
+        "size": {
+            "context": _spread(
+                _ratio(
+                    sum(run["steps"][-1]["tokens_sent"] for run in batch),
+                    sum(run["steps"][-1]["tokens_full"] for run in batch),
+                )
+                for batch in repeats
+            ),
+            "compaction": _spread(
+                _ratio(
+                    sum(after for run in batch for _, after in run["compactions"]),
+                    sum(before for run in batch for before, _ in run["compactions"]),
+                )
+                for batch in repeats
+            ),
+            "over_threshold": _spread(
+                _ratio(sum(map(_over, batch)), sum(len(run["steps"]) for run in batch))
+                for batch in repeats
+            ),
+        },
+        "cost": {
+            "loop_tokens": total(
+                lambda run: sum(step["tokens_sent"] for step in run["steps"][:-1])
+            ),
+            "summary_calls": total(lambda run: len(run["summary_calls"])),
+            "summary_prompt_tokens": total(
+                lambda run: sum(call["prompt_tokens"] for call in run["summary_calls"])
+            ),
+            "summary_reply_tokens": total(
+                lambda run: sum(call["reply_tokens"] for call in run["summary_calls"])
+            ),
+            "summary_seconds": total(
+                lambda run: sum(call["seconds"] for call in run["summary_calls"])
+            ),
+            "against_baseline": _spread(
+                _ratio(
+                    sum(sum(_spent(run)) for run, _ in batch),
+                    sum(sum(_spent(base)) for _, base in batch),
+                )
+                for batch in pairs
+            ),
+            "break_even": _spread(_break_even(run, base) for run, base in summarised),
+            "summarised_runs": len(summarised),
+        },
+        "summary_failures": _reasons(line for run in runs for line in run["failures"]),
+        "probe_errors": _reasons(line for run in runs for line in run["errors"]),
+    }
+
+
+def report(runs: Iterable[_Row], *, baseline: str = TODAY) -> dict[str, Any]:
+    """Set the rows of ``score`` side by side: one entry per arm and window.
+
+    Every number of an entry is ``{"mean", "min", "max", "n"}`` over the repeats, each
+    repeat pooled over its conversations, or ``None`` where no repeat has a value.
+
+    From a model: ``recall`` (the stated facts answered correctly, also by category,
+    by what became of the fact's message, by whether the answer is still in the
+    context, and by the number of summaries it went through), ``fabrication`` (facts
+    never stated that got an answer), ``stale`` (corrected facts answered with the old
+    value) and ``continuation`` (follow-ups answered with the right call). These are
+    shares of the graded answers; a probe without one counts only as ``unanswered``.
+    Without a model: ``survival`` and ``size``.
+
+    ``cost`` counts estimated tokens: the lists the loop sent, the summary calls,
+    their sum as a share of what the *baseline* arm's first run of the same
+    conversation and window sent, and ``break_even``: after how many calls, counted
+    from its first summary call, a run had spent no more than that baseline over the
+    same calls. It is taken over the runs that got there, out of ``summarised_runs``.
+    """
+    rows = [dict(run) for run in runs]
+    bases: dict[Any, _Row] = {}
+    groups: dict[tuple[str, int | None], list[_Row]] = {}
+    for row in rows:
+        groups.setdefault((row["arm"], row["window"]), []).append(row)
+        if row["arm"] == baseline:
+            bases.setdefault((row["conversation"], row["window"]), row)
+    return {
+        "baseline": baseline,
+        "conversations": sorted({row["conversation"] for row in rows}),
+        "arms": [_arm(arm, window, members, bases) for (arm, window), members in groups.items()],
+        "runs": rows,
+    }
