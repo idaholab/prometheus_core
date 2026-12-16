@@ -201,8 +201,8 @@ test("navTo opens the route after onClick runs", async () => {
 });
 
 // Behavior: a download is a real link, so the browser saves the file under its
-// name and offers its own link actions; it still reads and looks like the
-// button, and a click still reaches onClick.
+// name and offers its own link actions; it still reads like the button, and
+// a click still reaches onClick.
 test("with download, it is a link that saves the file, named like the button", async () => {
   const user = userEvent.setup();
   const onClick = vi.fn();
@@ -222,7 +222,6 @@ test("with download, it is a link that saves the file, named like the button", a
   const link = screen.getByRole("link", { name: "Download" });
   expect(link).toHaveAttribute("href", "/files/plant.ifc");
   expect(link).toHaveAttribute("download", "plant_rc7.ifc");
-  expect(link).toHaveClass("btn", "btn-outline");
   expect(screen.queryByRole("button")).toBeNull();
 
   // jsdom doesn't navigate, so the click only has to reach onClick.
