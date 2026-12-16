@@ -44,6 +44,13 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "Stories for every shared component",
+    ticket: "PPLT-509",
+    summary:
+      "Every component in UI now has stories for the states a screen can put it in: Count, ErrorToast, FilterChips, ListCard, ListDetailLayout, SearchInput, SectionLabel, Select, SplitButton (with its menu open), StatusPill, StatusStrip and Tag are new, EmptyState adds no matches and a page without actions, and Button adds its sizes, icon-only, loading, disabled, active, wide and subtle states. Each fails the build on an accessibility problem in either theme.",
+    action: "Nothing. Look a component up here before building one like it.",
+  },
+  {
     title: "EmptyState's page title is semibold",
     ticket: "PPLT-547",
     summary:
