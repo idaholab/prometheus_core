@@ -47,7 +47,7 @@ export const UPDATES: UpdateNote[] = [
     title: "EmptyState's page title is semibold",
     ticket: "PPLT-547",
     summary:
-      'The page size\'s title ("No jobs yet", "No artifacts yet") is now 18px semibold, the Heading/H2 text style in Figma, instead of bold.',
+      'With `size="page"`, the title ("No jobs yet", "No artifacts yet") is now 18px semibold, the Heading/H2 text style in Figma, instead of bold.',
     action: 'Nothing to change. Use `size="page"` as before.',
   },
   {
