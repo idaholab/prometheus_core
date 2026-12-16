@@ -10,7 +10,16 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   Handle,
   Position,
@@ -184,6 +193,7 @@ export function ProvenanceGraph({
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const [picked, setPicked] = useState<{ id: string; x: number; y: number } | null>(null);
   const pickedButton = useRef<HTMLElement | null>(null);
+  const recordRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // Escape, a click outside, a second pick of the node, and a pan or zoom all
   // close the record (after a pan or zoom it would no longer sit by its node).
@@ -269,6 +279,17 @@ export function ProvenanceGraph({
     return () => observer.disconnect();
   }, [flow]);
 
+  // Level with its node, but moved up as far as it needs to fit inside the box
+  // (a node near the bottom would cut off its rows and action). Its height is
+  // only known once it's drawn, so this sets `top` before the browser paints.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const element = recordRef.current;
+    if (!picked || !box || !element) return;
+    const lowest = box.getBoundingClientRect().height - element.getBoundingClientRect().height - 8;
+    element.style.top = `${Math.max(8, Math.min(picked.y, lowest))}px`;
+  }, [picked]);
+
   // A click outside the popover and the nodes closes it; a node's own click picks it.
   useEffect(() => {
     if (!picked) return;
@@ -347,10 +368,12 @@ export function ProvenanceGraph({
         </div>
         {picked && record && pickedNode && (
           <div
+            ref={recordRef}
             data-node-popover
             role="dialog"
             aria-labelledby={titleId}
-            style={{ left: picked.x, top: picked.y, width: POPOVER_WIDTH }}
+            // `top` is set by the layout effect above, once the record's height is known.
+            style={{ left: picked.x, width: POPOVER_WIDTH }}
             className="menu-panel absolute z-20 flex flex-col gap-1.5 rounded-lg px-3.5 py-3"
           >
             <p className={`m-0 ${CAPS} text-content-subtle`}>

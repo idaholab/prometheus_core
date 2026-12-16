@@ -252,6 +252,19 @@ test("the record opens to the node's right when there's no room on its left", as
   expect(record.right).toBeLessThanOrEqual(box.getBoundingClientRect().right);
 });
 
+// Behavior: a record by a node near the bottom of the box moves up to fit
+// inside it, so its rows and action aren't cut off.
+test("a record by a node near the bottom stays inside the box", async () => {
+  const box = draw();
+  await waitFor(() => expect(node(/^Artifact · pending review/)).toBeVisible());
+
+  await userEvent.click(node(/^Artifact · pending review/));
+
+  const record = dialog()!.getBoundingClientRect();
+  expect(record.bottom).toBeLessThanOrEqual(box.getBoundingClientRect().bottom);
+  expect(within(dialog()!).getByRole("button", { name: "Open" })).toBeVisible();
+});
+
 // Behavior: zoom in and out change the scale, fit brings the tree back, and
 // any zoom closes an open record, which would no longer sit by its node.
 test("zoom in, zoom out and fit change the scale, and zooming closes the record", async () => {

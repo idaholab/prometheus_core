@@ -115,12 +115,15 @@ async function draw(options: { tree?: FamilyTree; knownIds?: string[]; onOpen?: 
 const node = (name: RegExp) => screen.findByRole("button", { name });
 const record = () => screen.queryByRole("dialog");
 
-/** Places the box and every node, as a browser would, so the record can sit beside its node. */
-function placeNodes(nodeLeft: number) {
+/**
+ * Places the box (900 by 700) and every node, as a browser would, so the
+ * record can sit beside its node. The record measures as a node does, 74 high.
+ */
+function placeNodes(nodeLeft: number, nodeTop = 120) {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     if (this.getAttribute("role") === "group")
       return DOMRect.fromRect({ x: 0, y: 0, width: 900, height: 700 });
-    return DOMRect.fromRect({ x: nodeLeft, y: 120, width: 232, height: 74 });
+    return DOMRect.fromRect({ x: nodeLeft, y: nodeTop, width: 232, height: 74 });
   });
 }
 
@@ -182,6 +185,18 @@ test("a record opens to the right of a node with no room on its left", async () 
 
   // 100 + 232 + 16.
   expect(record()).toHaveStyle({ left: "348px" });
+});
+
+// Behavior: by a node near the bottom of the box, the record moves up to fit inside it.
+test("a record by a node near the bottom moves up to fit inside the box", async () => {
+  const user = userEvent.setup();
+  placeNodes(500, 660);
+  await draw();
+
+  await user.click(await node(/^Agent run: JOB-1/));
+
+  // 700 - 74 - 8.
+  expect(record()).toHaveStyle({ top: "618px" });
 });
 
 // Behavior: another artifact's record has Open, which opens it; the selected
