@@ -16,6 +16,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 import { Markdown } from "./Markdown.tsx";
 
 afterEach(() => {
@@ -45,6 +46,59 @@ test("a GitHub-style table becomes a table with column headers", () => {
       .map((th) => th.textContent),
   ).toEqual(["Alloy", "Rate"]);
   expect(within(table).getByRole("cell", { name: "316L" })).toBeInTheDocument();
+});
+
+// Behavior: a chat table is drawn with DataTable's small classes (its frame,
+// rules, body-row hover and header type), headers keep their case, and a cell
+// keeps its inline Markdown. Approval prompts (untrusted) draw the same table.
+test.each([
+  ["a trusted", false],
+  ["an untrusted", true],
+])("%s Markdown table draws with DataTable's sm classes", (_, untrusted) => {
+  const shared = dataTableClasses("sm", { uppercaseHeaders: false });
+  const tokens = (classes: string) => classes.split(" ");
+  render(<Markdown untrusted={untrusted}>{"| Alloy | Rate |\n| --- | --- |\n| `316L` | 0.2 |"}</Markdown>);
+
+  const table = screen.getByRole("table");
+  expect(table.className).toBe(dataTableClasses("sm").table);
+  expect(table.parentElement).toHaveClass(...tokens(shared.frame));
+
+  const [thead, tbody] = within(table).getAllByRole("rowgroup");
+  expect(thead).not.toHaveClass("bg-base-300");
+  // Only body rows hover, as in DataTable.
+  expect(within(thead).getByRole("row")).not.toHaveClass("hover:bg-fill-hover");
+  for (const row of within(tbody).getAllByRole("row")) {
+    expect(row).toHaveClass(...tokens(shared.tr));
+  }
+  // Headers keep their case and read stronger than the muted body text.
+  for (const th of within(table).getAllByRole("columnheader")) {
+    expect(th).toHaveClass(...tokens(shared.th), "font-semibold", "text-base-content");
+    expect(th).not.toHaveClass("uppercase");
+  }
+
+  const cell = within(table).getByRole("cell", { name: "316L" });
+  expect(cell).toHaveClass(...tokens(shared.td));
+  expect(within(cell).getByText("316L").tagName).toBe("CODE");
+});
+
+// Behavior: a column aligned in the GFM delimiter row (:- left, -: right) is
+// aligned in its header and body cells, and only the body row hovers.
+test("a Markdown table keeps GFM column alignment and hovers only body rows", () => {
+  render(<Markdown>{"|a|b|\n|:-|-:|\n|1|2|"}</Markdown>);
+
+  const table = screen.getByRole("table");
+  const [headerRow, bodyRow] = within(table).getAllByRole("row");
+  expect(headerRow).not.toHaveClass("hover:bg-fill-hover");
+  expect(bodyRow).toHaveClass("hover:bg-fill-hover");
+
+  const columns = [
+    ["a", "1", "left"],
+    ["b", "2", "right"],
+  ];
+  for (const [header, value, align] of columns) {
+    expect(within(table).getByRole("columnheader", { name: header }).style.textAlign).toBe(align);
+    expect(within(table).getByRole("cell", { name: value }).style.textAlign).toBe(align);
+  }
 });
 
 // Behavior: a link opens in a new tab without giving that page access back to

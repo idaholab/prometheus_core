@@ -11,10 +11,11 @@
 // SPDX-License-Identifier: MIT
 
 import { useRef, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { OidcProvider } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
@@ -163,6 +164,56 @@ export function AdminOidcProviders() {
     }
   };
 
+  const columns: DataTableColumn<OidcProvider>[] = [
+    {
+      id: "providerId",
+      header: "Provider ID",
+      value: (provider) => provider.provider_id,
+      className: "font-mono text-xs",
+    },
+    { id: "displayName", header: "Display name", value: (provider) => provider.display_name },
+    {
+      id: "issuer",
+      header: "Issuer",
+      value: (provider) => provider.issuer_url,
+      className: "text-content-subtle",
+    },
+    { id: "defaultRole", header: "Default role", value: (provider) => provider.default_role },
+    {
+      id: "status",
+      header: "Status",
+      cell: (provider) => (
+        <StatusPill
+          label={provider.is_enabled ? "enabled" : "disabled"}
+          tone={provider.is_enabled ? "success" : "neutral"}
+        />
+      ),
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (provider) => (
+        <div className="flex gap-1">
+          <Button
+            size="xs"
+            outline
+            label="Edit"
+            srLabel={provider.display_name}
+            onClick={() => openEdit(provider)}
+          />
+          <Button
+            size="xs"
+            variant="error"
+            outline
+            label="Delete"
+            srLabel={provider.display_name}
+            onClick={() => handleDelete(provider)}
+          />
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
@@ -183,60 +234,13 @@ export function AdminOidcProviders() {
       ) : providers === null ? (
         <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Provider ID</th>
-                <th>Display name</th>
-                <th>Issuer</th>
-                <th>Default role</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {providers.map((provider) => (
-                <tr key={provider.id}>
-                  <td className="font-mono text-xs">{provider.provider_id}</td>
-                  <td>{provider.display_name}</td>
-                  <td className="text-content-subtle">{provider.issuer_url}</td>
-                  <td>{provider.default_role}</td>
-                  <td>
-                    <StatusPill
-                      label={provider.is_enabled ? "enabled" : "disabled"}
-                      tone={provider.is_enabled ? "success" : "neutral"}
-                    />
-                  </td>
-                  <td className="flex gap-1 justify-end">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon={<Pencil />}
-                      ariaLabel={`Edit ${provider.display_name}`}
-                      onClick={() => openEdit(provider)}
-                    />
-                    <Button
-                      variant="error"
-                      soft
-                      size="xs"
-                      icon={<Trash2 />}
-                      ariaLabel={`Delete ${provider.display_name}`}
-                      onClick={() => handleDelete(provider)}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {providers.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="text-center text-content-subtle">
-                    No identity providers configured.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={providers}
+          columns={columns}
+          rowId={(provider) => provider.id}
+          empty="No identity providers configured."
+          label="Identity providers"
+        />
       )}
 
       <dialog ref={createDialogRef} className="modal" aria-labelledby="oidc-create-title">

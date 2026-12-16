@@ -16,7 +16,6 @@ import {
   createFilteredRowModel,
   createSortedRowModel,
   filterFn_includesString,
-  flexRender,
   globalFilteringFeature,
   rowSortingFeature,
   sortFn_alphanumeric,
@@ -30,14 +29,12 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { dataTableClasses, type DataTableSize } from "./dataTableStyle";
 
-/* Figma F.1. The header is sticky and opaque so rows scroll under it when
- * `maxHeight` is set. Cells don't wrap: a table too wide for its container
- * scrolls sideways inside the card instead of squashing its columns. */
-const TH_CLASSES =
-  "sticky top-0 z-[1] h-10 whitespace-nowrap border-b border-line bg-base-100 px-5 text-[10px] font-medium uppercase tracking-[0.06em] text-content-subtle";
-const TR_CLASSES = "border-b border-line last:border-b-0 hover:bg-fill-hover";
-const TD_CLASSES = "h-12 whitespace-nowrap px-5 text-[13px] text-content-muted";
+/* Cells don't wrap unless their column says so: a table too wide for its
+ * container scrolls sideways inside the card instead of squashing its columns. */
+const TD_NOWRAP = "whitespace-nowrap";
+const TD_WRAP = "whitespace-normal [overflow-wrap:anywhere]";
 
 export type CellValue = string | number | null | undefined;
 
@@ -65,12 +62,24 @@ export interface DataTableColumn<T> {
    * searched or filtered.
    */
   value?: (row: T) => CellValue;
-  /** Custom cell content (badges, links, buttons). */
+  /**
+   * Custom cell content (badges, links, buttons). DataTable calls it as a plain
+   * function while it renders, so it must not call hooks; put stateful UI in a
+   * component and return that component.
+   */
   cell?: (row: T) => ReactNode;
   sortable?: boolean;
+  /**
+   * Ascending comparator for this column's sort; DataTable reverses it for
+   * descending. Rows whose `value()` is undefined still sort last. Without it,
+   * TanStack picks a text or alphanumeric sort from the column's values.
+   */
+  compare?: (a: T, b: T) => number;
   align?: "left" | "right";
   /** Classes for this column's cells, e.g. `font-semibold text-base-content` for F.1's name column. */
   className?: string;
+  /** Let long values, such as file names, wrap inside the cell instead of widening the table. */
+  wrap?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -94,6 +103,18 @@ interface DataTableProps<T> {
   maxHeight?: string;
   /** Accessible name for the table. */
   label?: string;
+  /** DaisyUI's `table-{size}`; `md` is F.1's metrics. */
+  size?: DataTableSize;
+  /** Stripe every other row (DaisyUI's `table-zebra`). */
+  zebra?: boolean;
+  /** Keep the header at the top while the body scrolls (DaisyUI's `table-pin-rows`). */
+  pinRows?: boolean;
+  /** Draw F.1's rounded card around the table. Pass false for a table inside a card. */
+  framed?: boolean;
+  /** Draw at most this many rows; sorting and filtering still see every row. */
+  maxRows?: number;
+  /** F.1's uppercase header labels. Pass false when the labels are data, such as a CSV's column names. */
+  uppercaseHeaders?: boolean;
 }
 
 /**
@@ -101,6 +122,10 @@ interface DataTableProps<T> {
  * TanStack Table (headless, so the markup and look are ours). Search and filter
  * controls live outside the table; pass their values in as `search` and
  * `columnFilters`.
+ *
+ * Every other screen draws its tables with this component (src/test/sharedTables.test.ts),
+ * except chat Markdown: react-markdown hands over finished cells, so Markdown.tsx
+ * draws its own `<table>` with the same classes from `dataTableClasses()`.
  */
 export function DataTable<T extends RowData>({
   data,
@@ -113,6 +138,12 @@ export function DataTable<T extends RowData>({
   noMatches = "No matching rows.",
   maxHeight,
   label,
+  size = "md",
+  zebra = false,
+  pinRows = true,
+  framed = true,
+  maxRows,
+  uppercaseHeaders = true,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(
     defaultSort ? [{ id: defaultSort.id, desc: !!defaultSort.desc }] : [],
@@ -125,12 +156,16 @@ export function DataTable<T extends RowData>({
         header: col.header ?? "",
         // TanStack only puts undefined last when sorting, so null becomes undefined.
         accessorFn: col.value ? (row: T) => col.value!(row) ?? undefined : undefined,
-        cell: ({ row }) => (col.cell ? col.cell(row.original) : (col.value?.(row.original) ?? "")),
         enableSorting: !!col.sortable && !!col.value,
         enableGlobalFilter: !!col.value,
         enableColumnFilter: !!col.value,
         filterFn: (row, columnId, wanted: string) => String(row.getValue(columnId) ?? "") === wanted,
         sortUndefined: "last",
+        // TanStack sorts a column whose first value is a number descending first;
+        // every column sorts ascending first here.
+        sortDescFirst: false,
+        // Only when given: an explicit undefined would replace TanStack's "auto" default
+        ...(col.compare && { sortFn: (ra, rb) => col.compare!(ra.original, rb.original) }),
         meta: col,
       })),
     [columns],
@@ -154,32 +189,46 @@ export function DataTable<T extends RowData>({
     globalFilterFn: "includesString",
   });
 
-  const rows = table.getRowModel().rows;
+  // Sliced after sorting and filtering, so a sort ranks every row, not only the drawn ones
+  const allRows = table.getRowModel().rows;
+  const rows = maxRows === undefined ? allRows : allRows.slice(0, maxRows);
+  const classes = dataTableClasses(size, { uppercaseHeaders });
+  const tableClasses = [classes.table, zebra && "table-zebra", pinRows && "table-pin-rows"]
+    .filter(Boolean)
+    .join(" ");
   const columnOf = (meta: unknown) => meta as DataTableColumn<T>;
 
   return (
     // min-w-0 lets the card shrink inside a flex or grid parent, so a wide table
     // scrolls here rather than widening the page.
-    <div className="w-full min-w-0 overflow-hidden rounded-lg border border-line bg-base-100">
-      <div className="overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
-        <table className="w-full border-collapse text-left" aria-label={label}>
+    <div className={`w-full min-w-0${framed ? ` overflow-hidden ${classes.frame}` : ""}`}>
+      {/* bg-base-100 here too, so zebra's base-200 stripes show when an unframed
+          table sits in a base-200 card, such as the artifact viewer's */}
+      <div className="overflow-auto bg-base-100" style={maxHeight ? { maxHeight } : undefined}>
+        <table className={tableClasses} aria-label={label}>
           <thead>
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
                 {group.headers.map((header) => {
                   const col = columnOf(header.column.columnDef.meta);
                   const sorted = header.column.getIsSorted();
+                  const sortable = header.column.getCanSort();
+                  // A sortable column that isn't sorted says so; one that can't be sorted has no aria-sort
+                  const direction = sorted === "asc" ? "ascending" : "descending";
+                  const ariaSort = sorted ? direction : sortable ? "none" : undefined;
                   const right = col.align === "right";
                   return (
                     <th
                       key={header.id}
-                      className={`${TH_CLASSES}${right ? " text-right" : ""}`}
-                      aria-sort={sorted ? (sorted === "asc" ? "ascending" : "descending") : undefined}
+                      className={`${classes.th}${right ? " text-right" : ""}`}
+                      aria-sort={ariaSort}
                     >
-                      {header.column.getCanSort() ? (
+                      {sortable ? (
                         <button
                           type="button"
-                          className={`inline-flex items-center gap-1 uppercase hover:text-base-content${right ? " flex-row-reverse" : ""}`}
+                          // The header text stays the button's name; the title only adds a hover hint
+                          title={`Sort by ${col.header}`}
+                          className={`inline-flex items-center gap-1 hover:text-base-content${uppercaseHeaders ? " uppercase" : ""}${right ? " flex-row-reverse" : ""}`}
                           onClick={header.column.getToggleSortingHandler()}
                         >
                           {col.header}
@@ -214,15 +263,24 @@ export function DataTable<T extends RowData>({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className={TR_CLASSES}>
+              <tr key={row.id} className={classes.tr}>
                 {row.getAllCells().map((cell) => {
                   const col = columnOf(cell.column.columnDef.meta);
-                  const classes = [TD_CLASSES, col.align === "right" && "text-right", col.className]
+                  const tdClass = [
+                    classes.td,
+                    col.wrap ? TD_WRAP : TD_NOWRAP,
+                    col.align === "right" && "text-right",
+                    col.className,
+                  ]
                     .filter(Boolean)
                     .join(" ");
                   return (
-                    <td key={cell.id} className={classes}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    <td key={cell.id} className={tdClass}>
+                      {/* Called as a function, not handed to flexRender: flexRender mounts a
+                          function as a component, and a caller that builds its columns on each
+                          render would give it a new type each time, so React would remount the
+                          cell and a row button would lose focus when clicked. */}
+                      {col.cell ? col.cell(row.original) : (col.value?.(row.original) ?? "")}
                     </td>
                   );
                 })}
@@ -233,7 +291,7 @@ export function DataTable<T extends RowData>({
       </div>
       {/* Outside the scroller, so it centres in the card rather than across a
           table that may be wider than the screen. */}
-      {rows.length === 0 && (
+      {allRows.length === 0 && (
         <p className="m-0 px-5 py-8 text-center text-xs text-content-subtle">
           {data.length === 0 ? empty : noMatches}
         </p>

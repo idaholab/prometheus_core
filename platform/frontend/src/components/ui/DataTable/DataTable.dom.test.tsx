@@ -16,9 +16,10 @@
  * are in DataTable.browser.test.tsx. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
-import { expect, test } from "vitest";
+import { useState, type ComponentProps } from "react";
+import { describe, expect, test } from "vitest";
 import { DataTable } from "./DataTable.tsx";
+import { dataTableClasses } from "./dataTableStyle.ts";
 
 type Person = { id: string; name: string; role: string; seen: string | null };
 const PEOPLE: Person[] = [
@@ -96,7 +97,7 @@ test("clicking a sortable header sorts by it, then reverses, then clears", async
   render(table());
   const name = screen.getByRole("columnheader", { name: "Name" });
 
-  expect(name).not.toHaveAttribute("aria-sort");
+  expect(name).toHaveAttribute("aria-sort", "none");
 
   await user.click(screen.getByRole("button", { name: "Name" }));
   expect(name).toHaveAttribute("aria-sort", "ascending");
@@ -107,7 +108,7 @@ test("clicking a sortable header sorts by it, then reverses, then clears", async
   expect(names()).toEqual(["Sarah Chen", "Elena Rostova", "Aris Thorne"]);
 
   await user.click(screen.getByRole("button", { name: "Name" }));
-  expect(name).not.toHaveAttribute("aria-sort");
+  expect(name).toHaveAttribute("aria-sort", "none");
   expect(names()).toEqual(["Sarah Chen", "Aris Thorne", "Elena Rostova"]);
 });
 
@@ -203,4 +204,137 @@ test("without rowId, sorting keeps each row's cells together", async () => {
   expect(names()).toEqual(["Aris Thorne", "Elena Rostova", "Sarah Chen"]);
   const first = within(screen.getByRole("table", { name: "People" })).getAllByRole("row")[1];
   expect(within(first).getByRole("button", { name: "Edit Aris Thorne" })).toBeInTheDocument();
+});
+
+describe("DaisyUI options", () => {
+  type Run = { id: string; score: number };
+  // Out of order, so the first two rows are not the two largest
+  const RUNS: Run[] = [
+    { id: "a", score: 3 },
+    { id: "b", score: 9 },
+    { id: "c", score: 1 },
+    { id: "d", score: 7 },
+    { id: "e", score: 5 },
+  ];
+  const RUN_COLUMNS = [
+    { id: "run", header: "Run", value: (r: Run) => r.id, sortable: true },
+    { id: "score", header: "Score", value: (r: Run) => r.score, sortable: true },
+  ];
+  type RunProps = Partial<ComponentProps<typeof DataTable<Run>>>;
+  const runs = (props: RunProps = {}) => (
+    <DataTable data={RUNS} columns={RUN_COLUMNS} rowId={(r) => r.id} label="Runs" {...props} />
+  );
+  /** The score in each body row, top to bottom. */
+  const scores = () =>
+    within(screen.getByRole("table", { name: "Runs" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[1].textContent);
+
+  /** The table's outer wrapper, which carries F.1's frame: table > scroller > wrapper. */
+  const wrapper = () => screen.getByRole("table", { name: "People" }).parentElement!.parentElement!;
+  const frameClasses = dataTableClasses().frame.split(" ");
+
+  test("by default draws DaisyUI's table table-md, pins the header, adds no stripes and frames the table", () => {
+    render(table());
+    const el = screen.getByRole("table", { name: "People" });
+
+    expect(el).toHaveClass("table", "table-md", "table-pin-rows");
+    expect(el).not.toHaveClass("table-zebra");
+    expect(wrapper()).toHaveClass("overflow-hidden", ...frameClasses);
+  });
+
+  test("size, zebra, pinRows and framed pick the DaisyUI classes and drop the frame", () => {
+    render(table({ size: "xs", zebra: true, pinRows: false, framed: false }));
+    const el = screen.getByRole("table", { name: "People" });
+
+    expect(el).toHaveClass("table", "table-xs", "table-zebra");
+    expect(el).not.toHaveClass("table-md");
+    expect(el).not.toHaveClass("table-pin-rows");
+    for (const cls of [...frameClasses, "overflow-hidden"]) {
+      expect(wrapper()).not.toHaveClass(cls);
+    }
+  });
+
+  test("maxRows draws at most that many rows, chosen after sorting every row", async () => {
+    const user = userEvent.setup();
+    render(runs({ maxRows: 2 }));
+    expect(scores()).toEqual(["3", "9"]);
+
+    await user.click(screen.getByRole("button", { name: "Score" }));
+    await user.click(screen.getByRole("button", { name: "Score" }));
+    expect(screen.getByRole("columnheader", { name: "Score" })).toHaveAttribute("aria-sort", "descending");
+    expect(scores()).toEqual(["9", "7"]);
+  });
+
+  test("a numeric column sorts ascending on its first click", async () => {
+    const user = userEvent.setup();
+    render(runs());
+
+    await user.click(screen.getByRole("button", { name: "Score" }));
+    expect(screen.getByRole("columnheader", { name: "Score" })).toHaveAttribute("aria-sort", "ascending");
+    expect(scores()).toEqual(["1", "3", "5", "7", "9"]);
+  });
+
+  test("uppercaseHeaders={false} keeps header labels in their own case", () => {
+    const { rerender } = render(table());
+    const header = () => screen.getByRole("columnheader", { name: "Name" });
+    expect(within(header()).getByRole("button")).toHaveClass("uppercase");
+
+    rerender(table({ uppercaseHeaders: false }));
+    expect(header()).not.toHaveClass("uppercase");
+    expect(within(header()).getByRole("button")).not.toHaveClass("uppercase");
+  });
+
+  // The admin screens build their columns inline on every render. A cell that
+  // was mounted as a component would get a new type each time and be remounted,
+  // so the button the user just pressed would lose focus.
+  test("a row button keeps its element and focus when the parent re-renders with new columns", async () => {
+    const user = userEvent.setup();
+    function Screen() {
+      const [clicks, setClicks] = useState(0);
+      const columns = [
+        { id: "run", header: "Run", value: (r: Run) => r.id },
+        {
+          id: "open",
+          cell: (r: Run) => (
+            <button type="button" onClick={() => setClicks((n) => n + 1)}>
+              Open {r.id}
+            </button>
+          ),
+        },
+      ];
+      return (
+        <>
+          <p>Clicks: {clicks}</p>
+          <DataTable data={RUNS} columns={columns} rowId={(r) => r.id} label="Runs" />
+        </>
+      );
+    }
+    render(<Screen />);
+    const button = screen.getByRole("button", { name: "Open b" });
+
+    await user.click(button);
+    expect(screen.getByText("Clicks: 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open b" })).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  test("an unsorted sortable header says aria-sort none and titles its button; a fixed header has neither", () => {
+    render(table());
+    const name = screen.getByRole("columnheader", { name: "Name" });
+    const role = screen.getByRole("columnheader", { name: "Role" });
+
+    expect(name).toHaveAttribute("aria-sort", "none");
+    expect(within(name).getByRole("button", { name: "Name" })).toHaveAttribute("title", "Sort by Name");
+    expect(role).not.toHaveAttribute("aria-sort");
+    expect(within(role).queryByRole("button")).toBeNull();
+  });
+
+  test.each([
+    ["sm", "table table-sm"],
+    ["md", "table table-md"],
+  ] as const)("dataTableClasses(%j).table is %j", (size, expected) => {
+    expect(dataTableClasses(size).table).toBe(expected);
+  });
 });

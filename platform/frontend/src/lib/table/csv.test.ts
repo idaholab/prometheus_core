@@ -20,7 +20,6 @@ import {
   isNumeric,
   numericColumns,
   parseDelimited,
-  sortRows,
 } from "./csv.ts";
 
 test("parses a simple file", () => {
@@ -113,29 +112,6 @@ test("compareCells orders numbers by value, before text, and text naturally", ()
   assert.ok(compareCells("abc", "5") > 0);
   assert.ok(compareCells("item2", "item10") < 0);
   assert.equal(compareCells("7", "7.0"), 0);
-});
-
-test("sortRows sorts both ways, keeps empties last and is stable", () => {
-  const rows = [
-    ["b", "10"],
-    ["a", ""],
-    ["c", "2"],
-    ["d", "10"],
-  ];
-  assert.deepEqual(
-    sortRows(rows, 1, "asc").map((r) => r[0]),
-    ["c", "b", "d", "a"],
-  );
-  assert.deepEqual(
-    sortRows(rows, 1, "desc").map((r) => r[0]),
-    ["b", "d", "c", "a"],
-  );
-  assert.deepEqual(
-    sortRows(rows, 0, "desc").map((r) => r[0]),
-    ["d", "c", "b", "a"],
-  );
-  // The input is not mutated.
-  assert.deepEqual(rows[0], ["b", "10"]);
 });
 
 test("numericColumns needs at least one value and no text", () => {

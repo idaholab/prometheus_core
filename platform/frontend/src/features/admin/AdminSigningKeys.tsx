@@ -10,11 +10,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Plus } from "lucide-react";
 import type { SigningKey } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
 import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
@@ -31,6 +32,10 @@ const KEY_STATUS_TONE: Record<"active" | "inactive" | "retired", StatusPillTone>
   inactive: "warning",
   retired: "neutral",
 };
+
+function keyStatus(key: SigningKey): keyof typeof KEY_STATUS_TONE {
+  return key.retired_at ? "retired" : key.is_active ? "active" : "inactive";
+}
 
 /**
  * Org settings > Signing keys. Generate/activate/retire RS256 keys for the identity
@@ -54,6 +59,9 @@ export function AdminSigningKeys() {
   const [generating, setGenerating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -95,11 +103,70 @@ export function AdminSigningKeys() {
     try {
       await navigator.clipboard.writeText(key.public_key_pem);
       setCopiedId(key.id);
-      setTimeout(() => setCopiedId((id) => (id === key.id ? null : id)), 1500);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedId(null), 1500);
     } catch {
       /* clipboard access denied -- not worth surfacing as an error banner */
     }
   };
+
+  const columns: DataTableColumn<SigningKey>[] = [
+    { id: "kid", header: "Key ID", value: (key) => key.kid, className: "font-mono text-xs" },
+    {
+      id: "status",
+      header: "Status",
+      cell: (key) => <StatusPill label={keyStatus(key)} tone={KEY_STATUS_TONE[keyStatus(key)]} />,
+    },
+    {
+      id: "created",
+      header: "Created",
+      value: (key) => new Date(key.created_at).toLocaleString(),
+      className: "text-content-subtle",
+    },
+    {
+      id: "retired",
+      header: "Retired",
+      value: (key) => (key.retired_at ? new Date(key.retired_at).toLocaleString() : "—"),
+      className: "text-content-subtle",
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (key) => (
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={copiedId === key.id ? <Check /> : <Copy />}
+            ariaLabel={copiedId === key.id ? "Copied key" : "Copy key"}
+            srLabel={key.kid}
+            onClick={() => handleCopy(key)}
+          />
+          {!key.is_active && !key.retired_at && (
+            <Button
+              size="xs"
+              outline
+              label="Activate"
+              srLabel={key.kid}
+              disabled={busyId === key.id}
+              onClick={() => handleActivate(key)}
+            />
+          )}
+          {!key.retired_at && (
+            <Button
+              size="xs"
+              variant="error"
+              outline
+              label="Retire"
+              srLabel={key.kid}
+              disabled={busyId === key.id}
+              onClick={() => handleRetire(key)}
+            />
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
@@ -128,75 +195,13 @@ export function AdminSigningKeys() {
       ) : keys === null ? (
         <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Key ID</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Retired</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((key) => {
-                const status: keyof typeof KEY_STATUS_TONE = key.retired_at
-                  ? "retired"
-                  : key.is_active
-                    ? "active"
-                    : "inactive";
-                return (
-                  <tr key={key.id}>
-                    <td className="font-mono text-xs">{key.kid}</td>
-                    <td>
-                      <StatusPill label={status} tone={KEY_STATUS_TONE[status]} />
-                    </td>
-                    <td className="text-content-subtle">{new Date(key.created_at).toLocaleString()}</td>
-                    <td className="text-content-subtle">
-                      {key.retired_at ? new Date(key.retired_at).toLocaleString() : "—"}
-                    </td>
-                    <td className="flex gap-1 justify-end">
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        icon={copiedId === key.id ? <Check /> : <Copy />}
-                        ariaLabel={`Copy public key ${key.kid}`}
-                        onClick={() => handleCopy(key)}
-                      />
-                      {!key.is_active && !key.retired_at && (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          label="Activate"
-                          disabled={busyId === key.id}
-                          onClick={() => handleActivate(key)}
-                        />
-                      )}
-                      {!key.retired_at && (
-                        <Button
-                          variant="error"
-                          soft
-                          size="xs"
-                          label="Retire"
-                          disabled={busyId === key.id}
-                          onClick={() => handleRetire(key)}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {keys.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="text-center text-content-subtle">
-                    No signing keys yet -- generate one, then activate it.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={keys}
+          columns={columns}
+          rowId={(key) => key.id}
+          label="Signing keys"
+          empty="No signing keys yet -- generate one, then activate it."
+        />
       )}
     </div>
   );

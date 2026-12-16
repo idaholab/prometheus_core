@@ -11,10 +11,11 @@
 // SPDX-License-Identifier: MIT
 
 import { useRef, useState } from "react";
-import { Pencil, Plus, Shield, Trash2, User } from "lucide-react";
+import { Plus, Shield, User } from "lucide-react";
 import type { AdminUser } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
 import { apiErrorMessage } from "@/lib/api/baseApi";
@@ -27,9 +28,8 @@ import {
 } from "./adminApi";
 
 /**
- * Org settings > Members & roles. First table component in this codebase -- plain DaisyUI
- * `table`, no library. Create/edit use native <dialog class="modal">
- * (DaisyUI's modal pattern), also a first here; controlled via refs rather
+ * Org settings > Members & roles. Create/edit use native <dialog class="modal">
+ * (DaisyUI's modal pattern), controlled via refs rather
  * than a boolean + conditional render so DaisyUI's open/close transition and
  * backdrop-click-to-close (`method="dialog"` inside the form) work for free.
  *
@@ -129,6 +129,46 @@ export function AdminUsers() {
     }
   };
 
+  const columns: DataTableColumn<AdminUser>[] = [
+    { id: "username", header: "Username", value: (u) => u.username },
+    {
+      id: "role",
+      header: "Role",
+      cell: (u) => <Tag label={u.role} icon={u.role === "admin" ? Shield : User} />,
+    },
+    { id: "provider", header: "Provider", value: (u) => u.provider, className: "text-content-subtle" },
+    {
+      id: "status",
+      header: "Status",
+      cell: (u) => (
+        <StatusPill label={u.is_active ? "active" : "inactive"} tone={u.is_active ? "success" : "neutral"} />
+      ),
+    },
+    {
+      id: "lastLogin",
+      header: "Last login",
+      value: (u) => (u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"),
+      className: "text-content-subtle",
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (u) => (
+        <div className="flex gap-1">
+          <Button size="xs" outline label="Edit" srLabel={u.username} onClick={() => openEdit(u)} />
+          <Button
+            size="xs"
+            variant="error"
+            outline
+            label="Delete"
+            srLabel={u.username}
+            onClick={() => handleDelete(u)}
+          />
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
@@ -143,64 +183,7 @@ export function AdminUsers() {
       ) : users === null ? (
         <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Role</th>
-                <th>Provider</th>
-                <th>Status</th>
-                <th>Last login</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id}>
-                  <td>{user.username}</td>
-                  <td>
-                    <Tag label={user.role} icon={user.role === "admin" ? Shield : User} />
-                  </td>
-                  <td className="text-content-subtle">{user.provider}</td>
-                  <td>
-                    <StatusPill
-                      label={user.is_active ? "active" : "inactive"}
-                      tone={user.is_active ? "success" : "neutral"}
-                    />
-                  </td>
-                  <td className="text-content-subtle">
-                    {user.last_login_at ? new Date(user.last_login_at).toLocaleString() : "never"}
-                  </td>
-                  <td className="flex gap-1 justify-end">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon={<Pencil />}
-                      ariaLabel={`Edit ${user.username}`}
-                      onClick={() => openEdit(user)}
-                    />
-                    <Button
-                      variant="error"
-                      soft
-                      size="xs"
-                      icon={<Trash2 />}
-                      ariaLabel={`Delete ${user.username}`}
-                      onClick={() => handleDelete(user)}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {users.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="text-center text-content-subtle">
-                    No users yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable data={users} columns={columns} rowId={(u) => u.id} empty="No users yet." label="Users" />
       )}
 
       <dialog ref={createDialogRef} className="modal" aria-labelledby="admin-create-title">

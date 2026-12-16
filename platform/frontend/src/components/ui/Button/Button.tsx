@@ -62,8 +62,13 @@ interface ButtonCommonProps extends ButtonStyle {
 }
 
 interface TextButtonProps extends ButtonCommonProps {
-  /** Visible text, which is also the accessible name. */
+  /** Visible text, which starts the accessible name. */
   label: string;
+  /**
+   * Read after `label` by screen readers only, e.g. the row the button acts
+   * on. The one way to add context to a text button's name.
+   */
+  srLabel?: string;
   icon?: ReactNode;
   iconPosition?: "left" | "right";
   ariaLabel?: never;
@@ -76,8 +81,13 @@ interface IconButtonProps extends ButtonCommonProps {
   label?: never;
   icon: ReactNode;
   iconPosition?: never;
-  /** Accessible name, also shown as the hover/focus tooltip. */
+  /**
+   * The button's name, also shown as the hover/focus tooltip. With `srLabel`
+   * the name is `${ariaLabel} ${srLabel}` and the tooltip stays `ariaLabel`.
+   */
   ariaLabel: string;
+  /** Read after `ariaLabel` by screen readers only, e.g. the row the button acts on. */
+  srLabel?: string;
   shape?: "square" | "circle";
   tooltipPlacement?: keyof typeof TOOLTIP_PLACEMENT_CLASSES;
   /**
@@ -121,6 +131,7 @@ function NavButton(props: ButtonProps & { navTo: string }) {
 function ButtonView(props: ButtonProps) {
   const {
     label,
+    srLabel,
     icon,
     variant,
     size = "md",
@@ -163,13 +174,24 @@ function ButtonView(props: ButtonProps) {
 
   const classes = [buttonClassName(props, { shape, state: ghostState }), className].filter(Boolean).join(" ");
 
+  // The visible label, or the tooltip's ariaLabel, always starts the accessible
+  // name (WCAG 2.5.3, label in name). aria-label overrides content, so an icon
+  // button's srLabel goes into it rather than into an sr-only span.
+  const text = (
+    <>
+      {label}
+      {!iconOnly && srLabel && <span className="sr-only"> {srLabel}</span>}
+    </>
+  );
+  const name = iconOnly && srLabel ? `${props.ariaLabel} ${srLabel}` : props.ariaLabel;
+
   const button = (
     <button
       type={type}
       className={classes}
       onClick={onClick}
       disabled={disabled || loading}
-      aria-label={iconOnly ? props.ariaLabel : undefined}
+      aria-label={iconOnly ? name : undefined}
       aria-pressed={active || undefined}
       aria-busy={loading || undefined}
       aria-expanded={ariaExpanded}
@@ -177,13 +199,13 @@ function ButtonView(props: ButtonProps) {
     >
       {props.iconPosition === "right" ? (
         <>
-          {label}
+          {text}
           {iconSlot}
         </>
       ) : (
         <>
           {iconSlot}
-          {label}
+          {text}
         </>
       )}
     </button>
