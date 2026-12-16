@@ -116,9 +116,9 @@ the agent port will not be published to the host. Use external mode with
 start one agent container and test it from your host with `curl`.
 
 If the platform runs under another `COMPOSE_PROJECT_NAME`, its network is
-`<COMPOSE_PROJECT_NAME>_agent-network`. Set `PLATFORM_NETWORK` (in `.env` or on
-the command line) to that name, for example
-`PLATFORM_NETWORK=prometheus_dev_agent-network make up`.
+`<COMPOSE_PROJECT_NAME>_agent-network`. Set `PROMETHEUS_PLATFORM_PROJECT` (in
+`.env` or on the command line) to that project name, for example
+`PROMETHEUS_PLATFORM_PROJECT=prometheus_dev make up`.
 
 For external mode, `prometheus.host.internal` is the hostname for the host
 machine from inside a container. Every platform and agent compose service maps

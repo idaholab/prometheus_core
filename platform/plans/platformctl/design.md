@@ -1128,9 +1128,10 @@ From a review of every tracked doc, slide, skill and workflow:
   `config set --from-env KEY ...` replaces that.
 - The agent template reads `platform/.env` with its own parser
   (`agent_template/Makefile` `read_dotenv`, `setup_agent.py`), which doesn't
-  strip quotes, and hardcodes the network `prometheus_platform_agent-network`.
-  `doctor` flags quoted values and a non-default `COMPOSE_PROJECT_NAME` until
-  step 7 unifies them.
+  strip quotes, and names the network
+  `${PROMETHEUS_PLATFORM_PROJECT:-prometheus_platform}_agent-network`, which
+  is set by hand until step 7 has the tool set it. `doctor` flags quoted
+  values and a non-default `COMPOSE_PROJECT_NAME` until step 7 unifies them.
 - The build cache needs the containerd image store, which Docker Desktop
   has and Linux Docker Engine doesn't by default (CI turns it on with
   `.github/actions/containerd-image-store`). The tool reads the store from

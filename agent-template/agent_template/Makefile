@@ -14,15 +14,16 @@ EXTERNAL_AGENT_HOST ?= $(call read_dotenv,EXTERNAL_AGENT_HOST)
 EXTERNAL_AGENT_PORT ?= $(call read_dotenv,EXTERNAL_AGENT_PORT)
 export EXTERNAL_AGENT_HOST EXTERNAL_AGENT_PORT
 
-# Docker network the platform created, which internal mode joins. The platform
-# names it <COMPOSE_PROJECT_NAME>_agent-network, so set PLATFORM_NETWORK (in
-# .env or on the command line) to reach a platform started under another
-# COMPOSE_PROJECT_NAME. Must match docker-compose.net_internal.yml.
-PLATFORM_NETWORK ?= $(call read_dotenv,PLATFORM_NETWORK)
-ifeq ($(strip $(PLATFORM_NETWORK)),)
-PLATFORM_NETWORK := prometheus_platform_agent-network
+# Compose project of the platform whose Docker network internal mode joins. The
+# platform names that network <COMPOSE_PROJECT_NAME>_agent-network, so set
+# PROMETHEUS_PLATFORM_PROJECT (in .env or on the command line) to the project
+# name of a platform started under another COMPOSE_PROJECT_NAME. Must match
+# docker-compose.net_internal.yml.
+PROMETHEUS_PLATFORM_PROJECT ?= $(call read_dotenv,PROMETHEUS_PLATFORM_PROJECT)
+ifeq ($(strip $(PROMETHEUS_PLATFORM_PROJECT)),)
+PROMETHEUS_PLATFORM_PROJECT := prometheus_platform
 endif
-export PLATFORM_NETWORK
+export PROMETHEUS_PLATFORM_PROJECT
 
 # Set LOCAL_SDK=true (in .env or on the command line) to build FROM the
 # prometheus_api base image the platform built locally (`make base-image` in
@@ -73,9 +74,9 @@ validate-network:
 ifeq ($(NETWORK_MODE),invalid)
 	$(error EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT must be set together, or neither set)
 else ifeq ($(NETWORK_MODE),internal)
-	@if [ -z "$$(docker network ls -q -f name=^$(PLATFORM_NETWORK)$$)" ]; then \
+	@if [ -z "$$(docker network ls -q -f name=^$(PROMETHEUS_PLATFORM_PROJECT)_agent-network$$)" ]; then \
 		echo "\nThe Prometheus Platform must be launched first when internal network mode is selected."; \
-		echo "(Looking for the Docker network '$(PLATFORM_NETWORK)'; set PLATFORM_NETWORK to use another.)"; \
+		echo "(Looking for the Docker network '$(PROMETHEUS_PLATFORM_PROJECT)_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)"; \
 		echo "For standalone agent testing/debugging launch with:"; \
 		echo "EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make $(MAKECMDGOALS)\n"; \
 		exit 1; \
