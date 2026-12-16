@@ -14,7 +14,8 @@
  * and the zoom buttons. React Flow shows a node once it has measured it, so
  * measureReactFlow gives every node a size. ProvenanceGraph.browser.test.tsx
  * checks the real layout, colors and where a record opens. */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LibraryArtifact } from "@/features/artifacts/library/types";
@@ -144,10 +145,11 @@ test("every node is a named button, under the section headings", async () => {
 // Behavior: picking a run opens its record beside it, with the Jobs Console
 // link; picking it again closes it; picking another node switches to it.
 test("a node's record opens, closes on a second pick, and switches to another node", async () => {
+  const user = userEvent.setup();
   placeNodes(500);
   await draw();
 
-  fireEvent.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Agent run: JOB-1/));
   const run = screen.getByRole("dialog", { name: "JOB-1 Agent" });
   expect(run).toHaveTextContent("Agent run · JOB-1");
   expect(run).toHaveTextContent("started byDr. A. Vance");
@@ -159,11 +161,11 @@ test("a node's record opens, closes on a second pick, and switches to another no
   // To the node's left, which has room: 500 - 232 - 16.
   expect(run).toHaveStyle({ left: "252px", top: "120px" });
 
-  fireEvent.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Agent run: JOB-1/));
   expect(record()).toBeNull();
 
-  fireEvent.click(await node(/^Agent run: JOB-1/));
-  fireEvent.click(await node(/^Decision · pending/));
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Decision · pending/));
   expect(within(record()!).getByRole("link", { name: "Open in Approval Queue" })).toHaveAttribute(
     "href",
     "/approval-queue",
@@ -172,10 +174,11 @@ test("a node's record opens, closes on a second pick, and switches to another no
 
 // Behavior: with no room on its left, a record opens to the node's right.
 test("a record opens to the right of a node with no room on its left", async () => {
+  const user = userEvent.setup();
   placeNodes(100);
   await draw();
 
-  fireEvent.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Agent run: JOB-1/));
 
   // 100 + 232 + 16.
   expect(record()).toHaveStyle({ left: "348px" });
@@ -184,50 +187,60 @@ test("a record opens to the right of a node with no room on its left", async () 
 // Behavior: another artifact's record has Open, which opens it; the selected
 // artifact's and one outside the library's have none.
 test("Open opens another artifact, and is missing where it can't", async () => {
+  const user = userEvent.setup();
   const onOpen = vi.fn();
   await draw({ onOpen, knownIds: ["PLANT", "OUT"] });
 
-  fireEvent.click(await node(/^Artifact · pending review/));
-  fireEvent.click(within(record()!).getByRole("button", { name: "Open" }));
+  await user.click(await node(/^Artifact · pending review/));
+  await user.click(within(record()!).getByRole("button", { name: "Open" }));
   expect(onOpen).toHaveBeenCalledWith("OUT");
 
-  fireEvent.click(await node(/^Input · uploaded: REQ/));
+  await user.click(await node(/^Input · uploaded: REQ/));
   expect(within(record()!).queryByRole("button", { name: "Open" })).toBeNull();
   expect(within(record()!).queryByRole("link")).toBeNull();
 
-  fireEvent.click(await node(/^This artifact/));
+  await user.click(await node(/^This artifact/));
   expect(within(record()!).queryByRole("button", { name: "Open" })).toBeNull();
 });
 
 // Behavior: Escape closes the record and puts focus back on its node; Escape
-// with nothing open, and a click inside the record, leave things as they are;
-// a click anywhere else closes it.
+// with nothing open, another key, and a click inside the record leave things
+// as they are; a press on another node switches to it, and a click anywhere
+// else closes it.
 test("Escape closes the record back to its node, and a click outside closes it", async () => {
-  const box = await draw();
+  const user = userEvent.setup();
+  await draw();
 
-  fireEvent.keyDown(box, { key: "Escape" });
-  fireEvent.click(await node(/^Agent run: JOB-1/));
-  fireEvent.keyDown(box, { key: "Enter" });
+  // Open and close, so focus is on a node with nothing open.
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.keyboard("{Escape}");
+  expect(record()).toBeNull();
+
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.keyboard("a");
   expect(record()).not.toBeNull();
-  fireEvent.keyDown(box, { key: "Escape" });
+  await user.keyboard("{Escape}");
   expect(record()).toBeNull();
   expect(await node(/^Agent run: JOB-1/)).toHaveFocus();
 
-  fireEvent.click(await node(/^Agent run: JOB-1/));
-  fireEvent.pointerDown(within(record()!).getByText("JOB-1 Agent"));
-  fireEvent.pointerDown(await node(/^Decision · pending/));
-  expect(record()).not.toBeNull();
-  fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.pointer({ keys: "[MouseLeft]", target: within(record()!).getByText("JOB-1 Agent") });
+  expect(screen.getByRole("dialog", { name: "JOB-1 Agent" })).toBeInTheDocument();
+  await user.click(await node(/^Decision · pending/));
+  expect(screen.getByRole("dialog", { name: "Reviewers" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
   expect(record()).toBeNull();
 });
 
 // Behavior: the zoom buttons and a resize work the graph without errors, and
 // a tree with one side only has only that side's heading.
 test("the zoom buttons and a resize run, and a one-sided tree has one heading", async () => {
+  const user = userEvent.setup();
   const box = await draw({ tree: familyTree(LIBRARY, "PLANT", "ancestors") });
 
   for (const name of ["Zoom in", "Zoom out", "Fit to view"]) {
-    fireEvent.click(screen.getByRole("button", { name }));
+    await user.click(screen.getByRole("button", { name }));
   }
   flow.resize(box);
 
