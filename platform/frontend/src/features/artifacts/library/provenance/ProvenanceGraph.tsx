@@ -66,6 +66,8 @@ interface TreeNodeData extends Record<string, unknown> {
   node: TreeNode;
   now: number;
   open: boolean;
+  /** The record's id, for the open node's aria-controls. */
+  recordId: string;
   onPick: (id: string, element: HTMLElement) => void;
 }
 type TreeFlowNode = Node<TreeNodeData, "tree">;
@@ -86,7 +88,7 @@ function nodeIcon(node: TreeNode) {
  * decision is dashed and sits to the right of the artifact it reviews.
  */
 function TreeNodeCard({ data }: NodeProps<TreeFlowNode>) {
-  const { node, now, open, onPick } = data;
+  const { node, now, open, recordId, onPick } = data;
   const text = nodeText(node, now);
   const tone = node.kind === "run" ? "run" : text.tone;
   const dashed = node.kind === "decision" ? "border-dashed" : "";
@@ -106,6 +108,8 @@ function TreeNodeCard({ data }: NodeProps<TreeFlowNode>) {
       <button
         type="button"
         aria-expanded={open}
+        // The one record shows the open node's, so only that node controls it.
+        aria-controls={open ? recordId : undefined}
         aria-label={`${text.kicker}: ${text.title}, ${text.detail}`}
         onClick={(event) => onPick(node.id, event.currentTarget)}
         className={`flex h-18.5 cursor-pointer flex-col gap-0.75 rounded-lg px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark ${width} ${TONE_CLASSES[tone]} ${dashed}`}
@@ -195,6 +199,7 @@ export function ProvenanceGraph({
   const pickedButton = useRef<HTMLElement | null>(null);
   const recordRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const recordId = useId();
   // Escape, a click outside, a second pick of the node, and a pan or zoom all
   // close the record (after a pan or zoom it would no longer sit by its node).
   const closeRecord = () => setPicked(null);
@@ -228,7 +233,7 @@ export function ProvenanceGraph({
       style: { pointerEvents: "all" },
       // Pressing a node opens its record; it never starts a pan.
       className: "nopan",
-      data: { node, now, open: picked?.id === node.id, onPick },
+      data: { node, now, open: picked?.id === node.id, recordId, onPick },
     }));
     if (tree.nodes.some((node) => node.layer < 0)) {
       flowNodes.push({
@@ -251,7 +256,7 @@ export function ProvenanceGraph({
       );
     }
     return flowNodes;
-  }, [tree, layout, now, picked, onPick]);
+  }, [tree, layout, now, picked, recordId, onPick]);
 
   const edges = useMemo<RelationFlowEdge[]>(
     () =>
@@ -288,6 +293,13 @@ export function ProvenanceGraph({
     if (!picked || !box || !element) return;
     const lowest = box.getBoundingClientRect().height - element.getBoundingClientRect().height - 8;
     element.style.top = `${Math.max(8, Math.min(picked.y, lowest))}px`;
+  }, [picked]);
+
+  // Focus moves into an opened record, so its action is the next tab stop
+  // rather than after every node and the zoom buttons (WCAG 2.4.3). Escape
+  // brings it back to the node.
+  useEffect(() => {
+    if (picked) recordRef.current?.focus();
   }, [picked]);
 
   // A click outside the popover and the nodes closes it; a node's own click picks it.
@@ -369,12 +381,14 @@ export function ProvenanceGraph({
         {picked && record && pickedNode && (
           <div
             ref={recordRef}
+            id={recordId}
+            tabIndex={-1}
             data-node-popover
             role="dialog"
             aria-labelledby={titleId}
             // `top` is set by the layout effect above, once the record's height is known.
             style={{ left: picked.x, width: POPOVER_WIDTH }}
-            className="menu-panel absolute z-20 flex flex-col gap-1.5 rounded-lg px-3.5 py-3"
+            className="menu-panel absolute z-20 flex flex-col gap-1.5 rounded-lg px-3.5 py-3 outline-none"
           >
             <p className={`m-0 ${CAPS} text-content-subtle`}>
               {record.kicker} · {/* Sized here: the base layer sets span font-size, so it isn't inherited. */}

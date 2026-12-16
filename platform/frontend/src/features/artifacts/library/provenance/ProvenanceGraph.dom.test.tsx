@@ -218,6 +218,25 @@ test("Open opens another artifact, and is missing where it can't", async () => {
   expect(within(record()!).queryByRole("button", { name: "Open" })).toBeNull();
 });
 
+// Behavior: a record takes focus as it opens, so from the keyboard its action
+// is the next tab stop, and the open node names it in aria-controls.
+test("an opened record takes focus, and its node controls it", async () => {
+  const user = userEvent.setup();
+  await draw();
+
+  // Open and close by pointer, so focus is on the node, then open with Enter.
+  await user.click(await node(/^Agent run: JOB-1/));
+  await user.click(await node(/^Agent run: JOB-1/));
+  expect(await node(/^Agent run: JOB-1/)).not.toHaveAttribute("aria-controls");
+  await user.keyboard("{Enter}");
+
+  const run = screen.getByRole("dialog", { name: "JOB-1 Agent" });
+  expect(run).toHaveFocus();
+  expect(await node(/^Agent run: JOB-1/)).toHaveAttribute("aria-controls", run.id);
+  await user.tab();
+  expect(within(run).getByRole("link", { name: "Open in Jobs Console" })).toHaveFocus();
+});
+
 // Behavior: Escape closes the record and puts focus back on its node; Escape
 // with nothing open, another key, and a click inside the record leave things
 // as they are; a press on another node switches to it, and a click anywhere
