@@ -41,6 +41,8 @@ function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
       <CopyButton
         text={code}
         ariaLabel="Copy code"
+        // Its tooltip opens to the left, so it never covers the first line of code
+        tooltipPlacement="left"
         // Shown on hover and focus, always on a touch screen (no hover), and while
         // a result shows, so moving the pointer away never hides the check or the X
         className="absolute top-2 right-2 rounded bg-base-300 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 data-[state=copied]:opacity-100 data-[state=failed]:opacity-100 [@media(hover:none)]:opacity-100"

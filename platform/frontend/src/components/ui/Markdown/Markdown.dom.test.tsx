@@ -218,6 +218,15 @@ describe("markdown_code_copy", () => {
   });
 });
 
+// Behavior: the copy button's tooltip opens to the left, so it never covers
+// the first line of the code it sits on.
+test("the code block's copy tooltip opens to the left", () => {
+  render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+  const tooltip = screen.getByRole("button", { name: "Copy code" }).closest("[data-tip]");
+  expect(tooltip).toHaveAttribute("data-tip", "Copy code");
+  expect(tooltip).toHaveClass("tooltip-left");
+});
+
 /** The CopyButton wrapper of the one code block, which carries its state and its show/hide classes. */
 function copyWrapper(): HTMLElement {
   const wrapper = screen.getByRole("button", { name: "Copy code" }).closest<HTMLElement>("[data-state]");
