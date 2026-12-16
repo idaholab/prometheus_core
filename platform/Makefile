@@ -55,6 +55,20 @@ endif
 COMPOSE_PROJECT_NAME ?= prometheus_platform
 export COMPOSE_PROJECT_NAME
 
+# Browsers share cookies across ports on one host, so two platforms on localhost
+# need different session cookie names or each sign-in replaces the other's. A
+# platform started under another project name therefore gets
+# prometheus_session_<project> unless BACKEND_COOKIE_NAME is already set (in .env,
+# the environment or on the command line). The default platform keeps
+# prometheus_session. Keep in step with _session_cookie() in
+# tests/infrastructure/test_integration_backend.py.
+ifeq ($(strip $(BACKEND_COOKIE_NAME)),)
+ifneq ($(COMPOSE_PROJECT_NAME),prometheus_platform)
+BACKEND_COOKIE_NAME := prometheus_session_$(COMPOSE_PROJECT_NAME)
+export BACKEND_COOKIE_NAME
+endif
+endif
+
 COMPOSE := docker compose -p $(COMPOSE_PROJECT_NAME)
 
 # frontend-dev runs as the developer's UID/GID so the Vite dev server can write
