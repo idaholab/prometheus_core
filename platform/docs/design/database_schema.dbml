@@ -178,9 +178,11 @@ Table roles {
   indexes {
     project_id [name: 'idx_roles_project_id']
     organization_id [name: 'idx_roles_organization_id']
-    // Note: NULLs are distinct in a unique index, so this only guards rows where both scopes are set.
-    // Consider two partial unique indexes in the real DDL (one WHERE project_id IS NULL, one WHERE organization_id IS NULL).
-    (organization_id, project_id, name) [unique, name: 'uq_roles_scope_name']
+    // Names are unique per scope. DBML can't express partial indexes, so the real DDL
+    // (migration f7ffdabd4851) has two: (organization_id, name) WHERE project_id IS NULL,
+    // and (project_id, name) WHERE organization_id IS NULL. See design note 1.
+    (organization_id, name) [unique, name: 'uq_roles_org_name']
+    (project_id, name) [unique, name: 'uq_roles_project_name']
   }
 }
 
