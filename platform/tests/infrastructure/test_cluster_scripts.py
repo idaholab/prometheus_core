@@ -1,0 +1,188 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Run infrastructure/scripts/cluster-up.sh and cluster-check.sh with fake tools.
+
+Each test runs under every bash on the machine: the one on PATH and /bin/bash.
+On macOS /bin/bash is 3.2, the bash that ``#!/usr/bin/env bash`` finds on a Mac
+without Homebrew's, and ``bash -n`` passes there for code that then fails to
+run: ``${var,,}`` is a "bad substitution", and an empty array is "unbound"
+under ``set -u``. CI's "macOS: cluster scripts" job runs this file to catch them.
+
+The fakes log each call, one argument per line after a ``--`` line.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+def _bashes() -> list[str]:
+    found: dict[str, str] = {}
+    for candidate in (shutil.which("bash"), "/bin/bash"):
+        if candidate and os.access(candidate, os.X_OK):
+            found.setdefault(os.path.realpath(candidate), candidate)
+    return list(found.values())
+
+
+BASHES = _bashes()
+pytestmark = pytest.mark.skipif(not BASHES, reason="needs bash")
+
+# Logs its arguments to $FAKE_LOG, then behaves as the script expects
+LOG_CALL = '{ echo --; printf "%s\\n" "$(basename "$0")" "$@"; } >> "$FAKE_LOG"\n'
+
+FAKE_K3D = (
+    "#!/bin/sh\n" + LOG_CALL + 'if [ "$1 $2" = "cluster get" ]; then\n'
+    '  [ -n "$K3D_SERVERS" ] || exit 1\n'
+    '  echo "prometheus $K3D_SERVERS 0/0 true"\n'
+    "fi\n"
+    "exit 0\n"
+)
+# Off the INL network: the CA download fails
+FAKE_CURL = "#!/bin/sh\nexit 7\n"
+FAKE_KUBECTL = (
+    "#!/bin/sh\n" + LOG_CALL + 'case "$*" in\n'
+    # Stays up like a real port-forward, until the script's EXIT trap kills it
+    "  *port-forward*) exec sleep 30 ;;\n"
+    '  *"get deploy"*) printf "%s" "$DEPLOYED" ;;\n'
+    "esac\n"
+)
+
+
+def _calls(log: Path, tool: str) -> list[list[str]]:
+    if not log.exists():
+        return []
+    calls = [c.strip("\n").split("\n") for c in log.read_text().split("--\n") if c]
+    return [c[1:] for c in calls if c[0] == tool]
+
+
+@pytest.fixture(params=BASHES)
+def run_script(request, project_root, tmp_path):
+    bash = request.param
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fakes = {"k3d": FAKE_K3D, "curl": FAKE_CURL, "kubectl": FAKE_KUBECTL}
+    # cluster-check runs python3 twice: -c for a free port (real), and check_platform.py (logged)
+    fakes["python3"] = (
+        "#!/bin/sh\n"
+        f'[ "$1" = -c ] && exec "{sys.executable}" "$@"\n'
+        '{ echo --; printf "%s\\n" python3 "$@"; } >> "$FAKE_LOG"\n'
+    )
+    for name, body in fakes.items():
+        tool = bin_dir / name
+        tool.write_text(body)
+        tool.chmod(0o755)
+    scripts = Path(project_root).parent / "infrastructure" / "scripts"
+    log = tmp_path / "calls.log"
+
+    def run(script: str, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        # A clean environment: no proxy or cache settings leak in from the host
+        base = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "XDG_CACHE_HOME": str(tmp_path / "cache"),
+            "FAKE_LOG": str(log),
+        }
+        return subprocess.run(
+            [bash, str(scripts / script), *args],
+            env={**base, **env},
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+    run.log = log
+    return run
+
+
+def _k3d_create_args(run) -> list[str]:
+    creates = [c for c in _calls(run.log, "k3d") if c[:2] == ["cluster", "create"]]
+    assert len(creates) == 1, _calls(run.log, "k3d")
+    return creates[0][2:]
+
+
+def test_cluster_up_creates_the_cluster_without_a_proxy(run_script):
+    result = run_script("cluster-up.sh")
+    assert result.returncode == 0, result.stderr
+    args = _k3d_create_args(run_script)
+    assert args[0] == "--config"
+    assert "--env" not in args
+    assert "--volume" not in args  # the CA download failed and nothing is cached
+
+
+def test_cluster_up_passes_a_lowercase_proxy_to_the_node(run_script):
+    result = run_script("cluster-up.sh", https_proxy="http://proxy.example:8080", no_proxy="corp.example")
+    assert result.returncode == 0, result.stderr
+    envs = [a for p, a in zip(*[iter(_k3d_create_args(run_script)[2:])] * 2) if p == "--env"]
+    assert "HTTPS_PROXY=http://proxy.example:8080@server:*" in envs
+    assert not any(e.startswith("HTTP_PROXY=") for e in envs)
+    no_proxy = [e for e in envs if e.startswith("NO_PROXY=")]
+    assert len(no_proxy) == 1
+    assert no_proxy[0].startswith("NO_PROXY=corp.example,localhost,")
+
+
+def test_cluster_up_leaves_a_running_cluster_alone(run_script):
+    result = run_script("cluster-up.sh", K3D_SERVERS="1/1")
+    assert result.returncode == 0, result.stderr
+    assert "already running" in result.stdout
+    assert not [c for c in _calls(run_script.log, "k3d") if c[:2] != ["cluster", "get"]]
+
+
+def test_cluster_up_starts_a_stopped_cluster(run_script):
+    result = run_script("cluster-up.sh", K3D_SERVERS="0/1")
+    assert result.returncode == 0, result.stderr
+    assert ["cluster", "start", "prometheus"] in _calls(run_script.log, "k3d")
+
+
+def _check_platform_args(run) -> list[str]:
+    calls = _calls(run.log, "python3")
+    assert len(calls) == 1, calls
+    assert calls[0][1].endswith("check_platform.py")
+    return calls[0][2:]
+
+
+def test_cluster_check_with_no_agents_deployed(run_script):
+    result = run_script(
+        "cluster-check.sh",
+        "k3d-prometheus",
+        "prometheus",
+        "5",
+        "agents/thermal-agent",
+        DEPLOYED="backend frontend",
+    )
+    assert result.returncode == 0, result.stderr
+    args = _check_platform_args(run_script)
+    assert args[:2] == ["--timeout", "5"]
+    assert args[-2:] == ["--frontend-port", "8080"]  # no agent directories after it
+
+
+def test_cluster_check_passes_only_the_deployed_agents(run_script):
+    result = run_script(
+        "cluster-check.sh",
+        "k3d-prometheus",
+        "prometheus",
+        "5",
+        "agents/client-agent",
+        "agents/material-data-agent",
+        "agents/thermal-agent",
+        DEPLOYED="backend frontend client-agent data-agent",
+    )
+    assert result.returncode == 0, result.stderr
+    args = _check_platform_args(run_script)
+    assert args[-2:] == ["agents/client-agent", "agents/material-data-agent"]
+    forwards = [c for c in _calls(run_script.log, "kubectl") if "port-forward" in c]
+    assert len(forwards) == 1
+    assert forwards[0][-2] == "svc/backend"

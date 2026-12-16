@@ -26,8 +26,10 @@ free_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
+# An empty array is "unbound" under set -u in macOS's bash 3.2, so every
+# expansion below that can be empty is guarded with ${a[@]+"${a[@]}"}
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null || true' EXIT
 forward() {
   kubectl --context "$context" -n "$namespace" port-forward "svc/$1" "$2:$3" >/dev/null &
   pids+=("$!")
@@ -50,4 +52,4 @@ done
 # file make cluster-deploy copied into the cluster
 python3 -u "$platform/scripts/check_platform.py" --timeout "$timeout" \
   --backend-port "$backend_port" --frontend-port 8080 \
-  "${agent_dirs[@]}"
+  ${agent_dirs[@]+"${agent_dirs[@]}"}
