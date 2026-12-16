@@ -142,7 +142,7 @@ describe("copy_button_states", () => {
 
       await click(user, "Copy key ID");
       expect(screen.getByRole("button", { name: "Copy key ID" })).toBeInTheDocument();
-      expect(status()).toHaveTextContent(/^Couldn't copy$/);
+      expect(status()).toHaveTextContent(/^Couldn't copy\. Select the text and copy it yourself\.$/);
 
       advance(COPY_FEEDBACK_MS);
       expect(status()).toHaveTextContent(/^$/);
@@ -168,7 +168,8 @@ describe("copy_button_states", () => {
     await click(user, "Copy JSON");
     expect(button("Couldn't copy")).toHaveTextContent(/^Couldn't copy$/);
     expect(screen.queryByRole("button", { name: "Copy JSON" })).toBeNull();
-    expect(status()).toHaveTextContent(/^Couldn't copy$/);
+    // The button shows only "Couldn't copy"; the status adds what to do instead
+    expect(status()).toHaveTextContent(/^Couldn't copy\. Select the text and copy it yourself\.$/);
 
     advance(COPY_FEEDBACK_MS);
     expect(button("Copy JSON")).toHaveTextContent(/^Copy$/);

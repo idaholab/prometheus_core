@@ -19,10 +19,20 @@ export const COPY_FEEDBACK_MS = 2000;
 
 type CopyState = "idle" | "copied" | "failed";
 
-/** What the labelled size shows, and the status region reads out, after a copy. */
+/** What the labelled size shows after a copy. */
 const RESULT: Record<Exclude<CopyState, "idle">, string> = {
   copied: "Copied",
   failed: "Couldn't copy",
+};
+
+/**
+ * What the status region reads out after a copy. A failed copy adds what to
+ * do instead, since the copy won't work on this page (a plain-http address).
+ * The labelled size still shows only "Couldn't copy".
+ */
+const ANNOUNCE: Record<Exclude<CopyState, "idle">, string> = {
+  copied: RESULT.copied,
+  failed: `${RESULT.failed}. Select the text and copy it yourself.`,
 };
 
 /** The result's ink, for the icon and, in the labelled size, the label. */
@@ -165,7 +175,7 @@ export function CopyButton({
         />
       )}
       <span role="status" className="sr-only">
-        {state === "idle" ? "" : <span key={shown}>{RESULT[state]}</span>}
+        {state === "idle" ? "" : <span key={shown}>{ANNOUNCE[state]}</span>}
       </span>
     </span>
   );

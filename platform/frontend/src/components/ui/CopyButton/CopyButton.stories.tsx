@@ -89,7 +89,7 @@ export const IconOnlyCopied: Story = {
   play: copyAndRead("Copied"),
 };
 
-/** The browser turned the copy down: a red X for 2 seconds, and "Couldn't copy" is read out. */
+/** The browser turned the copy down: a red X for 2 seconds, and "Couldn't copy" is read out with what to do instead. */
 export const IconOnlyFailed: Story = {
   parameters: { clipboard: "refuses" satisfies Clipboard },
   play: copyAndRead("Couldn't copy"),
