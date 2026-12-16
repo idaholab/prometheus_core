@@ -71,9 +71,9 @@ def platform(tmp_path: Path, project_root: Path) -> Path:
     return root
 
 
-def stack_args(root: Path) -> list[str]:
+def stack_args(root: Path, *args: str) -> list[str]:
     """E2E_STACK as the `NAME=value` arguments `up-e2e` hands to the make it starts."""
-    return shlex.split(make(root, "show-e2e", "ENV_READY=true"))
+    return shlex.split(make(root, "show-e2e", "ENV_READY=true", *args))
 
 
 def recipe_env(root: Path, *args: str) -> dict[str, str]:
@@ -203,3 +203,23 @@ def test_the_e2e_stack_shares_no_host_port_with_a_dev_stack(platform, compose_da
     assert "admin-db" in e2e.values() and "frontend-prod" in e2e.values()
     shared = {port: f"{e2e[port]} (dev: {dev[port]})" for port in e2e.keys() & dev.keys()}
     assert not shared, f"the e2e stack publishes host ports a dev stack uses: {shared}"
+
+
+@pytest.mark.parametrize(
+    ("override", "port", "default"),
+    [
+        ("E2E_ADMIN_DB_LOCAL_PORT", "ADMIN_DB_LOCAL_PORT", "5442"),
+        ("E2E_REDIS_LOCAL_PORT", "REDIS_LOCAL_PORT", "6390"),
+        ("E2E_BACKEND_PORT", "BACKEND_PORT", "8610"),
+        ("E2E_FRONTEND_PROD_PORT", "FRONTEND_PROD_PORT", "8090"),
+    ],
+)
+def test_each_e2e_port_can_be_moved_when_it_is_taken(platform, override, port, default):
+    """Someone whose default e2e port is taken moves it with its E2E_ name.
+
+    The plain name is the dev stack's: up-e2e hands E2E_STACK to its make as arguments,
+    and those win over the same name given to up-e2e, so only the E2E_ name gets through.
+    """
+    assert f"{port}={default}" in stack_args(platform)
+    assert f"{port}=15999" in stack_args(platform, f"{override}=15999")
+    assert f"{port}={default}" in stack_args(platform, f"{port}=15999"), "the dev stack's name doesn't reach it"

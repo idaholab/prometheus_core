@@ -517,13 +517,24 @@ down: ##@ Stop all services
 # Its ports are on loopback only (PUBLISH_ADDR): its admin, e2e-admin, has the
 # password in the repo, and Docker Engine's port rules bypass ufw and firewalld,
 # so on 0.0.0.0 anyone on the network could sign in as it.
+# Its host ports default to ones a dev stack doesn't use. If one is taken on your
+# machine, move it with its E2E_ name, for example
+# `make up-e2e E2E_ADMIN_DB_LOCAL_PORT=5452`. The plain name, such as
+# ADMIN_DB_LOCAL_PORT, is the dev stack's and doesn't reach this stack. A moved
+# frontend port also needs E2E_BASE_URL for the tests (playwright.full.config.ts).
+E2E_ADMIN_DB_LOCAL_PORT ?= 5442
+E2E_REDIS_LOCAL_PORT ?= 6390
+E2E_BACKEND_PORT ?= 8610
+E2E_FRONTEND_PROD_PORT ?= 8090
 E2E_STACK := COMPOSE_PROJECT_NAME=prometheus_e2e PROFILE=prod E2E_TESTING=true \
 	COMPOSE_AGENTS=docker-compose.agents.e2e.yml \
 	LOCAL_DEEPLYNX=false DEBUG_AGENTS=false OPTIONAL_AGENTS=false \
 	DEEPLYNX_KEY=e2e-not-real DEEPLYNX_SECRET=e2e-not-real DEEPLYNX_JWT_TOKEN= \
 	DEEPLYNX_ORG_ID=1 DEEPLYNX_PROJECT_ID=1 \
 	LLM_CONFIG_PROFILE=anthropic LLM_CONFIG_FILE= LLM_API_KEY=e2e-not-real EMBEDDING_API_KEY= \
-	PUBLISH_ADDR=127.0.0.1 ADMIN_DB_LOCAL_PORT=5442 REDIS_LOCAL_PORT=6390 BACKEND_PORT=8610 FRONTEND_PROD_PORT=8090
+	PUBLISH_ADDR=127.0.0.1 ADMIN_DB_LOCAL_PORT=$(E2E_ADMIN_DB_LOCAL_PORT) \
+	REDIS_LOCAL_PORT=$(E2E_REDIS_LOCAL_PORT) BACKEND_PORT=$(E2E_BACKEND_PORT) \
+	FRONTEND_PROD_PORT=$(E2E_FRONTEND_PROD_PORT)
 
 # What the .env rule at the top passes to init_env.py when the goal is up-e2e
 # (E2E_STACK only reaches the make that up-e2e starts, after .env is ready). The
