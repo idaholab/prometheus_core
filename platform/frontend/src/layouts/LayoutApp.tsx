@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "@/lib/api/client";
 import { eventStream } from "@/lib/api/stream";
@@ -24,7 +24,15 @@ import {
 } from "@/features/chat";
 import { ApprovalToasts } from "@/features/user-approval";
 import { STATUS_PANEL_ID } from "@/features/dashboard";
-import { Header, LeftPanel, NAV_DRAWER_ID, navLabel, SettingsPanel, useSidebarOpen } from "@/features/shell";
+import {
+  ACCOUNT_MENU_ID,
+  Header,
+  LeftPanel,
+  NAV_DRAWER_ID,
+  navLabel,
+  SettingsPanel,
+  useSidebarOpen,
+} from "@/features/shell";
 import { endSession } from "@/app/endSession";
 import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
 import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
@@ -61,9 +69,25 @@ export function LayoutApp() {
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
   const [drawer, setDrawer] = useState<OpenDrawer>(null);
   const [rightOpen, setRightOpen] = useState(false);
+  const settingsRef = useRef<HTMLElement>(null);
   const closeDrawer = () => setDrawer(null);
   const toggleDrawer = (which: Exclude<OpenDrawer, null>) =>
     setDrawer((open) => (open === which ? null : which));
+
+  // Opening the settings drawer moves focus to its heading, so keyboard and
+  // screen reader users land in it. Closing it makes it inert, which would
+  // strand focus on a control nobody can see, so focus goes back to the
+  // account menu's button. The menu's Settings item that opened the drawer
+  // is hidden by then, because the menu closes when focus leaves it.
+  useEffect(() => {
+    // The drawer is always rendered, so its ref is set by the time this runs
+    const drawer = settingsRef.current!;
+    if (rightOpen) {
+      drawer.querySelector<HTMLElement>("h3")!.focus();
+      return;
+    }
+    if (drawer.contains(document.activeElement)) document.getElementById(ACCOUNT_MENU_ID)!.focus();
+  }, [rightOpen]);
 
   // Crossing lg, or leaving Home (the only page with a status panel), closes
   // any drawer, so the next one below lg starts closed again. Closed during
@@ -182,7 +206,13 @@ export function LayoutApp() {
           </main>
         </div>
 
+        {/* Closed, the settings drawer is only zero wide, so it's inert: out of
+            the Tab order and the accessibility tree (PPLT-688). It stays
+            mounted because it holds the confirmed settings. */}
         <aside
+          ref={settingsRef}
+          aria-label="Settings"
+          inert={!rightOpen}
           className={`${rightOpen ? "w-64 border-l bg-base-200 border-base-300" : "w-0"} transition-[width] duration-200 overflow-hidden flex flex-col`}
         >
           <SettingsPanel onClose={() => setRightOpen(false)} />

@@ -26,19 +26,6 @@ import type { KnownIssue } from "../../src/test/a11yScan";
 
 export const KNOWN_ISSUES: readonly KnownIssue[] = [
   {
-    rule: "select-name",
-    // The settings drawer is in the shell, so every screen has it
-    screens: "all",
-    themes: ["light", "dark"],
-    elements: 2,
-    ticket: "PPLT-688",
-    note:
-      "The settings drawer's Model and Approval Type selects (src/features/shell/SettingsPanel.tsx) " +
-      "have a <label> beside them that isn't tied to them, so they have no name. The drawer is " +
-      "still in the page when closed (w-0 in src/layouts/LayoutApp.tsx), so axe sees them on every " +
-      "screen, and Tab reaches them and the drawer's other controls while they're out of sight.",
-  },
-  {
     rule: "label-content-name-mismatch",
     // The account menu is in the header, so every screen has it
     screens: "all",
