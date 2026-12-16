@@ -35,7 +35,7 @@ export interface ArtifactSampleUrls {
  */
 const SAMPLES_PATH = "/e2e/samples";
 
-/** The samples, served from `base` (the dev server's sample folder by default). */
+/** The samples, served from `base` (the dev server's sample folder in a dev build). */
 export function samplesAt(base: string, meshBody: Record<string, unknown>): ArtifactSampleUrls {
   return {
     ifc: `${base}/model.ifc`,
