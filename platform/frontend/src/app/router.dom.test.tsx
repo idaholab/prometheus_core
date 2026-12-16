@@ -421,7 +421,9 @@ test("signing back in after a lost session opens the event stream again", async 
   setCurrentUser(USER);
   const router = open("/approval-queue");
   await screen.findByText("Approval Queue page");
-  expect(stream.open).toHaveBeenCalled();
+  // LayoutApp opens the stream in an effect, which can run after the page's
+  // text is in the DOM, so wait for the call rather than check it once (PPLT-726)
+  await waitFor(() => expect(stream.open).toHaveBeenCalled());
 
   // The stream found the session gone: the shell ends it and goes to Login.
   chat.authLost = true;
