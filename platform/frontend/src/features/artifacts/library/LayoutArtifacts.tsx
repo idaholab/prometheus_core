@@ -18,7 +18,12 @@ import { ListDetailLayout } from "@/components/ui/ListDetailLayout";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
-import { ARTIFACT_STATUS_TABS, type ArtifactFilters, type ArtifactStatusTab } from "./artifactLibrary";
+import {
+  ALL_TYPES,
+  ARTIFACT_STATUS_TABS,
+  type ArtifactFilters,
+  type ArtifactStatusTab,
+} from "./artifactLibrary";
 import { ArtifactCard } from "./ArtifactCard";
 import { ArtifactHeader } from "./ArtifactHeader";
 import { ArtifactStatusStrip } from "./ArtifactStatusStrip";
@@ -169,7 +174,14 @@ export function LayoutArtifacts({
                     ? `No artifacts match “${filters.query.trim()}”`
                     : "No matching artifacts"
                 }
-                hint={`Search looks at file names, descriptions, job IDs and agent names in ${projectName}. Try fewer words, or clear the type filter.`}
+                hint={
+                  // Only talk about a search when there is one: a type and a tab can empty the list too.
+                  filters.query.trim()
+                    ? `Search looks at file names, descriptions, job IDs and agent names in ${projectName}. Try fewer words, or clear the type filter.`
+                    : filters.type !== ALL_TYPES
+                      ? `No ${filters.type} artifact has this status. Pick another tab, or clear the type filter.`
+                      : `Nothing in ${projectName} has this status yet. Pick another tab.`
+                }
                 actions={
                   filters.query && (
                     <Button

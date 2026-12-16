@@ -564,5 +564,19 @@ test("a type with nothing in a tab says no match without a search to clear", asy
   await user.selectOptions(within(list).getByRole("combobox", { name: "Artifact type" }), "IFC");
   await user.click(within(list).getByRole("tab", { name: /Pending/ }));
   expect(within(list).getByText("No matching artifacts")).toBeInTheDocument();
+  expect(list).toHaveTextContent(
+    "No IFC artifact has this status. Pick another tab, or clear the type filter.",
+  );
+  expect(list).not.toHaveTextContent("Search looks at");
   expect(within(list).queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+});
+
+test("an empty tab with every type shown points at the tabs, not a search or a filter", async () => {
+  const user = userEvent.setup();
+  renderLayout(ARTIFACTS.filter((a) => a.review.status !== "pending"));
+  const list = screen.getByRole("region", { name: "Artifacts" });
+
+  await user.click(within(list).getByRole("tab", { name: /Pending/ }));
+  expect(list).toHaveTextContent("Nothing in MARVEL has this status yet. Pick another tab.");
+  expect(list).not.toHaveTextContent("type filter");
 });
