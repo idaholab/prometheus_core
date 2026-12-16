@@ -146,6 +146,7 @@ DeepLynx file storage.
 | Variable | Purpose |
 |----------|---------|
 | `AGENT_PORT` | Port the agent listens on (default `8000`). |
+| `PROMETHEUS_PLATFORM_PROJECT` | Compose project of the platform whose Docker network the agent joins, as `<project>_agent-network`. Default `prometheus_platform`; set it to join a platform started under another `COMPOSE_PROJECT_NAME`. |
 | `EXTERNAL_AGENT_HOST` / `EXTERNAL_AGENT_PORT` | Optional Docker external mode. Leave both unset to join the platform Docker network; set both to expose the agent port and register `http://{host}:{port}`. |
 | `AGENT_SECRET` | Shared bearer token for A2A auth. Must match the platform's. |
 | `AGENT_SECRET_REQUIRED` | Set `false` to disable auth — local development only. |
