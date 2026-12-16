@@ -40,6 +40,7 @@ Test coverage and `⚠ untested` handling should follow
 | 013 | Package distribution and developer commands | implemented | Package metadata, version export, Makefile quality gates, install smoke tests, and container build contract. |
 | 014 | LLM tool calling | implemented | Tool-call parsing, tool definitions, replayable tool history, and forced single-call tool selection. |
 | 015 | LLM context compaction | implemented | Token estimates, context budgets, tool-result stubs, the summary call, and the `Compactor.chat` helper that keep a tool-calling loop's messages inside the model's context window. |
+| 016 | LLM compaction evaluation kit | draft | Recording a loop's chat calls for replay under different compaction strategies; probes, graders, replay and the report follow. |
 
 ## Interface Ownership
 
@@ -49,6 +50,7 @@ Each public interface should be claimed by exactly one spec:
 - LLM chat, embedding, configuration, security, and tracing exports: 005-007.
 - LLM tool-calling exports (`llm_client/tools.py` and `LLMToolCallError`): 014.
 - LLM context-budget and compaction exports (`llm_client/budget.py`, `llm_client/compaction.py`): 015.
+- LLM compaction evaluation kit (`llm_client/compaction_eval.py`, imported by module name): 016.
 - Agent exports and routes: 008-010, 012.
 - Top-level contract, stream helpers, and Redis helpers: 011-012.
 - Package metadata, Makefile commands, and container packaging: 013.

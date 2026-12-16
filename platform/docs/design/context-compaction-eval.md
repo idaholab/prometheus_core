@@ -146,7 +146,8 @@ never be recorded.
 
 The two agent loops live in other repositories and get shared code only
 through the base image. The kit is therefore one SDK module,
-`prometheus_api.llm_client.compaction_eval`, described by SDK spec 016. It
+`prometheus_api.llm_client.compaction_eval`, described by SDK spec
+[016](../../../sdk/specs/016-llm-compaction-evaluation.md). It
 holds the recorder, the recording format, probes and graders, the strategies,
 the replay and the report. It is imported by name and is not part of
 `prometheus_api.llm_client`'s exports. The orchestrator's scripts, simulated

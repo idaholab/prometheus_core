@@ -83,7 +83,7 @@ Let any LLM tool-calling loop measure its message list against the model's conte
 - `chat` is not a tool loop. Ending the loop and bounding its turns stay with the caller (014).
 
 ## Out of scope / Non-goals
-- Checking that the summary's content is faithful. The checks of REQ-015-20 are structural; recall is measured by the eval of the design's step 10.
+- Checking that the summary's content is faithful. The checks of REQ-015-20 are structural; recall is measured with the evaluation kit (016).
 - A synchronous compactor. Every loop that compacts today is asynchronous.
 - Persisting a compaction. The client-agent stores its record in `conversation:{id}`; that is a platform concern.
 - Normalising `usage` across providers. `UsageAnchor.from_response` reads `prompt_tokens` only.

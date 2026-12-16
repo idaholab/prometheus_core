@@ -115,6 +115,8 @@ Streaming is not supported: a truthy `stream` raises `LLMClientError` before any
 
 Context compaction (spec 015) is `llm_client/budget.py` and `llm_client/compaction.py`; like `tools.py`, neither may import `client.py` at runtime. `ContextBudget.afor_alias(llm, alias)` reads the alias's window (`context_window(alias)`: `model_info.max_input_tokens` in the profile YAML, else LiteLLM's model map; `None` when unknown). A loop that owns its message list swaps its `llm.chat(...)` call for `Compactor(llm, model=alias, pinned=...).chat(messages, budget=budget, tools=...)`, which stubs old tool results, summarises when that is not enough, and retries once on `LLMContextWindowError`. It changes the list in place and keeps untouched messages as the same objects. A caller that stores its transcript elsewhere uses `Compactor.compact(...)`, which returns a `CompactionRecord` and changes nothing. The summary's `## Anchors` and `## State` sections are written by code (`summary_message`), never by the model. One `Compactor` serves one message list.
 
+The compaction evaluation kit (spec 016, `draft`) is `llm_client/compaction_eval.py`. Import it by module name; it is not in `llm_client.__all__`. `RecordingClient(llm)` stands in for a loop's `AsyncLLMClient` during an evaluation run and stores every chat call in a `Recording` (`save`/`load`, gzipped JSON). Recordings are committed, so record made-up data only, and never wrap a production loop.
+
 ### Tests
 - `test_*.py` files at the top level of `tests/` are unit tests.
 - `test_integration.py` requires a `.env` with valid `DEEPLYNX_KEY`/`SECRET`/`ORG_ID`/`PROJECT_ID` and optionally `DEEPLYNX_DATA_SOURCE_ID` (without it, code that creates records will hit "DataSource with id 0 not found").
