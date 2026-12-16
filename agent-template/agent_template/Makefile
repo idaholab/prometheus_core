@@ -98,7 +98,8 @@ else ifeq ($(NETWORK_MODE),internal)
 		echo "For standalone agent testing/debugging launch with:"; \
 		printf 'EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make %s\n\n' "$(MAKECMDGOALS)"; \
 		exit 1; \
-	fi
+	fi; \
+	printf "Joining the Docker network '%s_agent-network' (platform project '%s').\n" "$$p" "$$p"
 endif
 
 check-base-image:

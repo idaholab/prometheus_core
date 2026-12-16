@@ -146,3 +146,13 @@ def test_missing_platform_message_omits_the_list_when_none_are_running(tmp_path)
     result, _ = run_validate(tmp_path, networks="bridge\nhost")
     assert result.returncode != 0
     assert "Platforms running now" not in result.stdout
+
+
+def test_success_says_which_network_the_agent_joins(tmp_path):
+    result, _ = run_validate(
+        tmp_path,
+        networks="dev_agent-network",
+        make_args=["PROMETHEUS_PLATFORM_PROJECT=dev"],
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Joining the Docker network 'dev_agent-network' (platform project 'dev')." in result.stdout
