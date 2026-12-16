@@ -10,9 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* ArtifactViewerBody: an artifact goes to the viewer its kind maps to, and the
- * caller's layout classes reach the wrapper. How it fills a panel is in the
- * status panel and Artifacts page screenshots. */
+/* ArtifactViewerBody: an artifact goes to the viewer its kind maps to. How it
+ * fills a panel is in the status panel and Artifacts page screenshots. */
 import { render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
