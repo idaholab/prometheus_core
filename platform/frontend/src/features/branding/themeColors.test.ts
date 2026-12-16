@@ -161,3 +161,11 @@ test("a status that can't read on the rest either keeps its own color", () => {
   expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
   expect(worked.blockedBy.success).toBe("page");
 });
+
+// Behavior: only a surface that stops the hue is named. In Light, a light gray
+// Page under a near-black Panels and Lines blocks the green on Panels and Lines,
+// so Page, where the kept green reads worst, isn't the one named.
+test("a status two surfaces block is named by one of them", () => {
+  const colors = { ...PLACEHOLDER_PROJECT_THEME.light, page: "#9A9A9A", panels: "#202020", lines: "#101010" };
+  expect(workedOutColors(colors, "light").blockedBy.success).toMatch(/^(panels|lines)$/);
+});

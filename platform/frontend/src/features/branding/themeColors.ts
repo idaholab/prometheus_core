@@ -179,7 +179,7 @@ const workedOutInk = remembered((key): Ink => {
   }
   // More than one surface stops it: keep the tone, named by the one it reads worst on
   const worst = (surface: SurfaceKey) => contrastRatio(tone, colors[surface]);
-  return { color: tone, blockedBy: SURFACE_KEYS.reduce((a, b) => (worst(b) < worst(a) ? b : a)) };
+  return { color: tone, blockedBy: blocking.reduce((a, b) => (worst(b) < worst(a) ? b : a)) };
 }, 10_000);
 
 /** Every color worked out for one set of a theme. */
