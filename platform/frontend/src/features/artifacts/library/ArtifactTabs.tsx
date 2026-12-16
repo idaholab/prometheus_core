@@ -282,7 +282,9 @@ function ProvenancePanel({
         jobsPath={jobsPath}
         approvalQueuePath={approvalQueuePath}
       />
-      <div className="sr-only">
+      {/* Read out beside the tree, and shown while focus is in its controls, so a
+          sighted keyboard user sees where focus is (WCAG 2.4.7). */}
+      <div className="sr-only focus-within:not-sr-only">
         <LineageRows artifact={artifact} jobsPath={jobsPath} knownIds={knownIds} onOpen={onOpen} />
       </div>
     </div>
