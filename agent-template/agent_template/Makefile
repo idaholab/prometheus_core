@@ -10,6 +10,13 @@ define read_dotenv
 $(strip $(shell if [ -f .env ]; then sed -n 's/^[[:space:]]*$(1)[[:space:]]*=[[:space:]]*//p' .env | tail -n 1; fi))
 endef
 
+# Like read_dotenv, but returns the value the way Docker Compose reads it: a
+# trailing " # comment" and one pair of surrounding quotes are removed. Make,
+# the recipe and Compose then all see the same value.
+define read_dotenv_value
+$(strip $(shell if [ -f .env ]; then sed -n 's/^[[:space:]]*$(1)[[:space:]]*=[[:space:]]*//p' .env | tail -n 1 | sed -e 's/[[:space:]][[:space:]]*\#.*$$//' -e 's/[[:space:]]*$$//' -e 's/^"\(.*\)"$$/\1/' -e "s/^'\(.*\)'$$/\1/"; fi))
+endef
+
 EXTERNAL_AGENT_HOST ?= $(call read_dotenv,EXTERNAL_AGENT_HOST)
 EXTERNAL_AGENT_PORT ?= $(call read_dotenv,EXTERNAL_AGENT_PORT)
 export EXTERNAL_AGENT_HOST EXTERNAL_AGENT_PORT
@@ -19,7 +26,7 @@ export EXTERNAL_AGENT_HOST EXTERNAL_AGENT_PORT
 # PROMETHEUS_PLATFORM_PROJECT (in .env or on the command line) to the project
 # name of a platform started under another COMPOSE_PROJECT_NAME. Must match
 # docker-compose.net_internal.yml.
-PROMETHEUS_PLATFORM_PROJECT ?= $(call read_dotenv,PROMETHEUS_PLATFORM_PROJECT)
+PROMETHEUS_PLATFORM_PROJECT ?= $(call read_dotenv_value,PROMETHEUS_PLATFORM_PROJECT)
 ifeq ($(strip $(PROMETHEUS_PLATFORM_PROJECT)),)
 PROMETHEUS_PLATFORM_PROJECT := prometheus_platform
 endif
