@@ -73,9 +73,11 @@ export type CopyButtonProps = LabelledCopyButtonProps | IconCopyButtonProps;
  * Copies `text` to the clipboard and shows a check (or an X if the copy was
  * refused, or the clipboard is unavailable in a non-secure context) for
  * COPY_FEEDBACK_MS, then goes back to the copy icon. Icon-only by default
- * (ghost xs, with a tooltip); with `label`, an outlined sm button whose text
- * reads "Copied" or "Couldn't copy" for that time, and is named by it. Each
- * one announces its own result, every copy, through an sr-only status region.
+ * (ghost xs, with a tooltip): it shows only the check or the X, and its
+ * tooltip keeps the name. With `label`, an outlined sm button whose text reads
+ * "Copied" or "Couldn't copy" for that time, and is named by it. Only the
+ * labelled size shows the words; each size announces its own result, every
+ * copy, through an sr-only status region.
  */
 export function CopyButton({
   text,
