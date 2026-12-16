@@ -720,6 +720,43 @@ test("a New chat that fails (503) closes the stream while it is out and leaves o
   assert.deepEqual(sourcesSince(1), [["conv-A", false]]);
 });
 
+test("runWorkflow opens a new chat and sends the workflow and its inputs there, before the turn ends", async () => {
+  const error = await chatStore.runWorkflow({
+    workflowId: "comprehensive_material_analysis",
+    name: "Comprehensive Material Analysis",
+    inputs: { material_id: "SS316", "context.temperature_c": 300 },
+  });
+  assert.equal(error, null);
+  assert.equal(readState().conversationId, "conv-new-2");
+  assert.deepEqual(kinds(), ["user:Run Comprehensive Material Analysis"]);
+  assert.equal(readState().awaiting, true, "the turn is running in the new chat");
+  assert.equal(sends.length, 1);
+  const { body } = sends[0];
+  assert.equal(body.query, "Run Comprehensive Material Analysis");
+  assert.equal(body.workflow_id, "comprehensive_material_analysis");
+  assert.deepEqual(body.workflow_inputs, { material_id: "SS316", "context.temperature_c": 300 });
+
+  sends[0].reply.resolve(answer(body.turn_id!, "done"));
+  await vi.waitFor(() =>
+    assert.deepEqual(kinds(), ["user:Run Comprehensive Material Analysis", "assistant:done"]),
+  );
+});
+
+test("runWorkflow with no inputs sends the workflow alone", async () => {
+  await chatStore.runWorkflow({ workflowId: "patriotic_usa_png", name: "Patriotic USA PNG", inputs: {} });
+  assert.equal(sends[0].body.workflow_id, "patriotic_usa_png");
+  assert.equal(sends[0].body.workflow_inputs, null);
+});
+
+test("runWorkflow whose new chat fails (503) says why and sends nothing", async () => {
+  server.failSessions = true;
+  const error = await chatStore.runWorkflow({ workflowId: "w", name: "W", inputs: {} });
+  assert.equal(typeof error, "string");
+  assert.ok(error);
+  assert.equal(sends.length, 0);
+  assert.deepEqual(kinds(), [], "the error is the caller's to show, not the chat's");
+});
+
 test("a task backgrounded after New chat reports its end through the reopened stream", async () => {
   await chatStore.reset();
   g.__chatTestApi.sendMessage = async (body) => ({

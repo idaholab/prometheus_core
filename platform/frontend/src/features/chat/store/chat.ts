@@ -888,8 +888,12 @@ function openArtifact(id: string): void {
   set({ artifactRequest: { id, seq: (state.artifactRequest?.seq ?? 0) + 1 } });
 }
 
-/** New chat: fresh conversation_id + cleared transcript (no full reload). */
-async function reset(profile?: string): Promise<void> {
+/** How `openNewChat()` ended: the new conversation is on screen, or it failed with
+ * `error`, or a newer bind (another New chat, a sidebar click) took over (`error: null`). */
+type NewChatResult = { ok: true } | { ok: false; error: string | null };
+
+/** A fresh conversation_id + cleared transcript (no full reload). */
+async function openNewChat(profile?: string): Promise<NewChatResult> {
   awaitedTaskIds.clear();
   // Clearing `resumingConversationId` drops the spinner of any resume still in
   // flight; taking a new bind seq supersedes it, so it can apply neither its
@@ -899,21 +903,55 @@ async function reset(profile?: string): Promise<void> {
   set({ items: [], resumingConversationId: null });
   const seq = nextBindSeq();
   const releaseStream = holdStreamForRebind(null);
+  let result: NewChatResult;
   try {
     const session = await appStore
       .dispatch(chatApi.endpoints.createSession.initiate({ profile, bindSeq: seq }, { track: false }))
       .unwrap();
-    if (!isLatestBind(seq)) return;
+    if (!isLatestBind(seq)) return { ok: false, error: null };
     streamConversationId = session.conversation_id;
     set({ conversationId: session.conversation_id, autoApprove: session.auto_approve_steps });
+    result = { ok: true };
   } catch (err) {
-    if (!isLatestBind(seq)) return;
-    appendError(apiErrorMessage(err, "Failed to start a new conversation."));
+    if (!isLatestBind(seq)) return { ok: false, error: null };
+    result = { ok: false, error: apiErrorMessage(err, "Failed to start a new conversation.") };
   } finally {
     releaseStream();
   }
   // Revives a stream that died; a no-op after the release has just reopened it.
   eventStream.start();
+  return result;
+}
+
+/** New chat: fresh conversation_id + cleared transcript (no full reload). */
+async function reset(profile?: string): Promise<void> {
+  const opened = await openNewChat(profile);
+  if (!opened.ok && opened.error) appendError(opened.error);
+}
+
+/**
+ * Run a workflow template in a new chat (the Workflow Console's "Approve & Execute
+ * Pipeline"): open a fresh conversation, then send a turn that starts `workflowId`
+ * with `inputs`, keyed by `WorkflowInputField.id`. The turn's text, "Run <name>", is
+ * the user's bubble and what the client-agent saves as their message. Resolves once
+ * the turn is sent, not when it ends, since the POST stays open until then; its
+ * progress and result show in the chat as any turn's do. Resolves with why it
+ * couldn't start, or `null` once sent.
+ */
+async function runWorkflow(run: {
+  workflowId: string;
+  name: string;
+  inputs: Record<string, unknown>;
+  profile?: string;
+}): Promise<string | null> {
+  const opened = await openNewChat(run.profile);
+  if (!opened.ok) return opened.error ?? "Another chat was opened before the run started.";
+  const text = `Run ${run.name}`;
+  const item: UserItem = { id: nextId("user"), kind: "user", text, uploads: [] };
+  setItems((items) => [...items, item]);
+  const inputs = Object.keys(run.inputs).length > 0 ? run.inputs : null;
+  void post({ query: text, workflow_id: run.workflowId, workflow_inputs: inputs }, undefined, item);
+  return null;
 }
 
 /** Reopen a past conversation: rebinds the session server-side (so the next
@@ -948,6 +986,7 @@ export const chatStore = {
   stop,
   openArtifact,
   reset,
+  runWorkflow,
   /** Auth expired mid-session: leave the stream and let the UI fall back to
    * Login, but **keep** the remembered conversation id so signing back in
    * resumes the same conversation instead of opening an empty one. */

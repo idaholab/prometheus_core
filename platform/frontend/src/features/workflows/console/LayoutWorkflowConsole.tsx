@@ -40,6 +40,8 @@ interface WorkflowConsoleProps {
   plan: WorkflowPlan | null;
   /** "Modify Plan" in the planner: opens the Builder in the mode picked. */
   onModifyPlan?: (mode: BuilderMode) => void;
+  /** "Approve & Execute Pipeline" in the planner: starts the selected template's run (see WorkflowPlanner). */
+  onRun?: (inputs: Record<string, unknown>) => Promise<string | null>;
   /** "+ New Workflow" beside the templates heading. */
   onNewWorkflow?: () => void;
 }
@@ -57,6 +59,7 @@ export function LayoutWorkflowConsole({
   planStatus,
   plan,
   onModifyPlan,
+  onRun,
   onNewWorkflow,
 }: WorkflowConsoleProps) {
   return (
@@ -107,7 +110,7 @@ export function LayoutWorkflowConsole({
           )}
           {planStatus === "error" && <Alert tone="error">The workflow plan is unavailable.</Alert>}
           {planStatus === "ready" && plan && (
-            <WorkflowPlanner key={selectedId} plan={plan} onModifyPlan={onModifyPlan} />
+            <WorkflowPlanner key={selectedId} plan={plan} onModifyPlan={onModifyPlan} onRun={onRun} />
           )}
         </section>
       )}

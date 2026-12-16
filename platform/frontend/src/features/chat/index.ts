@@ -15,6 +15,8 @@
 export { Chat } from "./Chat";
 export { ChatHistory } from "./ChatHistory";
 export { ChatTypeSelect } from "./ChatTypeSelect";
+export { FormFieldControl } from "./FormFieldControl";
+export { initialValues } from "./formValues";
 export { chatStore, useAuthLost, useChatState, useOpenConversationId } from "./store/chat";
 export type { ChatState } from "./store/chat";
 export { conversationUploads } from "./store/uploadLines";

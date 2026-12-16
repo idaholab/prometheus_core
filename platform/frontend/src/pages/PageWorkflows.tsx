@@ -12,6 +12,9 @@
 
 import { useMemo, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query/react";
+import { useNavigate } from "react-router";
+import { PATHS } from "@/app/paths";
+import { chatProfileName, chatStore, useChatType } from "@/features/chat";
 import { usePageHeader } from "@/features/shell";
 import { LayoutWorkflowBuilder } from "@/features/workflows";
 import { LayoutWorkflowConsole } from "@/features/workflows";
@@ -67,6 +70,10 @@ export function PageWorkflows() {
  * console lists the templates on mount, selects the first, and loads the
  * selected template's plan. When the backend reports the workflow library
  * unavailable, nothing is selected and no plan is loaded.
+ *
+ * "Approve & Execute Pipeline" runs the selected template in a new chat and
+ * goes to it on Home once the run has started. Running it in the chat the
+ * user came from (PPLT-478) waits on that design.
  */
 function ConsoleView({
   onModifyPlan,
@@ -101,6 +108,21 @@ function ConsoleView({
   if (plan) planStatus = "ready";
   else planStatus = detail.isError ? "error" : "loading";
 
+  const navigate = useNavigate();
+  const [chatType] = useChatType();
+  const run = async (inputs: Record<string, unknown>) => {
+    const workflow = detail.currentData;
+    if (!workflow) return "The workflow plan is unavailable.";
+    const error = await chatStore.runWorkflow({
+      workflowId: workflow.workflow_id,
+      name: workflow.name,
+      inputs,
+      profile: chatProfileName(chatType),
+    });
+    if (error === null) navigate(PATHS.home);
+    return error;
+  };
+
   return (
     <LayoutWorkflowConsole
       status={status}
@@ -110,6 +132,7 @@ function ConsoleView({
       planStatus={planStatus}
       plan={plan}
       onModifyPlan={onModifyPlan}
+      onRun={run}
       onNewWorkflow={onNewWorkflow}
     />
   );
