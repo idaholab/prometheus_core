@@ -78,11 +78,14 @@ The backend reads `backend/app/config.yml`:
 
 ```yaml
 chat-intro: "Welcome to the Prometheus Platform."
-chat-suggestion-title: "What would you like to do today?"
 
-workflow-suggestions:
-  - "Design a Rankine cycle based power generation system"
-  - "Run FTL Safety Analysis"
+# Suggestion cards on the chat's welcome screen (Beginner chat type). Off unless
+# set: the shipped config has none. To turn them on, add a title and prompts:
+chat-suggestion-title: ""
+workflow-suggestions: []
+#   chat-suggestion-title: "What would you like to do today?"
+#   workflow-suggestions:
+#     - "Perform a thermal analysis of SS316 at 400C"
 
 agent-url: "http://localhost:8001"
 agent-secret: ""

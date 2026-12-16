@@ -280,7 +280,7 @@ Backend settings come from `backend/app/config.yml` (override the path with `PRO
 | `jwt-secret` | Session-cookie signing key. Overridden by `BACKEND_JWT_SECRET`. |
 | `debug` | Enable debug features |
 | `auto-approve-steps` | Skip manual approval between workflow steps |
-| `workflow-suggestions` | Chat suggestions shown on startup |
+| `chat-suggestion-title`, `workflow-suggestions` | Suggestion cards on the chat's welcome screen, for the Beginner chat type, and the line above them. Off unless set: the shipped `config.yml` has none, and the frontend has no fallback list. Per-project cards come later (PPLT-641). |
 
 The React app itself is configured through `frontend/config.ts` and `VITE_*` environment variables (e.g. `VITE_BACKEND_URL`).
 

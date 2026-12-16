@@ -36,10 +36,37 @@ def test_create_session_defaults_to_beginner(monkeypatch):
     body = resp.json()
     assert body["profile"] == "Beginner Chat"
     assert body["conversation_id"]
-    assert body["workflow_suggestions"]  # beginner carries suggestions
+
+
+def test_shipped_config_sends_no_suggestions(monkeypatch):
+    """The shipped config.yml sets no suggestion cards (PPLT-640)."""
+    from app.config import CONFIG_PATH, read_config
+
+    shipped = read_config(CONFIG_PATH)
+    assert shipped["workflow-suggestions"] == []
+    assert shipped["chat-suggestion-title"] == ""
+    client = _authed(monkeypatch)
+    body = client.post("/api/sessions", json={}).json()
+    assert body["workflow_suggestions"] == []
+    assert body["chat_suggestion_title"] == ""
+
+
+def test_beginner_gets_a_deployments_suggestions(monkeypatch):
+    """A deployment that sets workflow-suggestions still sends them to Beginner."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "workflow_suggestions", ["Run a thermal analysis"])
+    monkeypatch.setattr(settings, "chat_suggestion_title", "Try one")
+    client = _authed(monkeypatch)
+    body = client.post("/api/sessions", json={}).json()
+    assert body["workflow_suggestions"] == ["Run a thermal analysis"]
+    assert body["chat_suggestion_title"] == "Try one"
 
 
 def test_create_session_accepts_valid_profile(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "workflow_suggestions", ["Run a thermal analysis"])
     client = _authed(monkeypatch)
     resp = client.post("/api/sessions", json={"profile": "Advanced Chat"})
     assert resp.status_code == 200

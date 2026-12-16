@@ -1,14 +1,12 @@
 chat-intro: "Welcome to the Prometheus Platform."
-chat-suggestion-title: "What would you like to do today?"
-workflow-suggestions:
-  - "Design a Rankine cycle based power generation system for a Sodium Fast Reactor. Core power rating is 390 MW, turbine output is 170.9 MW"
-  - "Create a single-loop PWR primary coolant system with an RPV, SG, and a Pump connected in a closed loop."
-  - "Run FTL Safety Analysis"
-  - "Design a nuclear system"
-  - "Perform a thermal analysis of SS316 at 400C"
-  - "Do a comprehensive material analysis of SS347"
-  - "Make an image with the word Success in red in it"
-
+# Suggestion cards on the chat's welcome screen, for the Beginner chat type. Off
+# unless a deployment sets them: add a title and a list of prompts, e.g.
+#   chat-suggestion-title: "What would you like to do today?"
+#   workflow-suggestions:
+#     - "Perform a thermal analysis of SS316 at 400C"
+# Per-project cards come later (PPLT-641).
+chat-suggestion-title: ""
+workflow-suggestions: []
 # Local users no longer come from this file -- they live in the admin-plane
 # Postgres database. On first run (no users row yet), the app serves a setup
 # wizard that creates the first admin account; see docs/docs/dev-docs/multi-user-setup.md.
