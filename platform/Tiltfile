@@ -21,6 +21,7 @@ NAMESPACE = 'prometheus'
 CHART = '../infrastructure/helm/prometheus'
 REGISTRY = 'localhost:5001'
 REGISTRY_IN_CLUSTER = 'k3d-prometheus-registry.localhost:5001'
+ENV_CHECKSUM = "python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()[:16])' .env"
 
 allow_k8s_contexts(CONTEXT)
 default_registry(REGISTRY, host_from_cluster=REGISTRY_IN_CLUSTER)
@@ -89,7 +90,8 @@ set_args = [
     # Vite dev server instead of nginx
     'frontend.dev=true',
     # Restart pods when .env changes. The prefix keeps helm from reading it as a number.
-    'envChecksum=h' + str(local('sha256sum .env | cut -c1-16', quiet=True)).strip(),
+    # The same command as ENV_CHECKSUM in the Makefile, which says why it's python3.
+    'envChecksum=h' + str(local(ENV_CHECKSUM, quiet=True)).strip(),
 ]
 if extra_ca_cert:
     set_args.append('extraCaCert.configMap=prometheus-extra-ca')

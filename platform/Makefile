@@ -603,6 +603,10 @@ KUBE_CONTEXT              := k3d-prometheus
 # and the agents trust it for outbound HTTPS. Unset by default.
 EXTRA_CA_CERT             ?=
 KUBECTL                   := kubectl --context $(KUBE_CONTEXT) -n $(CLUSTER_NAMESPACE)
+# The first 16 hex digits of .env's SHA-256, the envChecksum that restarts the pods
+# when .env changes. The Tiltfile runs the same command. python3, which init-env
+# already needs, rather than sha256sum, which macOS before 15 and minimal Linux lack
+ENV_CHECKSUM              := python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()[:16])' .env
 
 cluster-up: ##@ Create (or start) the local k3d cluster with its image registry on localhost:5001
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
@@ -640,13 +644,15 @@ ifneq ($(EXTRA_CA_CERT),)
 	$(KUBECTL) create configmap prometheus-extra-ca --from-file=ca.crt=$(EXTRA_CA_CERT) --dry-run=client -o yaml \
 		| $(KUBECTL) apply -f -
 endif
+	@# Hashed first, so a failure stops here instead of deploying with no envChecksum
+	checksum=$$($(ENV_CHECKSUM)) && \
 	helm upgrade --install prometheus $(HELM_CHART) \
 		--kube-context $(KUBE_CONTEXT) --namespace $(CLUSTER_NAMESPACE) \
 		-f $(HELM_CHART)/values-dev.yaml $(HELM_AGENT_VALUES) \
 		--set global.image.registry=$(PROMETHEUS_IMAGE_REGISTRY) \
 		--set global.image.tag=$(PROMETHEUS_IMAGE_TAG) \
 		$(if $(EXTRA_CA_CERT),--set extraCaCert.configMap=prometheus-extra-ca) \
-		--set-string envChecksum=$$(sha256sum .env | cut -c1-16) \
+		--set-string envChecksum=$$checksum \
 		--wait --timeout 10m $(HELM_ARGS)
 ifeq ($(CHECK),true)
 	@# Like make up: return only once the ingress answers and every agent is registered

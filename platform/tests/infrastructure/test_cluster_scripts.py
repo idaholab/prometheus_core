@@ -13,7 +13,9 @@
 """Run the cluster scripts in infrastructure/scripts with fake tools.
 
 cluster-up.sh, cluster-check.sh and check-sse-stream.sh run directly, and
-cluster-up.sh once more through ``make cluster-up``.
+cluster-up.sh once more through ``make cluster-up``. ``make cluster-deploy``
+runs too, for the envChecksum it gives helm, which the Tiltfile computes the
+same way.
 
 Each test runs under every bash on the machine: the one on PATH and /bin/bash.
 On macOS /bin/bash is 3.2, the bash that ``#!/usr/bin/env bash`` finds on a Mac
@@ -24,6 +26,7 @@ under ``set -u``. CI's "macOS: cluster scripts" job runs this file to catch them
 The fakes log each call, one argument per line after a ``--`` line.
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -329,3 +332,92 @@ def test_make_cluster_up_keeps_the_shell_proxy(make_cluster_up):
     assert result.returncode == 0, result.stderr
     (call,) = _calls(make_cluster_up.log, "cluster-up.sh")
     assert "HTTP_PROXY=http://proxy.example:3128" in call
+
+
+ENV_FILE = "LOCAL_SDK=true\nAGENT_SECRET=s3cret\n"
+
+# Missing, as on macOS before 15 and on minimal Linux: the shell's exit status
+# for a command it can't find, and no output
+FAKE_MISSING = "#!/bin/sh\nexit 127\n"
+
+
+@pytest.fixture
+def make_cluster_deploy(project_root, tmp_path):
+    """A function that runs ``make cluster-deploy CHECK=false`` in a copy of platform/, with fakes.
+
+    The Makefile is copied next to an .env holding ENV_FILE and a no-op
+    scripts/init_env.py. The cluster scripts it calls are no-ops, helm and
+    kubectl only log their calls, and sha256sum is missing.
+    ``run(python3_hash=True)`` returns the finished make; with False, python3
+    fails for ``-c``, as the hash runs it. ``run.log`` is the calls log.
+    """
+    if shutil.which("make") is None:
+        pytest.skip("needs make")
+    platform = tmp_path / "platform"
+    (platform / "scripts").mkdir(parents=True)
+    shutil.copy(Path(project_root) / "Makefile", platform)
+    (platform / "scripts" / "init_env.py").write_text("")
+    (platform / ".env").write_text(ENV_FILE)
+    scripts = tmp_path / "infrastructure" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("check-local-prereqs.sh", "sync-env-secrets.sh"):
+        (scripts / name).write_text("#!/bin/sh\n")
+        (scripts / name).chmod(0o755)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fakes = {"helm": "#!/bin/sh\n" + LOG_CALL, "kubectl": "#!/bin/sh\n" + LOG_CALL, "sha256sum": FAKE_MISSING}
+    for name, body in fakes.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    log = tmp_path / "calls.log"
+
+    def run(python3_hash: bool = True) -> subprocess.CompletedProcess[str]:
+        fail_hash = "" if python3_hash else '[ "$1" = -c ] && exit 1\n'
+        python3 = bin_dir / "python3"
+        python3.write_text(f'#!/bin/sh\n{fail_hash}exec "{sys.executable}" "$@"\n')
+        python3.chmod(0o755)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("MAKE")}
+        return subprocess.run(
+            ["make", "cluster-deploy", "CHECK=false"],
+            cwd=platform,
+            env={**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    run.log = log
+    return run
+
+
+def test_make_cluster_deploy_hashes_env_without_sha256sum(make_cluster_deploy):
+    """envChecksum is the first 16 hex digits of .env's SHA-256, with no sha256sum on PATH.
+
+    It was ``$(sha256sum .env | cut -c1-16)``: with sha256sum missing the pipe
+    still exited 0, so helm got an empty envChecksum and pods stopped
+    restarting when .env changed.
+    """
+    result = make_cluster_deploy()
+    assert result.returncode == 0, result.stderr
+    (call,) = _calls(make_cluster_deploy.log, "helm")
+    expected = hashlib.sha256(ENV_FILE.encode()).hexdigest()[:16]
+    assert call[call.index("--set-string") + 1] == f"envChecksum={expected}"
+
+
+def test_make_cluster_deploy_stops_when_the_hash_fails(make_cluster_deploy):
+    """A hash that fails stops make before helm runs, instead of deploying with no envChecksum."""
+    result = make_cluster_deploy(python3_hash=False)
+    assert result.returncode != 0
+    assert _calls(make_cluster_deploy.log, "helm") == []
+
+
+def test_tilt_hashes_env_with_the_makefile_command(project_root):
+    """The Tiltfile's ENV_CHECKSUM is the Makefile's, which the tests above run.
+
+    Tilt isn't installed in CI, so this is what checks the Tiltfile's hash.
+    """
+    makefile = re.search(r"^ENV_CHECKSUM\s*:=\s*(.+)$", (Path(project_root) / "Makefile").read_text(), re.M)
+    tiltfile = re.search(r'^ENV_CHECKSUM = "(.+)"$', (Path(project_root) / "Tiltfile").read_text(), re.M)
+    assert makefile and tiltfile
+    assert tiltfile.group(1) == makefile.group(1)
+    assert "sha256sum" not in (Path(project_root) / "Tiltfile").read_text()
