@@ -29,6 +29,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { CopyButton } from "@/components/ui/CopyButton";
 import type { ViewerProps } from "@/features/artifacts/elements";
 import { useTheme, type Theme } from "@/lib/useTheme";
 
@@ -68,7 +69,6 @@ export function MermaidElement({ element }: ViewerProps) {
   const [status, setStatus] = useState<RenderStatus>("idle");
   const [error, setError] = useState("");
   const [view, setView] = useState<ViewMode>("diagram");
-  const [copied, setCopied] = useState(false);
   const [downloadError, setDownloadError] = useState("");
 
   const [appTheme] = useTheme();
@@ -137,17 +137,6 @@ export function MermaidElement({ element }: ViewerProps) {
     URL.revokeObjectURL(url);
   };
 
-  const copyCode = async () => {
-    if (!diagram) return;
-    try {
-      await navigator.clipboard.writeText(diagram);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <div className="w-full py-2">
       {title ? <div className="mb-2 text-sm font-semibold text-base-content">{title}</div> : null}
@@ -192,10 +181,15 @@ export function MermaidElement({ element }: ViewerProps) {
       </div>
 
       <div className={view === "code" ? "relative block" : "hidden"}>
-        <button type="button" className="btn btn-ghost btn-xs absolute right-2 top-2 z-10" onClick={copyCode}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <pre className="wrap-break-word overflow-x-auto rounded-lg border border-base-300 bg-base-200 p-3 pt-8 text-xs">
+        {diagram && (
+          <CopyButton
+            text={diagram}
+            label="Copy"
+            ariaLabel="Copy diagram source"
+            className="absolute right-2 top-2 z-10"
+          />
+        )}
+        <pre className="wrap-break-word overflow-x-auto rounded-lg border border-base-300 bg-base-200 p-3 pt-10 text-xs">
           {diagram}
         </pre>
       </div>

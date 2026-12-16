@@ -15,7 +15,7 @@
  * tooltip showing on hover and focus, are in Button.browser.test.tsx. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Bell } from "lucide-react";
+import { Bell, Copy } from "lucide-react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
 import { Button } from "./Button.tsx";
@@ -107,6 +107,37 @@ test("an icon-only button's srLabel follows ariaLabel in its name, and the toolt
     "data-tip",
     "Notifications",
   );
+});
+
+// Behavior (button_tooltip_off): tooltip={false} drops the tooltip of an
+// icon-only button that sits beside the value it acts on; leaving it out keeps
+// the tooltip. The name stays ariaLabel either way.
+test("button_tooltip_off: an icon-only button with tooltip={false} has no tooltip, one without keeps it", () => {
+  const { rerender } = render(
+    <Button variant="ghost" icon={<Copy />} ariaLabel="Copy key ID" tooltip={false} />,
+  );
+  expect(screen.getByRole("button", { name: "Copy key ID" }).closest("[data-tip]")).toBeNull();
+
+  rerender(<Button variant="ghost" icon={<Copy />} ariaLabel="Copy key ID" />);
+  expect(screen.getByRole("button", { name: "Copy key ID" }).parentElement).toHaveAttribute(
+    "data-tip",
+    "Copy key ID",
+  );
+});
+
+// Behavior (button_tooltip_off): ariaLabel on a text button names it in place
+// of its label, while the label stays the visible text; without ariaLabel the
+// label is the name.
+test("button_tooltip_off: a text button with ariaLabel takes that name and still shows its label", () => {
+  render(
+    <>
+      <Button outline label="Copy" ariaLabel="Copy JSON" />
+      <Button outline label="Copy" />
+    </>,
+  );
+
+  expect(screen.getByRole("button", { name: "Copy JSON" })).toHaveTextContent(/^Copy$/);
+  expect(screen.getByRole("button", { name: "Copy" })).toHaveTextContent(/^Copy$/);
 });
 
 // Behavior: a button is type="button" unless told otherwise, so it never

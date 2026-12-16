@@ -73,8 +73,8 @@ const LOCKED_LIBRARY = "opacity-40";
 // Motion, not color: a whole control fading in or out.
 /** Chat's scroll-to-latest button, faded in when you scroll up. */
 const SCROLL_BUTTON_FADE = ["opacity-0", "opacity-100"];
-/** Markdown's copy button, faded in when you hover a code block. */
-const COPY_BUTTON_FADE = ["opacity-0", "group-hover:opacity-100"];
+/** Markdown's copy button, faded in when you hover a code block or focus its button. */
+const COPY_BUTTON_FADE = ["opacity-0", "group-hover:opacity-100", "focus-within:opacity-100"];
 /** The ghost of a skill being dragged onto the canvas (D.4): its contents fade, so it reads as a preview. */
 const DRAG_GHOST = "opacity-70";
 /** A drawer's backdrop (bg-overlay), faded in as the drawer slides out and out as it closes. */
@@ -103,7 +103,11 @@ const ALLOWED: Record<string, Record<string, number>> = {
   },
   "features/workflows/builder/SkillLibrary.tsx": { [LOCKED_LIBRARY]: 1 },
   "features/chat/Chat.tsx": { [SCROLL_BUTTON_FADE[0]]: 1, [SCROLL_BUTTON_FADE[1]]: 1 },
-  "components/ui/Markdown/Markdown.tsx": { [COPY_BUTTON_FADE[0]]: 1, [COPY_BUTTON_FADE[1]]: 1 },
+  "components/ui/Markdown/Markdown.tsx": {
+    [COPY_BUTTON_FADE[0]]: 1,
+    [COPY_BUTTON_FADE[1]]: 1,
+    [COPY_BUTTON_FADE[2]]: 1,
+  },
   "features/workflows/graph/WorkflowGraphNodes.tsx": { [DRAG_GHOST]: 1 },
   "components/ui/Drawer/Drawer.tsx": { [DRAWER_BACKDROP_FADE[0]]: 1, [DRAWER_BACKDROP_FADE[1]]: 1 },
   // One per syntax color that's blended

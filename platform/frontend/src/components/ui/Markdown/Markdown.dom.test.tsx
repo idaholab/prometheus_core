@@ -15,7 +15,7 @@
  * reaches it, so raw HTML in the text must never become markup. */
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 import { Markdown } from "./Markdown.tsx";
 
@@ -166,19 +166,38 @@ test.each(["```\n```", "```bash\n```"])("an empty fenced block %j shows no text"
   expect(container.querySelector("pre")).toHaveTextContent(/^$/);
 });
 
-// Behavior: the copy button puts the block's code on the clipboard (without the
-// trailing newline), is named "Copied" for two seconds, then "Copy code" again.
-test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-  render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
+describe("markdown_code_copy", () => {
+  // Behavior: the copy button puts the block's code on the clipboard (without
+  // the trailing newline) and announces "Copied" for two seconds. Its name
+  // stays "Copy code", so the result is read from the status region.
+  test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
 
-  await user.click(screen.getByRole("button", { name: "Copy code" }));
-  expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
-  expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
 
-  await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+  });
+
+  // Behavior: a refused copy says "Couldn't copy" instead of failing silently,
+  // and the rejection is caught, never left unhandled.
+  test("a refused copy says it couldn't copy", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
+    render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+
+    await user.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(writeText).toHaveBeenCalledWith("make check");
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+  });
 });

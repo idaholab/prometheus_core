@@ -18,10 +18,10 @@
  * copy buttons, same table/heading styling.
  */
 
-import { useState, type ReactElement, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 
 type CodeProps = { children?: ReactNode; className?: string };
@@ -33,26 +33,16 @@ type CodeProps = { children?: ReactNode; className?: string };
  * from that inner <code>; an empty fence has no text in it.
  */
 function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
-  const [copied, setCopied] = useState(false);
   const { className, children: text } = children.props;
   const code = String(text ?? "").replace(/\n$/, "");
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
   return (
     <div className="relative group my-2">
-      <button
-        onClick={handleCopy}
-        className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-overlay hover:bg-base-100 text-content-subtle hover:text-base-content"
-        aria-label={copied ? "Copied" : "Copy code"}
-      >
-        {copied ? <Check size={13} /> : <Copy size={13} />}
-      </button>
+      <CopyButton
+        text={code}
+        ariaLabel="Copy code"
+        className="absolute top-2 right-2 rounded bg-base-300 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+      />
       <pre className="bg-base-300 rounded p-3 overflow-x-auto text-sm leading-5">
         <code className={className}>{code}</code>
       </pre>

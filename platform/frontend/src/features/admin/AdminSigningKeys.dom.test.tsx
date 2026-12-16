@@ -13,7 +13,7 @@
 /* Org settings > Signing keys with the real RTK Query cache and a stubbed backend:
  * the list and its states, and that generating, activating and retiring a key
  * each send their request, refetch the list, and show a failure in its own
- * banner. */
+ * banner; and that a key's copy button copies its public key. */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
@@ -67,7 +67,10 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "clipboard");
+});
 
 test("lists the keys with their status, and says when there are none", async () => {
   fetchMock.mockResolvedValueOnce(
@@ -253,11 +256,11 @@ describe("copy key row action", () => {
         labels.map((label) => screen.getByRole("button", { name: `${label} ${kid}` })),
       );
       const copy = screen.getByRole("button", { name: `Copy key ${kid}` });
-      expect(copy.closest("[data-tip]")).toHaveAttribute("data-tip", "Copy key");
+      expect(copy.closest("[data-tip]")).toHaveAttribute("data-tip", `Copy key ${kid}`);
     }
   });
 
-  test("a copy writes the public key, and the button says Copied key for 1.5 s", async () => {
+  test("signing_keys_copy: a copy writes the public key, keeps the name Copy key, and says Copied for 2 s", async () => {
     const writeText = stubClipboard();
     await renderOneKey();
     vi.useFakeTimers();
@@ -265,40 +268,38 @@ describe("copy key row action", () => {
     // Found again by name after each change, since a re-render of the table may replace its cell
     await act(async () => fireEvent.click(screen.getByRole("button", { name: `Copy key ${KID}` })));
     expect(writeText).toHaveBeenCalledWith(`PEM ${KID}`);
-    const copied = within(actionsCell(KID)).getByRole("button", { name: `Copied key ${KID}` });
-    expect(copied.closest("[data-tip]")).toHaveAttribute("data-tip", "Copied key");
+    expect(within(actionsCell(KID)).getByRole("button", { name: `Copy key ${KID}` })).toBeInTheDocument();
+    expect(within(actionsCell(KID)).getByRole("status")).toHaveTextContent("Copied");
 
-    act(() => vi.advanceTimersByTime(1499));
-    expect(screen.getByRole("button", { name: `Copied key ${KID}` })).toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByRole("button", { name: `Copy key ${KID}` })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: `Copied key ${KID}` })).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(within(actionsCell(KID)).getByRole("status")).toHaveTextContent(/^$/);
   });
 
-  test("a refused copy keeps the button at Copy key and shows no error", async () => {
+  test("a refused copy keeps the name Copy key, says Couldn't copy, and shows no error banner", async () => {
     stubClipboard(vi.fn(() => Promise.reject(new Error("denied"))));
     await renderOneKey();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: `Copy key ${KID}` })));
 
     expect(screen.getByRole("button", { name: `Copy key ${KID}` })).toBeInTheDocument();
+    expect(within(actionsCell(KID)).getByRole("status")).toHaveTextContent("Couldn't copy");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  test("unmounting while it says Copied key cancels its reset and logs no error", async () => {
+  test("unmounting while it says Copied cancels its reset and logs no error", async () => {
     stubClipboard();
     const consoleError = vi.spyOn(console, "error");
     const { unmount } = await renderOneKey();
     vi.useFakeTimers();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: `Copy key ${KID}` })));
-    expect(screen.getByRole("button", { name: `Copied key ${KID}` })).toBeInTheDocument();
+    expect(within(actionsCell(KID)).getByRole("status")).toHaveTextContent("Copied");
 
     unmount();
     // A timer left by the unmount is RTK Query's cache expiry, a minute out; the
-    // 1.5 s reset must not be among them, so none fires in the next 1.5 s
+    // 2 s reset must not be among them, so none fires in the next 2 s
     const timersAfterUnmount = vi.getTimerCount();
-    act(() => vi.advanceTimersByTime(1500));
+    act(() => vi.advanceTimersByTime(2000));
 
     expect(vi.getTimerCount()).toBe(timersAfterUnmount);
     expect(consoleError).not.toHaveBeenCalled();

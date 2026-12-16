@@ -44,6 +44,14 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "CopyButton, and Button's tooltip and text-button ariaLabel",
+    ticket: "PPLT-586",
+    summary:
+      "New CopyButton copies the text it's given, shows a check for two seconds (an X if the copy fails) and announces the result. It comes icon-only, with its name as a tooltip, or with a label. Button takes `tooltip={false}` to drop an icon-only button's tooltip, and a text button takes an `ariaLabel` that says what it acts on while its label stays short.",
+    action:
+      "Use CopyButton instead of a hand-built clipboard button. Pass `tooltip={false}` when it sits beside the value it copies.",
+  },
+  {
     title: "Button's download mode",
     ticket: "PPLT-546",
     summary:

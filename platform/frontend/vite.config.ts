@@ -145,7 +145,8 @@ export default defineConfig({
           setupFiles: ["src/test/browser-setup.ts"],
           browser: {
             enabled: true,
-            provider: playwright(),
+            // CopyButton.browser.test.tsx writes to the real clipboard, which needs the grant
+            provider: playwright({ contextOptions: { permissions: ["clipboard-read", "clipboard-write"] } }),
             headless: true,
             screenshotFailures: false,
             instances: [{ browser: "chromium" }],
