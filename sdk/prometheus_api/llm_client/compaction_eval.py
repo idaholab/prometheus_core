@@ -27,6 +27,9 @@ says whether a context still holds the answer at all.
 does today, stubs only, compaction, or the tail alone) and returns the context the
 model would see after the last call, with what became of every message.
 
+``ask`` puts the probes to a model that sees only that context, and ``follow_up_call``
+sends a scripted next user turn to see which tool the loop would call.
+
 Nothing here is exported from :mod:`prometheus_api.llm_client`; import this module by
 name. It must not import :mod:`prometheus_api.llm_client.client` at runtime.
 """
@@ -35,15 +38,17 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .budget import IMAGE_BLOCK_TYPES, ContextBudget, Message, Tools, message_groups
 from .compaction import (
+    _THINK_RE,
     MAX_INEFFECTIVE,
     CompactionRecord,
     Compactor,
@@ -55,7 +60,7 @@ from .compaction import (
 from .exceptions import LLMClientError
 from .models import ChatResponse
 from .security import redact_secrets
-from .tools import ToolDefinition, _decode_arguments, tool_schemas
+from .tools import ToolCall, ToolDefinition, _decode_arguments, tool_schemas
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a runtime import cycle
     from .client import AsyncLLMClient
@@ -81,6 +86,19 @@ CATEGORIES = (
 KINDS = ("exact", "number", "text")
 # What ``grade`` returns.
 CORRECT, STALE, WRONG, MISSING, FABRICATED = "correct", "stale", "wrong", "missing", "fabricated"
+
+# A probe whose batch got no usable reply: not graded, and never counted as correct.
+UNANSWERED = "unanswered"
+# What ``grade_call`` returns besides ``correct``.
+NO_CALL, WRONG_TOOL, WRONG_ARGUMENTS = "no_call", "wrong_tool", "wrong_arguments"
+PROBE_BATCH = 10
+PROBE_INSTRUCTIONS = (
+    "[EVALUATION] Stop working on the task. Answer the questions below from this "
+    "conversation alone, without calling tools.\n"
+    "Reply with one JSON object and nothing else. Its keys are the question ids. Each "
+    "value is a short string with the answer as the conversation states it (a number "
+    "with its unit), or null when the conversation does not state it. Do not guess."
+)
 
 # What ``replay`` can do to a loop's list.
 FULL, TODAY, STUBS, COMPACT, TAIL_ONLY = "full", "today", "stubs", "compact", "tail-only"
@@ -1002,3 +1020,196 @@ async def replay(
         records=records,
         failures=failures,
     )
+
+
+def probe_message(facts: Sequence[Fact]) -> dict[str, Any]:
+    """The user message that puts the questions of *facts* to a model."""
+    questions = [f"- {fact.probe.id}: {fact.probe.question}" for fact in facts]
+    return {
+        "role": "user",
+        "content": "\n".join([PROBE_INSTRUCTIONS, "", "Questions:", *questions]),
+    }
+
+
+def parse_answers(text: str) -> dict[str, Any] | None:
+    """The first JSON object in a model's reply, or ``None`` when it holds none.
+
+    ``<think>`` blocks, code fences and words around the object are ignored.
+    """
+    text = _THINK_RE.sub("", text)
+    decoder = json.JSONDecoder()
+    for start in re.finditer(r"\{", text):
+        try:
+            return cast("dict[str, Any]", decoder.raw_decode(text, start.start())[0])
+        except ValueError:
+            continue
+    return None
+
+
+@dataclass(frozen=True)
+class Answers:
+    """What a model answered to a set of probes.
+
+    ``given`` maps a probe id to its answer, ``None`` when the model said the
+    conversation does not state it. ``unanswered`` are the ids that got no answer at
+    all: the call failed, the reply held no JSON object, or the object left them out.
+    """
+
+    given: dict[str, Any] = field(default_factory=dict)
+    unanswered: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
+
+    def verdict(self, fact: Fact) -> str:
+        """``grade`` of the answer to *fact*, or ``unanswered``."""
+        if fact.probe.id not in self.given:
+            return UNANSWERED
+        return grade(fact, self.given[fact.probe.id])
+
+
+async def ask(
+    llm: AsyncLLMClient,
+    facts: Sequence[Fact],
+    context: Sequence[Message],
+    *,
+    model: str,
+    tools: Tools | None = None,
+    batch_size: int = PROBE_BATCH,
+    **kwargs: Any,
+) -> Answers:
+    """Put the probes of *facts* to *model*, which sees *context* and nothing else.
+
+    The questions go in batches of *batch_size*, each as one user message after
+    *context* (``Replay.context``), and the reply is read as a JSON object. Pass the
+    loop's *tools* when the context holds tool calls, which some providers require;
+    they are sent with ``tool_choice="none"``. A batch whose call raises an
+    ``LLMClientError`` or whose reply cannot be read leaves its probes unanswered.
+    """
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+    given: dict[str, Any] = {}
+    unanswered: list[str] = []
+    errors: list[str] = []
+    for start in range(0, len(facts), batch_size):
+        batch = facts[start : start + batch_size]
+        messages = cast("list[dict[str, Any]]", [*context, probe_message(batch)])
+        parsed = None
+        try:
+            response = await llm.chat(
+                messages,
+                model=model,
+                tools=tools or None,
+                tool_choice="none" if tools else None,
+                **kwargs,
+            )
+        except LLMClientError as exc:
+            errors.append(f"{type(exc).__name__}: {exc}")
+        else:
+            parsed = parse_answers(response.text)
+            if parsed is None:
+                errors.append("The reply to a probe batch holds no JSON object")
+        for fact in batch:
+            if parsed is not None and fact.probe.id in parsed:
+                given[fact.probe.id] = parsed[fact.probe.id]
+            else:
+                unanswered.append(fact.probe.id)
+    return Answers(given, tuple(unanswered), tuple(errors))
+
+
+def _is_source(value: Any) -> bool:
+    """Whether an expected argument is still a pointer into the transcript."""
+    return isinstance(value, Mapping) and set(value) == {"source"}
+
+
+@dataclass(frozen=True)
+class FollowUp:
+    """A scripted next user turn, and the tool call a loop should answer it with.
+
+    *arguments* are the arguments the call must carry; it may carry others. A value
+    of the form ``{"source": {...}}`` is read from the transcript by ``bound``, with a
+    probe's ``tool`` source: the artifact id of an earlier result, say.
+    """
+
+    id: str
+    message: str
+    tool: str
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+
+    def bound(self, transcript: Sequence[Message]) -> FollowUp:
+        """This follow-up with every ``{"source": ...}`` argument read from *transcript*."""
+        arguments = dict(self.arguments)
+        for name, value in self.arguments.items():
+            if _is_source(value):
+                probe = Probe(
+                    id=f"{self.id}.{name}",
+                    category="older_input",
+                    question=name,
+                    kind="exact",
+                    source=value["source"],
+                )
+                arguments[name] = bind([probe], transcript)[0].expected[0]
+        return replace(self, arguments=arguments)
+
+
+async def follow_up_call(
+    llm: AsyncLLMClient,
+    follow_up: FollowUp,
+    context: Sequence[Message],
+    *,
+    model: str,
+    tools: Tools,
+    **kwargs: Any,
+) -> ToolCall | None:
+    """The first tool call *model* makes when *follow_up* is the next user turn.
+
+    One call with the loop's *tools* and ``tool_choice="auto"``; ``None`` when the
+    model answers in text. An error of the call is raised as it is.
+    """
+    messages = cast(
+        "list[dict[str, Any]]", [*context, {"role": "user", "content": follow_up.message}]
+    )
+    response = await llm.chat(messages, model=model, tools=tools, tool_choice="auto", **kwargs)
+    return response.tool_calls[0] if response.tool_calls else None
+
+
+def _same(expected: Any, actual: Any) -> bool:
+    """Whether two argument values agree.
+
+    Objects and lists agree part by part. Anything else agrees as a number, by value,
+    or as text in any case and spacing, so ``600``, ``"600"`` and ``600.0`` are one
+    value and so are ``True`` and ``"true"``.
+    """
+    if isinstance(expected, Mapping) and isinstance(actual, Mapping):
+        return set(expected) == set(actual) and all(
+            _same(value, actual[key]) for key, value in expected.items()
+        )
+    if isinstance(expected, list) and isinstance(actual, list):
+        return len(expected) == len(actual) and all(map(_same, expected, actual))
+    texts = [" ".join(_as_text(value).split()).casefold() for value in (expected, actual)]
+    if all(_NUMBER_RE.fullmatch(text) for text in texts):
+        first, second = (float(text.replace(",", "")) for text in texts)
+        return math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-12)
+    return texts[0] == texts[1]
+
+
+def grade_call(follow_up: FollowUp, call: ToolCall | None) -> str:
+    """Judge the call a loop made for a *follow_up* that ``bound`` has read.
+
+    ``no_call`` without one, ``wrong_tool`` for another tool, ``wrong_arguments`` when
+    an expected argument is absent or differs, and ``correct`` otherwise. The call may
+    carry arguments the follow-up does not name.
+    """
+    unread = [name for name, value in follow_up.arguments.items() if _is_source(value)]
+    if unread:
+        raise ProbeError(
+            f"Follow-up {follow_up.id!r}: bind it to the transcript first; "
+            f"still a source: {', '.join(unread)}"
+        )
+    if call is None:
+        return NO_CALL
+    if call.name != follow_up.tool:
+        return WRONG_TOOL
+    matches = all(
+        name in call.arguments and _same(value, call.arguments[name])
+        for name, value in follow_up.arguments.items()
+    )
+    return CORRECT if matches else WRONG_ARGUMENTS

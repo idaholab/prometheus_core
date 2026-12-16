@@ -814,7 +814,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
-| 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10l in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
+| 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10m in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
 
 ```mermaid
 flowchart LR
