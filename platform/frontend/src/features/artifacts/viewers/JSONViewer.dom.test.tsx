@@ -12,7 +12,8 @@
 
 /* The JSON viewer renders an inline `json_body` as it is, and fetches a file-backed
  * JSON artifact from its content URL; both need a live React tree to check. */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { JSONViewer } from "./JSONViewer.tsx";
 
@@ -43,6 +44,7 @@ function stubClipboard() {
 afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "clipboard");
+  vi.useRealTimers();
 });
 
 describe("json_viewer_shows_inline_and_fetched_json", () => {
@@ -184,5 +186,46 @@ describe("json_viewer_keeps_collapse_and_height", () => {
     expect(screen.getByText(`"${long}"`, { normalizer: (t) => t.trim() }).children).toHaveLength(0);
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
+  });
+});
+
+describe("viewer_copy_sites: JSON viewer", () => {
+  const PRETTY = ["{", '  "a": 1,', '  "b": [', "    true,", "    null", "  ]", "}"].join("\n");
+
+  /** Fake timers, then the user, then the clipboard stub: `userEvent.setup` installs its own clipboard. */
+  function setUp() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    stubFetch();
+    const writeText = stubClipboard();
+    renderJsonViewer({ data: { a: 1, b: [true, null] } });
+    return { user, writeText };
+  }
+
+  test("viewer_copy_sites: Copy JSON writes the pretty text, is named and announces Copied, then is Copy JSON again", async () => {
+    const { user, writeText } = setUp();
+
+    await user.click(screen.getByRole("button", { name: "Copy JSON" }));
+    expect(writeText).toHaveBeenCalledWith(PRETTY);
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    expect(screen.getByRole("button", { name: "Copied JSON" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy JSON" })).not.toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+  });
+
+  test("viewer_copy_sites: a refused copy is named and announces Couldn't copy, then is Copy JSON again", async () => {
+    const { user, writeText } = setUp();
+    writeText.mockRejectedValue(new Error("denied"));
+
+    await user.click(screen.getByRole("button", { name: "Copy JSON" }));
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
+    expect(screen.getByRole("button", { name: "Couldn't copy JSON" })).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole("button", { name: "Copy JSON" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
   });
 });

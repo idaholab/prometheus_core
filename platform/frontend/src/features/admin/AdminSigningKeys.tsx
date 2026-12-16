@@ -10,11 +10,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
+import { useState } from "react";
+import { Plus } from "lucide-react";
 import type { SigningKey } from "@/lib/api/types";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
 import { apiErrorMessage } from "@/lib/api/baseApi";
@@ -58,10 +59,6 @@ export function AdminSigningKeys() {
   const [actionError, setActionError] = useState("");
   const [generating, setGenerating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -99,17 +96,6 @@ export function AdminSigningKeys() {
     }
   };
 
-  const handleCopy = async (key: SigningKey) => {
-    try {
-      await navigator.clipboard.writeText(key.public_key_pem);
-      setCopiedId(key.id);
-      clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopiedId(null), 1500);
-    } catch {
-      /* clipboard access denied -- not worth surfacing as an error banner */
-    }
-  };
-
   const columns: DataTableColumn<SigningKey>[] = [
     { id: "kid", header: "Key ID", value: (key) => key.kid, className: "font-mono text-xs" },
     {
@@ -134,14 +120,7 @@ export function AdminSigningKeys() {
       header: "Actions",
       cell: (key) => (
         <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="xs"
-            icon={copiedId === key.id ? <Check /> : <Copy />}
-            ariaLabel={copiedId === key.id ? "Copied key" : "Copy key"}
-            srLabel={key.kid}
-            onClick={() => handleCopy(key)}
-          />
+          <CopyButton text={key.public_key_pem} ariaLabel="Copy key" srLabel={key.kid} />
           {!key.is_active && !key.retired_at && (
             <Button
               size="xs"

@@ -10,8 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronRight, Copy, FileJson } from "lucide-react";
+import { useMemo, useState } from "react";
+import { AlertCircle, ChevronDown, ChevronRight, FileJson } from "lucide-react";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { toPrettyJson, tokenizeJsonLine, type JsonToken } from "./jsonSyntax";
 import type { ViewerProps } from "@/features/artifacts/elements";
 import { useArtifactText } from "./useArtifactText";
@@ -51,7 +52,6 @@ export function JSONViewer({ element }: ViewerProps) {
   const source = hasInline ? data : fetched;
 
   const [expanded, setExpanded] = useState(!defaultCollapsed);
-  const [copied, setCopied] = useState(false);
 
   const { text, valid } = useMemo(() => toPrettyJson(source), [source]);
   const ready = loadState === "idle" && text !== "";
@@ -61,16 +61,6 @@ export function JSONViewer({ element }: ViewerProps) {
     [lines, valid, text],
   );
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard can fail (permissions, insecure context) — fail quietly.
-    }
-  }, [text]);
-
   return (
     <div className="rounded-box border border-base-300 bg-base-200 overflow-hidden text-sm">
       <div className="flex items-center justify-between gap-2 px-3 py-2 bg-base-300">
@@ -78,25 +68,19 @@ export function JSONViewer({ element }: ViewerProps) {
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="flex items-center gap-1.5 text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
+          className="flex min-w-0 items-center gap-1.5 text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
         >
-          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <FileJson size={14} className="text-content-subtle" />
-          <span className="font-medium">{name}</span>
+          {expanded ? (
+            <ChevronDown size={14} className="shrink-0" />
+          ) : (
+            <ChevronRight size={14} className="shrink-0" />
+          )}
+          <FileJson size={14} className="text-content-subtle shrink-0" />
+          <span className="font-medium truncate">{name}</span>
           {ready && <span className="badge badge-sm badge-ghost">{lines.length} lines</span>}
           {ready && !valid && <span className="badge badge-sm badge-warning badge-outline">unparsed</span>}
         </button>
-        {ready && (
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="btn btn-ghost btn-xs gap-1"
-            aria-label="Copy JSON"
-          >
-            {copied ? <Check size={14} className="text-success-ink" /> : <Copy size={14} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        )}
+        {ready && <CopyButton text={text} label="Copy" srLabel="JSON" className="shrink-0" />}
       </div>
 
       {expanded && loadState === "loading" && (

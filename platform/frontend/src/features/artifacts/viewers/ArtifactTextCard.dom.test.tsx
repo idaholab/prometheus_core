@@ -10,8 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The card the code and table viewers share: its copy button reports the result,
- * then goes back to "Copy source" a moment later. */
+/* The card the code and table viewers share: its copy button keeps the name
+ * "Copy source", announces the result, then goes back to idle a moment later. */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileCode } from "lucide-react";
@@ -41,8 +41,8 @@ const renderCard = () =>
     </ArtifactTextCard>,
   );
 
-describe("artifact_text_card_copy", () => {
-  test("copying says Copied, then goes back to Copy source", async () => {
+describe("viewer_copy_sites: artifact text card", () => {
+  test("viewer_copy_sites: copying announces Copied and keeps the name Copy source, then goes idle", async () => {
     vi.useFakeTimers();
     const writeText = vi.fn(() => Promise.resolve());
     stubClipboard(writeText);
@@ -50,34 +50,38 @@ describe("artifact_text_card_copy", () => {
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
     expect(writeText).toHaveBeenCalledWith("print(1)");
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Copied");
 
     act(() => vi.advanceTimersByTime(2000));
     expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  test("a refused copy says Copy failed, then goes back to Copy source", async () => {
+  test("viewer_copy_sites: a refused copy announces Couldn't copy, then goes idle", async () => {
     vi.useFakeTimers();
     stubClipboard(() => Promise.reject(new Error("denied")));
     renderCard();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
-    expect(screen.getByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy");
+    expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(2000));
     expect(screen.getByRole("button", { name: "Copy source" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  test("with no clipboard (a non-secure page) the copy says Copy failed", async () => {
+  test("viewer_copy_sites: with no clipboard (a non-secure page) the copy announces Couldn't copy", async () => {
     vi.useFakeTimers();
     renderCard();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy source" })));
-    expect(screen.getByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy");
   });
 
-  test("unmounting while Copied cancels the reset", async () => {
+  test("viewer_copy_sites: unmounting while Copied cancels the reset", async () => {
     vi.useFakeTimers();
     stubClipboard(() => Promise.resolve());
     const { unmount } = renderCard();
