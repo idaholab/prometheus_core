@@ -271,7 +271,10 @@ function ProvenancePanel({
           className="ms-auto"
         />
       </div>
+      {/* Keyed by the view: a new direction or depth draws the tree afresh, so React
+          Flow fits it to the new layout and a record open on the old one closes. */}
       <ProvenanceGraph
+        key={`${direction}:${depth}`}
         tree={tree}
         now={now}
         knownIds={knownIds}

@@ -14,12 +14,13 @@
  * list, picking one, its header and actions, its Artifact tab (viewer and
  * details) and Provenance tab, and the empty page. The viewer itself is
  * stubbed: which viewer an artifact gets is tested with the adapter. */
-import { render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
+import { measureReactFlow } from "@/test/reactFlowLayout";
 import type { ArtifactTab } from "./ArtifactTabs";
 import {
   filterArtifacts,
@@ -315,6 +316,35 @@ test("direction and depth change the tree, and stay as another artifact opens", 
     direction: "descendants",
     depth: "1",
   });
+});
+
+// Behavior: a new direction or depth draws the tree afresh, so it's fitted to
+// the new layout, and a record open on the old one closes.
+test("a new direction closes an open record", async () => {
+  // Measured nodes, so the tree's nodes show and can be picked.
+  const flow = measureReactFlow();
+  try {
+    const user = userEvent.setup();
+    renderLayout();
+    await user.click(tab("Provenance"));
+    const tree = within(details()).getByRole("group", { name: "Family tree" });
+    const thisNode = () => within(tree).findByRole("button", { name: /^This artifact: plant_rc7\.ifc/ });
+    await thisNode();
+    // Let the first fit happen, as it would before anyone could pick a node.
+    await waitFor(() => expect(flow.observers.some(({ targets }) => targets.has(tree))).toBe(true));
+    await act(flow.settle);
+
+    // From the keyboard, as a click on the toolbar would close the record anyway.
+    await user.click(await thisNode());
+    expect(within(details()).getByRole("dialog", { name: "plant_rc7.ifc" })).toBeInTheDocument();
+    act(() => within(details()).getByRole("radio", { name: "Both" }).focus());
+    await user.keyboard("{ArrowRight}");
+    expect(within(details()).getByRole("radio", { name: "Descendants" })).toBeChecked();
+    expect(within(details()).queryByRole("dialog")).toBeNull();
+  } finally {
+    cleanup();
+    flow.restore();
+  }
 });
 
 test("an artifact named in the lineage opens, and the open tab stays the same", async () => {
