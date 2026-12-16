@@ -56,12 +56,14 @@ const status = () => screen.getByRole("status");
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
 /**
  * Click, and run the 0 ms timeout that Testing Library's async wrapper waits on
- * after the click, which fake timers hold until advanced; the copy settles meanwhile.
+ * after the click, which fake timers hold until advanced. Then settle the copy
+ * itself: under load its clipboard promise can still be pending after the click.
  */
 const click = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   const clicked = user.click(screen.getByRole("button", { name }));
   await vi.advanceTimersByTimeAsync(0);
   await clicked;
+  await settle();
 };
 const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
