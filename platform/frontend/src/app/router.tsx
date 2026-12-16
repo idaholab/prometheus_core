@@ -33,6 +33,7 @@ import { PageSetup } from "@/pages/PageSetup";
 import { PageWorkflows } from "@/pages/PageWorkflows";
 import { guestOnly, requireAdmin, requireUser, setupOnly } from "./guards";
 import { orgSettingsPath, PATHS } from "./paths";
+import { StartupLoader } from "./startupLoader";
 
 /** Org settings: the admin guard first, then start loading the users list (the
  * default tab) so it's usually there when the page paints. */
@@ -56,8 +57,8 @@ const child = (path: string) => path.slice(1);
 export const routes: RouteObject[] = [
   {
     errorElement: <PageError />,
-    // Nothing renders until the guards answer, as before the router.
-    hydrateFallbackElement: null,
+    // Until the guards answer, the loader index.html painted stays on screen.
+    hydrateFallbackElement: <StartupLoader />,
     children: [
       { path: PATHS.login, loader: guestOnly, element: <PageLogin /> },
       { path: PATHS.setup, loader: setupOnly, element: <PageSetup /> },
