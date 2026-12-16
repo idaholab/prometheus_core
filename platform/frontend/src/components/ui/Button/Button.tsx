@@ -106,8 +106,9 @@ interface IconButtonProps extends ButtonCommonProps {
   tooltipPlacement?: ButtonTooltipPlacement;
   /**
    * Show ariaLabel as a hover and focus tooltip. Default true. Pass false when
-   * the button sits beside the value it acts on (Figma F.3 key copy; first
-   * caller: the Signing keys Key ID cell, PPLT-291).
+   * the button sits beside the value it acts on (Figma F.3 key copy). No app
+   * code passes it yet; the Signing keys Key ID cell (PPLT-291) is the first
+   * planned caller.
    */
   tooltip?: boolean;
   /**
