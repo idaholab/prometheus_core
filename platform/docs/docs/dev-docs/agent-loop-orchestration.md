@@ -184,7 +184,7 @@ The loop fits into that model as follows:
   and compacts that with the SDK's `Compactor`. `commit_compaction` then writes the
   record only while the stored record is still the one it was built on. The same
   transaction removes the covered messages and stubs the old tool results. A turn that
-  loses that race discards its record. Nothing calls `compact_transcript` yet.
+  loses that race discards its record. The loop calls it when compaction is on (§3.6).
 * **`task_turn_ids` names the task in progress.** A resume (form answers, an approval, a
   free-text reply) runs under a new turn id, so the turn that took the request and every
   turn that resumed it are listed (`join_task`). A new request starts the list again.
@@ -260,6 +260,19 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
   error message.
 * Transcript window: when `llm_messages` exceeds 80 entries, the oldest turns are
   dropped, always cutting at a user-message boundary so no tool result is orphaned.
+* Context compaction, off by default (`ORCHESTRATOR_COMPACTION=true` turns it on). Before
+  each call the loop estimates the request against the model's context window
+  (`_ContextKeeper`):
+    * above 70 % it compacts the conversation's closed turns (`compact_transcript`, §3.4a)
+      and reports "Condensing earlier turns.";
+    * still above 90 %, it stubs old tool results in the request only, which may include
+      the task in progress;
+    * when the provider refuses a request for its size, it summarises, stubs and sends
+      once more. A request that still does not fit ends the turn with an error that names
+      the context window.
+
+    With an unknown context window only the last of these applies. See
+    `platform/docs/design/context-compaction.md`, section 7.3.
 * Model flavor: `medium`, hardcoded per platform convention.
   One call per step replaces 6–12 calls per request, so this is the speed lever. Switch
   to `large` in code only if routing quality requires it.

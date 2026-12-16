@@ -55,6 +55,15 @@ _status_emit_tail: ContextVar[Optional[asyncio.Task]] = ContextVar(
 )
 
 
+def compaction_enabled() -> bool:
+    """Whether the loop keeps its transcript inside the model's context window by
+    compacting it (``ORCHESTRATOR_COMPACTION``; docs/design/context-compaction.md).
+
+    Off unless the environment turns it on. Read per call, like the background deadline.
+    """
+    return os.getenv("ORCHESTRATOR_COMPACTION", "false").strip().lower() in {"1", "true", "yes"}
+
+
 def create_llm() -> AsyncLLMClient:
     """Create a provider-agnostic async client."""
     config = LLMConfig.from_env()

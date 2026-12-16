@@ -126,6 +126,12 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | `BACKEND_MEM_LIMIT` | backend | no | host | `4g` | Never. Compose `mem_limit`; a cluster uses the container's memory limit instead. |
 | `PROMETHEUS_HEARTBEAT_INTERVAL` | thread-pattern-agent | no | tuning | `15` | Never. Streaming and heartbeat demo only. |
 
+## Client-agent tuning
+
+| Variable | Consumers | Secret? | Class | Default | Required when |
+|---|---|---|---|---|---|
+| `ORCHESTRATOR_COMPACTION` | client-agent | no | tuning | `false` | Never. `true` lets the orchestrator loop condense a long conversation's transcript instead of only dropping its oldest turns. |
+
 ## Development frontend
 
 | Variable | Consumers | Secret? | Class | Default | Required when |

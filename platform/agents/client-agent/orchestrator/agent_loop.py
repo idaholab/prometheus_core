@@ -37,7 +37,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple, cast
 
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
@@ -46,12 +46,18 @@ from prometheus_api.llm_client import (
     Compactor,
     ContextBudget,
     LLMClientError,
+    LLMContextWindowError,
     ToolCall,
     ToolDefinition,
+    UsageAnchor,
     assistant_message,
+    message_groups,
+    select_tail,
+    stub_tool_results,
     summary_message,
     tool_result_message,
 )
+from prometheus_api.llm_client.compaction import MAX_INEFFECTIVE
 
 import conversation_store
 
@@ -86,6 +92,12 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 SYSTEM_PROMPT_TEMPLATE = load_prompt("orchestrator_system.txt", prompts_dir=PROMPTS_DIR)
 
 MAX_LLM_TURNS = 12
+#: ``max_tokens`` of a loop call, and what a context budget reserves for the answer.
+MAX_OUTPUT_TOKENS = 4096
+CONTEXT_LIMIT_MESSAGE = (
+    "This conversation no longer fits the model's context window, even after condensing "
+    "its earlier turns. Start a new conversation, or ask for a smaller step."
+)
 MAX_TRANSCRIPT_MESSAGES = 80
 SUMMARY_CHARS = 2000
 RESULT_CHARS = 6000
@@ -720,6 +732,7 @@ async def compact_transcript(
         eligible = may_summarise(sources, state, stored)
         if not compactor.head_groups(messages, budget, eligible):
             return adopted
+        runtime.store_status_update(conv_id, "Condensing earlier turns.")
         try:
             record = await compactor.compact(
                 messages,
@@ -743,7 +756,8 @@ async def compact_transcript(
             "tokens_before": record.tokens_before,
             "tokens_after": record.tokens_after,
             "model": record.model,
-            "ineffective": record.ineffective,
+            # Still over the threshold: the next call would compact again and gain nothing.
+            "ineffective": record.ineffective + 1 if budget.over_threshold(record.tokens_after) else 0,
             "created_at": time.time(),
             "turn_id": task_tracking.current_turn_id(),
         }
@@ -792,6 +806,124 @@ def _compaction_record(document: Mapping[str, Any]) -> CompactionRecord:
         model=document.get("model"),
         ineffective=int(document.get("ineffective") or 0),
     )
+
+
+class _ContextKeeper:
+    """Keeps the LLM calls of one ``_advance`` inside the model's context window.
+
+    Used when ``runtime.compaction_enabled()``. Before a call:
+
+    - over ``budget.threshold``: compact the conversation (``compact_transcript``);
+    - still over ``budget.hard_limit``: send a copy with the older tool results
+      stubbed. The copy is never stored, so it may stub the task in progress too.
+
+    When the provider refuses the request for its size, it summarises whatever the
+    budget allowed to stay, stubs the copy, and retries once. An unknown context
+    window (``budget.window is None``) leaves only that recovery.
+    """
+
+    def __init__(self, llm: Any):
+        self._llm = llm
+        self.compactor = Compactor(llm, model="medium", keep_last_exchange=True, describe_result=describe_result)
+        self.budget: Optional[ContextBudget] = None
+        # The provider's token count of the previous call, and the messages it counted.
+        self.anchor: Optional[Tuple[UsageAnchor, List[Dict[str, Any]]]] = None
+        # Compactions this advance may still try before a call. One that changes nothing
+        # costs an attempt: nothing was eligible, another turn held the lock, or the
+        # summary failed.
+        self.attempts_left = MAX_INEFFECTIVE
+        self._floor_checked = False
+
+    def _usage_anchor(self, messages: List[Dict[str, Any]]) -> Optional[UsageAnchor]:
+        """The previous call's count, while the messages it counted still start the view.
+
+        The system prompt is not compared. It gains a line per new artifact, which the
+        next call's count picks up.
+        """
+        if self.anchor is None:
+            return None
+        usage, counted = self.anchor
+        return usage if messages[1 : usage.message_count] == counted[1:] else None
+
+    def _may_compact(self, state: Mapping[str, Any], system: Dict[str, Any], tools: Sequence[ToolDefinition]) -> bool:
+        """Whether a compaction before the call can help."""
+        budget = cast(ContextBudget, self.budget)
+        if not self._floor_checked:
+            self._floor_checked = True
+            floor = budget.estimate([system], tools=tools)
+            if not budget.floor_fits(floor):
+                logger.warning(
+                    "Context compaction is off: the system prompt and tools take %d tokens, the threshold is %s",
+                    floor,
+                    budget.threshold,
+                )
+                self.attempts_left = 0
+        # Two compactions in a row that stayed over the threshold: stop paying for more.
+        ineffective = int((state.get("compaction") or {}).get("ineffective") or 0)
+        return self.attempts_left > 0 and ineffective < MAX_INEFFECTIVE
+
+    def _stubbed(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """A copy with the tool results before the tail stubbed; *messages* when none are.
+
+        The tail does not reach back to the user's request as a compaction's does: a
+        stub rewrites tool results only, and the request of a long task is its first
+        message.
+        """
+        groups = message_groups(messages)
+        tail = select_tail(messages, groups, cast(ContextBudget, self.budget))
+        stubs = stub_tool_results(messages, groups[:tail], describe_result=describe_result)
+        if not stubs:
+            return messages
+        return [
+            {**message, "content": stubs[index]} if index in stubs else message
+            for index, message in enumerate(messages)
+        ]
+
+    async def chat(
+        self,
+        state: Dict[str, Any],
+        system: Dict[str, Any],
+        tools: Sequence[ToolDefinition],
+        send: Callable[[List[Dict[str, Any]]], Any],
+    ) -> Any:
+        """One loop call for *state*: ``await send(messages)`` with messages that fit."""
+        if self.budget is None:
+            self.budget = await ContextBudget.afor_alias(self._llm, "medium", reserve_output=MAX_OUTPUT_TOKENS)
+        budget = self.budget
+
+        def view() -> List[Dict[str, Any]]:
+            return [system, *llm_view(state["llm_messages"], state.get("compaction"))[0]]
+
+        async def compact(force_summary: bool = False) -> bool:
+            return await compact_transcript(
+                state, system=system, compactor=self.compactor, budget=budget, tools=tools, force_summary=force_summary
+            )
+
+        messages = view()
+        tokens = budget.estimate(messages, tools=tools, anchor=self._usage_anchor(messages))
+        if budget.over_threshold(tokens) and self._may_compact(state, system, tools):
+            if await compact():
+                messages = view()
+                tokens = budget.estimate(messages, tools=tools)
+            else:
+                self.attempts_left -= 1
+        sent = self._stubbed(messages) if budget.over_hard_limit(tokens) else messages
+        try:
+            response = await send(sent)
+        except LLMContextWindowError:
+            # The estimate or the configured window was wrong, so being under the
+            # threshold means nothing here: take out everything that may go.
+            if await compact(force_summary=True):
+                messages = view()
+            retry = self._stubbed(messages)
+            if retry == sent:
+                raise
+            sent = retry
+            response = await send(sent)
+        # A stubbed copy is not what the next call starts from, so it anchors nothing.
+        usage = UsageAnchor.from_response(response, len(messages)) if sent is messages else None
+        self.anchor = (usage, messages) if usage is not None else None
+        return response
 
 
 def describe_result(tool_name: str, message: Mapping[str, Any]) -> str:
@@ -1735,6 +1867,7 @@ async def _advance(
 ) -> LoopOutcome:
     conversation_id = str(state.get("conversation_id") or "")
     llm: Any = None  # created on the first LLM turn, reused for the rest of this advance
+    keeper: Optional[_ContextKeeper] = None
     turns = 0
     while True:
         if state.get("pending_calls"):
@@ -1748,18 +1881,26 @@ async def _advance(
                 message=f"Stopped after {MAX_LLM_TURNS} orchestration steps without reaching an answer.",
             )
         turns += 1
-        runtime.store_status_update(conversation_id, "Deciding the next step.")
         state["llm_messages"] = trim_transcript(state["llm_messages"])
-        view, _sources = llm_view(state["llm_messages"], state.get("compaction"))
-        messages = [{"role": "system", "content": _system_prompt(state, catalog)}, *view]
+        system = {"role": "system", "content": _system_prompt(state, catalog)}
+        tools = [spec.definition() for spec in catalog.values()]
         if llm is None:
             llm = await stack.enter_async_context(runtime.create_llm())
-        response = await llm.medium(
-            messages,
-            tools=[spec.definition() for spec in catalog.values()],
-            tool_choice="auto",
-            max_tokens=4096,
-        )
+            keeper = _ContextKeeper(llm) if runtime.compaction_enabled() else None
+
+        async def send(messages: List[Dict[str, Any]]) -> Any:
+            # Here, not before the loop step: a compaction reports a status of its own.
+            runtime.store_status_update(conversation_id, "Deciding the next step.")
+            return await llm.medium(messages, tools=tools, tool_choice="auto", max_tokens=MAX_OUTPUT_TOKENS)
+
+        if keeper is None:
+            response = await send([system, *llm_view(state["llm_messages"], state.get("compaction"))[0]])
+        else:
+            try:
+                response = await keeper.chat(state, system, tools, send)
+            except LLMContextWindowError as exc:
+                logger.warning("Conversation %s is over the context window: %s", conversation_id, exc)
+                return LoopOutcome("error", message=CONTEXT_LIMIT_MESSAGE)
         # The absence of tool calls is the only terminator (never finish_reason).
         if not response.tool_calls:
             answer = response.text.strip()

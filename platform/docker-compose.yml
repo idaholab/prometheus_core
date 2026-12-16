@@ -132,6 +132,8 @@ services:
       LLM_CONFIG_FILE: ${LLM_CONFIG_FILE:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      # Context compaction in the orchestrator loop (docs/design/context-compaction.md).
+      ORCHESTRATOR_COMPACTION: ${ORCHESTRATOR_COMPACTION:-false}
     depends_on:
       backend:
         condition: service_healthy

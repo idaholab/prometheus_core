@@ -32,7 +32,7 @@ from test_agent_loop import assert_transcript_valid, tool_call
 
 import conversation_store
 from conversation_store import commit_compaction, compaction_lock, merged_with_stored, store_conversation
-from orchestrator import agent_loop, chat_flow, task_tracking
+from orchestrator import agent_loop, chat_flow, runtime, task_tracking
 
 CONV = "c1"
 KEY = f"conversation:{CONV}"
@@ -93,6 +93,7 @@ class FakeValkey:
         self.store: Dict[str, str] = {}
         self.locks: Dict[str, object] = {}
         self.lock_calls: List[Dict[str, Any]] = []
+        self.statuses: List[str] = []
         self.before_exec: Optional[Any] = None
         self.attempts = 0
 
@@ -127,6 +128,9 @@ class FakeValkey:
 def valkey(monkeypatch):
     fake = FakeValkey()
     monkeypatch.setattr(conversation_store, "_get_conversation_store_client", lambda: fake)
+    monkeypatch.setattr(
+        runtime, "store_status_update", lambda conv_id, message, **kwargs: fake.statuses.append(message)
+    )
     task_tracking._turn.set(None)
     yield fake
     task_tracking._turn.set(None)
@@ -441,7 +445,8 @@ async def test_the_next_compaction_builds_on_the_stored_record(valkey):
     assert await _compact(state, llm)
 
     record = valkey.document()["compaction"]
-    assert (record["generation"], record["based_on"], record["ineffective"]) == (2, 1, 1)
+    # The stored record had not got under the threshold; this one has.
+    assert (record["generation"], record["based_on"], record["ineffective"]) == (2, 1, 0)
     assert f"<previous-summary>\n{SUMMARY}\n</previous-summary>" in llm.requests[0]
     # The stored task list names turn g, which has ended: it is summarised like the rest.
     assert "question g" in llm.requests[0]

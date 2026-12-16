@@ -1,0 +1,612 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""When the loop compacts: ``ORCHESTRATOR_COMPACTION`` and ``agent_loop._ContextKeeper``.
+
+Before each LLM call the loop estimates the request. Over the threshold it compacts
+the conversation; over the hard limit it stubs old tool results in the request only;
+and a request the provider refuses for its size is condensed and retried once. See
+``docs/design/context-compaction.md``, sections 5.3, 7.3 and 8.5.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
+
+import pytest
+import test_compaction_commit
+from prometheus_api.llm_client import (
+    ChatResponse,
+    ContextBudget,
+    LLMContextWindowError,
+    LLMProviderError,
+    parse_finish_reason,
+    parse_tool_calls,
+)
+from test_agent_loop import CAPABILITIES, assert_transcript_valid, reply, tool_call
+from test_compaction_commit import CONV, KEY, SUMMARY, _begin, _call, _stub
+
+from conversation_store import store_conversation
+from orchestrator import agent_loop, chat_flow, runtime, task_tracking
+from orchestrator.models import ConversationRequest
+
+# The store tests' fake Valkey, which also collects the status messages.
+valkey = test_compaction_commit.valkey
+
+# Windows for the tests, with the thresholds they give (70 % and 90 % of the window
+# less 4,096 answer tokens). The system prompt and the tool schemas take about 1,500.
+SMALL = 9_000  # threshold 3,432, hard limit 4,413, tail 1,716
+MEDIUM = 11_239  # threshold 5,000, hard limit 6,428, tail 2,500
+LARGE = 24_096  # threshold 14,000, hard limit 18,000, tail 7,000
+CONDENSING = "Condensing earlier turns."
+DECIDING = "Deciding the next step."
+TOO_LONG = LLMContextWindowError("prompt is too long", status_code=400, detail="prompt is too long")
+
+
+class FakeLLM:
+    """Stands in for ``runtime.create_llm()``. A loop call (``medium``) pops a scripted
+    step: a reply, a ``(reply, usage)`` pair or an error. ``chat`` is the summary call."""
+
+    def __init__(self, script: List[Any], *, window: Optional[int], summary: Any = SUMMARY):
+        self.script, self.window, self.summary = list(script), window, summary
+        self.requests: List[List[Dict[str, Any]]] = []
+        self.tools: List[Any] = []
+        self.summaries: List[str] = []
+        self.lookups: List[str] = []
+
+    def __call__(self) -> "FakeLLM":
+        return self
+
+    async def __aenter__(self) -> "FakeLLM":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+    async def context_window(self, alias: str) -> Optional[int]:
+        self.lookups.append(alias)
+        return self.window
+
+    async def resolve_model(self, alias: str) -> str:
+        return ""  # no tokenizer: an estimate is one token per four characters
+
+    async def small(self, *args: Any, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(text="Test title")
+
+    async def medium(self, messages: List[Dict[str, Any]], **kwargs: Any) -> ChatResponse:
+        assert kwargs["tool_choice"] == "auto" and kwargs["max_tokens"] == 4096
+        self.requests.append(copy.deepcopy(messages))
+        self.tools.append(kwargs["tools"])
+        step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        raw, usage = step if isinstance(step, tuple) else (step, None)
+        return ChatResponse(
+            text=raw["choices"][0]["message"].get("content") or "",
+            model_alias="medium",
+            provider_model=None,
+            usage=usage,
+            raw=raw,
+            tool_calls=parse_tool_calls(raw),
+            finish_reason=parse_finish_reason(raw),
+        )
+
+    async def chat(self, messages: List[Dict[str, Any]], **kwargs: Any) -> ChatResponse:
+        assert kwargs == {"model": "medium"}
+        self.summaries.append(messages[-1]["content"])
+        if isinstance(self.summary, Exception):
+            raise self.summary
+        return ChatResponse(text=self.summary, model_alias="medium", provider_model=None, usage=None, raw=None)
+
+
+def _thermal(params: Dict[str, Any]) -> Dict[str, Any]:
+    """A skill result that the loop stores as about 2,000 tokens. Its artifact adds a
+    line to the system prompt of the next call."""
+    temperature = params["temperature_c"]
+    message = f"Peak temperature at {temperature} C is 612 K\n" + "node data " * 400
+    artifact = {
+        "artifact_id": f"field-{temperature}",
+        "name": f"field_{temperature}.e",
+        "mime_type": "application/x-exodus",
+        "uri": f"deeplynx://organizations/1/projects/1/items/{temperature}",
+    }
+    return {"result": {"status": "success", "message": message, "values": "v" * 9_000, "artifacts": [artifact]}}
+
+
+def _thermal_call(temperature: int) -> Dict[str, Any]:
+    arguments = {"material_id": "SS316", "temperature_c": temperature}
+    return reply(calls=[tool_call("analyze_thermal", arguments, f"t{temperature}")])
+
+
+def _thermal_stub(temperature: int) -> str:
+    return (
+        f"[analyze_thermal] succeeded → artifacts field-{temperature} (application/x-exodus) "
+        f'"Peak temperature at {temperature} C is 612 K"'
+    )
+
+
+@pytest.fixture
+def loop(valkey, monkeypatch):
+    async def get_capabilities():
+        return list(CAPABILITIES)
+
+    async def invoke(skill_id, params, conversation_id, emit_status=True):
+        return {"skill_id": skill_id, **_thermal(params)}
+
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", False)
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION", "true")
+    monkeypatch.setattr(agent_loop, "get_capability_cache", lambda: SimpleNamespace(get_capabilities=get_capabilities))
+    monkeypatch.setattr(agent_loop, "invoke_skill", invoke)
+    llms: List[FakeLLM] = []
+
+    def script(steps: List[Any], *, window: Optional[int], summary: Any = SUMMARY) -> FakeLLM:
+        llm = FakeLLM(steps, window=window, summary=summary)
+        llms.append(llm)
+        monkeypatch.setattr(runtime, "create_llm", llm)
+        return llm
+
+    async def send(query: str):
+        task_tracking.begin_turn(CONV, query)
+        return await chat_flow.chat(ConversationRequest(conversation_id=CONV, query=query))
+
+    yield SimpleNamespace(valkey=valkey, script=script, send=send)
+    for llm in llms:
+        assert llm.script == [], f"{len(llm.script)} scripted LLM step(s) never ran"
+
+
+def _old_turn(name: str, answer: Optional[str] = None, tool: bool = True) -> None:
+    """A finished turn in storage: a request, a 4,000-token tool result and an answer."""
+    state = _begin(f"question {name}")
+    state["llm_messages"] += [
+        *(_call(name) if tool else []),
+        {"role": "assistant", "content": answer or f"answer {name}"},
+    ]
+    store_conversation(CONV, state)
+
+
+def _results(messages: List[Dict[str, Any]]) -> List[str]:
+    """Each tool result of *messages*: its stub, or ``"whole"`` when it is not stubbed."""
+    contents = [message["content"] for message in messages if message["role"] == "tool"]
+    return ["whole" if "node data" in content else content for content in contents]
+
+
+def _stored(loop: SimpleNamespace) -> Dict[str, Any]:
+    return json.loads(loop.valkey.store[KEY])
+
+
+# --- the flag --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, enabled",
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("true", True),
+        (" True ", True),
+        ("1", True),
+        ("yes", True),
+    ],
+)
+def test_compaction_is_off_unless_the_environment_turns_it_on(monkeypatch, value, enabled):
+    monkeypatch.delenv("ORCHESTRATOR_COMPACTION", raising=False)
+    if value is not None:
+        monkeypatch.setenv("ORCHESTRATOR_COMPACTION", value)
+
+    assert runtime.compaction_enabled() is enabled
+
+
+@pytest.mark.asyncio
+async def test_with_the_flag_off_a_long_conversation_is_sent_whole(loop, monkeypatch):
+    monkeypatch.delenv("ORCHESTRATOR_COMPACTION")
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([reply("Answer e.")], window=SMALL)
+
+    response = await loop.send("question e")
+
+    assert response.message == "Answer e."
+    assert _results(llm.requests[0]) == ["whole"] * 4
+    # Nothing was measured, locked or summarised.
+    assert (llm.lookups, llm.summaries, loop.valkey.lock_calls) == ([], [], [])
+    assert _stored(loop)["compaction"] is None
+
+
+@pytest.mark.asyncio
+async def test_with_the_flag_off_a_refused_request_fails_as_before(loop, monkeypatch):
+    monkeypatch.delenv("ORCHESTRATOR_COMPACTION")
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([TOO_LONG], window=None)
+
+    response = await loop.send("question e")
+
+    assert (response.status, response.message) == ("error", "Error processing request: prompt is too long")
+    assert len(llm.requests) == 1 and llm.summaries == []
+
+
+# --- before the call -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_under_the_threshold_the_request_is_sent_as_it_is(loop):
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([reply("Answer e.")], window=200_000)
+
+    await loop.send("question e")
+
+    assert llm.lookups == ["medium"]
+    assert _results(llm.requests[0]) == ["whole"] * 4
+    assert (llm.summaries, loop.valkey.lock_calls) == ([], [])
+    assert CONDENSING not in loop.valkey.statuses
+
+
+@pytest.mark.asyncio
+async def test_over_the_threshold_the_closed_turns_are_summarised_before_the_call(loop):
+    # Two long answers: stubbing the tool results alone does not get under the threshold.
+    for name in "ab":
+        _old_turn(name, answer="A long answer. " * 270)
+    _old_turn("c")
+    llm = loop.script([reply("Answer d.")], window=SMALL)
+
+    response = await loop.send("question d")
+
+    assert (response.status, response.message) == ("answer", "Answer d.")
+    assert len(llm.summaries) == 1 and "question a" in llm.summaries[0]
+    (request,) = llm.requests
+    assert [message["role"] for message in request] == ["system", "user", "assistant", "user"]
+    assert SUMMARY in request[1]["content"]
+    assert [message["content"] for message in request[2:]] == ["answer c", "question d"]
+    assert_transcript_valid(request[1:])
+    # The user sees why this step takes longer, and then that the model is asked.
+    assert [status for status in loop.valkey.statuses if status in (CONDENSING, DECIDING)] == [CONDENSING, DECIDING]
+    # The turn's own store keeps the record and adds its messages to what is left.
+    stored = _stored(loop)
+    assert (stored["compaction"]["generation"], stored["compaction"]["ineffective"]) == (1, 0)
+    assert [message["content"] for message in stored["llm_messages"]] == ["answer c", "question d", "Answer d."]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_schemas_count_toward_the_estimate(loop):
+    for name in "ab":
+        _old_turn(name)
+    before = loop.valkey.store[KEY]
+    probe = loop.script([reply("Answer c.")], window=200_000)
+    await loop.send("question c")
+    loop.valkey.store[KEY] = before
+    budget = ContextBudget(window=200_000, reserve_output=4096)
+    messages_only = budget.estimate(probe.requests[0])
+    assert budget.estimate(probe.requests[0], tools=probe.tools[0]) > messages_only + 200
+    # A threshold just above the messages' estimate: only the schemas put the request over it.
+    llm = loop.script([reply("Answer c.")], window=int((messages_only + 100) / 0.7) + 4096 + 2)
+
+    await loop.send("question c")
+
+    assert len(loop.valkey.lock_calls) == 1 and _results(llm.requests[0]) == [_stub("a"), "whole"]
+
+
+@pytest.mark.asyncio
+async def test_a_compaction_that_gets_under_the_hard_limit_leaves_the_request_whole(loop):
+    """The third request is over the hard limit. Summarising the closed turn gets it
+    under, so the task's own results are sent as they are."""
+    _old_turn("a", answer="A long answer. " * 267, tool=False)  # about 1,000 tokens
+    _old_turn("b", tool=False)
+    llm = loop.script([_thermal_call(100), _thermal_call(200), reply("Done.")], window=MEDIUM)
+
+    await loop.send("Run SS316 at two temperatures")
+
+    assert len(llm.summaries) == 1 and "question a" in llm.summaries[0]
+    assert [_results(request) for request in llm.requests] == [[], ["whole"], ["whole", "whole"]]
+    assert SUMMARY in llm.requests[2][1]["content"]
+    # The task alone is over the threshold, so this compaction did not get under it.
+    assert _stored(loop)["compaction"]["ineffective"] == 1
+
+
+@pytest.mark.asyncio
+async def test_stubbing_the_old_results_is_the_whole_compaction_when_it_fits(loop):
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([reply("Answer e.")], window=LARGE)
+
+    await loop.send("question e")
+
+    assert llm.summaries == []
+    assert _results(llm.requests[0]) == [_stub("a"), _stub("b"), _stub("c"), "whole"]
+    stored = _stored(loop)
+    assert stored["compaction"]["summary"] is None
+    assert _results(stored["llm_messages"]) == [_stub("a"), _stub("b"), _stub("c"), "whole"]
+    assert loop.valkey.statuses.count(CONDENSING) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ineffective, compacts", [(1, True), (2, False)])
+async def test_a_conversation_whose_compactions_did_not_help_stops_compacting(loop, ineffective, compacts):
+    for name in "abcde":
+        _old_turn(name)
+    document = _stored(loop)
+    document["compaction"] = {"generation": 1, "based_on": 0, "summary": None, "ineffective": ineffective}
+    loop.valkey.store[KEY] = json.dumps(document)
+    llm = loop.script([reply("Answer f.")], window=LARGE)
+
+    await loop.send("question f")
+
+    assert len(loop.valkey.lock_calls) == (1 if compacts else 0)
+    # A compaction that gets under the threshold starts the count again.
+    assert _stored(loop)["compaction"]["ineffective"] == (0 if compacts else 2)
+    # Over the hard limit the request is stubbed all the same, in the request only.
+    assert _results(llm.requests[0]) == [_stub("a"), _stub("b"), _stub("c"), _stub("d"), "whole"]
+    assert _results(_stored(loop)["llm_messages"]) == (
+        [_stub("a"), _stub("b"), _stub("c"), _stub("d"), "whole"] if compacts else ["whole"] * 5
+    )
+    assert _stored(loop)["compaction"]["generation"] == (2 if compacts else 1)
+
+
+@pytest.mark.asyncio
+async def test_two_compactions_that_leave_the_request_over_the_threshold_stop_a_third(loop):
+    """The last answer always stays verbatim. When it alone is over the threshold, a
+    compaction cannot help, and the conversation stops paying for more."""
+    long_answer = "A long answer. " * 1_000  # about 3,750 tokens
+    state = _begin("An early question. " * 60)
+    state["llm_messages"].append({"role": "assistant", "content": "An early answer. " * 60})
+    store_conversation(CONV, state)
+    _old_turn("b", answer=long_answer, tool=False)
+    llm = loop.script([reply(long_answer), reply("Answer d."), reply("Answer e.")], window=SMALL)
+
+    await loop.send("question c")
+    assert (_stored(loop)["compaction"]["generation"], _stored(loop)["compaction"]["ineffective"]) == (1, 1)
+
+    await loop.send("question d")
+    assert (_stored(loop)["compaction"]["generation"], _stored(loop)["compaction"]["ineffective"]) == (2, 2)
+
+    await loop.send("question e")
+    # No third compaction, although the request is still over the threshold.
+    assert (_stored(loop)["compaction"]["generation"], len(llm.summaries), len(loop.valkey.lock_calls)) == (2, 2, 2)
+    assert [message["content"] for message in llm.requests[2][2:]] == [
+        long_answer,
+        "question d",
+        "Answer d.",
+        "question e",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_task_larger_than_the_budget_is_stubbed_in_the_request_only(loop):
+    """Nothing of the task in progress may be compacted (design section 8.5)."""
+    steps = [
+        (_thermal_call(100), {"prompt_tokens": 1_500}),
+        (_thermal_call(200), {"prompt_tokens": 3_600}),
+        (_thermal_call(300), {"prompt_tokens": 5_700}),
+        # What the provider counted for the stubbed request, not for the transcript.
+        (_thermal_call(400), {"prompt_tokens": 3_800}),
+        reply("All four runs peak at 612 K."),
+    ]
+    llm = loop.script(steps, window=MEDIUM)
+
+    response = await loop.send("Run SS316 at four temperatures")
+
+    assert response.status == "completed"
+    assert [_results(request) for request in llm.requests] == [
+        [],
+        ["whole"],
+        ["whole", "whole"],  # over the threshold, under the hard limit
+        [_thermal_stub(100), _thermal_stub(200), "whole"],
+        [_thermal_stub(100), _thermal_stub(200), _thermal_stub(300), "whole"],
+    ]
+    for request in llm.requests:
+        assert_transcript_valid(request[1:])
+    # Two tries found nothing closed to compact; the fifth call did not try again.
+    assert len(loop.valkey.lock_calls) == 2
+    # The window is looked up once for the five calls.
+    assert llm.lookups == ["medium"]
+    assert (llm.summaries, CONDENSING in loop.valkey.statuses) == ([], False)
+    stored = _stored(loop)
+    assert stored["compaction"] is None and _results(stored["llm_messages"]) == ["whole"] * 4
+
+
+@pytest.mark.asyncio
+async def test_a_system_prompt_and_tools_over_the_threshold_turn_compaction_off(loop, caplog):
+    for name in "ab":
+        _old_turn(name)
+    llm = loop.script([_thermal_call(100), reply("Done.")], window=5_500)  # threshold 982
+
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        await loop.send("question c")
+
+    assert caplog.text.count("Context compaction is off: the system prompt and tools take") == 1
+    assert loop.valkey.lock_calls == [] and llm.summaries == []
+    # Over the hard limit all the same: the request is stubbed up to its tail of 491 tokens.
+    assert _results(llm.requests[0]) == [_stub("a"), _stub("b")]
+    assert _results(llm.requests[1]) == [_stub("a"), _stub("b"), "whole"]
+
+
+# --- the provider's own count ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("usage, tries", [(None, 0), ({"prompt_tokens": 13_000}, 1)])
+async def test_the_providers_count_of_the_previous_call_replaces_the_estimate(loop, usage, tries):
+    """The estimate of the second request is about 3,600 tokens. The provider counted
+    13,000 for the first, so with the new tool result it is over the threshold."""
+    llm = loop.script([(_thermal_call(100), usage), reply("Done.")], window=LARGE)
+
+    await loop.send("Run SS316 at 100 C")
+
+    assert len(loop.valkey.lock_calls) == tries
+    assert _results(llm.requests[1]) == ["whole"]
+
+
+@pytest.mark.asyncio
+async def test_a_request_over_the_hard_limit_with_nothing_to_stub_still_anchors_the_next(loop):
+    task_tracking.begin_turn(CONV, "question")
+    state = chat_flow._new_state(CONV, None)
+    state["llm_messages"].append({"role": "user", "content": "A long question. " * 1_500})
+    llm = loop.script([(reply("Answer."), {"prompt_tokens": 6_500})], window=SMALL)
+    keeper = agent_loop._ContextKeeper(llm)
+    system = {"role": "system", "content": "system"}
+
+    await keeper.chat(state, system, [], lambda m: llm.medium(m, tools=[], tool_choice="auto", max_tokens=4096))
+
+    # What was sent is the view itself, so the provider's count is for the view.
+    usage, counted = keeper.anchor
+    assert (usage.prompt_tokens, usage.message_count) == (6_500, 2) and counted == llm.requests[0]
+
+
+@pytest.mark.asyncio
+async def test_a_count_for_messages_that_were_trimmed_since_is_not_used(loop):
+    for index in range(39):
+        _old_turn(f"{index:02d}", tool=False)
+    # The count is over the threshold by itself, for a request of 79 messages.
+    llm = loop.script([(_thermal_call(100), {"prompt_tokens": 14_500}), reply("Done.")], window=LARGE)
+
+    await loop.send("Run SS316 at 100 C")
+
+    # The call and its result made 81 messages, so the oldest turn was dropped.
+    assert [len(request) for request in llm.requests] == [80, 80]
+    assert llm.requests[1][1]["content"] == "question 01"
+    assert loop.valkey.lock_calls == []
+
+
+# --- a refused request -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_is_summarised_and_retried_once(loop):
+    """The window is unknown, so nothing is compacted before the call."""
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([TOO_LONG, reply("Answer e.")], window=None)
+
+    response = await loop.send("question e")
+
+    assert (response.status, response.message) == ("answer", "Answer e.")
+    first, second = llm.requests
+    assert _results(first) == ["whole"] * 4 and loop.valkey.statuses.count(CONDENSING) == 1
+    assert len(llm.summaries) == 1
+    assert SUMMARY in second[1]["content"] and _results(second) == ["whole"]
+    assert_transcript_valid(second[1:])
+    assert _stored(loop)["compaction"]["generation"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_under_the_threshold_is_summarised_not_only_stubbed(loop):
+    """Stubbing turn a's result would fit the budget, but the budget was wrong."""
+    for name in "ab":
+        _old_turn(name)
+    llm = loop.script([TOO_LONG, reply("Answer c.")], window=LARGE)
+
+    await loop.send("question c")
+
+    first, second = llm.requests
+    assert _results(first) == ["whole", "whole"] and loop.valkey.statuses.count(CONDENSING) == 1
+    assert len(llm.summaries) == 1 and "question a" in llm.summaries[0]
+    assert SUMMARY in second[1]["content"] and _results(second) == ["whole"]
+    assert [status for status in loop.valkey.statuses if status in (CONDENSING, DECIDING)] == [
+        DECIDING,
+        CONDENSING,
+        DECIDING,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_with_nothing_closed_is_retried_with_stubs(loop):
+    """The estimate was under the threshold; the provider's limit was lower."""
+    steps = [_thermal_call(100), _thermal_call(200), _thermal_call(300), _thermal_call(400), TOO_LONG, reply("Done.")]
+    llm = loop.script(steps, window=LARGE)
+
+    response = await loop.send("Run SS316 at four temperatures")
+
+    assert response.status == "completed"
+    refused, retried = llm.requests[4:]
+    assert _results(refused) == ["whole"] * 4
+    assert _results(retried) == [_thermal_stub(100), "whole", "whole", "whole"]
+    assert _results(_stored(loop)["llm_messages"]) == ["whole"] * 4
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_that_cannot_shrink_ends_the_turn_with_a_clear_error(loop):
+    llm = loop.script([TOO_LONG], window=None)
+
+    response = await loop.send("first question")
+
+    assert (response.status, response.message) == ("error", agent_loop.CONTEXT_LIMIT_MESSAGE)
+    assert "context window" in response.message
+    # Sending the same request again would be refused again.
+    assert len(llm.requests) == 1 and llm.summaries == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_refused_twice_ends_the_turn_and_keeps_the_compaction(loop, caplog):
+    for name in "abcd":
+        _old_turn(name)
+    llm = loop.script([TOO_LONG, TOO_LONG], window=None)
+
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        response = await loop.send("question e")
+
+    assert (response.status, response.message) == ("error", agent_loop.CONTEXT_LIMIT_MESSAGE)
+    assert f"Conversation {CONV} is over the context window: prompt is too long" in caplog.text
+    assert len(llm.requests) == 2
+    stored = _stored(loop)
+    assert stored["compaction"]["generation"] == 1
+    assert [message["content"] for message in stored["llm_messages"]][-2:] == ["answer d", "question e"]
+
+
+@pytest.mark.asyncio
+async def test_a_request_already_stubbed_is_not_sent_again_when_refused(loop):
+    for name in "abcde":
+        _old_turn(name)
+    document = _stored(loop)
+    document["pending_calls"] = [{"id": "open", "status": "needs_args"}]  # nothing may be compacted
+    document["task_turn_ids"] = sorted({message["turn_id"] for message in document["llm_messages"]})
+    loop.valkey.store[KEY] = json.dumps(document)
+    llm = loop.script([TOO_LONG], window=LARGE)
+
+    task_tracking.begin_turn(CONV, "question f")
+    state = chat_flow._new_state(CONV, test_compaction_commit.conversation_store.get_conversation(CONV))
+    state["llm_messages"].append({"role": "user", "content": "question f"})
+    keeper = agent_loop._ContextKeeper(llm)
+
+    with pytest.raises(LLMContextWindowError):
+        await keeper.chat(
+            state,
+            {"role": "system", "content": "system"},
+            [],
+            lambda m: llm.medium(m, tools=[], tool_choice="auto", max_tokens=4096),
+        )
+
+    assert len(llm.requests) == 1 and _results(llm.requests[0]) == [
+        _stub("a"),
+        _stub("b"),
+        _stub("c"),
+        _stub("d"),
+        "whole",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_another_provider_error_is_not_a_reason_to_condense(loop):
+    for name in "abcd":
+        _old_turn(name)
+    error = LLMProviderError("gateway down", status_code=502, detail="bad gateway")
+    llm = loop.script([error], window=None)
+
+    response = await loop.send("question e")
+
+    assert (response.status, response.message) == ("error", "Error processing request: gateway down")
+    assert len(llm.requests) == 1 and (llm.summaries, loop.valkey.lock_calls) == ([], [])

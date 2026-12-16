@@ -108,6 +108,7 @@ Major functions:
 - `refresh_dynamic_components(trigger="manual")`: Refreshes tools, capability cache, and workflow library metadata.
 - `discovery_refresh_loop()`: Background periodic refresh loop.
 - `create_tools()`: Returns the initialized tool cache or raises if discovery has not run.
+- `compaction_enabled()`: Whether the loop compacts its transcript (`ORCHESTRATOR_COMPACTION`, default off).
 - `refresh_discovery()`: API wrapper for manual refresh endpoint.
 
 Important globals:
