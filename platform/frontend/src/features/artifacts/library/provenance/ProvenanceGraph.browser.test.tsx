@@ -137,6 +137,33 @@ for (const theme of THEMES) {
   });
 }
 
+// Behavior: a job's inputs and outputs are joined by solid lines in the
+// strong line color, each running from one node down to the next; a review
+// (approved or awaiting) is dashed, as K.2 draws it.
+test("the edges join their nodes, solid for a job and dashed for a review", async () => {
+  draw();
+  await waitFor(() => expect(node(/^This artifact/)).toBeVisible());
+  // React Flow names each edge by the nodes it joins; the line is its path.
+  const line = (from: string, to: string) =>
+    screen.getByRole("img", { name: `Edge from ${from} to ${to}` }).querySelector("path")!;
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(2);
+
+  const input = line("artifact:REQ", "run:JOB-1");
+  near(input.getBoundingClientRect().top, node(/^Input · uploaded: REQ/).getBoundingClientRect().bottom);
+  near(input.getBoundingClientRect().bottom, node(/^Agent run: JOB-1/).getBoundingClientRect().top);
+  for (const solid of [input, line("run:JOB-1", "artifact:PLANT")]) {
+    expect(getComputedStyle(solid).stroke).toBe(token("line-strong"));
+    expect(getComputedStyle(solid).strokeDasharray).toBe("none");
+  }
+  for (const review of [
+    line("artifact:PLANT", "decision:CKP-PLANT"),
+    line("artifact:OUT", "decision:CKP-OUT"),
+  ]) {
+    expect(getComputedStyle(review).stroke).toBe(token("line-strong"));
+    expect(getComputedStyle(review).strokeDasharray).toBe("4px, 3px");
+  }
+});
+
 // Behavior: a run's record lists what's known about it and links to the Jobs
 // Console; picking the same node again closes it.
 test("a run opens its record with a Jobs Console link, and picking it again closes it", async () => {
