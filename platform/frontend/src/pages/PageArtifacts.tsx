@@ -50,7 +50,12 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
       tab={tab}
       onTabChange={setTab}
       now={now}
-      paths={{ conversation: PATHS.home, workflows: PATHS.workflows, jobsConsole: PATHS.jobsConsole }}
+      paths={{
+        conversation: PATHS.home,
+        workflows: PATHS.workflows,
+        jobsConsole: PATHS.jobsConsole,
+        approvalQueue: PATHS.approvalQueue,
+      }}
     />
   );
 }

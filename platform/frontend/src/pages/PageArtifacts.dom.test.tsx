@@ -67,6 +67,7 @@ test("given artifacts are sorted newest first too", () => {
     started_by: "Me",
     details: { format: "JSON", checksum: "sha256 0", scope: "Project", stored_in: "DeepLynx" },
     lineage: { made_from: [], used_by: [], produced: [] },
+    review: { status: "uploaded" as const },
   };
   renderPage(
     <PageArtifacts

@@ -12,7 +12,18 @@
 
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { ageText, createdText, kindLabel, metaLine, sortNewestFirst, sourceLine } from "./artifactLibrary";
+import {
+  ageText,
+  createdText,
+  kindLabel,
+  metaLine,
+  pendingDetails,
+  reviewPill,
+  reviewStripText,
+  sortNewestFirst,
+  sourceLine,
+  waitText,
+} from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -32,6 +43,7 @@ const artifact = (over: Partial<LibraryArtifact> = {}): LibraryArtifact => ({
   created_at: new Date(NOW - 2 * HOUR).toISOString(),
   details: { format: "IFC 4", checksum: "sha256 7c1e…a04f", scope: "Project", stored_in: "DeepLynx" },
   lineage: { made_from: [], used_by: [], produced: [] },
+  review: { status: "uploaded" },
   ...over,
 });
 
@@ -87,4 +99,63 @@ test("ageText reads minutes, then hours, then the date", () => {
 test("createdText is the date and the 24-hour time", () => {
   const created = new Date(2026, 10, 30, 8, 52).toISOString();
   assert.equal(createdText(created), "Nov 30, 08:52");
+});
+
+const PENDING = {
+  status: "pending" as const,
+  checkpoint: "CKP-8852",
+  assigned_to: "Reviewers · MARVEL",
+  raised_at: new Date(NOW - 40 * MINUTE).toISOString(),
+};
+
+test("reviewPill is warning for pending, success for approved, neutral for an upload", () => {
+  assert.deepEqual(reviewPill(PENDING), { label: "Pending review", tone: "warning" });
+  assert.deepEqual(reviewPill({ status: "approved", checkpoint: "C", by: "M", at: "" }), {
+    label: "Approved",
+    tone: "success",
+  });
+  assert.deepEqual(reviewPill({ status: "uploaded" }), { label: "Uploaded", tone: "neutral" });
+});
+
+test("waitText reads minutes, then hours, then days", () => {
+  const since = (ms: number) => waitText(new Date(NOW - ms).toISOString(), NOW);
+  assert.equal(since(0), "1m");
+  assert.equal(since(40 * MINUTE), "40m");
+  assert.equal(since(3 * HOUR), "3h");
+  assert.equal(since(2 * DAY + HOUR), "2d");
+  assert.equal(since(-MINUTE), "1m");
+});
+
+test("reviewStripText says what the review is waiting on, who approved it, or who uploaded it", () => {
+  assert.equal(
+    reviewStripText(artifact({ review: PENDING }), NOW),
+    "Waiting on a review · not yet approved for use · 40m",
+  );
+  const at = new Date(2026, 10, 30, 9, 14).toISOString();
+  assert.equal(
+    reviewStripText(
+      artifact({ review: { status: "approved", checkpoint: "CKP-8850", by: "M. Ortiz", at } }),
+      NOW,
+    ),
+    "Approved by M. Ortiz · Nov 30, 09:14 · CKP-8850",
+  );
+  const created = new Date(2026, 10, 29, 15, 2).toISOString();
+  assert.equal(
+    reviewStripText(
+      artifact({ started_by: "M. Ortiz", created_at: created, review: { status: "uploaded" } }),
+      NOW,
+    ),
+    "Uploaded by M. Ortiz · Nov 29, 15:02 · no review needed",
+  );
+});
+
+test("pendingDetails names the checkpoint, who it's assigned to and the wait", () => {
+  const content = pendingDetails(PENDING, NOW);
+  assert.equal(content.kind, "info");
+  assert.ok(content.kind === "info" && content.body.includes("CKP-8852"));
+  assert.deepEqual(content.kind === "info" && content.rows, [
+    { label: "Checkpoint", value: "CKP-8852" },
+    { label: "Assigned to", value: "Reviewers · MARVEL" },
+    { label: "Waiting", value: "40m" },
+  ]);
 });

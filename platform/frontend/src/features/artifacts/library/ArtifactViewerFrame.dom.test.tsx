@@ -36,6 +36,7 @@ function artifact(render_hint: LibraryArtifact["render_hint"], name: string): Li
     created_at: "2026-12-04T12:00:00Z",
     details: { format: "", checksum: "", scope: "", stored_in: "" },
     lineage: { made_from: [], used_by: [], produced: [] },
+    review: { status: "uploaded" },
   };
 }
 

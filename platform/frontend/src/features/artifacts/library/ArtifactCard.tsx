@@ -13,7 +13,7 @@
 import { Box, File, Upload } from "lucide-react";
 import { ListCard } from "@/components/ui/ListCard";
 import { Tag } from "@/components/ui/Tag";
-import { ageText, isModel, kindLabel, metaLine, sourceLine } from "./artifactLibrary";
+import { ageText, isModel, kindLabel, metaLine, reviewPill, sourceLine } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
 
 interface ArtifactCardProps {
@@ -24,7 +24,11 @@ interface ArtifactCardProps {
   now: number;
 }
 
-/** An artifact in the Artifacts list (Figma K.1): a ListCard with its type tag, source, size and age. */
+/**
+ * An artifact in the Artifacts list (Figma K.1, K.3): a ListCard with its
+ * review status, type tag, source, size and age. One waiting on a review gets
+ * the warning card.
+ */
 export function ArtifactCard({ artifact, selected, onSelect, now }: ArtifactCardProps) {
   const Icon = artifact.origin.kind === "upload" ? Upload : isModel(artifact) ? Box : File;
 
@@ -33,6 +37,8 @@ export function ArtifactCard({ artifact, selected, onSelect, now }: ArtifactCard
       title={artifact.name}
       icon={<Icon size={16} />}
       meta={metaLine(artifact)}
+      status={reviewPill(artifact.review)}
+      tone={artifact.review.status === "pending" ? "warning" : "neutral"}
       selected={selected}
       onSelect={onSelect}
     >

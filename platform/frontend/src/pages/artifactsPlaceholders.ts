@@ -27,6 +27,7 @@ const MB = 1024 * KB;
 
 const VANCE = "Dr. A. Vance";
 const ORTIZ = "M. Ortiz";
+const REVIEWERS = "Reviewers · MARVEL";
 
 const at = (now: number, ago: number) => new Date(now - ago).toISOString();
 
@@ -66,6 +67,12 @@ export const placeholderArtifacts = (
     created_at: at(now, 40 * MINUTE),
     details: { format: "JSON · modal analysis results", checksum: "sha256 b41d…09e2", ...MARVEL },
     lineage: { made_from: [PLANT], used_by: [], produced: [] },
+    review: {
+      status: "pending",
+      checkpoint: "CKP-8852",
+      assigned_to: REVIEWERS,
+      raised_at: at(now, 40 * MINUTE),
+    },
   },
   {
     artifact_id: "ART-20931",
@@ -85,6 +92,7 @@ export const placeholderArtifacts = (
       used_by: [{ jobId: "JOB-4034", label: "Structural Analysis" }],
       produced: [{ ...MODAL, pending: true }],
     },
+    review: { status: "approved", checkpoint: "CKP-8850", by: ORTIZ, at: at(now, 2 * HOUR - 22 * MINUTE) },
   },
   {
     artifact_id: "ART-20927",
@@ -103,6 +111,12 @@ export const placeholderArtifacts = (
     created_at: at(now, 3 * HOUR),
     details: { format: "VTK · unstructured grid", checksum: "sha256 3a90…c7d1", ...MARVEL },
     lineage: { made_from: [SIZING], used_by: [], produced: [] },
+    review: {
+      status: "pending",
+      checkpoint: "CKP-8851",
+      assigned_to: REVIEWERS,
+      raised_at: at(now, 3 * HOUR),
+    },
   },
   {
     ...BRACKET,
@@ -118,6 +132,7 @@ export const placeholderArtifacts = (
     created_at: at(now, 5 * HOUR),
     details: { format: "STL · binary triangle mesh", checksum: "sha256 5b2e…d940", ...MARVEL },
     lineage: { made_from: [SIZING], used_by: [], produced: [] },
+    review: { status: "approved", checkpoint: "CKP-8849", by: ORTIZ, at: at(now, 4 * HOUR) },
   },
   {
     artifact_id: "ART-20902",
@@ -140,6 +155,7 @@ export const placeholderArtifacts = (
       ],
       produced: [PLANT, { ...MESH, pending: true }],
     },
+    review: { status: "uploaded" },
   },
   {
     artifact_id: "ART-20901",
@@ -155,6 +171,7 @@ export const placeholderArtifacts = (
     created_at: at(now, 15 * DAY + HOUR),
     details: { format: "PDF · facility specification", checksum: "sha256 90cc…4b7e", ...MARVEL },
     lineage: { made_from: [], used_by: [{ jobId: "JOB-4033", label: "BIM & Layout" }], produced: [PLANT] },
+    review: { status: "uploaded" },
   },
   {
     artifact_id: "ART-20874",
@@ -170,6 +187,7 @@ export const placeholderArtifacts = (
     created_at: at(now, 27 * DAY),
     details: { format: "PDF · report", checksum: "sha256 51f2…aa30", ...MARVEL },
     lineage: { made_from: [GEOMETRY], used_by: [], produced: [] },
+    review: { status: "approved", checkpoint: "CKP-8811", by: ORTIZ, at: at(now, 26 * DAY) },
   },
   {
     artifact_id: "ART-20873",
@@ -189,5 +207,6 @@ export const placeholderArtifacts = (
       used_by: [{ jobId: "JOB-4028", label: "Mesh Quality Report" }],
       produced: [QUALITY],
     },
+    review: { status: "approved", checkpoint: "CKP-8810", by: VANCE, at: at(now, 27 * DAY) },
   },
 ];
