@@ -57,7 +57,7 @@ export type TreeNode =
   | (NodeBase & {
       kind: "run";
       jobId: string;
-      /** The agent that ran, or the job's label when no artifact of it says. */
+      /** The agent that ran, or the job's label when the library has nothing it made. */
       title: string;
       run?: ArtifactRun;
       started_by?: string;
