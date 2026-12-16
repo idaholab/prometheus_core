@@ -50,6 +50,12 @@ interface ButtonCommonProps extends ButtonStyle {
    * app/paths.ts. A button with `navTo` must render inside the router.
    */
   navTo?: string;
+  /**
+   * Makes it a download: a real link to `href` with the `download` attribute,
+   * saved as `filename`, so the browser's own link actions (Save link as, copy
+   * link) work too. Not with `navTo`, `type`, `loading` or `disabled`.
+   */
+  download?: { href: string; filename: string };
   disabled?: boolean;
   /** Swaps the icon (or, with no icon, leads the label) for a spinner. */
   loading?: boolean;
@@ -106,6 +112,8 @@ type ButtonProps = TextButtonProps | IconButtonProps;
  *
  * Ghost icon buttons follow the rail style: muted until hovered (unless
  * `muted={false}`), primary only when `active`.
+ *
+ * With `download`, it renders as a download link that looks the same.
  */
 export function Button(props: ButtonProps) {
   // Only a button with navTo uses the router, so the rest render anywhere
@@ -144,6 +152,7 @@ function ButtonView(props: ButtonProps) {
     className = "",
     ariaExpanded,
     ariaControls,
+    download,
   } = props;
   const iconOnly = label === undefined;
 
@@ -185,7 +194,30 @@ function ButtonView(props: ButtonProps) {
   );
   const name = iconOnly && srLabel ? `${props.ariaLabel} ${srLabel}` : props.ariaLabel;
 
-  const button = (
+  const content =
+    props.iconPosition === "right" ? (
+      <>
+        {text}
+        {iconSlot}
+      </>
+    ) : (
+      <>
+        {iconSlot}
+        {text}
+      </>
+    );
+
+  const button = download ? (
+    <a
+      href={download.href}
+      download={download.filename}
+      className={classes}
+      onClick={onClick}
+      aria-label={iconOnly ? name : undefined}
+    >
+      {content}
+    </a>
+  ) : (
     <button
       type={type}
       className={classes}
@@ -197,17 +229,7 @@ function ButtonView(props: ButtonProps) {
       aria-expanded={ariaExpanded}
       aria-controls={ariaControls}
     >
-      {props.iconPosition === "right" ? (
-        <>
-          {text}
-          {iconSlot}
-        </>
-      ) : (
-        <>
-          {iconSlot}
-          {text}
-        </>
-      )}
+      {content}
     </button>
   );
 

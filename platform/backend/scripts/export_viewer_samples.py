@@ -13,10 +13,11 @@
 
 """Write the shared viewer samples to ``../frontend/e2e/samples/``.
 
-The viewer playground and the end-to-end viewer tests read these files. The STL is
+The viewer playground, the end-to-end viewer tests and the Artifacts page's placeholders read these files. The STL is
 built from vtk primitives and converted by the backend's own mesh code, so the mesh
 sample is what a chat turn would get. The IFC model comes from a small stdlib IFC4
-writer. The samples are committed; ``tests/test_viewer_samples.py`` regenerates them
+writer, and the PDF from a small hand-built one. The legacy VTK file is the same bracket,
+in a format the backend's mesh conversion cannot read. The samples are committed; ``tests/test_viewer_samples.py`` regenerates them
 and fails if that changes a committed file. Regenerate them with::
 
     uv run python scripts/export_viewer_samples.py
@@ -43,6 +44,19 @@ _GUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://inl.gov/super-intellig
 
 def write_stl(path: Path) -> None:
     """Write a small bracket (base plate, upright plate, boss) as a binary STL."""
+    writer = vtk.vtkSTLWriter()
+    writer.SetFileName(str(path))
+    writer.SetFileTypeToBinary()
+    writer.SetInputData(_bracket_triangles())
+    writer.Write()
+
+
+def _bracket_triangles() -> "vtk.vtkPolyData":
+    """The sample bracket (base plate, upright plate, boss) as a triangle mesh.
+
+    Returns the filter's output data, not the filter: a writer that only holds the
+    filter's output port crashes once the filter is garbage collected.
+    """
     base = vtk.vtkCubeSource()
     base.SetCenter(0.0, 0.2, 0.0)
     base.SetXLength(4.0)
@@ -64,12 +78,57 @@ def write_stl(path: Path) -> None:
         append.AddInputConnection(source.GetOutputPort())
     triangles = vtk.vtkTriangleFilter()
     triangles.SetInputConnection(append.GetOutputPort())
+    triangles.Update()
+    return triangles.GetOutput()
 
-    writer = vtk.vtkSTLWriter()
+
+def write_vtk(path: Path) -> None:
+    """Write the same bracket as a legacy ASCII VTK file, a format the backend's mesh conversion cannot read."""
+    writer = vtk.vtkPolyDataWriter()
     writer.SetFileName(str(path))
-    writer.SetFileTypeToBinary()
-    writer.SetInputConnection(triangles.GetOutputPort())
+    writer.SetFileTypeToASCII()
+    writer.SetHeader("Sample bracket")
+    writer.SetInputData(_bracket_triangles())
     writer.Write()
+
+
+def _pdf_text(text: str) -> str:
+    """Escape text for a PDF string literal."""
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def write_pdf(path: Path) -> None:
+    """Write a one-page PDF with a few lines of text, by hand, so it is the same on every run."""
+    lines = [
+        "Sample report",
+        "A made-up document for the viewer samples.",
+        "No analysis produced it.",
+    ]
+    stream_lines = ["BT", "/F1 18 Tf", "72 720 Td", f"({_pdf_text(lines[0])}) Tj", "/F1 12 Tf"]
+    for line in lines[1:]:
+        stream_lines += ["0 -24 Td", f"({_pdf_text(line)}) Tj"]
+    stream_lines.append("ET")
+    stream = "\n".join(stream_lines).encode("ascii")
+
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode("ascii")
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode("ascii")
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
+    path.write_bytes(bytes(out))
 
 
 def _ifc_guid(key: str) -> str:
@@ -213,6 +272,14 @@ def write_samples(out_dir: Path) -> list[Path]:
     ifc_path = out_dir / "model.ifc"
     write_ifc(ifc_path)
     written.append(ifc_path)
+
+    vtk_path = out_dir / "part.vtk"
+    write_vtk(vtk_path)
+    written.append(vtk_path)
+
+    pdf_path = out_dir / "report.pdf"
+    write_pdf(pdf_path)
+    written.append(pdf_path)
     return written
 
 

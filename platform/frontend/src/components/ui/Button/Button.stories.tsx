@@ -46,6 +46,16 @@ export const IconWithSrLabel: Story = {
   render: () => <Button variant="ghost" size="xs" ariaLabel="Copy key" srLabel="k-2026-01" icon={<Copy />} />,
 };
 
+/** A download: a real link with the download attribute, styled as the button. */
+export const Download: Story = {
+  args: {
+    label: "Download",
+    outline: true,
+    size: "sm",
+    download: { href: "data:text/plain,Sample", filename: "sample.txt" },
+  },
+};
+
 const VARIANTS: ButtonVariant[] = [
   "neutral",
   "primary",

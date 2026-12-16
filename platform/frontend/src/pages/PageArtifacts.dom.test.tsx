@@ -16,8 +16,13 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import type { ArtifactMeta } from "@/lib/api/types";
 import { PageArtifacts } from "./PageArtifacts.tsx";
+
+vi.mock("@/features/artifacts/ArtifactViewerBody", () => ({
+  ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => <p>Viewing {artifact.name}</p>,
+}));
 
 function renderPage(element = <PageArtifacts />) {
   render(<RouterProvider router={createMemoryRouter([{ path: "/", element }])} />);
@@ -27,7 +32,7 @@ test("lists the placeholder artifacts newest first and opens the first", () => {
   renderPage();
 
   const cards = within(screen.getByRole("region", { name: "Artifacts" })).getAllByRole("button");
-  expect(cards).toHaveLength(7);
+  expect(cards).toHaveLength(8);
   expect(cards[0]).toHaveAccessibleName(/modal_results\.json/);
   expect(cards[0]).toHaveAttribute("aria-current", "true");
   expect(cards[0]).toHaveTextContent("40m ago");

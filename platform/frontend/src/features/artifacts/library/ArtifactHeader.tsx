@@ -10,9 +10,11 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { Download, MessageSquare, Terminal } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Button } from "@/components/ui/Button";
 import { formatBytes } from "@/lib/bytes";
-import { createdText, kindLabel } from "./artifactLibrary";
+import { artifactFile, createdText, kindLabel } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
 
 /**
@@ -35,19 +37,24 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The selected artifact's header (Figma K.1): its ID, kind and size, the file
- * name, and who and what produced it. Action buttons and status come in later
- * tickets; the tabs sit under it, in ArtifactTabs.
+ * name, who and what produced it, and its actions: Open conversation and View
+ * job for a job's output, and Download whenever there's a file. Status comes
+ * in PPLT-547. The tabs sit under it, in ArtifactTabs.
  */
 export function ArtifactHeader({
   artifact,
+  paths,
   focusOnOpenRef,
 }: {
   artifact: LibraryArtifact;
+  /** Where Open conversation and View job go. */
+  paths: { conversation: string; jobsConsole: string };
   /** When set, the header focuses its heading as the artifact opens and clears it: a lineage
    * link's button is gone once its artifact opens, so focus goes to the artifact it opened. */
   focusOnOpenRef?: { current: boolean };
 }) {
   const { origin } = artifact;
+  const file = artifactFile(artifact);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -82,6 +89,32 @@ export function ArtifactHeader({
         )}
         <Meta label="Created">{createdText(artifact.created_at)}</Meta>
       </dl>
+      {(origin.kind === "job" || file) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {origin.kind === "job" && (
+            <>
+              <Button
+                label="Open conversation"
+                size="sm"
+                outline
+                icon={<MessageSquare />}
+                navTo={paths.conversation}
+              />
+              <Button label="View job" size="sm" outline icon={<Terminal />} navTo={paths.jobsConsole} />
+            </>
+          )}
+          {file && (
+            <Button
+              label="Download"
+              size="sm"
+              outline
+              icon={<Download />}
+              download={{ href: file.href, filename: artifact.name }}
+              className="ml-auto"
+            />
+          )}
+        </div>
+      )}
     </header>
   );
 }

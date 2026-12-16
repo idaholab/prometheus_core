@@ -93,8 +93,10 @@ export function LayoutArtifacts({
       }
       detail={
         selected && (
-          <div className="flex min-w-0 flex-col gap-5">
-            <ArtifactHeader artifact={selected} focusOnOpenRef={focusHeading} />
+          // Keyed by artifact, so each one's viewer starts fresh rather than reusing
+          // the last one's (a 3D viewer keeps its loaded model).
+          <div key={selected.artifact_id} className="flex min-w-0 flex-col gap-5">
+            <ArtifactHeader artifact={selected} paths={paths} focusOnOpenRef={focusHeading} />
             <ArtifactTabs
               artifact={selected}
               tab={tab}

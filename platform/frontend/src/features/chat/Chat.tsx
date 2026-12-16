@@ -29,7 +29,7 @@ import { useGetConfigQuery, useLazyListCommandsQuery, useUploadFileMutation } fr
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
 import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
-import { formatBytes } from "./store/uploadLines";
+import { formatBytes } from "@/lib/bytes";
 import { FollowupForm } from "./FollowupForm";
 import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
 import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";

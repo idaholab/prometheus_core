@@ -199,3 +199,35 @@ test("navTo opens the route after onClick runs", async () => {
   expect(await screen.findByText("Workflows")).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/workflows");
 });
+
+// Behavior: a download is a real link, so the browser saves the file under its
+// name and offers its own link actions; it still reads like the button, and
+// a click still reaches onClick.
+test("with download, it is a link that saves the file, named like the button", async () => {
+  const user = userEvent.setup();
+  const onClick = vi.fn();
+  render(
+    <>
+      <Button
+        label="Download"
+        icon={<Bell />}
+        outline
+        onClick={onClick}
+        download={{ href: "/files/plant.ifc", filename: "plant_rc7.ifc" }}
+      />
+      <Button icon={<Bell />} ariaLabel="Download model" download={{ href: "/m.ifc", filename: "m.ifc" }} />
+    </>,
+  );
+
+  const link = screen.getByRole("link", { name: "Download" });
+  expect(link).toHaveAttribute("href", "/files/plant.ifc");
+  expect(link).toHaveAttribute("download", "plant_rc7.ifc");
+  expect(screen.queryByRole("button")).toBeNull();
+
+  // jsdom doesn't navigate, so the click only has to reach onClick.
+  await user.click(link);
+  expect(onClick).toHaveBeenCalledOnce();
+
+  const iconOnly = screen.getByRole("link", { name: "Download model" });
+  expect(iconOnly.parentElement).toHaveAttribute("data-tip", "Download model");
+});

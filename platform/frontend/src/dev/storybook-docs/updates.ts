@@ -44,6 +44,14 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "Button's download mode",
+    ticket: "PPLT-546",
+    summary:
+      "Button takes `download={{ href, filename }}`. It renders a real link with the `download` attribute that looks like the same Button, so a file downloads rather than opening.",
+    action:
+      "Use `<Button download={{ href, filename }}>` for a download, not a raw `<a download>` styled with `btn` classes.",
+  },
+  {
     title: "DataTable",
     ticket: "PPLT-291",
     summary:

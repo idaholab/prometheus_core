@@ -10,16 +10,23 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The Artifacts page as a user meets it (Figma K.1, K.4): the artifact list,
- * picking one, its header, its Artifact and Provenance tabs, and the empty page. */
+/* The Artifacts page as a user meets it (Figma K.1, K.3, K.4): the artifact
+ * list, picking one, its header and actions, its Artifact tab (viewer and
+ * details) and Provenance tab, and the empty page. The viewer itself is
+ * stubbed: which viewer an artifact gets is tested with the adapter. */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import type { ArtifactMeta } from "@/lib/api/types";
 import type { ArtifactTab } from "./ArtifactTabs";
 import { LayoutArtifacts } from "./LayoutArtifacts";
 import type { LibraryArtifact } from "./types";
+
+vi.mock("@/features/artifacts/ArtifactViewerBody", () => ({
+  ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => <p>Viewing {artifact.name}</p>,
+}));
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const HOUR = 60 * 60 * 1000;
@@ -30,6 +37,7 @@ const ARTIFACTS: LibraryArtifact[] = [
   {
     artifact_id: "ART-2",
     name: "plant_rc7.ifc",
+    content_url: "/files/plant_rc7.ifc",
     description: "3D facility model",
     tags: [],
     render_hint: "ifc",
@@ -50,6 +58,7 @@ const ARTIFACTS: LibraryArtifact[] = [
   {
     artifact_id: "ART-1",
     name: "sizing.json",
+    content_url: "/files/sizing.json",
     description: "System sizing",
     tags: [],
     render_hint: "json",
@@ -63,6 +72,7 @@ const ARTIFACTS: LibraryArtifact[] = [
   {
     artifact_id: "ART-4",
     name: "geometry_report.json",
+    no_file: true,
     description: "Geometry check",
     tags: [],
     render_hint: "json",
@@ -244,6 +254,96 @@ test("a job's output with no recorded inputs says so", async () => {
 
   await user.click(tab("Provenance"));
   expect(row("made from")).toHaveTextContent("No recorded inputs");
+});
+
+test("the Artifact tab shows the artifact in its viewer, above the Details card", () => {
+  renderLayout();
+
+  const viewer = within(panel()).getByRole("region", { name: "IFC viewer" });
+  expect(within(viewer).getByRole("heading", { name: "IFC viewer" })).toBeInTheDocument();
+  expect(viewer).toHaveTextContent("Viewing plant_rc7.ifc");
+  expect(viewer.compareDocumentPosition(within(panel()).getByRole("region", { name: "Details" }))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("a job's output links to its conversation and the Jobs Console, and downloads", async () => {
+  const user = userEvent.setup();
+  const router = renderLayout();
+
+  const download = within(details()).getByRole("link", { name: "Download" });
+  expect(download).toHaveAttribute("href", "/files/plant_rc7.ifc");
+  expect(download).toHaveAttribute("download", "plant_rc7.ifc");
+
+  await user.click(within(details()).getByRole("button", { name: "Open conversation" }));
+  expect(router.state.location.pathname).toBe("/chat");
+  await router.navigate("/");
+  await user.click(await screen.findByRole("button", { name: "View job" }));
+  expect(router.state.location.pathname).toBe("/jobs");
+});
+
+test("an upload has no conversation or job to open, only Download", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+
+  await user.click(screen.getByRole("button", { name: /sizing\.json/ }));
+
+  expect(within(details()).queryByRole("button", { name: "Open conversation" })).not.toBeInTheDocument();
+  expect(within(details()).queryByRole("button", { name: "View job" })).not.toBeInTheDocument();
+  expect(within(details()).getByRole("link", { name: "Download" })).toHaveAttribute(
+    "download",
+    "sizing.json",
+  );
+});
+
+test("a file with no viewer shows the frame's fallback with Download, not a blank area", async () => {
+  const user = userEvent.setup();
+  const [plant] = ARTIFACTS;
+  renderLayout([
+    {
+      ...plant,
+      artifact_id: "ART-7",
+      name: "fuel_assy_mesh.vtk",
+      content_url: "/files/fuel_assy_mesh.vtk",
+      render_hint: "file",
+    },
+  ]);
+
+  const viewer = within(panel()).getByRole("region", { name: "No preview" });
+  expect(viewer).toHaveTextContent("This file can't be shown here yet");
+  expect(viewer).not.toHaveTextContent("Viewing");
+  expect(within(viewer).getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/files/fuel_assy_mesh.vtk",
+  );
+  // The header's Download is there too.
+  expect(within(details()).getAllByRole("link", { name: "Download" })).toHaveLength(2);
+  await user.click(tab("Provenance"));
+  expect(within(details()).getAllByRole("link", { name: "Download" })).toHaveLength(1);
+});
+
+test.each([
+  ["no manifest", null],
+  ["a body that isn't a usable manifest", { baseUrl: "/mesh/part", manifest: { files: [] } }],
+])("a mesh with %s to load gets the fallback too", (_, json_body) => {
+  const [plant] = ARTIFACTS;
+  renderLayout([{ ...plant, name: "part.stl", render_hint: "mesh", json_body }]);
+
+  expect(within(panel()).getByRole("region", { name: "No preview" })).toHaveTextContent(
+    "This file can't be shown here yet",
+  );
+});
+
+test("with no file behind it, there is no viewer and no Download", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+
+  await user.click(screen.getByRole("button", { name: /geometry_report\.json/ }));
+
+  expect(within(panel()).getByRole("region", { name: "JSON viewer" })).toHaveTextContent(
+    "This file isn't available here yet",
+  );
+  expect(within(details()).queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
 });
 
 test("with nothing selected, the panel asks for a pick", () => {
