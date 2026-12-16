@@ -126,3 +126,16 @@ export const WithSrLabel: Story = {
     ),
   ],
 };
+
+/** Beside the value it copies, where a tooltip would only repeat it: `tooltip={false}`. */
+export const NoTooltip: Story = {
+  args: { text: "9f3c1a", ariaLabel: "Copy key", srLabel: "9f3c1a", tooltip: false },
+  decorators: [
+    (Story) => (
+      <div className="flex items-center gap-1 text-sm text-base-content">
+        <code>9f3c1a</code>
+        <Story />
+      </div>
+    ),
+  ],
+};

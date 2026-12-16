@@ -82,6 +82,7 @@ interface TextButtonProps extends ButtonCommonProps {
   ariaLabel?: never;
   shape?: never;
   tooltipPlacement?: never;
+  tooltip?: never;
   muted?: never;
 }
 
@@ -90,14 +91,21 @@ interface IconButtonProps extends ButtonCommonProps {
   icon: ReactNode;
   iconPosition?: never;
   /**
-   * The button's name, also shown as the hover/focus tooltip. With `srLabel`
-   * the name is `${ariaLabel} ${srLabel}` and the tooltip stays `ariaLabel`.
+   * The button's name, also shown as the hover/focus tooltip unless
+   * `tooltip={false}`. With `srLabel` the name is `${ariaLabel} ${srLabel}`
+   * and the tooltip stays `ariaLabel`.
    */
   ariaLabel: string;
   /** Read after `ariaLabel` by screen readers only, e.g. the row the button acts on. */
   srLabel?: string;
   shape?: "square" | "circle";
   tooltipPlacement?: ButtonTooltipPlacement;
+  /**
+   * Show ariaLabel as a hover and focus tooltip. Default true. Pass false when
+   * the button sits beside the value it acts on (Figma F.3 key copy), where a
+   * tooltip would only repeat what is in view. No app code passes it yet.
+   */
+  tooltip?: boolean;
   /**
    * Ghost only: dim the icon to 60% until hover (default). Pass `false` for a
    * one-off button outside an icon toolbar, e.g. the header bell.
@@ -235,7 +243,7 @@ function ButtonView(props: ButtonProps) {
     </button>
   );
 
-  if (!iconOnly) return button;
+  if (!iconOnly || props.tooltip === false) return button;
 
   // The tooltip lives on a wrapper: DaisyUI shows it on hover or when anything
   // inside has keyboard focus, and a disabled button gets no hover of its own.

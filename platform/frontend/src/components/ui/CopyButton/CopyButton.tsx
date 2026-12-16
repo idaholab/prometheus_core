@@ -66,6 +66,7 @@ interface LabelledCopyButtonProps extends CopyButtonCommonProps {
    */
   label: string;
   ariaLabel?: never;
+  tooltip?: never;
   tooltipPlacement?: never;
 }
 
@@ -77,6 +78,8 @@ interface IconCopyButtonProps extends CopyButtonCommonProps {
    * region announces the result.
    */
   ariaLabel: string;
+  /** Show `ariaLabel` as a tooltip. Default true. Pass false beside the value it copies. */
+  tooltip?: boolean;
   /** Where the tooltip shows. Default top. */
   tooltipPlacement?: ButtonTooltipPlacement;
 }
@@ -99,6 +102,7 @@ export function CopyButton({
   ariaLabel,
   srLabel,
   label,
+  tooltip,
   tooltipPlacement,
   className,
 }: CopyButtonProps) {
@@ -174,6 +178,7 @@ export function CopyButton({
           icon={icon}
           ariaLabel={ariaLabel}
           srLabel={srLabel}
+          tooltip={tooltip}
           tooltipPlacement={tooltipPlacement}
           onClick={() => void copy()}
         />

@@ -183,7 +183,7 @@ describe("copy_button_states", () => {
     expect(visible("Copy JSON")).toBe("Copy");
   });
 
-  test("copy_button_states: the icon-only tooltip shows ariaLabel, and srLabel follows it in the name only", () => {
+  test("copy_button_states: the icon-only tooltip shows ariaLabel, srLabel follows it in the name only, and tooltip={false} drops it", () => {
     const { rerender } = render(<CopyButton text="9f3c1a" ariaLabel="Copy key ID" />);
     expect(screen.getByRole("button", { name: "Copy key ID" }).parentElement).toHaveAttribute(
       "data-tip",
@@ -195,6 +195,9 @@ describe("copy_button_states", () => {
       "data-tip",
       "Copy key",
     );
+
+    rerender(<CopyButton text="9f3c1a" ariaLabel="Copy key" srLabel="9f3c1a" tooltip={false} />);
+    expect(screen.getByRole("button", { name: "Copy key 9f3c1a" }).closest("[data-tip]")).toBeNull();
   });
 
   test("copy_button_states: unmounting while Copied leaves no pending timer", async () => {
