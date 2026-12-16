@@ -142,6 +142,19 @@ test("a filter that keeps the selected artifact keeps it selected", async () => 
   expect(within(details()).getByRole("heading", { name: "modal_results.json" })).toBeInTheDocument();
 });
 
+test("a type no artifact has falls back to All types, so an old link or a typo still lists everything", async () => {
+  const user = userEvent.setup();
+  renderPage(<PageArtifacts />, "/?type=ifc");
+  const type = within(list()).getByRole("combobox", { name: "Artifact type" });
+
+  expect(type).toHaveValue("all");
+  expect(within(list()).getAllByRole("button")).toHaveLength(8);
+  // Picking a real type still filters, since All types was really selected
+  await user.selectOptions(type, "IFC");
+  expect(within(list()).getAllByRole("button", { name: /\.ifc/ }).length).toBeGreaterThan(0);
+  expect(within(list()).queryByRole("button", { name: /\.json/ })).not.toBeInTheDocument();
+});
+
 test("a lineage link to an artifact the filters hide clears them, so the list shows it", async () => {
   const user = userEvent.setup();
   const router = renderPage(<PageArtifacts />, "/?type=JSON");

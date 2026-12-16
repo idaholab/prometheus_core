@@ -52,7 +52,10 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
   const artifacts = useMemo(() => sortNewestFirst(given ?? placeholderArtifacts(now)), [given, now]);
   const knownIds = useMemo(() => new Set(artifacts.map((artifact) => artifact.artifact_id)), [artifacts]);
   const [searchParams, setSearchParams] = useSearchParams();
-  const filters = filtersFromQuery(searchParams);
+  const types = typeOptions(artifacts);
+  const parsed = filtersFromQuery(searchParams);
+  // A type no artifact has (an old link, a typo) falls back to "All types", as an unknown status does.
+  const filters = types.some((o) => o.value === parsed.type) ? parsed : { ...parsed, type: types[0].value };
   // Counts follow the search and type filter, so a tab never promises artifacts the list won't show.
   const searched = searchArtifacts(artifacts, filters);
   const visible = filterArtifacts(artifacts, filters);
@@ -75,7 +78,7 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
       filters={filters}
       onFiltersChange={setFilters}
       counts={statusCounts(searched)}
-      typeOptions={typeOptions(artifacts)}
+      typeOptions={types}
       projectName={projectName}
       selectedId={selectedId}
       onSelect={(id) => {
