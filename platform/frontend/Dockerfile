@@ -50,8 +50,10 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5150"]
 # ---- dev-src (make cluster-dev) ----
 # The dev stage plus the source, for a pod: it can't bind-mount ./frontend the way
 # Compose does. Tilt then syncs edits into /app and Vite's HMR picks them up.
+# --chown: the pod runs as 1000, and Tilt's sync has to overwrite these files and
+# create new ones in the directories COPY makes, which would otherwise be root's.
 FROM dev AS dev-src
-COPY frontend/ ./
+COPY --chown=1000:1000 frontend/ ./
 
 # ---- build (prod) ----
 FROM deps AS build
