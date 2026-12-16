@@ -79,7 +79,7 @@ describe("json_viewer_shows_inline_and_fetched_json", () => {
     expect(screen.getByText('"a"')).toHaveClass("text-primary-ink");
     expect(screen.queryByText("unparsed")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, { credentials: "include" });
+    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, expect.objectContaining({ credentials: "include" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(PRETTY));
@@ -142,7 +142,7 @@ describe("json_viewer_keeps_collapse_and_height", () => {
 
     expect(header()).toHaveAttribute("aria-expanded", "false");
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, { credentials: "include" });
+    expect(fetchMock).toHaveBeenCalledWith(CONTENT_URL, expect.objectContaining({ credentials: "include" }));
 
     respond('{"a":1,"b":[true,null]}');
     expect(await screen.findByText("7 lines")).toBeInTheDocument();

@@ -20,6 +20,7 @@ test.each([
   ["home", "Home"],
   ["project-settings", "Project settings"],
   ["jobs-console", "Jobs Console"],
+  ["artifacts", "Artifacts"],
 ] as const)("the title for %s is %s", (id, label) => {
   expect(navLabel(id)).toBe(label);
 });

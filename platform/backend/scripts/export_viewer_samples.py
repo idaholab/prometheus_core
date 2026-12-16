@@ -184,7 +184,7 @@ def write_ifc(path: Path) -> None:
 def write_samples(out_dir: Path) -> list[Path]:
     """Write the generated samples to ``out_dir`` and return their paths.
 
-    ``diagram.mmd``, ``results.json`` and ``README.md`` are hand-written and are not
+    ``diagram.mmd``, ``results.json``, ``report.html`` and ``README.md`` are hand-written and are not
     written here.
     """
     from app.services.mesh.service import _build_json_body, _convert_sync

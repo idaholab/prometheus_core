@@ -25,28 +25,33 @@ import { useEffect, useState } from "react";
 
 export type LoadState = "idle" | "loading" | "error";
 
+interface Fetched {
+  url: string;
+  body: string;
+  failed: boolean;
+}
+
 export function useArtifactText(source: string, url: string): { text: string; loadState: LoadState } {
-  const [text, setText] = useState(source);
-  const [loadState, setLoadState] = useState<LoadState>(source || !url ? "idle" : "loading");
+  // The last fetch that finished, with the url it was for. A url with no result
+  // yet is loading, worked out below rather than set from the effect.
+  const [fetched, setFetched] = useState<Fetched | null>(null);
 
   useEffect(() => {
     if (source || !url) return;
-    let cancelled = false;
-    setLoadState("loading");
-    fetch(url, { credentials: "include" })
+    // Aborted on cleanup, so StrictMode's second mount in dev fetches it once
+    const controller = new AbortController();
+    fetch(url, { credentials: "include", signal: controller.signal })
       .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((body) => {
-        if (cancelled) return;
-        setText(body);
-        setLoadState("idle");
-      })
+      .then((body) => setFetched({ url, body, failed: false }))
       .catch(() => {
-        if (!cancelled) setLoadState("error");
+        if (!controller.signal.aborted) setFetched((prev) => ({ url, body: prev?.body ?? "", failed: true }));
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [source, url]);
 
-  return { text, loadState };
+  if (source || !url) return { text: source, loadState: "idle" };
+  // While a new url loads, the previous body stays on screen, as before
+  const text = fetched?.body ?? "";
+  if (fetched?.url !== url) return { text, loadState: "loading" };
+  return { text, loadState: fetched.failed ? "error" : "idle" };
 }

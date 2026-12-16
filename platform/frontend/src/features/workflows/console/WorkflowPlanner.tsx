@@ -36,7 +36,7 @@ export interface WorkflowPlan {
   requiresApproval: boolean;
   /** The plan's workflow template, e.g. "Comprehensive Material Analysis", named in Modify Plan's menu. */
   templateName: string;
-  /** Input paths as the wire sends them, the optional ones marked " (optional)". */
+  /** The `id` (input path) of each input field, the optional ones marked " (optional)". */
   inputs: string[];
   outputs: string[];
 }

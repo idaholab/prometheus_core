@@ -13,15 +13,15 @@
 /* Feature: viewing an agent's artifacts in chat.
  *
  * When an agent's reply carries a mesh, an IFC building model, a Mermaid
- * diagram or a JSON file, the chat opens it in that kind of viewer, right
- * under the reply.
+ * diagram, a JSON file or an HTML page, the chat opens it in that kind of
+ * viewer, right under the reply.
  * These tests open each viewer the way a user gets one, by asking in chat, and
  * check that the viewer drew the artifact, not only that its frame appeared.
  * They stand in for that feature's behavior spec until the platform has one
  * (TESTING.md, "Rules for every test").
  *
  * The stub agent (platform/e2e/stub-client-agent) answers a prompt naming
- * "mesh", "ifc", "diagram" or "json" with that viewer sample from
+ * "mesh", "ifc", "diagram", "json" or "html" with that viewer sample from
  * e2e/samples/, the same files the viewer playground shows. The mesh, IFC
  * model and JSON travel the way a real agent's files do: the agent gives the
  * backend a URL, and the backend fetches the file. The diagram travels inline
@@ -208,4 +208,46 @@ test("a JSON file in a reply opens in the JSON viewer with its content", async (
   for (const text of ['"Sample bracket"', '"max_von_mises_mpa"', '"Stress limit"']) {
     await expect(main.getByText(text, { exact: true }).first(), `the ${text} value`).toBeVisible();
   }
+});
+
+/**
+ * Behavior: an HTML page in an agent's reply opens in the sandboxed HTML viewer,
+ * and the content route's security headers reach the browser through nginx.
+ * - Given a signed-in user on Home,
+ * - when an agent replies with an HTML file by URL (the sample report.html),
+ * - then the browser loads the file through the backend's artifact content
+ *   route, served by nginx, with the sandbox CSP and nosniff,
+ * - and the page shows in a frame whose sandbox has no allow-scripts and no
+ *   allow-same-origin,
+ * - and the page's script probe still reads "Scripts are off.".
+ *
+ * Why this case: the CSP is what keeps the page sandboxed when it is opened in
+ * a new tab, and nginx could drop or override it (it adds no header today).
+ */
+test("an HTML page in a reply opens sandboxed, with the CSP and nosniff through nginx", async ({ page }) => {
+  const content = page.waitForResponse((response) =>
+    /\/api\/conversations\/[^/]+\/artifacts\/[^/]+\/content$/.test(new URL(response.url()).pathname),
+  );
+  const main = await ask(page, "show me the html report", "Here is the report.");
+
+  const response = await content;
+  expect(response.status(), "the HTML file the browser loads").toBe(200);
+  const headers = response.headers();
+  expect(headers["content-type"]).toMatch(/^text\/html/);
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  const csp = headers["content-security-policy"] ?? "";
+  expect(csp, "the sandbox directive").toMatch(/^sandbox allow-popups;/);
+  expect(csp).not.toContain("allow-scripts");
+  expect(csp).not.toContain("allow-same-origin");
+  expect(csp).toContain("default-src 'none'");
+
+  const frame = main.locator('iframe[title="report.html"]');
+  await expect(frame).toBeVisible();
+  const sandbox = (await frame.getAttribute("sandbox")) ?? "";
+  expect(sandbox.split(/\s+/)).not.toContain("allow-scripts");
+  expect(sandbox.split(/\s+/)).not.toContain("allow-same-origin");
+  const report = main.frameLocator('iframe[title="report.html"]');
+  await expect(report.getByRole("heading", { name: "Sample analysis report" })).toBeVisible();
+  await expect(report.getByText("Scripts are off.")).toBeVisible();
+  await expect(report.getByText("Scripts ran!")).toHaveCount(0);
 });

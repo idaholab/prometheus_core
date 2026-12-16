@@ -13,11 +13,21 @@
 // What the rest of the app may import from features/shell. Anything else
 // in this folder is internal to it.
 export { BrandHeaderView } from "./BrandHeader";
+export { useLogoFallback } from "./useLogoFallback";
 export { Header } from "./Header";
-export { LeftPanel } from "./LeftPanel";
+export { LeftPanel, NAV_DRAWER_ID } from "./LeftPanel";
+export { ProjectSwitcher } from "./ProjectSwitcher";
+export { useSidebarOpen } from "./store/sidebar";
 export { SettingsPanel } from "./SettingsPanel";
 export { navLabel } from "./nav";
 export type { NavId } from "./nav";
 export { usePageHeader } from "./store/pageHeader";
-export { restoreBranding, setBranding, useBranding } from "./store/branding";
-export type { Branding } from "./store/branding";
+export {
+  logoCandidates,
+  restoreBranding,
+  selectProject,
+  setBranding,
+  useBranding,
+  useProjects,
+} from "./store/branding";
+export type { Branding, ProjectId } from "./store/branding";

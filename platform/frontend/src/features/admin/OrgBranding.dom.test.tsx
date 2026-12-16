@@ -16,7 +16,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { BRANDING_NOT_STORED_NOTE } from "@/features/branding";
+import { ADVANCED_PREVIEW_LABEL, ADVANCED_PREVIEW_NOTE, BRANDING_NOT_STORED_NOTE } from "@/features/branding";
 import { OrgBranding, type OrgBrandingProps } from "./OrgBranding";
 import { ORG_BRANDING_PLACEHOLDER, type OrgBrandingContent } from "./orgBrandingPlaceholders";
 
@@ -167,4 +167,12 @@ test("the save bar shows the changed field and reports Discard changes and Save"
 test("says saved branding is kept in this browser only, where it can be, until the server stores it", () => {
   renderBranding();
   expect(screen.getByText(BRANDING_NOT_STORED_NOTE)).toBeInTheDocument();
+});
+
+// Behavior: the tab says it's an advanced preview, ahead of what the
+// project switcher needs, and where to switch projects (PPLT-627).
+test("is labeled an advanced preview, and says where to switch projects", () => {
+  renderBranding();
+  expect(screen.getByText(ADVANCED_PREVIEW_LABEL)).toBeInTheDocument();
+  expect(screen.getByText(ADVANCED_PREVIEW_NOTE)).toBeInTheDocument();
 });

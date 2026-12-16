@@ -43,45 +43,13 @@ test("getTurn's 404 is an ApiError carrying the status", async () => {
   );
 });
 
-test("listPendingInteractions reads GET /api/interactions?state=pending", async () => {
-  const calls = stubFetch(200, [{ id: "ia_1" }]);
-  assert.deepEqual(await api.listPendingInteractions(), [{ id: "ia_1" }]);
-  assert.equal(calls[0][0], "/api/interactions?state=pending");
+test("listAuthProviders reads GET /api/auth/providers and passes the abort signal", async () => {
+  const calls = stubFetch(200, [{ provider_id: "entra", display_name: "Entra ID" }]);
+  const { signal } = new AbortController();
+  assert.deepEqual(await api.listAuthProviders(signal), [{ provider_id: "entra", display_name: "Entra ID" }]);
+  assert.equal(calls[0][0], "/api/auth/providers");
   assert.equal(calls[0][1]?.credentials, "include");
-});
-
-test("answerInteraction POSTs the decision and returns the record, also on 409", async () => {
-  for (const status of [200, 409]) {
-    const calls = stubFetch(status, { id: "ia 1", state: "declined" });
-    assert.deepEqual(await api.answerInteraction("ia 1", "accept"), { id: "ia 1", state: "declined" });
-    assert.equal(calls[0][0], "/api/interactions/ia%201");
-    assert.equal(calls[0][1]?.method, "POST");
-    assert.equal(calls[0][1]?.credentials, "include");
-    assert.equal(calls[0][1]?.body, JSON.stringify({ decision: "accept" }));
-  }
-});
-
-test("answerInteraction's other errors are ApiErrors with the detail or status text", async () => {
-  stubFetch(404, { detail: "No such interaction" });
-  await assert.rejects(
-    api.answerInteraction("ia_1", "accept"),
-    (err: unknown) => err instanceof ApiError && err.status === 404 && err.message === "No such interaction",
-  );
-
-  vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502, statusText: "Bad Gateway" }));
-  await assert.rejects(
-    api.answerInteraction("ia_1", "decline"),
-    (err: unknown) => err instanceof ApiError && err.status === 502 && err.message === "Bad Gateway",
-  );
-
-  vi.stubGlobal(
-    "fetch",
-    async () => new Response(JSON.stringify({ detail: ["x"] }), { status: 500, statusText: "Server Error" }),
-  );
-  await assert.rejects(
-    api.answerInteraction("ia_1", "decline"),
-    (err: unknown) => err instanceof ApiError && err.status === 500 && err.message === "Server Error",
-  );
+  assert.equal(calls[0][1]?.signal, signal);
 });
 
 test("logout POSTs /api/auth/logout with the auth cookie", async () => {

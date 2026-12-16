@@ -323,7 +323,7 @@ describe("workflow_console_states", () => {
     const inputList = () =>
       within(screen.getByRole("heading", { name: "Input Requirements" }).parentElement as HTMLElement);
     expect(screen.getByText("Orchestrator: Active | Mode: DAG")).toBeInTheDocument();
-    expect(inputList().getByText("• material_id")).toBeInTheDocument();
+    expect(inputList().getByText("• Material ID")).toBeInTheDocument();
     expect(inputList().queryByText("No inputs needed")).not.toBeInTheDocument();
 
     await user.click(within(card(OTHER.name)).getByRole("button", { name: "Select Template" }));
@@ -334,7 +334,7 @@ describe("workflow_console_states", () => {
     expect(screen.getByText("Orchestrator: Active | Mode: SEQUENTIAL")).toBeInTheDocument();
     expect(screen.queryByText(/Mode: DAG/)).not.toBeInTheDocument();
     expect(inputList().getByText("No inputs needed")).toBeInTheDocument();
-    expect(inputList().queryByText("• material_id")).not.toBeInTheDocument();
+    expect(inputList().queryByText("• Material ID")).not.toBeInTheDocument();
   });
 
   test("selecting the second card loads its detail and draws its graph", async () => {

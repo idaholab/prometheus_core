@@ -101,6 +101,7 @@ Mirrors the args `A2AClient.send()` accepts. `conversation_id` is **not** here.
   "plan_approved": false,
   "plan_rejected": false,
   "workflow_id": null,
+  "workflow_inputs": null,
   "upload_ids": [
     { "upload_id": "u-1a2b", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 40213 }
   ]
@@ -126,6 +127,44 @@ A follow-up submission reuses the same endpoint with `followup_answers` populate
 ```json
 { "query": "Perform a thermal analysis of SS316", "followup_answers": { "temp_c": 400 } }
 ```
+
+A workflow run with its inputs sends `workflow_id` and `workflow_inputs`. The keys are the
+`WorkflowInputField.id`s of `GET /api/workflows/{workflow_id}`:
+
+```json
+{ "query": "", "workflow_id": "comprehensive_material_analysis",
+  "workflow_inputs": { "material_id": "SS316", "context.temperature_c": 300 } }
+```
+
+The backend sends `workflow_inputs` to the client-agent as its `followup_answers`, so the run
+starts with these values. A `workflow_id` counts as content, so `query` can be empty.
+
+The client-agent matches each `workflow_inputs` key to a declared input, required or
+optional, by its full path or by its leaf key (`temperature_c` for `context.temperature_c`). A
+nested object, for example `{"context": {"temperature_c": 300}}`, matches like its dotted form. The
+client-agent coerces each value by the field's type, as it coerces a follow-up answer. A value
+that does not parse, for example `"ten"` for a `number` field, is discarded. For a `number` or
+`integer` field, a boolean, a non-finite value (`"nan"`, `"Infinity"`) and, for `integer`, a
+value with a fraction (`8760.5`) do not parse; a whole float such as `8760.0` becomes `8760`.
+Follow-up answers obey the same rule. A discarded required input is
+missing, so the follow-up form asks for it again. A discarded optional input is dropped, and the
+form does not ask for it.
+
+| Request | Result |
+|---|---|
+| `workflow_id` and every required input | No follow-up form: `plan_ready` when the workflow has `requires_approval`, else the run's result. |
+| `workflow_id` and some required inputs | `needs_info`; `followup_questions` holds only the missing required inputs. |
+| `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
+| A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer, and its `help` starts with the reason (`The value you sent isn't a number.`, or `isn't a whole number.` for an `integer`). An optional input is dropped and not asked for. |
+| `workflow_id`, `workflow_inputs`, and a `query` that is a workflow slash command with free-text args | The slash command's workflow runs, also when it differs from `workflow_id`. The values fill that workflow's call, and the model fills only the inputs that the values leave out. Without `workflow_id`, the backend answers the `422` below. |
+| `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
+| `workflow_inputs` and `followup_answers` together | `422` with `{"detail": "Send workflow_inputs or followup_answers, not both."}` |
+| `workflow_inputs` and `plan_approved` or `plan_rejected` | `422` with `{"detail": "Send workflow_inputs without a plan decision."}` |
+| `workflow_inputs` over 64 KiB as JSON | `422` with `{"detail": "workflow_inputs is over 64 KiB as JSON."}` |
+| Empty `query`, and no `followup_answers`, `workflow_id`, `workflow_inputs`, plan decision or uploads | `422` with `{"detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."}` |
+
+The four `workflow_inputs` `422` checks apply to any `workflow_inputs` that is not `null`,
+`{}` included. They run before the turn starts, so the agent is not called.
 
 Plan approval / rejection:
 
@@ -333,6 +372,7 @@ lockstep). Note two folds: SVG (`image/svg+xml`) classifies as `image`, and the
 | `mermaid` | MermaidViewer | `text/x-mermaid` |
 | `thermal` | ThermalAnalysisViewer | `json_type == prometheus.thermal_analysis.result.v1` |
 | `report` | markdown (rendered inline) | `text/markdown`, `text/plain`, `.md` |
+| `html` | HtmlViewer (sandboxed frame, scripts off) | `text/html`, `application/xhtml+xml` (MIME parameters such as `; charset=utf-8` are ignored), `.html`/`.htm`. The name decides only when the MIME type does not: a `.html`/`.htm` name with `text/plain` or `text/markdown` stays `report`, while one with no MIME, `application/octet-stream` or an unrecognized MIME is `html`. An inline `text_body` page downloads as `.html`. The content routes serve it under a sandbox CSP (see below) |
 | `code` | source text, syntax-highlighted (rendered inline, not Markdown) | YAML (`application/yaml`, `application/x-yaml`, `text/yaml`, `text/x-yaml`, `.yaml`/`.yml`); MOOSE input (`.i` or the vendor `text/x-moose` MIME); and source/config files by MIME or extension: Python, TOML, INI/`.cfg`/`.conf`, XML (`.xml`/`.xsd`/`.xdmf`), C/C++, Fortran, CMake, Makefile, shell, Dockerfile, SQL, JavaScript/TypeScript, diff/patch, `.jsonc`. Whole file names `Dockerfile`, `Containerfile`, `Makefile`, `GNUmakefile`, `CMakeLists.txt` also route here. A source name or extension wins over `text/plain`/`text/markdown` (which would otherwise be `report`), except the generic `.txt`/`.log` names: those reach `code` only when the MIME type does not decide (no MIME, or a generic or unrecognized one), so default-named text replies (`artifact.txt`) stay `report`. `application/json` / `.json` stay `json`. |
 | `table` | sortable table with a raw-text toggle (first 1000 rows shown; the full file via download) | `text/csv`, `application/csv`, `text/tab-separated-values`, `.csv`/`.tsv` (also wins over `report` when `text/plain` or `text/markdown` is paired with a `.csv`/`.tsv` name; the MIME wins over a `data` tag) |
 | `reference` | citation card | `reference`/`citation` tag; source/section/page in `citation` |
@@ -542,6 +582,32 @@ bound to it. The artifact is read from that conversation's catalog
 another tab of the same login opens a different conversation. Any miss (not
 readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
 can't tell the cases apart.
+
+Every content response carries `X-Content-Type-Options: nosniff`, so the browser uses
+the declared type and never sniffs one from the bytes.
+
+An HTML response (`render_hint` `html`, or a `text/html` / `application/xhtml+xml`
+response MIME, whatever the hint) also carries a sandbox CSP:
+
+```text
+Content-Security-Policy: sandbox allow-popups; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'
+```
+
+An `html` artifact is served `Content-Disposition: inline`. The disposition follows the
+hint alone, while the CSP follows the hint or the MIME, so an HTML body under another
+hint (an explicit `json_type`, for example) keeps that hint's disposition and still gets
+the CSP.
+
+An `html` artifact whose own MIME type is not an HTML type (a `.html`/`.htm` name with
+no MIME, `application/octet-stream` or an unrecognized MIME) is served as `text/html`,
+not as raw text.
+
+Agent HTML is untrusted. The `sandbox` directive gives the page an opaque origin and
+turns scripts off. The page cannot run code with the user's session, in the viewer
+frame or in a new tab opened on this URL. Inline styles and `data:` images and fonts
+load. Every remote load and every form submit is blocked. A link clicked in a new tab
+opened on this URL opens inside the same sandbox. No other response carries
+the CSP. The session-scoped route below serves the same headers.
 
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
 
@@ -1107,6 +1173,80 @@ own DeepLynx id, isn't a conflict.
 | `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
 | `422` | `name can't be cleared`, or a validation error |
 
+## Permissions
+
+The permission catalog (`app/routers/permissions.py`, with the queries in
+`app/services/rbac.py`): the permissions that roles bundle, and the resources and
+actions they're built from. A permission is one action on one resource, such as `read`
+on `project`. As for organizations, these models are defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is their machine definition.
+The frontend doesn't call these routes yet; the role editor that will call them is
+tracked as PPLT-39.
+
+**Read-only.** Migrations seed the catalog, and there are no routes to change it: route
+checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
+no route or lock every caller out of one. Names are unique and stable. Ids are stable
+too: every deployment derives the same id from the same name, so a client may rely on
+them. What a role allows is changed through the role's permission set (PPLT-537), not
+here.
+
+**Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
+migration `dad9af4c5e4a`.
+
+| Action | Covers | Method |
+|---|---|---|
+| `create` | Creating an object | `POST` |
+| `read` | Viewing and listing | `GET` |
+| `update` | Changing an existing object, including archiving it | `PATCH`, `PUT` |
+| `delete` | Deleting an object | `DELETE` |
+
+The actions are separate so a role can edit something without being able to delete it.
+A role that should do both holds both.
+
+Resources are singular snake_case nouns: `artifact`, `organization`, `permission`,
+`project`, `role`, `user` and `workflow`. Each takes all four actions, except
+`permission`, which is read-only and so has `read` only. Agents aren't resources:
+per-user agent access is ABAC, through sensitivity tags (PPLT-705).
+
+**Authentication.** These routes use the session cookie. Any signed-in user can read the
+catalog; it has no role or tenant restriction, because it holds names only. Errors are the shared `401`.
+
+**Caching.** The catalog changes only when the platform is upgraded, so a client can
+cache it for the length of a session.
+
+### `GET /api/permissions` → `PermissionList`
+
+Every permission, with its resource and action, sorted by resource name and then action
+name. A role's permission set (PPLT-537) refers to permissions by `id`.
+
+```json
+{
+  "permissions": [
+    {
+      "id": "a577944e-71dd-57ef-8d99-2f7bc6829b66",
+      "resource": { "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" },
+      "action": { "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }
+    }
+  ]
+}
+```
+
+### `GET /api/permissions/resources` → `ResourceList`
+
+Every resource, sorted by name, including any that no permission uses yet.
+
+```json
+{ "resources": [{ "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" }] }
+```
+
+### `GET /api/permissions/actions` → `ActionList`
+
+Every action, sorted by name, including any that no permission uses yet.
+
+```json
+{ "actions": [{ "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }] }
+```
+
 ## Workflows
 
 A read view of the workflow templates for the browser (`app/routers/workflows.py`). A
@@ -1172,10 +1312,29 @@ absent.
 
 **Detail fields (`WorkflowDetail`).** The detail has every `Workflow` field, plus:
 
-- `inputs` (`WorkflowInputs`): `required` and `optional`, the input paths that the definition
-  declares.
+- `inputs` (`WorkflowInputs`): `required` and `optional`, each a list of `WorkflowInputField`.
+  `required` holds the inputs that the definition declares as required, then the paths that the
+  compiler adds (`required_input_paths`), sorted. `optional` holds the declared optional inputs
+  that are not required. A template with no inputs answers
+  `{"required": [], "optional": []}`.
 - `graph` (`WorkflowGraph`): `workflow_id`, `mode` (`dag`, `sequential` or `parallel`, from
   `execution.mode`), `nodes` in definition order, and `edges`.
+
+**Inputs (`WorkflowInputField`).** A `WorkflowInputField` has every key of the follow-up
+form's `FormField`, plus `unit` and `example`. Every key is always present; a nullable field is
+`null`, never absent.
+
+- `id` is the input path, for example `context.temperature_c`. It is the key of the value in
+  `ChatMessageRequest.workflow_inputs`.
+- `required` is `true` in `inputs.required` and `false` in `inputs.optional`.
+- `input_type` is a `FieldInputType`. An unknown value validates as `text`.
+- `unit` (string or null) is the unit of the value, for example `C` or `MPa`.
+- `example` (any JSON value or null) is an example value for the input.
+- `default`, `placeholder` and `rows` are `null`.
+
+The client-agent takes each field from the template's `ui.input_overrides` first, then from the
+step skill's `inputSchema`, then from a label made from the path. The
+site page `platform/docs/docs/workflow-templates.md` (section `ui`) gives the full rule and the type mapping.
 
 **Nodes (`GraphNode`).** One node per step. `node_id` is the step id, and it contains no `.`.
 `kind` is `skill`, `checkpoint` or `qa_gate`; every library step is a `skill` node today.
@@ -1245,8 +1404,14 @@ library does not have answers `404` with `{"detail": "Workflow not found"}`. Whe
 cannot be read or is off, the route answers `503` with
 `{"detail": "Workflow library is unavailable"}`.
 
-The example shows two of the five nodes of `comprehensive_material_analysis`, two inputs of
-each, and two of its seven edges (three `order`, four `data`).
+Ship the backend and the client-agent together: the `inputs` shape changed, and a backend
+with a mismatched client-agent reads the workflow library as unavailable.
+
+The example shows part of `comprehensive_material_analysis`. Of its five graph nodes, it
+shows two, each with two input ports. Of its five workflow inputs, it shows one required and
+one optional input. Of its seven edges (three `order`, four `data`), it shows two.
+The `inputs` values come from the client-agent's
+`tests/golden/comprehensive_material_analysis.template.json`.
 
 ```json
 {
@@ -1264,8 +1429,22 @@ each, and two of its seven edges (three `order`, four `data`).
   "agent_count": 5,
   "checkpoint_count": 0,
   "inputs": {
-    "required": ["material_id", "context.temperature_c"],
-    "optional": ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"]
+    "required": [
+      {
+        "id": "material_id", "label": "Material ID", "input_type": "text", "required": true,
+        "options": null, "default": null, "help": "Material identifier from the materials database.",
+        "placeholder": null, "rows": null, "min": null, "max": null, "step": null,
+        "unit": null, "example": "SS316"
+      }
+    ],
+    "optional": [
+      {
+        "id": "context.operating_hours", "label": "Operating duration", "input_type": "number",
+        "required": false, "options": null, "default": null,
+        "help": "Expected operating duration in hours.", "placeholder": null, "rows": null,
+        "min": null, "max": null, "step": 1, "unit": "h", "example": 8760
+      }
+    ]
   },
   "graph": {
     "workflow_id": "comprehensive_material_analysis",

@@ -23,17 +23,7 @@ import type {
   AuthProvider,
   ChatMessageRequest,
   ChatMessageResponse,
-  CommandListResponse,
-  ConfigResponse,
-  ConversationDetailResponse,
-  ConversationHistoryResponse,
-  ConversationResumeRequest,
-  ConversationSummary,
-  CreateSessionRequest,
-  SessionResponse,
   SetupStatus,
-  Interaction,
-  UploadDescriptor,
   User,
   TurnStateResponse,
 } from "./types";
@@ -128,28 +118,8 @@ export const api = {
   },
 
   /** GET /api/auth/providers — public; enabled OIDC providers for <Login> to render. */
-  listAuthProviders(): Promise<AuthProvider[]> {
-    return request<AuthProvider[]>("/auth/providers");
-  },
-
-  // --- config / session ---
-  getConfig(): Promise<ConfigResponse> {
-    return request<ConfigResponse>("/config");
-  },
-
-  /** GET /api/commands — the slash commands the chat composer offers. */
-  listCommands(): Promise<CommandListResponse> {
-    return request<CommandListResponse>("/commands");
-  },
-
-  createSession(profile?: string, bindSeq?: number): Promise<SessionResponse> {
-    const body: CreateSessionRequest = { bind_seq: bindSeq };
-    if (profile) body.profile = profile;
-    return request<SessionResponse>("/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  listAuthProviders(signal?: AbortSignal): Promise<AuthProvider[]> {
+    return request<AuthProvider[]>("/auth/providers", { signal });
   },
 
   // --- chat turn ---
@@ -165,65 +135,5 @@ export const api = {
    * failure). Read once at those moments; `turn_done` is the normal path. */
   getTurn(turnId: string): Promise<TurnStateResponse> {
     return request<TurnStateResponse>(`/chat/turns/${encodeURIComponent(turnId)}`);
-  },
-
-  // --- uploads ---
-  uploadFile(file: File): Promise<UploadDescriptor> {
-    const form = new FormData();
-    form.append("file", file, file.name);
-    return request<UploadDescriptor>("/uploads", { method: "POST", body: form });
-  },
-
-  // --- history ---
-  getRecentConversations(limit = 20): Promise<ConversationHistoryResponse> {
-    return request<ConversationHistoryResponse>(`/conversations/recent?limit=${limit}`);
-  },
-
-  /** Rebind the session to a past conversation; the next chat turn continues it. */
-  resumeConversation(conversationId: string, bindSeq?: number): Promise<ConversationDetailResponse> {
-    const body: ConversationResumeRequest = { bind_seq: bindSeq };
-    return request<ConversationDetailResponse>(
-      `/conversations/${encodeURIComponent(conversationId)}/resume`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
-  },
-
-  renameConversation(conversationId: string, title: string): Promise<ConversationSummary> {
-    return request<ConversationSummary>(`/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
-    });
-  },
-
-  /** Soft delete: the conversation drops out of `getRecentConversations`. */
-  deleteConversation(conversationId: string): Promise<void> {
-    return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, {
-      method: "DELETE",
-    });
-  },
-
-  // --- interactions (mid-execution user approval) ---
-  /** GET /api/interactions?state=pending — the user's pending requests, oldest first. */
-  listPendingInteractions(): Promise<Interaction[]> {
-    return request<Interaction[]>("/interactions?state=pending");
-  },
-
-  /** POST /api/interactions/{id}. Resolves with the record either way: the resolved one
-   * on success, or (409) the one that was already resolved -- another tab answered, it
-   * expired, or the agent stopped waiting -- so the card can show what happened. */
-  async answerInteraction(id: string, decision: "accept" | "decline"): Promise<Interaction> {
-    const res = await fetch(`${API_BASE}/interactions/${encodeURIComponent(id)}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision }),
-    });
-    if (res.ok || res.status === 409) return (await res.json()) as Interaction;
-    throw await apiError(res);
   },
 };

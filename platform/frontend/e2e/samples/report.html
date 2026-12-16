@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample analysis report</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; color: #1f2937; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #d1d5db; padding: 4px 10px; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Sample analysis report</h1>
+<p><a href="#findings">Jump to the findings</a></p>
+<h2 id="findings">Findings</h2>
+<table>
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td>Peak stress</td><td>182 MPa</td></tr>
+    <tr><td>Stress limit</td><td>250 MPa</td></tr>
+  </tbody>
+</table>
+<p id="script-probe">Scripts are off.</p>
+<script>document.getElementById("script-probe").textContent = "Scripts ran!";</script>
+</body>
+</html>

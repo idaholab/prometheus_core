@@ -17,8 +17,8 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useCreateAdminUserMutation,
   useDeleteAdminUserMutation,
   useListAdminUsersQuery,
@@ -42,7 +42,7 @@ export function AdminUsers() {
   const list = useListAdminUsersQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load users") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load users") : "";
   const users = list.error ? null : (list.data ?? null);
   const [createUser] = useCreateAdminUserMutation();
   const [updateUser] = useUpdateAdminUserMutation();
@@ -83,7 +83,7 @@ export function AdminUsers() {
       await createUser({ username: createUsername, password: createPassword, role: createRole }).unwrap();
       createDialogRef.current?.close();
     } catch (err) {
-      setCreateError(errorMessage(err, "Could not create user"));
+      setCreateError(apiErrorMessage(err, "Could not create user"));
     } finally {
       setCreating(false);
     }
@@ -113,7 +113,7 @@ export function AdminUsers() {
       }).unwrap();
       editDialogRef.current?.close();
     } catch (err) {
-      setEditError(errorMessage(err, "Could not update user"));
+      setEditError(apiErrorMessage(err, "Could not update user"));
     } finally {
       setSaving(false);
     }
@@ -125,7 +125,7 @@ export function AdminUsers() {
     try {
       await deleteUser(user.id).unwrap();
     } catch (err) {
-      setDeleteError(errorMessage(err, "Could not delete user"));
+      setDeleteError(apiErrorMessage(err, "Could not delete user"));
     }
   };
 

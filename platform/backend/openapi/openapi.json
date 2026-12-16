@@ -808,11 +808,50 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
             "content": {
               "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads.",
+                    "value": {
+                      "detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+                    }
+                  },
+                  "example_2": {
+                    "summary": "workflow_inputs needs a workflow_id.",
+                    "value": {
+                      "detail": "workflow_inputs needs a workflow_id."
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Send workflow_inputs or followup_answers, not both.",
+                    "value": {
+                      "detail": "Send workflow_inputs or followup_answers, not both."
+                    }
+                  },
+                  "example_4": {
+                    "summary": "Send workflow_inputs without a plan decision.",
+                    "value": {
+                      "detail": "Send workflow_inputs without a plan decision."
+                    }
+                  },
+                  "example_5": {
+                    "summary": "workflow_inputs is over 64 KiB as JSON.",
+                    "value": {
+                      "detail": "workflow_inputs is over 64 KiB as JSON."
+                    }
+                  }
+                },
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
                 }
               }
             }
@@ -5644,6 +5683,267 @@
         }
       }
     },
+    "/api/permissions": {
+      "get": {
+        "tags": [
+          "permissions"
+        ],
+        "summary": "List permissions",
+        "description": "Every permission a role can hold, each with its resource and action, sorted by\nresource name and then action name. Open to any signed-in user.\n\nThe catalog changes only when the platform is upgraded, so a client can cache it\nfor the length of a session.",
+        "operationId": "list_permissions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/permissions/resources": {
+      "get": {
+        "tags": [
+          "permissions"
+        ],
+        "summary": "List permission resources",
+        "description": "Every resource in the permission catalog, sorted by name. Open to any signed-in\nuser.",
+        "operationId": "list_permission_resources",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/permissions/actions": {
+      "get": {
+        "tags": [
+          "permissions"
+        ],
+        "summary": "List permission actions",
+        "description": "Every action in the permission catalog, sorted by name. Open to any signed-in\nuser.",
+        "operationId": "list_permission_actions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents": {
       "get": {
         "tags": [
@@ -6923,6 +7223,46 @@
   },
   "components": {
     "schemas": {
+      "ActionList": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionOut"
+            },
+            "type": "array",
+            "title": "Actions",
+            "description": "Sorted by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "actions"
+        ],
+        "title": "ActionList",
+        "description": "The catalog's actions."
+      },
+      "ActionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The action's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The action's name. Unique, and stable: route checks refer to it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ActionOut",
+        "description": "An operation a permission allows on a resource, such as `read`."
+      },
       "AdminUserCreate": {
         "properties": {
           "username": {
@@ -7320,6 +7660,7 @@
               "mermaid",
               "thermal",
               "report",
+              "html",
               "code",
               "table",
               "reference",
@@ -7474,6 +7815,19 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "workflow_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Inputs",
+            "description": "Input values for the run that `workflow_id` starts, keyed by `WorkflowInputField.id`; needs `workflow_id`, and cannot be sent with `followup_answers` or with `plan_approved` or `plan_rejected`."
           },
           "upload_ids": {
             "anyOf": [
@@ -8131,11 +8485,13 @@
         "properties": {
           "id": {
             "type": "string",
-            "title": "Id"
+            "title": "Id",
+            "description": "The key the field's answer is sent under."
           },
           "label": {
             "type": "string",
-            "title": "Label"
+            "title": "Label",
+            "description": "The question or label shown with the field."
           },
           "input_type": {
             "type": "string",
@@ -8151,11 +8507,13 @@
               "checkbox"
             ],
             "title": "Input Type",
+            "description": "The kind of input to show; an unknown agent type becomes `text`.",
             "default": "text"
           },
           "required": {
             "type": "boolean",
             "title": "Required",
+            "description": "Whether the form needs a value before it is sent.",
             "default": true
           },
           "options": {
@@ -8170,11 +8528,12 @@
                 "type": "null"
               }
             ],
-            "title": "Options"
+            "title": "Options",
+            "description": "The choices of a `select` field; null for other fields."
           },
           "default": {
             "title": "Default",
-            "description": "Any JSON value, or null."
+            "description": "The value the field starts with; null when none."
           },
           "help": {
             "anyOf": [
@@ -8185,7 +8544,8 @@
                 "type": "null"
               }
             ],
-            "title": "Help"
+            "title": "Help",
+            "description": "Help text shown with the field; null when none."
           },
           "placeholder": {
             "anyOf": [
@@ -8196,7 +8556,8 @@
                 "type": "null"
               }
             ],
-            "title": "Placeholder"
+            "title": "Placeholder",
+            "description": "Placeholder text for an empty field; null when none."
           },
           "rows": {
             "anyOf": [
@@ -8207,7 +8568,8 @@
                 "type": "null"
               }
             ],
-            "title": "Rows"
+            "title": "Rows",
+            "description": "The height in rows of a `textarea` field; null for the default."
           },
           "min": {
             "anyOf": [
@@ -8218,7 +8580,8 @@
                 "type": "null"
               }
             ],
-            "title": "Min"
+            "title": "Min",
+            "description": "The lowest value of a `number` field; null when none."
           },
           "max": {
             "anyOf": [
@@ -8229,7 +8592,8 @@
                 "type": "null"
               }
             ],
-            "title": "Max"
+            "title": "Max",
+            "description": "The highest value of a `number` field; null when none."
           },
           "step": {
             "anyOf": [
@@ -8240,7 +8604,8 @@
                 "type": "null"
               }
             ],
-            "title": "Step"
+            "title": "Step",
+            "description": "The step of a `number` field; null for any step."
           }
         },
         "type": "object",
@@ -9117,6 +9482,50 @@
           }
         ]
       },
+      "PermissionList": {
+        "properties": {
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionOut"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "description": "Sorted by resource name, then action name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "permissions"
+        ],
+        "title": "PermissionList",
+        "description": "The catalog's permissions."
+      },
+      "PermissionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The permission's id. Role permission sets refer to permissions by this id."
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ResourceOut",
+            "description": "The resource the permission applies to."
+          },
+          "action": {
+            "$ref": "#/components/schemas/ActionOut",
+            "description": "The action the permission allows."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "resource",
+          "action"
+        ],
+        "title": "PermissionOut",
+        "description": "A grantable permission: one action on one resource."
+      },
       "ProjectCreate": {
         "properties": {
           "name": {
@@ -9358,6 +9767,46 @@
           "display_name"
         ],
         "title": "ProviderInfo"
+      },
+      "ResourceList": {
+        "properties": {
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceOut"
+            },
+            "type": "array",
+            "title": "Resources",
+            "description": "Sorted by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "resources"
+        ],
+        "title": "ResourceList",
+        "description": "The catalog's resources."
+      },
+      "ResourceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The resource's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The resource's name. Unique, and stable: route checks refer to it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ResourceOut",
+        "description": "A kind of thing permissions are granted on, such as `project`."
       },
       "SelectOption": {
         "properties": {
@@ -10108,7 +10557,7 @@
           },
           "inputs": {
             "$ref": "#/components/schemas/WorkflowInputs",
-            "description": "The input paths the workflow declares."
+            "description": "The inputs the workflow declares, as form fields."
           },
           "graph": {
             "$ref": "#/components/schemas/WorkflowGraph",
@@ -10180,23 +10629,174 @@
         "title": "WorkflowGraph",
         "description": "The nodes and edges of one workflow template."
       },
+      "WorkflowInputField": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The key the field's answer is sent under."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "The question or label shown with the field."
+          },
+          "input_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "number",
+              "email",
+              "password",
+              "date",
+              "datetime",
+              "textarea",
+              "select",
+              "checkbox"
+            ],
+            "title": "Input Type",
+            "description": "The kind of input to show; an unknown agent type becomes `text`.",
+            "default": "text"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "Whether the form needs a value before it is sent.",
+            "default": true
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SelectOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options",
+            "description": "The choices of a `select` field; null for other fields."
+          },
+          "default": {
+            "title": "Default",
+            "description": "The value the field starts with; null when none."
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help",
+            "description": "Help text shown with the field; null when none."
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder",
+            "description": "Placeholder text for an empty field; null when none."
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows",
+            "description": "The height in rows of a `textarea` field; null for the default."
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min",
+            "description": "The lowest value of a `number` field; null when none."
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max",
+            "description": "The highest value of a `number` field; null when none."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "The step of a `number` field; null for any step."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "The unit of the value, for example `C` or `MPa`; null when none is known."
+          },
+          "example": {
+            "title": "Example",
+            "description": "An example value for the input; null when none is known."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "WorkflowInputField",
+        "description": "One workflow input as a form field: the follow-up form's `FormField` plus a unit and an example.\n\n`id` is the input path. An unknown `input_type` validates as `text`, as in `normalize_followup_questions`."
+      },
       "WorkflowInputs": {
         "properties": {
           "required": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WorkflowInputField"
             },
             "type": "array",
             "title": "Required",
-            "description": "The input paths the workflow needs before it runs."
+            "description": "The inputs the workflow needs before it runs, each with `required: true`."
           },
           "optional": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WorkflowInputField"
             },
             "type": "array",
             "title": "Optional",
-            "description": "The input paths the workflow uses when they are given."
+            "description": "The inputs the workflow uses when they are given, each with `required: false`."
           }
         },
         "type": "object",
@@ -10205,7 +10805,7 @@
           "optional"
         ],
         "title": "WorkflowInputs",
-        "description": "The input paths a workflow declares."
+        "description": "The inputs a workflow declares, as form fields."
       },
       "WorkflowListResponse": {
         "properties": {
@@ -10314,6 +10914,10 @@
     {
       "name": "projects",
       "description": "Workspaces inside an organization. Members of the organization and platform admins can read a project; changing one requires the `admin` role."
+    },
+    {
+      "name": "permissions",
+      "description": "The permission catalog: the permissions that roles bundle, and the resources and actions they're built from. Read-only; any signed-in user can read it."
     },
     {
       "name": "agent-registry",

@@ -10,21 +10,22 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The real route table, guards and app shell in a memory router. The API is
- * stubbed and the heavier pages are stand-ins, so this checks routing and
- * access, not what each screen shows. */
+/* The real route table, guards and app shell in a memory router, under the app's
+ * Redux store. The API is stubbed (the client mock, and `fetch` for the server
+ * data the RTK Query cache reads) and the heavier pages are stand-ins, so this
+ * checks routing and access, not what each screen shows. */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { User } from "@/lib/api/types";
+import type { ConversationHistoryResponse, Interaction, User } from "@/lib/api/types";
 
 const api = vi.hoisted(() => ({
   login: vi.fn(),
   bootstrap: vi.fn(),
   setupStatus: vi.fn(),
   me: vi.fn(),
-  getRecentConversations: vi.fn(),
   listAuthProviders: vi.fn(),
 }));
 const logout = vi.hoisted(() => vi.fn());
@@ -80,30 +81,72 @@ vi.mock("@/pages/PageAgentRegistry", () => ({
   },
 }));
 vi.mock("@/pages/PageApprovalQueue", () => ({ PageApprovalQueue: () => <p>Approval Queue page</p> }));
+vi.mock("@/pages/PageArtifacts", () => ({ PageArtifacts: () => <p>Artifacts page</p> }));
 vi.mock("@/pages/PageDataManagement", () => ({ PageDataManagement: () => <p>Data Management page</p> }));
 vi.mock("@/pages/PageJobsConsole", () => ({ PageJobsConsole: () => <p>Jobs Console page</p> }));
 vi.mock("@/pages/PageProjectManagement", () => ({
   PageProjectManagement: () => <p>Project Management page</p>,
 }));
 
-// jsdom has no matchMedia; the header's theme picker reads it.
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+// jsdom has no EventSource; the shell starts the app's event stream once signed in.
+const stream = vi.hoisted(() => ({ open: vi.fn(() => () => {}) }));
+vi.mock("@/lib/api/events", () => ({ openEventStream: stream.open }));
+
+// jsdom has no matchMedia; the header's theme picker reads it, and the shell
+// docks its sidebar at lg, which this matches. LayoutApp.dom.test.tsx covers
+// the small-screen shell.
+vi.stubGlobal("matchMedia", (query: string) => ({
+  matches: query === "(min-width: 1024px)",
+  addEventListener() {},
+  removeEventListener() {},
+}));
+
+/** What GET /api/conversations/recent and GET /api/interactions answer; the sidebar's
+ * history and the shell's approval toasts read them from the cache. */
+const server = {
+  recent: { available: true, conversations: [] } as ConversationHistoryResponse,
+  pending: [] as Interaction[],
+};
+const fetchMock = vi.fn<typeof fetch>(async (input) => {
+  const url = new URL((input as Request).url);
+  const body =
+    url.pathname === "/api/conversations/recent"
+      ? server.recent
+      : url.pathname === "/api/interactions"
+        ? server.pending
+        : undefined;
+  return new Response(JSON.stringify(body ?? { detail: "Not stubbed" }), {
+    status: body ? 200 : 404,
+    headers: { "content-type": "application/json" },
+  });
+});
+vi.stubGlobal("fetch", fetchMock);
 
 const { setCurrentUser } = await import("@/features/auth");
 const { routes } = await import("./router.tsx");
 const { ApiError } = await import("@/lib/api/client");
-
+const { appStore } = await import("@/lib/api/store");
+const { baseApi } = await import("@/lib/api/baseApi");
+const { eventStream } = await import("@/lib/api/stream");
+const { approvalsApi } = await import("@/features/user-approval");
 const USER: User = { identifier: "someone", role: "user", provider: "local" };
 const ADMIN: User = { ...USER, role: "admin" };
 
 function open(url: string) {
   const router = createMemoryRouter(routes, { initialEntries: [url] });
-  render(<RouterProvider router={router} />);
+  // The app's own store, as App.tsx provides it: the chat store dispatches to it too.
+  render(
+    <Provider store={appStore}>
+      <RouterProvider router={router} />
+    </Provider>,
+  );
   return router;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The docked sidebar's collapsed choice is saved there
+  localStorage.clear();
   chat.authLost = false;
   chat.openConversationId = null;
   pages.workflowsMounts = 0;
@@ -111,8 +154,15 @@ beforeEach(() => {
   setCurrentUser(null);
   api.setupStatus.mockResolvedValue({ needs_setup: false });
   api.me.mockRejectedValue(new ApiError(401, "Not authenticated"));
-  api.getRecentConversations.mockResolvedValue({ available: true, conversations: [] });
   api.listAuthProviders.mockResolvedValue([]);
+  server.recent = { available: true, conversations: [] };
+  server.pending = [];
+});
+
+// The app's store and its event stream are module state: each test starts with an empty cache.
+afterEach(() => {
+  eventStream.stop();
+  appStore.dispatch(baseApi.util.resetApiState());
 });
 
 test("a deep link opens that page, with its nav item current and its title", async () => {
@@ -251,6 +301,7 @@ const SECTIONS = [
   { url: "/agent-registry", link: "Agent Registry", title: "Agent Registry", body: "Agent Registry page" },
   { url: "/workflows", link: "Workflows", title: "Workflows", body: /^Workflows page/ },
   { url: "/approval-queue", link: "Approval Queue", title: "Approval Queue", body: "Approval Queue page" },
+  { url: "/artifacts", link: "Artifacts", title: "Artifacts", body: "Artifacts page" },
   {
     url: "/project-management",
     link: "Project Management",
@@ -345,7 +396,7 @@ test("the collapsed sidebar's new-chat button also goes Home", async () => {
 test("opening a past conversation from the history goes Home", async () => {
   const user = userEvent.setup();
   setCurrentUser(USER);
-  api.getRecentConversations.mockResolvedValue({
+  server.recent = {
     available: true,
     conversations: [
       {
@@ -357,12 +408,35 @@ test("opening a past conversation from the history goes Home", async () => {
         pending: false,
       },
     ],
-  });
+  };
   const router = open("/workflows");
 
   await user.click(await screen.findByRole("button", { name: "Corrosion study" }));
   expect(router.state.location.pathname).toBe("/");
   expect(chat.store.loadConversation).toHaveBeenCalledWith("c-1");
+});
+
+test("signing back in after a lost session opens the event stream again", async () => {
+  const user = userEvent.setup();
+  setCurrentUser(USER);
+  const router = open("/approval-queue");
+  await screen.findByText("Approval Queue page");
+  expect(stream.open).toHaveBeenCalled();
+
+  // The stream found the session gone: the shell ends it and goes to Login.
+  chat.authLost = true;
+  await act(() => router.navigate("/approval-queue?lost"));
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  chat.authLost = false;
+  const opensBeforeSignIn = stream.open.mock.calls.length;
+
+  api.login.mockResolvedValue(USER);
+  await user.type(screen.getByRole("textbox", { name: "Username" }), "someone");
+  await user.type(screen.getByLabelText("Password"), "the-password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByText("Approval Queue page")).toBeInTheDocument();
+  await waitFor(() => expect(stream.open.mock.calls.length).toBeGreaterThan(opensBeforeSignIn));
 });
 
 test("a lost session goes to Login, remembering the page", async () => {
@@ -442,35 +516,38 @@ test("finishing Setup opens Home", async () => {
   expect(router.state.location.pathname).toBe("/");
 });
 
-// The approval store is module state: empty it even when a toast test fails midway.
-afterEach(async () => {
-  const { approvalStore } = await import("@/features/user-approval");
-  act(() => approvalStore.clear());
-});
+/** Waits until the shell's toasts have loaded the pending list, so the seed lands on a loaded
+ * list rather than on one that a GET still out will merge over. */
+const pendingLoaded = () =>
+  waitFor(() =>
+    expect(approvalsApi.endpoints.listPendingInteractions.select()(appStore.getState()).isSuccess).toBe(true),
+  );
 
 test("a pending approval for another conversation shows a toast that opens it on Home", async () => {
   const user = userEvent.setup();
-  const { approvalStore } = await import("@/features/user-approval");
   setCurrentUser(USER);
   const router = open("/workflows");
   await screen.findByText(/^Workflows page/);
 
-  act(() =>
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: {
-        id: "ia_1",
-        kind: "approval",
-        conversation_id: "conv-other",
-        task_id: "t1",
-        agent: "thermal-agent",
-        skill: "run",
-        message: "Delete 3 files?",
-        state: "pending",
-        created_at: "2026-12-01T00:00:00Z",
-        expires_at: "2099-12-01T00:15:00Z",
-      },
-    }),
+  await pendingLoaded();
+
+  await act(() =>
+    appStore.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+        {
+          id: "ia_1",
+          kind: "approval",
+          conversation_id: "conv-other",
+          task_id: "t1",
+          agent: "thermal-agent",
+          skill: "run",
+          message: "Delete 3 files?",
+          state: "pending",
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: "2099-12-01T00:15:00Z",
+        },
+      ]),
+    ),
   );
   const toast = await screen.findByRole("alert");
   expect(toast).toHaveTextContent("thermal-agent asks for your approval");
@@ -482,28 +559,30 @@ test("a pending approval for another conversation shows a toast that opens it on
 
 test("a toast for the conversation already open just goes Home, without reloading it", async () => {
   const user = userEvent.setup();
-  const { approvalStore } = await import("@/features/user-approval");
   setCurrentUser(USER);
   chat.openConversationId = "conv-open";
   const router = open("/workflows");
   await screen.findByText(/^Workflows page/);
 
-  act(() =>
-    approvalStore.onRequested({
-      type: "approval_requested",
-      interaction: {
-        id: "ia_2",
-        kind: "approval",
-        conversation_id: "conv-open",
-        task_id: "t1",
-        agent: "thermal-agent",
-        skill: "run",
-        message: "Delete 3 files?",
-        state: "pending",
-        created_at: "2026-12-01T00:00:00Z",
-        expires_at: "2099-12-01T00:15:00Z",
-      },
-    }),
+  await pendingLoaded();
+
+  await act(() =>
+    appStore.dispatch(
+      approvalsApi.util.upsertQueryData("listPendingInteractions", undefined, [
+        {
+          id: "ia_2",
+          kind: "approval",
+          conversation_id: "conv-open",
+          task_id: "t1",
+          agent: "thermal-agent",
+          skill: "run",
+          message: "Delete 3 files?",
+          state: "pending",
+          created_at: "2026-12-01T00:00:00Z",
+          expires_at: "2099-12-01T00:15:00Z",
+        },
+      ]),
+    ),
   );
   await user.click(
     within(await screen.findByRole("alert")).getByRole("button", { name: "Open conversation" }),

@@ -213,13 +213,88 @@
   },
   "inputs": {
     "optional": [
-      "context.pressure_mpa",
-      "context.neutron_flux_n_cm2_s",
-      "context.operating_hours"
+      {
+        "default": null,
+        "example": 15.5,
+        "help": "Primary system pressure in MPa.",
+        "id": "context.pressure_mpa",
+        "input_type": "number",
+        "label": "System pressure",
+        "max": null,
+        "min": null,
+        "options": null,
+        "placeholder": null,
+        "required": false,
+        "rows": null,
+        "step": null,
+        "unit": "MPa"
+      },
+      {
+        "default": null,
+        "example": 100000000000000.0,
+        "help": "Neutron flux in n/cm^2/s.",
+        "id": "context.neutron_flux_n_cm2_s",
+        "input_type": "number",
+        "label": "Neutron flux",
+        "max": null,
+        "min": null,
+        "options": null,
+        "placeholder": null,
+        "required": false,
+        "rows": null,
+        "step": null,
+        "unit": null
+      },
+      {
+        "default": null,
+        "example": 8760,
+        "help": "Expected operating duration in hours.",
+        "id": "context.operating_hours",
+        "input_type": "number",
+        "label": "Operating duration",
+        "max": null,
+        "min": null,
+        "options": null,
+        "placeholder": null,
+        "required": false,
+        "rows": null,
+        "step": 1,
+        "unit": "h"
+      }
     ],
     "required": [
-      "material_id",
-      "context.temperature_c"
+      {
+        "default": null,
+        "example": "SS316",
+        "help": "Material identifier from the materials database.",
+        "id": "material_id",
+        "input_type": "text",
+        "label": "Material ID",
+        "max": null,
+        "min": null,
+        "options": null,
+        "placeholder": null,
+        "required": true,
+        "rows": null,
+        "step": null,
+        "unit": null
+      },
+      {
+        "default": null,
+        "example": 300,
+        "help": "Operating coolant temperature in Celsius.",
+        "id": "context.temperature_c",
+        "input_type": "number",
+        "label": "Coolant temperature",
+        "max": null,
+        "min": null,
+        "options": null,
+        "placeholder": null,
+        "required": true,
+        "rows": null,
+        "step": null,
+        "unit": "C"
+      }
     ]
   },
   "name": "Comprehensive Material Analysis",

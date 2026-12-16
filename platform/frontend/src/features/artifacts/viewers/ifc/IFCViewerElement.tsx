@@ -93,7 +93,11 @@ export function IFCViewerElement({ element }: ViewerProps) {
   const [panMode, setPanMode] = useState(false);
   const [projectionMode, setProjectionMode] = useState<ProjectionMode>("Perspective");
 
+  // Reset the viewer for a new file. Kept as an effect: it also runs after a hot
+  // reload in development, which reloads the model, so the file doesn't have to
+  // be regenerated after every code change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- see above
     setShowViewer(false);
     setVisibility(defaultVisibility());
     setPresentCategories(allCategoryKeys);

@@ -10,7 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useUnsavedChangesGuard } from "@/components/ui/SaveBar";
+import { useEffect } from "react";
+import { confirmLeave, useUnsavedChangesGuard } from "@/components/ui/SaveBar";
 
 /**
  * Asks before the user leaves a page while `when` is true: a link, Back or a
@@ -29,4 +30,33 @@ import { useUnsavedChangesGuard } from "@/components/ui/SaveBar";
  */
 export function useLeaveGuard(when: boolean): void {
   useUnsavedChangesGuard(when);
+}
+
+/** What the project switcher asks while a draft of the picked project's settings is unsaved. */
+export const SWITCH_PROJECT_MESSAGE = "You have unsaved changes. Switch projects and lose them?";
+
+// The mounted drafts that belong to the picked project and are unsaved
+const unsavedProjectDrafts = new Set<symbol>();
+
+/**
+ * Marks a draft that belongs to the picked project, such as Project settings'
+ * Branding tab, as unsaved while `when` is true, so switching projects asks
+ * first (confirmProjectSwitch). Switching doesn't navigate, so useLeaveGuard
+ * can't catch it. Org settings don't call it: the org's fields are shared by
+ * every project, so a switch leaves their draft correct.
+ */
+export function useProjectSwitchGuard(when: boolean): void {
+  useEffect(() => {
+    if (!when) return;
+    const id = Symbol("project draft");
+    unsavedProjectDrafts.add(id);
+    return () => {
+      unsavedProjectDrafts.delete(id);
+    };
+  }, [when]);
+}
+
+/** Resolves true when the project can be switched: nothing is unsaved, or the person agrees to lose it. */
+export function confirmProjectSwitch(): Promise<boolean> {
+  return unsavedProjectDrafts.size === 0 ? Promise.resolve(true) : confirmLeave(SWITCH_PROJECT_MESSAGE);
 }

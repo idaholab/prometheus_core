@@ -68,19 +68,7 @@ const SERVER_DATA_ALLOWLIST = {
     "getTurn",
     // permanent: the session check after the event stream closes (onStreamError)
     "me",
-    // until PPLT-529: config and session setup
-    "getConfig",
-    "createSession",
-    "resumeConversation",
   ],
-  // until PPLT-529: uploads and slash commands
-  "src/features/chat/Chat.tsx": ["uploadFile", "listCommands"],
-  // until PPLT-529: the history list
-  "src/features/chat/ChatHistory.tsx": ["getRecentConversations"],
-  // until PPLT-529: rename and delete
-  "src/features/chat/ChatHistoryItem.tsx": ["renameConversation", "deleteConversation"],
-  // until PPLT-530: approval requests
-  "src/features/user-approval/store.ts": ["listPendingInteractions", "answerInteraction"],
 };
 
 /* The method rule matches the identifier api, so an allowlisted file imports api under its own
@@ -153,12 +141,6 @@ export default defineConfig([
     plugins: { "react-refresh": reactRefresh },
     rules: {
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
-      // react-hooks 7 adds rules for the React Compiler, which this app doesn't
-      // use. This one flags setState called directly in an effect, which costs
-      // an extra render but is correct; the five existing cases (auth reset,
-      // chat prefill, viewer resets, text loading) work as intended. Rewriting
-      // them changes behaviour, so it's left for when the compiler is adopted
-      "react-hooks/set-state-in-effect": "off",
     },
   },
   {

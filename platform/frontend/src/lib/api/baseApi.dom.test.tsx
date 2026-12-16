@@ -14,7 +14,7 @@
  * 401 hands off to the registered handler. Runs in jsdom because fetchBaseQuery
  * resolves the relative /api base against the page's location. */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { baseApi, onUnauthorized } from "./baseApi.ts";
+import { baseApi, newSessionEpoch, onUnauthorized } from "./baseApi.ts";
 import { createAppStore } from "./store.ts";
 
 const probe = baseApi.injectEndpoints({
@@ -33,6 +33,14 @@ function answer(status: number, body?: unknown) {
       headers: { "content-type": "application/json" },
     }),
   );
+}
+
+/** Hold the next request's response open; answer it with the returned function. */
+function holdAnswer() {
+  let release: (response: Response) => void = () => {};
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)));
+  return (status: number, body: string, contentType = "application/json") =>
+    release(new Response(body, { status, headers: { "content-type": contentType } }));
 }
 
 async function runProbe() {
@@ -137,6 +145,48 @@ describe("a 401", () => {
   test("with no handler registered is just an error", async () => {
     answer(401, { detail: "Not authenticated" });
     const result = await runProbe();
+    expect(result.error).toEqual({ status: 401, message: "Not authenticated" });
+  });
+
+  // Review SEC-3: a 401 from a session that has ended must not end the next one.
+  test("a 401 to a request sent before the session ended does not call the unauthorized handler, and the caller still gets the 401", async () => {
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    const reply = holdAnswer();
+
+    const pending = runProbe();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    newSessionEpoch();
+    reply(401, JSON.stringify({ detail: "Not authenticated" }));
+
+    const result = await pending;
+    expect(handler).not.toHaveBeenCalled();
+    expect(result.error).toEqual({ status: 401, message: "Not authenticated" });
+  });
+
+  test("a 401 with a body that isn't JSON, to a request sent before the session ended, does not call the handler", async () => {
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    const reply = holdAnswer();
+
+    const pending = runProbe();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    newSessionEpoch();
+    reply(401, "<html>401 Authorization Required</html>", "text/html");
+
+    const result = await pending;
+    expect(handler).not.toHaveBeenCalled();
+    expect(result.error).toEqual({ status: 401, message: "Request failed (401)" });
+  });
+
+  test("a 401 to a request sent after the session changed calls the handler", async () => {
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    newSessionEpoch();
+    answer(401, { detail: "Not authenticated" });
+
+    const result = await runProbe();
+    expect(handler).toHaveBeenCalledTimes(1);
     expect(result.error).toEqual({ status: 401, message: "Not authenticated" });
   });
 

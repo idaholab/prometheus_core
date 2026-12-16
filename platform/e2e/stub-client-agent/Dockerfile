@@ -21,7 +21,8 @@ COPY agent_card.json /app/agent_card.json
 # accepts; `COPY --from=samples` would be flagged as an unknown stage (DL3022)
 RUN --mount=type=bind,from=samples,target=/tmp/samples \
     mkdir -p /app/samples && \
-    cp /tmp/samples/part.stl /tmp/samples/model.ifc /tmp/samples/diagram.mmd /tmp/samples/results.json /app/samples/
+    cp /tmp/samples/part.stl /tmp/samples/model.ifc /tmp/samples/diagram.mmd /tmp/samples/results.json \
+       /tmp/samples/report.html /app/samples/
 # The client-agent's golden workflow template (platform/agents/client-agent/tests/golden),
 # from the compose build context of that name, served as the stub's one template
 RUN --mount=type=bind,from=golden,target=/tmp/golden \

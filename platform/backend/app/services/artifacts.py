@@ -94,6 +94,9 @@ _IMAGE_MIMETYPES = {
     "image/svg+xml",
 }
 _JSON_MIMETYPES = {"application/json"}
+# Self-contained HTML page → sandboxed inline viewer (no scripts). The content route serves
+# it with a sandbox CSP, so a new tab is sandboxed too.
+_HTML_MIMETYPES = {"text/html", "application/xhtml+xml"}
 # Markdown / plain-text → inline-rendered report (old _classify_artifact "report"
 # branch, message_handler.py:855). Kept out of _FILE_MIMETYPES so these render
 # inline rather than downloading (A-1).
@@ -181,6 +184,8 @@ _EXTENSION_HINTS: dict[str, RenderHint] = {
     ".csv": "table",  # A-9: not the JSONViewer; rendered by the table viewer
     ".tsv": "table",
     ".md": "report",
+    ".html": "html",
+    ".htm": "html",
     ".i": "code",  # MOOSE input file (HIT/GetPot syntax)
     **{
         ext: "code"
@@ -276,6 +281,11 @@ def _normalize_mime(mime: Optional[str]) -> str:
     return (mime or "").split(";", 1)[0].strip().lower()
 
 
+def is_html_mime(mime: Optional[str]) -> bool:
+    """Whether ``mime`` (parameters allowed) is an HTML type, the ones the ``html`` hint covers."""
+    return _normalize_mime(mime) in _HTML_MIMETYPES
+
+
 def artifact_identity(artifact: dict[str, Any]) -> str:
     """Stable, non-empty id for an artifact (A-4).
 
@@ -327,7 +337,7 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
     First match wins, in this order:
 
     1. ``json_type`` — explicit semantic type (highest priority).
-    2. **Specific** ``mime_type`` (ifc/mesh/mermaid/image/pdf/json/code/table/report).
+    2. **Specific** ``mime_type`` (ifc/mesh/mermaid/image/pdf/json/code/table/html/report).
     3. ``tags`` — explicit routing hints.
     4. file ``extension`` (of ``uri`` or ``name``).
     5. **Generic downloadable** ``mime_type`` (octet-stream/zip/step).
@@ -365,6 +375,8 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
             return "code"
         if mime in _TABLE_MIMETYPES:
             return "table"
+        if mime in _HTML_MIMETYPES:
+            return "html"
         if mime in _REPORT_MIMETYPES:
             # A source file mislabeled text/plain still gets the source viewer, not
             # Markdown (which would mangle its comments/indentation), and a CSV/TSV
@@ -407,7 +419,7 @@ def artifact_download_payload(
     becomes pretty-printed ``.json``; otherwise ``text_body`` (even when empty), or the
     first non-empty ``content`` / ``text`` / ``description``, is served with an
     extension chosen by MIME (``.yaml``, ``.i``, ``.py``, ...), ``.md``
-    (markdown), or ``.txt``. Returns ``(bytes, extension, mime_type)`` or ``None`` when
+    (markdown), ``.html`` (HTML), or ``.txt``. Returns ``(bytes, extension, mime_type)`` or ``None`` when
     there is nothing inline to serve.
     """
     if artifact.get("json_body") is not None:
@@ -418,6 +430,8 @@ def artifact_download_payload(
     normalized = _normalize_mime(effective_mime)
     if normalized == "text/markdown":
         extension = ".md"
+    elif normalized in _HTML_MIMETYPES:
+        extension = ".html"
     else:
         extension = _CODE_MIME_EXTENSIONS.get(normalized) or _TABLE_MIME_EXTENSIONS.get(normalized, ".txt")
 

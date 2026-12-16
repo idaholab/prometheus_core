@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, Cpu, FolderOpen, PanelRight } from "lucide-react";
+import { ChevronLeft, Cpu, FolderOpen, PanelRight, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ElementList, artifactToElement, canOpenInPanel, isPanelOnly } from "@/features/artifacts";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -232,6 +232,15 @@ interface StatusPanelProps {
   onExpand: () => void;
   /** Told whether an artifact viewer is open, so the layout can widen the panel. */
   onViewerOpenChange?: (open: boolean) => void;
+  /** Below lg the panel is a drawer: an X closes it, in place of the collapse toggle. */
+  onClose?: () => void;
+  /**
+   * Below lg: open the drawer, because the panel is about to show something the
+   * user asked for (an upload line clicked in the chat) or that only shows
+   * here (a panel-only artifact that just arrived). The docked rail expands
+   * through `onExpand` instead.
+   */
+  onReveal?: () => void;
 }
 
 /**
@@ -244,7 +253,14 @@ interface StatusPanelProps {
  * a tab icon expands the rail straight to that tab. The open/closed width lives
  * on LayoutHome's `<aside>`; `tab` stays here so it survives a collapse/expand.
  */
-export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChange }: StatusPanelProps) {
+export function StatusPanel({
+  collapsed,
+  onCollapse,
+  onExpand,
+  onViewerOpenChange,
+  onClose,
+  onReveal,
+}: StatusPanelProps) {
   const [tab, setTab] = useState<StatusTab>("jobs");
   const { items, resumingConversationId, artifactRequest } = useChatState();
   const artifacts = useConversationArtifacts(items);
@@ -261,15 +277,22 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
     onViewerOpenChange?.(viewerShowing);
   }, [viewerShowing, onViewerOpenChange]);
 
+  // Bring the panel on screen for something to show: the docked rail expands
+  // if it's collapsed, and below lg the drawer opens.
+  const reveal = useCallback(() => {
+    if (collapsed) onExpand();
+    onReveal?.();
+  }, [collapsed, onExpand, onReveal]);
+
   // A new panel-only artifact (e.g. a generated MOOSE input) opens itself,
   // since the message no longer shows it inline.
   const openArrival = useCallback(
     (artifact: ArtifactMeta) => {
       setTab("artifacts");
       setOpenId(artifact.artifact_id);
-      if (collapsed) onExpand();
+      reveal();
     },
-    [collapsed, onExpand],
+    [reveal],
   );
   usePanelArrivals(artifacts, resuming, openArrival);
 
@@ -284,14 +307,16 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
     setTab("artifacts");
     setOpenId(artifactRequest.id);
     setRevealSeq(artifactRequest.seq);
-    if (collapsed) onExpand();
-  }, [artifactRequest, collapsed, onExpand]);
+    reveal();
+  }, [artifactRequest, reveal]);
 
   // Then bring the viewer into view once it renders (after the panel expands).
   // jsdom has no scrollIntoView, hence the optional call.
   useEffect(() => {
     if (revealSeq === null || !viewerShowing) return;
     viewerRef.current?.scrollIntoView?.({ block: "nearest" });
+    // The scroll is done once; clearing the request stops it scrolling again
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRevealSeq(null);
   }, [revealSeq, viewerShowing]);
 
@@ -322,7 +347,7 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-6 pt-6">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4 md:px-6 md:pt-6">
         <div role="tablist" className="tabs tabs-border mr-auto">
           <button
             role="tab"
@@ -343,9 +368,21 @@ export function StatusPanel({ collapsed, onCollapse, onExpand, onViewerOpenChang
             Artifacts{total > 0 && ` (${total})`}
           </button>
         </div>
-        <RailButton size={32} label="Collapse status panel" onClick={onCollapse}>
-          <PanelRight size={18} />
-        </RailButton>
+        {onClose ? (
+          <Button
+            variant="ghost"
+            size="md"
+            icon={<X />}
+            muted={false}
+            ariaLabel="Close status panel"
+            tooltipPlacement="left"
+            onClick={onClose}
+          />
+        ) : (
+          <RailButton size={32} label="Collapse status panel" onClick={onCollapse}>
+            <PanelRight size={18} />
+          </RailButton>
+        )}
       </div>
 
       {tab === "jobs" ? (

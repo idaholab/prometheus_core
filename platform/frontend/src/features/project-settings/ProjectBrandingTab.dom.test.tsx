@@ -31,9 +31,9 @@ import {
 } from "./useProjectBrandingDraft";
 
 const PLACEHOLDER = {
-  projectName: "Reactor Design",
-  projectShortName: "RD",
-  projectTagline: "Core and plant design, microreactor",
+  projectName: "Prometheus",
+  projectShortName: "P",
+  projectTagline: "Agentic engineering analysis",
   projectLogoUrl: null,
   orgName: "Demo Lab",
   orgLogoUrl: null,
@@ -60,7 +60,9 @@ afterEach(() => {
 });
 
 /** The app's own sidebar, whose header reads the branding store and sets the tab title. */
-const sidebarElement = <LeftPanel isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />;
+const sidebarElement = (
+  <LeftPanel docked isOpen onToggle={() => {}} navPaths={NAV_PATHS} onNewChat={() => {}} />
+);
 
 function renderTab() {
   const router = createMemoryRouter(
@@ -98,7 +100,7 @@ test("the preview updates as you type, and an empty tagline hides that line", as
   await user.clear(field("Project name"));
   await user.type(field("Project name"), "Core Physics");
   expect(preview()).toHaveTextContent("Core Physics");
-  expect(sidebar()).toHaveTextContent("Reactor Design");
+  expect(sidebar()).toHaveTextContent("Prometheus");
 
   await user.clear(field("Tagline"));
   await user.type(field("Tagline"), "Neutronics");
@@ -140,9 +142,9 @@ test("Discard changes puts everything back", async () => {
 
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
 
-  expect(field("Project name")).toHaveValue("Reactor Design");
-  expect(field("Short name")).toHaveValue("RD");
-  expect(preview()).toHaveTextContent("Reactor Design");
+  expect(field("Project name")).toHaveValue("Prometheus");
+  expect(field("Short name")).toHaveValue("P");
+  expect(preview()).toHaveTextContent("Prometheus");
   expect(within(preview()).queryByRole("presentation")).not.toBeInTheDocument();
   expect(screen.queryByText(EMPTY_NAME_ERROR)).not.toBeInTheDocument();
   expect(saveBar()).not.toBeInTheDocument();
@@ -151,12 +153,12 @@ test("Discard changes puts everything back", async () => {
 });
 
 // Behavior: Save keeps the changes for the session: the sidebar header and
-// the browser tab show the new name, short name, tagline and logo, the bar
+// the browser tab show the new name and the sidebar the new tagline and logo, the bar
 // goes away, and the saved values stay after the tab is closed and opened.
 test("Save updates the sidebar header and the browser tab", async () => {
   const user = userEvent.setup();
   const { unmount } = renderTab();
-  expect(document.title).toBe("RD");
+  expect(document.title).toBe("Prometheus");
 
   await user.clear(field("Project name"));
   await user.type(field("Project name"), "  Core Physics ");
@@ -169,10 +171,12 @@ test("Save updates the sidebar header and the browser tab", async () => {
   // The bar says so, rather than vanishing with focus in it
   expect(saveBar()).toHaveTextContent("Changes saved");
   expect(screen.getByRole("status")).toHaveTextContent("Changes saved");
-  expect(within(sidebar()).getByRole("heading", { name: "Core Physics" })).toBeInTheDocument();
+  expect(
+    within(sidebar()).getByRole("button", { name: /\bCore Physics\b.*Switch project$/ }),
+  ).toBeInTheDocument();
   expect(sidebar()).not.toHaveTextContent("Core and plant design");
   expect(within(sidebar()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
-  expect(document.title).toBe("CP");
+  expect(document.title).toBe("Core Physics");
   // Trimmed on save
   expect(field("Project name")).toHaveValue("Core Physics");
   // A saved logo stays shown, so it isn't freed
@@ -193,7 +197,7 @@ test("a chosen logo previews before saving", async () => {
   const logoCard = screen.getByRole("region", { name: "Logo" });
 
   await user.upload(screen.getByLabelText("Choose a file"), svg());
-  expect(within(logoCard).getByRole("img", { name: "Reactor Design" })).toHaveAttribute("src", "blob:logo-1");
+  expect(within(logoCard).getByRole("img", { name: "Prometheus" })).toHaveAttribute("src", "blob:logo-1");
   expect(within(preview()).getByRole("presentation")).toHaveAttribute("src", "blob:logo-1");
   expect(within(sidebar()).queryByRole("presentation")).not.toBeInTheDocument();
   expect(saveBar()).toHaveTextContent("Unsaved changes · Logo");
@@ -213,13 +217,10 @@ test("Use the org logo goes back to the org's logo", async () => {
   setBranding({ projectLogoUrl: "/project.svg", orgLogoUrl: "/org.svg" });
   renderTab();
   const logoCard = screen.getByRole("region", { name: "Logo" });
-  expect(within(logoCard).getByRole("img", { name: "Reactor Design" })).toHaveAttribute(
-    "src",
-    "/project.svg",
-  );
+  expect(within(logoCard).getByRole("img", { name: "Prometheus" })).toHaveAttribute("src", "/project.svg");
 
   await user.click(screen.getByRole("button", { name: "Use the org logo" }));
-  expect(within(logoCard).getByRole("img", { name: "Reactor Design" })).toHaveAttribute("src", "/org.svg");
+  expect(within(logoCard).getByRole("img", { name: "Prometheus" })).toHaveAttribute("src", "/org.svg");
   expect(saveBar()).toHaveTextContent("Unsaved changes · Logo");
   // Not an object URL this page made, so nothing to free
   expect(revokeObjectURL).not.toHaveBeenCalled();
@@ -241,13 +242,13 @@ test("an empty project name or short name blocks saving with an inline error", a
   expect(field("Project name")).not.toHaveAttribute("aria-invalid");
   await user.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(sidebar()).toHaveTextContent("Reactor Design");
+  expect(sidebar()).toHaveTextContent("Prometheus");
   expect(saveBar()).toBeInTheDocument();
   expect(field("Project name")).toHaveAttribute("aria-invalid", "true");
   expect(field("Project name")).toHaveAccessibleDescription(EMPTY_NAME_ERROR);
   expect(field("Short name")).toHaveAttribute("aria-invalid", "true");
   expect(field("Short name")).toHaveAccessibleDescription(
-    `${EMPTY_SHORT_NAME_ERROR} Up to 6 characters. Used where space is tight: the collapsed rail and the browser tab.`,
+    `${EMPTY_SHORT_NAME_ERROR} Up to 6 characters. Used where space is tight: the collapsed rail.`,
   );
 
   await user.type(field("Project name"), "Core Physics");
@@ -259,7 +260,7 @@ test("an empty project name or short name blocks saving with an inline error", a
   await user.type(field("Short name"), "   ");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(screen.getByText(EMPTY_SHORT_NAME_ERROR)).toBeInTheDocument();
-  expect(sidebar()).toHaveTextContent("Reactor Design");
+  expect(sidebar()).toHaveTextContent("Prometheus");
 });
 
 // Behavior: a turned-away Save moves focus to the first field that's wrong,

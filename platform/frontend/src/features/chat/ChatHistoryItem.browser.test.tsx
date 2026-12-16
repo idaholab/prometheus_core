@@ -10,9 +10,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* A chat-history row, in a real browser with the app's CSS. */
+/* A chat-history row, in a real browser with the app's CSS. The row reads its rename and
+ * delete state from the RTK Query cache, so it renders under a store. */
 import { render, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
 import { expect, test } from "vitest";
+import { createAppStore } from "@/lib/api/store";
 import { setTheme, THEMES, token, TRANSPARENT } from "@/test/browserColors";
 import { ChatHistoryItem } from "./ChatHistoryItem";
 
@@ -33,22 +36,22 @@ for (const theme of THEMES) {
   test(`the active row is the strong primary tint, others are clear (${theme} theme)`, () => {
     setTheme(theme);
     render(
-      <>
+      <Provider store={createAppStore()}>
         <ChatHistoryItem
           conversation={{ ...CONVERSATION, title: "Open chat" }}
           active
           onSelect={noop}
-          onRenamed={noop}
           onDeleted={noop}
+          onDeleteFailed={noop}
         />
         <ChatHistoryItem
           conversation={{ ...CONVERSATION, conversation_id: "c2", title: "Other chat" }}
           active={false}
           onSelect={noop}
-          onRenamed={noop}
           onDeleted={noop}
+          onDeleteFailed={noop}
         />
-      </>,
+      </Provider>,
     );
     const row = (title: string) => getComputedStyle(screen.getByText(title).closest(".group")!);
 

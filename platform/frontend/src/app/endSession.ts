@@ -16,8 +16,9 @@
  */
 import { setCurrentUser } from "@/features/auth";
 import { chatStore } from "@/features/chat";
-import { baseApi } from "@/lib/api/baseApi";
+import { baseApi, newSessionEpoch } from "@/lib/api/baseApi";
 import { appStore } from "@/lib/api/store";
+import { eventStream } from "@/lib/api/stream";
 
 /**
  * - `"logout"`: the user signed out. Chat forgets this tab's conversation, so
@@ -31,14 +32,28 @@ export type SessionEnd = "logout" | "lost";
  * End the session, then `leave` (navigate to Login). The server-data cache is
  * dropped either way, so the next user in this tab never sees the previous
  * one's lists. That happens after leaving: a reset makes every mounted query
- * fetch again, and on the old page that request would come back 401.
+ * fetch again, and on the old page that request would come back 401. It also
+ * happens when `leave` throws, whose error still reaches the caller.
  * Branding isn't reset: it belongs to the org and project, not to whoever
  * signed in, so it stays as it was.
+ *
+ * A request of this session that answers 401 later must not end the next one,
+ * so the session epoch moves on at the start and again after the reset: the old
+ * page stays mounted while `leave` waits for Login, and can still send one.
  */
 export async function endSession(how: SessionEnd, leave: () => void | Promise<void>): Promise<void> {
+  newSessionEpoch();
+  // The stream belongs to the session, so it closes with it; the next sign-in opens a new one.
+  eventStream.stop();
+  // Approvals need no step of their own: they live in the server-data cache, which the
+  // reset below empties either way, as the next sign-in may be another user.
   if (how === "logout") chatStore.clear();
   else chatStore.suspendForReauth();
   setCurrentUser(null);
-  await leave();
-  appStore.dispatch(baseApi.util.resetApiState());
+  try {
+    await leave();
+  } finally {
+    appStore.dispatch(baseApi.util.resetApiState());
+    newSessionEpoch();
+  }
 }

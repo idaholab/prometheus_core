@@ -44,6 +44,7 @@ export type ElementKind =
   | "thermal" // ThermalAnalysisViewer custom element
   | "report" // markdown report rendered inline (render_hint === "report")
   | "code" // plain source text, e.g. YAML (render_hint === "code")
+  | "html" // self-contained HTML page in a sandboxed frame (render_hint === "html")
   | "table" // CSV / TSV sortable table (render_hint === "table")
   | "reference" // citation card (render_hint === "reference")
   | "unknown";
@@ -126,6 +127,8 @@ export function classifyElement(el: AnyElement): ElementKind {
         return "report";
       case "CodeViewer":
         return "code";
+      case "HtmlViewer":
+        return "html";
       case "TableViewer":
         return "table";
       case "ReferenceViewer":
@@ -194,6 +197,7 @@ import { ThermalAnalysisElement } from "./viewers/ThermalAnalysisElement";
 import { ReportElement } from "./viewers/ReportElement";
 import { TableElement } from "./viewers/TableElement";
 import { ReferenceElement } from "./viewers/ReferenceElement";
+import { HtmlViewerElement } from "./viewers/HtmlViewerElement";
 
 export const VIEWER_REGISTRY: Partial<Record<ElementKind, ViewerComponent | null>> = {
   ifc: IFCViewerElement,
@@ -208,6 +212,7 @@ export const VIEWER_REGISTRY: Partial<Record<ElementKind, ViewerComponent | null
   thermal: ThermalAnalysisElement,
   report: ReportElement,
   code: CodeElement,
+  html: HtmlViewerElement,
   table: TableElement,
   reference: ReferenceElement,
   unknown: null,

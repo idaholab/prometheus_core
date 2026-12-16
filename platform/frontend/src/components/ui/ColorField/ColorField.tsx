@@ -76,10 +76,9 @@ export function ColorField({
   }, [open]);
 
   // Close if it turns disabled while open (e.g. Linked switched on), so the
-  // panel can't edit a color that's now set for you
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+  // panel can't edit a color that's now set for you. Set during render, so the
+  // panel never shows for a disabled field
+  if (disabled && open) setOpen(false);
 
   // Follow a value changed from elsewhere while open (e.g. a preset), unless
   // the hex field has focus, where that would overwrite what's being typed

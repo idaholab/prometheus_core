@@ -205,7 +205,7 @@ class GroupUser(Base):
 
 class Resource(Base):
     """A kind of thing RBAC permissions are granted against (e.g. "project",
-    "dataset"). Paired with an ``Action`` via ``Permission`` to form a grantable
+    "workflow"). Paired with an ``Action`` via ``Permission`` to form a grantable
     permission."""
 
     __tablename__ = "resources"
@@ -218,7 +218,7 @@ class Resource(Base):
 
 class Action(Base):
     """An operation that can be performed on a ``Resource`` (e.g. "read",
-    "write"). Paired with a ``Resource`` via ``Permission`` to form a grantable
+    "create"). Paired with a ``Resource`` via ``Permission`` to form a grantable
     permission."""
 
     __tablename__ = "actions"

@@ -24,7 +24,8 @@ import {
   Loader2,
   AlertCircle,
 } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { apiErrorMessage } from "@/lib/api/baseApi";
+import { useGetConfigQuery, useLazyListCommandsQuery, useUploadFileMutation } from "./chatApi";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
 import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
@@ -38,6 +39,7 @@ import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
+import { logoCandidates, useBranding, useLogoFallback } from "@/features/shell";
 import { ApprovalCard, useApprovals, type ApprovalEntry } from "@/features/user-approval";
 import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 
@@ -45,13 +47,32 @@ import { artifactsToElements, inlineArtifacts } from "@/features/artifacts";
 // Sub-components
 // ---------------------------------------------------------------------------
 
-const AssistantAvatar = () => (
-  <img
-    src="/images/Prometheus_mark_white.png"
-    alt="Prometheus"
-    className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
-  />
-);
+/** The mark when neither the project nor the org has a logo, or neither loads. */
+const DEFAULT_ASSISTANT_MARK = "/images/Prometheus_mark_white.png";
+
+/**
+ * The assistant's mark beside each reply: the picked project's logo, or the
+ * org's, or the Prometheus mark without either (PPLT-627). A logo that fails
+ * to load falls through to the next, as in the sidebar.
+ */
+function AssistantAvatar() {
+  const branding = useBranding();
+  const candidates = logoCandidates(branding);
+  // Keyed by the logo list so a new logo gets a fresh try after an earlier one failed
+  return <AssistantMark key={candidates.join("\n")} candidates={candidates} name={branding.projectName} />;
+}
+
+function AssistantMark({ candidates, name }: { candidates: string[]; name: string }) {
+  const { src, onError } = useLogoFallback(candidates);
+  return (
+    <img
+      src={src ?? DEFAULT_ASSISTANT_MARK}
+      alt={name}
+      onError={src ? onError : undefined}
+      className="w-6 h-6 rounded-full shrink-0 bg-neutral object-contain p-1"
+    />
+  );
+}
 
 function ToolStep({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
@@ -164,6 +185,15 @@ function hasFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt?.types ?? []).includes("Files");
 }
 
+// A ?prompt= query param prefills the composer (deep-link support). It only
+// fills the input, never sends, and one pair of surrounding quotes is dropped.
+function promptFromUrl(): string {
+  const prefill = new URLSearchParams(window.location.search).get("prompt") ?? "";
+  return prefill.length >= 2 && prefill.startsWith('"') && prefill.endsWith('"')
+    ? prefill.slice(1, -1)
+    : prefill;
+}
+
 // ---------------------------------------------------------------------------
 // Main Chat component
 // ---------------------------------------------------------------------------
@@ -179,7 +209,8 @@ interface ChatProps {
 }
 
 export function Chat({ scrollContainerRef }: ChatProps) {
-  const { items, awaiting, config, resumingConversationId, conversationId } = useChatState();
+  const { items, awaiting, resumingConversationId, conversationId } = useChatState();
+  const { data: config } = useGetConfigQuery();
   const approvals = useApprovals();
   const approvalEntries = [...approvals.values()]
     .filter((e) => e.interaction.conversation_id === conversationId)
@@ -201,7 +232,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   );
   const maxUploadBytes = config?.max_upload_bytes || DEFAULT_MAX_UPLOAD_BYTES;
 
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(promptFromUrl);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastUserMessageRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -212,21 +243,33 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const lastScrollTopRef = useRef(0);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
-  // Slash command menu: the list is fetched on the first `/` of this mount and
-  // again on a later `/` only after a failure.
+  // Slash command menu: the list is fetched when a slash session starts (the input
+  // turns into `/name`) and nothing has been fetched in this mount yet, or the last
+  // fetch failed or came back unavailable. A failure while the menu stays open is
+  // retried only by the next session.
   const slashMenuId = useId();
-  const [commands, setCommands] = useState<SlashCommand[]>([]);
-  const [commandsState, setCommandsState] = useState<SlashMenuState>("loading");
-  const commandsRequestedRef = useRef(false);
+  const [triggerCommands, commandList] = useLazyListCommandsQuery();
+  const commandsLoading = commandList.isUninitialized || commandList.isFetching;
+  // The list the menu filters, only once a request has returned an available one.
+  const readyCommands =
+    !commandsLoading && !commandList.isError && commandList.data?.available
+      ? commandList.data.commands
+      : undefined;
+  const commandsState: SlashMenuState = commandsLoading ? "loading" : readyCommands ? "ready" : "unavailable";
+  // The trigger refetches by default, so a list cached by an earlier mount is not reused.
+  const requestCommands = () => {
+    if (commandList.isUninitialized || commandsState === "unavailable") void triggerCommands();
+  };
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const query = slashQuery(input);
   const slashing = query !== null;
   const slashMenuOpen = slashing && !slashDismissed;
-  const slashOptions = slashMenuOpen && commandsState === "ready" ? filterCommands(commands, query) : [];
+  const slashOptions = slashMenuOpen && readyCommands ? filterCommands(readyCommands, query) : [];
   const activeCommand: SlashCommand | undefined = slashOptions[slashActiveIndex];
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadFile] = useUploadFileMutation();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragActive, setDragActive] = useState(false);
   // Counts dragenter minus dragleave, so the target stays steady while the
@@ -251,20 +294,17 @@ export function Chat({ scrollContainerRef }: ChatProps) {
       }
       next.push({ localId, file, uploading: true });
 
-      api
-        .uploadFile(file)
+      uploadFile(file)
+        .unwrap()
         .then((descriptor) => {
           setAttachments((prev) =>
             prev.map((a) => (a.localId === localId ? { ...a, uploading: false, descriptor } : a)),
           );
         })
         .catch((err: unknown) => {
+          const message = apiErrorMessage(err, "Upload failed");
           setAttachments((prev) =>
-            prev.map((a) =>
-              a.localId === localId
-                ? { ...a, uploading: false, error: err instanceof Error ? err.message : "Upload failed" }
-                : a,
-            ),
+            prev.map((a) => (a.localId === localId ? { ...a, uploading: false, error: message } : a)),
           );
         });
     }
@@ -281,6 +321,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
     setAttachments((prev) => prev.filter((a) => a.localId !== localId));
 
   const changeInput = (value: string) => {
+    if (!slashing && slashQuery(value) !== null) requestCommands();
     setInput(value);
     setSlashDismissed(false);
     setSlashActiveIndex(0);
@@ -289,40 +330,17 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   // The trailing space of the completion closes the menu (slashQuery turns null).
   const completeCommand = (command: SlashCommand) => changeInput(completion(command));
 
+  // `input` started from the ?prompt= param (promptFromUrl). A prefilled `/name`
+  // starts a slash session too, so fetch the commands; nothing has been fetched
+  // yet on mount. Then scrub the param so a reload or a remount doesn't fill the
+  // composer again.
   useEffect(() => {
-    if (!slashing || commandsRequestedRef.current) return;
-    commandsRequestedRef.current = true;
-    setCommandsState("loading");
-    const fail = () => {
-      commandsRequestedRef.current = false;
-      setCommandsState("unavailable");
-    };
-    api
-      .listCommands()
-      .then((res) => {
-        if (!res.available) {
-          fail();
-          return;
-        }
-        setCommands(res.commands);
-        setCommandsState("ready");
-      })
-      .catch(fail);
-  }, [slashing]);
-
-  // Prefill the composer from a ?prompt= query param (deep-link support) — populates
-  // the input only, never auto-sends. Runs once, then scrubs the param.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    let prefill = params.get("prompt");
+    const prefill = promptFromUrl();
     if (prefill) {
-      if (prefill.startsWith('"') && prefill.endsWith('"') && prefill.length >= 2) {
-        prefill = prefill.slice(1, -1);
-      }
-      setInput(prefill);
+      if (slashQuery(prefill) !== null) void triggerCommands();
       window.history.replaceState(null, "", window.location.pathname);
     }
-  }, []);
+  }, [triggerCommands]);
 
   const lastItem: ChatItem | undefined = items[items.length - 1];
   let lastUserIdx = -1;
