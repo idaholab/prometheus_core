@@ -118,3 +118,14 @@ def test_docker_failure_is_reported_as_such_not_as_a_missing_platform(tmp_path):
     assert result.returncode != 0
     assert "Could not list Docker networks" in out
     assert "must be launched first" not in out
+
+
+@pytest.mark.parametrize("shell", ["/bin/sh", "/bin/bash"])
+def test_missing_platform_message_has_real_newlines_under_any_shell(tmp_path, shell):
+    result, _ = run_validate(tmp_path, make_args=[f"SHELL={shell}"])
+    out = result.stdout
+    assert result.returncode != 0
+    assert "\\n" not in out
+    assert "must be launched first" in out
+    assert "(Looking for the Docker network 'prometheus_platform_agent-network'" in out
+    assert "make validate-network" in out
