@@ -13,7 +13,15 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
+  ALL_TYPES,
   ageText,
+  filterArtifacts,
+  filtersFromQuery,
+  NO_FILTERS,
+  queryFromFilters,
+  searchArtifacts,
+  statusCounts,
+  typeOptions,
   createdText,
   kindLabel,
   metaLine,
@@ -158,4 +166,74 @@ test("pendingDetails names the checkpoint, who it's assigned to and the wait", (
     { label: "Assigned to", value: "Reviewers · MARVEL" },
     { label: "Waiting", value: "40m" },
   ]);
+});
+
+const library = () => [
+  artifact({
+    artifact_id: "A",
+    review: { status: "approved", checkpoint: "C", by: "Ortiz", at: "2026-12-01T00:00:00Z" },
+  }),
+  artifact({
+    artifact_id: "B",
+    name: "modal_results.json",
+    description: "Modal analysis results",
+    render_hint: "json",
+    origin: { kind: "job", jobId: "JOB-4034", agent: "Structural Analysis Agent" },
+    review: {
+      status: "pending",
+      checkpoint: "C",
+      assigned_to: "Reviewers",
+      raised_at: "2026-12-01T00:00:00Z",
+    },
+  }),
+  artifact({
+    artifact_id: "C",
+    name: "sizing.json",
+    description: "System sizing",
+    render_hint: "json",
+    origin: { kind: "upload", by: "Vance" },
+    review: { status: "uploaded" },
+  }),
+];
+const ids = (list: readonly LibraryArtifact[]) => list.map((a) => a.artifact_id);
+
+test("search reads the name, description, job ID and agent, ignoring case and spaces around it", () => {
+  const all = library();
+  assert.deepEqual(ids(searchArtifacts(all, { query: "MODAL_", type: ALL_TYPES })), ["B"]);
+  assert.deepEqual(ids(searchArtifacts(all, { query: "system sizing", type: ALL_TYPES })), ["C"]);
+  assert.deepEqual(ids(searchArtifacts(all, { query: " job-4034 ", type: ALL_TYPES })), ["B"]);
+  assert.deepEqual(ids(searchArtifacts(all, { query: "structural", type: ALL_TYPES })), ["B"]);
+  // An upload has no job or agent to match
+  assert.deepEqual(ids(searchArtifacts(all, { query: "Vance", type: ALL_TYPES })), []);
+  assert.deepEqual(ids(searchArtifacts(all, { query: "", type: ALL_TYPES })), ["A", "B", "C"]);
+});
+
+test("the type filter keeps one kind, by the tag the card shows", () => {
+  assert.deepEqual(ids(searchArtifacts(library(), { query: "", type: "JSON" })), ["B", "C"]);
+  assert.deepEqual(ids(searchArtifacts(library(), { query: "", type: "PDF" })), []);
+});
+
+test("type options are All types, then each kind there is, A to Z", () => {
+  assert.deepEqual(typeOptions(library()), [
+    { value: "all", label: "All types" },
+    { value: "IFC", label: "IFC" },
+    { value: "JSON", label: "JSON" },
+  ]);
+  assert.deepEqual(typeOptions([]), [{ value: "all", label: "All types" }]);
+});
+
+test("counts are per review status, and the status tab narrows after search and type", () => {
+  assert.deepEqual(statusCounts(library()), { all: 3, pending: 1, approved: 1, uploaded: 1 });
+  assert.deepEqual(ids(filterArtifacts(library(), { ...NO_FILTERS, status: "pending" })), ["B"]);
+  assert.deepEqual(ids(filterArtifacts(library(), { query: "", type: "JSON", status: "approved" })), []);
+  assert.deepEqual(ids(filterArtifacts(library(), NO_FILTERS)), ["A", "B", "C"]);
+});
+
+test("filters go to and from the URL query, leaving out the defaults and ignoring an unknown status", () => {
+  const filters = { query: "plant rc7", type: "IFC", status: "approved" as const };
+  assert.equal(queryFromFilters(filters).toString(), "q=plant+rc7&type=IFC&status=approved");
+  assert.deepEqual(filtersFromQuery(queryFromFilters(filters)), filters);
+  assert.equal(queryFromFilters(NO_FILTERS).toString(), "");
+  assert.deepEqual(filtersFromQuery(new URLSearchParams("")), NO_FILTERS);
+  assert.deepEqual(filtersFromQuery(new URLSearchParams("status=lost&type=")), NO_FILTERS);
 });

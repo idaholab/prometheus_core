@@ -21,6 +21,14 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
 import type { ArtifactTab } from "./ArtifactTabs";
+import {
+  filterArtifacts,
+  NO_FILTERS,
+  searchArtifacts,
+  statusCounts,
+  typeOptions,
+  type ArtifactFilters,
+} from "./artifactLibrary";
 import { LayoutArtifacts } from "./LayoutArtifacts";
 import type { LibraryArtifact } from "./types";
 
@@ -102,19 +110,27 @@ const ARTIFACTS: LibraryArtifact[] = [
   },
 ];
 
-/** The layout with the page's selection and tab state, so clicking a card or a tab works. */
+/** The layout props that don't change between tests. */
+const FIXED = { now: NOW, paths: PATHS, projectName: "MARVEL" };
+
+/** The layout with the page's filter, selection and tab state, so typing, clicking a card or a tab works. */
 function Harness({ artifacts }: { artifacts: LibraryArtifact[] }) {
+  const [filters, setFilters] = useState<ArtifactFilters>(NO_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(artifacts[0]?.artifact_id);
   const [tab, setTab] = useState<ArtifactTab>("artifact");
   return (
     <LayoutArtifacts
-      artifacts={artifacts}
+      {...FIXED}
+      knownIds={new Set(artifacts.map((artifact) => artifact.artifact_id))}
+      artifacts={filterArtifacts(artifacts, filters)}
+      filters={filters}
+      onFiltersChange={setFilters}
+      counts={statusCounts(searchArtifacts(artifacts, filters))}
+      typeOptions={typeOptions(artifacts)}
       selectedId={selectedId}
       onSelect={setSelectedId}
       tab={tab}
       onTabChange={setTab}
-      now={NOW}
-      paths={PATHS}
     />
   );
 }
@@ -368,12 +384,16 @@ test("with nothing selected, the panel asks for a pick", () => {
           path: "/",
           element: (
             <LayoutArtifacts
+              {...FIXED}
+              knownIds={new Set(ARTIFACTS.map((artifact) => artifact.artifact_id))}
               artifacts={ARTIFACTS}
+              filters={NO_FILTERS}
+              onFiltersChange={() => {}}
+              counts={statusCounts(ARTIFACTS)}
+              typeOptions={typeOptions(ARTIFACTS)}
               onSelect={() => {}}
               tab="artifact"
               onTabChange={() => {}}
-              now={NOW}
-              paths={PATHS}
             />
           ),
         },
@@ -452,4 +472,111 @@ test("a pending artifact's strip shows the wait, opens its details, and goes to 
 
   await userEvent.click(within(strip).getByRole("button", { name: "Review in Approval Queue" }));
   expect(router.state.location.pathname).toBe("/queue");
+});
+
+test("search narrows the list as you type, by name, description, job ID or agent, and the counts follow", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  const list = screen.getByRole("region", { name: "Artifacts" });
+  const names = () =>
+    within(list)
+      .queryAllByRole("button", { name: /\.(ifc|json|vtk)/ })
+      .map((b) => b.textContent);
+
+  await user.type(within(list).getByRole("searchbox", { name: "Search artifacts" }), "JOB-4033");
+  expect(names()).toHaveLength(1);
+  expect(names()[0]).toContain("plant_rc7.ifc");
+  expect(within(list).getByRole("tab", { name: /All/ })).toHaveTextContent("1");
+  expect(within(list).getByRole("tab", { name: /Approved/ })).toHaveTextContent("1");
+  expect(within(list).getByRole("tab", { name: /Pending/ })).toHaveTextContent("0");
+
+  await user.clear(within(list).getByRole("searchbox", { name: "Search artifacts" }));
+  await user.type(within(list).getByRole("searchbox", { name: "Search artifacts" }), "system sizing");
+  expect(names()).toEqual([expect.stringContaining("sizing.json")]);
+});
+
+test("the type filter keeps one kind, and All types shows everything again", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  const list = screen.getByRole("region", { name: "Artifacts" });
+  const select = within(list).getByRole("combobox", { name: "Artifact type" });
+
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["All types", "IFC", "JSON"]);
+  await user.selectOptions(select, "JSON");
+  expect(within(list).getAllByRole("button", { name: /\.json/ })).toHaveLength(2);
+  expect(within(list).queryByRole("button", { name: /plant_rc7\.ifc/ })).not.toBeInTheDocument();
+  expect(within(list).getByRole("tab", { name: /All/ })).toHaveTextContent("2");
+
+  await user.selectOptions(select, "All types");
+  expect(within(list).getByRole("button", { name: /plant_rc7\.ifc/ })).toBeInTheDocument();
+});
+
+test("the status tabs show each review status with its count, and the label row says which", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  const list = screen.getByRole("region", { name: "Artifacts" });
+  const tabs = within(list)
+    .getAllByRole("tab")
+    .map((t) => t.textContent);
+  expect(tabs).toEqual(["All3", "Pending1", "Approved1", "Uploaded1"]);
+  expect(list).toHaveTextContent("All artifacts · MARVEL");
+
+  await user.click(within(list).getByRole("tab", { name: /Pending/ }));
+  const panel = within(list).getByRole("tabpanel", { name: "Pending artifacts" });
+  expect(within(panel).getAllByRole("button")).toHaveLength(1);
+  expect(within(panel).getByRole("button")).toHaveAccessibleName(/geometry_report\.json/);
+  expect(list).toHaveTextContent("Pending artifacts · MARVEL");
+});
+
+test("with no match, the list says what was searched, and Clear search brings everything back (K.5)", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  const list = screen.getByRole("region", { name: "Artifacts" });
+
+  await user.type(within(list).getByRole("searchbox", { name: "Search artifacts" }), "thermal stress RC-9");
+  expect(within(list).getByText("No artifacts match “thermal stress RC-9”")).toBeInTheDocument();
+  expect(list).toHaveTextContent(
+    "Search looks at file names, descriptions, job IDs and agent names in MARVEL.",
+  );
+  expect(list).toHaveTextContent("No results");
+  expect(
+    within(list)
+      .getAllByRole("tab")
+      .map((t) => t.textContent),
+  ).toEqual(["All0", "Pending0", "Approved0", "Uploaded0"]);
+
+  await user.click(within(list).getByRole("button", { name: "Clear search" }));
+  expect(within(list).getByRole("searchbox", { name: "Search artifacts" })).toHaveValue("");
+  expect(within(list).getAllByRole("button", { name: /\.(ifc|json|vtk)/ })).toHaveLength(3);
+  // The button is gone, so focus lands on the list rather than the page
+  expect(within(list).getByRole("tabpanel")).toHaveFocus();
+});
+
+test("a type with nothing in a tab says no match without a search to clear", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  const list = screen.getByRole("region", { name: "Artifacts" });
+
+  await user.selectOptions(within(list).getByRole("combobox", { name: "Artifact type" }), "IFC");
+  await user.click(within(list).getByRole("tab", { name: /Pending/ }));
+  expect(within(list).getByText("No matching artifacts")).toBeInTheDocument();
+  expect(list).toHaveTextContent(
+    "No IFC artifact has this status. Pick another tab, or clear the type filter.",
+  );
+  expect(list).not.toHaveTextContent("Search looks at");
+  expect(within(list).queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+});
+
+test("an empty tab with every type shown points at the tabs, not a search or a filter", async () => {
+  const user = userEvent.setup();
+  renderLayout(ARTIFACTS.filter((a) => a.review.status !== "pending"));
+  const list = screen.getByRole("region", { name: "Artifacts" });
+
+  await user.click(within(list).getByRole("tab", { name: /Pending/ }));
+  expect(list).toHaveTextContent("Nothing in MARVEL has this status yet. Pick another tab.");
+  expect(list).not.toHaveTextContent("type filter");
 });

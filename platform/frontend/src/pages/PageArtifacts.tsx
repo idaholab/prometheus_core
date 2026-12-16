@@ -11,14 +11,22 @@
 // SPDX-License-Identifier: MIT
 
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { PATHS } from "@/app/paths";
 import {
+  filterArtifacts,
+  filtersFromQuery,
   LayoutArtifacts,
+  queryFromFilters,
+  searchArtifacts,
   sortNewestFirst,
+  statusCounts,
+  typeOptions,
+  type ArtifactFilters,
   type ArtifactTab,
   type LibraryArtifact,
 } from "@/features/artifacts";
-import { usePageHeader } from "@/features/shell";
+import { useBranding, usePageHeader } from "@/features/shell";
 import { placeholderArtifacts } from "./artifactsPlaceholders";
 
 interface PageArtifactsProps {
@@ -29,24 +37,56 @@ interface PageArtifactsProps {
 }
 
 /**
- * Artifacts section page: owns the artifacts, their order, the selection and
- * the open tab, and the page header. Layout lives in LayoutArtifacts; the placeholder
- * artifacts in artifactsPlaceholders.ts.
+ * Artifacts section page: owns the artifacts, their order, the search, type
+ * filter and status tab (kept in the URL query, so a filtered view can be
+ * linked and survives a reload), the selection and the open tab, and the page
+ * header. Layout lives in LayoutArtifacts; the placeholder artifacts in
+ * artifactsPlaceholders.ts.
  */
 export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifactsProps) {
   usePageHeader({ title: "Artifacts" });
+  const { projectName } = useBranding();
 
   // Fixed for the page's life, so the ages don't shift while it's open.
   const [now] = useState(() => givenNow ?? Date.now());
   const artifacts = useMemo(() => sortNewestFirst(given ?? placeholderArtifacts(now)), [given, now]);
-  const [selectedId, setSelectedId] = useState<string | undefined>(() => artifacts[0]?.artifact_id);
+  const knownIds = useMemo(() => new Set(artifacts.map((artifact) => artifact.artifact_id)), [artifacts]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const types = typeOptions(artifacts);
+  const parsed = filtersFromQuery(searchParams);
+  // A type no artifact has (an old link, a typo) falls back to "All types", as an unknown status does.
+  const filters = types.some((o) => o.value === parsed.type) ? parsed : { ...parsed, type: types[0].value };
+  // Counts follow the search and type filter, so a tab never promises artifacts the list won't show.
+  const searched = searchArtifacts(artifacts, filters);
+  const visible = filterArtifacts(artifacts, filters);
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => visible[0]?.artifact_id);
   const [tab, setTab] = useState<ArtifactTab>("artifact");
+
+  const setFilters = (next: ArtifactFilters) => {
+    // Typing replaces the history entry rather than adding one per key.
+    setSearchParams(queryFromFilters(next), { replace: true });
+    // A selection the filters hide clears, so the detail never shows an artifact the list doesn't.
+    if (selectedId && !filterArtifacts(artifacts, next).some((a) => a.artifact_id === selectedId)) {
+      setSelectedId(undefined);
+    }
+  };
 
   return (
     <LayoutArtifacts
-      artifacts={artifacts}
+      knownIds={knownIds}
+      artifacts={visible}
+      filters={filters}
+      onFiltersChange={setFilters}
+      counts={statusCounts(searched)}
+      typeOptions={types}
+      projectName={projectName}
       selectedId={selectedId}
-      onSelect={setSelectedId}
+      onSelect={(id) => {
+        // A lineage link can open an artifact the filters hide: clear them so it shows.
+        if (!visible.some((a) => a.artifact_id === id))
+          setSearchParams(new URLSearchParams(), { replace: true });
+        setSelectedId(id);
+      }}
       tab={tab}
       onTabChange={setTab}
       now={now}
