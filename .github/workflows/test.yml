@@ -1205,6 +1205,37 @@ jobs:
         # current directory on sys.path, which the tests need to import system/
         run: uv run --frozen --no-sync python -m pytest --color=yes -m "not integration"
 
+  cluster-scripts-macos:
+    name: "macOS: cluster scripts"
+    needs: gitleaks
+    # macOS ships bash 3.2 as /bin/bash, the bash `#!/usr/bin/env bash` finds on a Mac without
+    # Homebrew's. bash -n and shellcheck pass for bash 4 code that then fails to run there, so
+    # this runs the scripts behind make cluster-up and cluster-deploy, with fake k3d and kubectl
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform/tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check /bin/bash is 3.2
+        # The tests run under /bin/bash and the bash on PATH; without 3.2 this job checks nothing new
+        run: /bin/bash -c '[ "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" = 3.2 ]' || { /bin/bash --version; exit 1; }
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.25"
+          python-version: "3.12"
+      - name: Sync environment
+        run: uv sync --frozen
+      - name: Test
+        run: >-
+          uv run --frozen --no-sync python -m pytest --color=yes
+          infrastructure/test_cluster_scripts.py infrastructure/test_check_local_prereqs.py
+
   platform-compose:
     name: "platform: compose"
     needs: gitleaks
