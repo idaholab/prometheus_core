@@ -46,7 +46,8 @@ const RAW_TRANSPARENCY: Record<string, RegExp> = {
   // Tailwind 3's separate opacity utilities, which v4 dropped but a copied class could bring back
   "an opacity utility":
     /(?<![\w/-])(?:[a-z-]+:)*(?:bg|text|border|ring|divide|placeholder|backdrop)-opacity-[\w[\].]+/g,
-  "opacity-N": /(?<![\w/-])(?:[a-z-]+:)*opacity-(?:\d+|\[[^\]]+\])/g,
+  // A variant may be bracketed (data-[state=copied]:, [@media(hover:none)]:), so the match keeps it
+  "opacity-N": /(?<![\w/-])(?:(?:[a-z-]+|[a-z-]*\[[^\]\s]+\]):)*opacity-(?:\d+|\[[^\]]+\])/g,
   // opacity: 0.5, opacity: faded; and SVG's fillOpacity, strokeOpacity and stopOpacity props or attributes
   "an opacity style": /(?<![\w-])opacity:\s*[\w.]+/g,
   "an SVG opacity": /\b(?:fill|stroke|stop)(?:Opacity|-opacity)\b/g,
@@ -73,8 +74,15 @@ const LOCKED_LIBRARY = "opacity-40";
 // Motion, not color: a whole control fading in or out.
 /** Chat's scroll-to-latest button, faded in when you scroll up. */
 const SCROLL_BUTTON_FADE = ["opacity-0", "opacity-100"];
-/** Markdown's copy button, faded in when you hover a code block or focus its button. */
-const COPY_BUTTON_FADE = ["opacity-0", "group-hover:opacity-100", "focus-within:opacity-100"];
+/** Markdown's copy button, faded in when you hover a code block or focus its button, while a result shows, and always on a touch screen. */
+const COPY_BUTTON_FADE = [
+  "opacity-0",
+  "group-hover:opacity-100",
+  "focus-within:opacity-100",
+  "data-[state=copied]:opacity-100",
+  "data-[state=failed]:opacity-100",
+  "[@media(hover:none)]:opacity-100",
+];
 /** The ghost of a skill being dragged onto the canvas (D.4): its contents fade, so it reads as a preview. */
 const DRAG_GHOST = "opacity-70";
 /** A drawer's backdrop (bg-overlay), faded in as the drawer slides out and out as it closes. */
@@ -107,6 +115,9 @@ const ALLOWED: Record<string, Record<string, number>> = {
     [COPY_BUTTON_FADE[0]]: 1,
     [COPY_BUTTON_FADE[1]]: 1,
     [COPY_BUTTON_FADE[2]]: 1,
+    [COPY_BUTTON_FADE[3]]: 1,
+    [COPY_BUTTON_FADE[4]]: 1,
+    [COPY_BUTTON_FADE[5]]: 1,
   },
   "features/workflows/graph/WorkflowGraphNodes.tsx": { [DRAG_GHOST]: 1 },
   "components/ui/Drawer/Drawer.tsx": { [DRAWER_BACKDROP_FADE[0]]: 1, [DRAWER_BACKDROP_FADE[1]]: 1 },
@@ -184,7 +195,7 @@ test("every_exemption_is_used_as_many_times_as_it_says", () => {
 test("the_rule_catches_each_kind_of_transparency_and_lets_tokens_through", () => {
   const sample = [
     "bg-primary/10 hover:border-base-content/[0.03] text-base-content/60",
-    "opacity-40 group-hover:opacity-100",
+    "opacity-40 group-hover:opacity-100 data-[state=copied]:opacity-100 [@media(hover:none)]:opacity-100",
     "style={{ opacity: 0.5 }}",
     "color-mix(in oklab, red 10%, transparent)",
     "rgba(0, 0, 0, 0.1) rgb(0 0 0 / 0.3)",
@@ -204,6 +215,8 @@ test("the_rule_catches_each_kind_of_transparency_and_lets_tokens_through", () =>
       "a color with an opacity: text-base-content/60",
       "opacity-N: opacity-40",
       "opacity-N: group-hover:opacity-100",
+      "opacity-N: data-[state=copied]:opacity-100",
+      "opacity-N: [@media(hover:none)]:opacity-100",
       "an opacity style: opacity: 0.5",
       "color-mix: color-mix(",
       "an rgb() or hsl() color: rgba(0, 0, 0, 0.1)",

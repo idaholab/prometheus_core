@@ -43,7 +43,11 @@ interface CopyButtonCommonProps {
    * read "Copied" twice: once for the new name, once for the status.
    */
   ariaLabel: string;
-  /** Layout only (margins, positioning), on the wrapper. */
+  /**
+   * Layout only (margins, positioning), on the wrapper. The wrapper carries
+   * `data-state` (idle, copied or failed), so a parent that hides the button
+   * can keep it shown while a result shows (`data-[state=copied]:opacity-100`).
+   */
   className?: string;
 }
 
@@ -129,7 +133,7 @@ export function CopyButton({
     );
 
   return (
-    <span className={className}>
+    <span className={className} data-state={state}>
       {label !== undefined ? (
         <Button
           outline

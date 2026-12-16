@@ -180,10 +180,25 @@ describe("markdown_code_copy", () => {
     expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
     expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "copied");
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(screen.getByRole("status")).toHaveTextContent(/^$/);
     expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "idle");
+  });
+
+  // Behavior: the button hides until hover or focus, but stays shown while a
+  // result shows (the pointer may have left) and always on a touch screen.
+  test("the copy button stays shown while its result shows, and on a touch screen", () => {
+    render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+    const wrapper = copyWrapper();
+    expect(wrapper).toHaveClass("opacity-0", "group-hover:opacity-100", "focus-within:opacity-100");
+    expect(wrapper).toHaveClass(
+      "data-[state=copied]:opacity-100",
+      "data-[state=failed]:opacity-100",
+      "[@media(hover:none)]:opacity-100",
+    );
   });
 
   // Behavior: a refused copy says "Couldn't copy" instead of failing silently,
@@ -199,5 +214,13 @@ describe("markdown_code_copy", () => {
     expect(writeText).toHaveBeenCalledWith("make check");
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
     expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "failed");
   });
 });
+
+/** The CopyButton wrapper of the one code block, which carries its state and its show/hide classes. */
+function copyWrapper(): HTMLElement {
+  const wrapper = screen.getByRole("button", { name: "Copy code" }).closest<HTMLElement>("[data-state]");
+  if (!wrapper) throw new Error("no CopyButton wrapper with data-state");
+  return wrapper;
+}
