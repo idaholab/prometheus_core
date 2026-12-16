@@ -210,6 +210,32 @@ def test_cookie_secure_explicit_override_wins(monkeypatch, raw, expected):
     assert _cookie_secure({"debug": expected}) is expected
 
 
+def test_cookie_name_defaults_to_config_yml_when_the_env_is_unset_or_blank(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.delenv("BACKEND_COOKIE_NAME", raising=False)
+    assert _cookie_name({"cookie-name": "from_yml"}) == "from_yml"
+    assert _cookie_name({}) == "prometheus_session"
+    # docker-compose.yml passes the variable through empty when it is unset.
+    for blank in ("", "   "):
+        monkeypatch.setenv("BACKEND_COOKIE_NAME", blank)
+        assert _cookie_name({"cookie-name": "from_yml"}) == "from_yml"
+
+
+def test_cookie_name_env_wins_over_config_yml(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", " prometheus_session_dev ")
+    assert _cookie_name({"cookie-name": "from_yml"}) == "prometheus_session_dev"
+
+
+def test_config_yml_default_matches_the_code_default():
+    from pathlib import Path
+
+    packaged = Path(config_mod.__file__).parent / "config.yml"
+    assert config_mod.read_config(str(packaged))["cookie-name"] == config_mod.DEFAULT_COOKIE_NAME
+
+
 def test_cookie_secure_ignores_an_empty_override(monkeypatch):
     from app.config import _cookie_secure
 

@@ -147,6 +147,21 @@ def _cookie_secure(data: dict) -> bool:
     return not bool(data.get("debug", False))
 
 
+DEFAULT_COOKIE_NAME = "prometheus_session"
+
+
+def _cookie_name(data: dict) -> str:
+    """The session cookie's name: ``BACKEND_COOKIE_NAME``, else ``cookie-name``, else the default.
+
+    Browsers share cookies across ports on one host, so two platforms on
+    ``localhost`` need different names or each sign-in replaces the other's.
+    ``docker-compose.yml`` passes ``BACKEND_COOKIE_NAME`` through empty when it is
+    unset, so an empty or blank value counts as unset: ``config.yml`` stays the one
+    place with the default.
+    """
+    return (os.environ.get("BACKEND_COOKIE_NAME") or "").strip() or data.get("cookie-name", DEFAULT_COOKIE_NAME)
+
+
 class Settings(BaseSettings):
     data: dict[str, Any] = read_config(CONFIG_PATH)
 
@@ -219,7 +234,7 @@ class Settings(BaseSettings):
 
     # Auth / session
     jwt_secret: str = _jwt_secret(data)
-    cookie_name: str = os.environ.get("BACKEND_COOKIE_NAME", data.get("cookie-name", "prometheus_session"))
+    cookie_name: str = _cookie_name(data)
     # See _cookie_secure: gated on the browser-facing scheme, not on `debug`.
     cookie_secure: bool = _cookie_secure(data)
     token_ttl_seconds: int = _positive_int(
