@@ -5944,6 +5944,1292 @@
         }
       }
     },
+    "/api/organizations/{org_id}/roles": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List an organization's roles",
+        "description": "The organization's own roles, sorted by name. Roles of its projects aren't\nincluded; list those per project. Open to the organization's members and platform\nadmins; an organization the caller can't see answers 404.",
+        "operationId": "list_organization_roles",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The organization's id.",
+              "title": "Org Id"
+            },
+            "description": "The organization's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Organization not found",
+                    "value": {
+                      "detail": "Organization not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Create an organization role",
+        "description": "Create a role in the organization. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its organization can't change afterwards.",
+        "operationId": "create_organization_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The organization's id.",
+              "title": "Org Id"
+            },
+            "description": "The organization's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Organization not found",
+                    "value": {
+                      "detail": "Organization not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another role in the same organization or project has this name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Another role in this organization or project already has this name",
+                    "value": {
+                      "detail": "Another role in this organization or project already has this name"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/roles": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List a project's roles",
+        "description": "The project's roles, sorted by name. Open to members of the project's\norganization and platform admins; a project the caller can't see answers 404.",
+        "operationId": "list_project_roles",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The project's id.",
+              "title": "Project Id"
+            },
+            "description": "The project's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Project not found",
+                    "value": {
+                      "detail": "Project not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Create a project role",
+        "description": "Create a role in the project. Requires the platform `admin` role.\n\nThe role starts with no permissions; set them with\n`PUT /api/roles/{role_id}/permissions`. Its project can't change afterwards.",
+        "operationId": "create_project_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The project's id.",
+              "title": "Project Id"
+            },
+            "description": "The project's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Project not found",
+                    "value": {
+                      "detail": "Project not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another role in the same organization or project has this name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Another role in this organization or project already has this name",
+                    "value": {
+                      "detail": "Another role in this organization or project already has this name"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/roles/{role_id}": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Get a role",
+        "description": "One role, for whoever can see its organization or project.",
+        "operationId": "get_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such role, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Update a role",
+        "description": "Change a role's name or description. Requires the platform `admin` role.\n\nA partial update with JSON Merge Patch (RFC 7396) semantics: send only the fields to\nchange. `description` can be cleared with `null`; `name` can't, and sending `null`\nfor it is a 422. A role's organization or project can't change. To change what the\nrole allows, use `PUT /api/roles/{role_id}/permissions`.",
+        "operationId": "update_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such role, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another role in the same organization or project has this name.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Another role in this organization or project already has this name",
+                    "value": {
+                      "detail": "Another role in this organization or project already has this name"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`name` was sent as `null`. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "name can't be cleared",
+                    "value": {
+                      "detail": "name can't be cleared"
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Delete a role",
+        "description": "Delete a role and its permission set. Requires the platform `admin` role.\n\nRefused while any user or group holds the role, in its organization or project:\nrevoke those grants first.",
+        "operationId": "delete_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such role, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A user or group still holds the role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Revoke the role's grants first",
+                    "value": {
+                      "detail": "Revoke the role's grants first"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/roles/{role_id}/permissions": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "List a role's permissions",
+        "description": "The permissions the role grants, each with its resource and action, sorted as\nthe catalog is. Open to whoever can see the role.",
+        "operationId": "list_role_permissions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such role, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Replace a role's permissions",
+        "description": "Replace the role's whole permission set. Requires the platform `admin` role.\n\nA permission left out of `permission_ids` is removed, and an empty list removes them\nall. If any id isn't in the catalog, nothing changes and the answer is 422. Sending\nthe same set again changes nothing, so the request is safe to repeat. Answers with\nthe role's new permission set.",
+        "operationId": "set_role_permissions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolePermissionsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such role, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another request changed the role's permissions at the same time. Sending the request again is safe.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "The role's permissions changed during this request; send it again",
+                    "value": {
+                      "detail": "The role's permissions changed during this request; send it again"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An id in `permission_ids` isn't a permission in the catalog. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "permission_ids names a permission that isn't in the catalog",
+                    "value": {
+                      "detail": "permission_ids names a permission that isn't in the catalog"
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents": {
       "get": {
         "tags": [
@@ -9808,6 +11094,192 @@
         "title": "ResourceOut",
         "description": "A kind of thing permissions are granted on, such as `project`."
       },
+      "RoleCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Display name. Unique within the organization or project."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Free-text description."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "RoleCreate",
+        "description": "A new role in the organization or project named in the path.",
+        "examples": [
+          {
+            "name": "Design Engineer"
+          }
+        ]
+      },
+      "RoleList": {
+        "properties": {
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleOut"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "Sorted by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "roles"
+        ],
+        "title": "RoleList",
+        "description": "An organization's or a project's roles."
+      },
+      "RoleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The role's id."
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id",
+            "description": "The organization the role belongs to, for an organization role."
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id",
+            "description": "The project the role belongs to, for a project role."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Display name. Unique within the role's organization or project."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Free-text description."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "When the role was created."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "title": "RoleOut",
+        "description": "A role: a named set of permissions, scoped to one organization or one project.\nExactly one of `organization_id` and `project_id` is set."
+      },
+      "RolePermissionsUpdate": {
+        "properties": {
+          "permission_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Permission Ids",
+            "description": "Ids of permissions from `GET /api/permissions`. Replaces the role's whole set: a permission left out is removed. Repeated ids count once, and an empty list removes every permission."
+          }
+        },
+        "type": "object",
+        "required": [
+          "permission_ids"
+        ],
+        "title": "RolePermissionsUpdate",
+        "description": "The role's complete new permission set.",
+        "examples": [
+          {
+            "permission_ids": [
+              "a577944e-71dd-57ef-8d99-2f7bc6829b66"
+            ]
+          }
+        ]
+      },
+      "RoleUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Display name. Unique within the organization or project. Can't be cleared: don't send `null`."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "Free-text description. `null` clears it."
+          }
+        },
+        "type": "object",
+        "title": "RoleUpdate",
+        "description": "A partial update, with JSON Merge Patch (RFC 7396) semantics. Send only the fields\nto change: a field left out of the body is left unchanged, and a field sent as `null`\nis cleared. A role's organization or project can't change.",
+        "examples": [
+          {
+            "name": "Senior Design Engineer"
+          }
+        ]
+      },
       "SelectOption": {
         "properties": {
           "label": {
@@ -10918,6 +12390,10 @@
     {
       "name": "permissions",
       "description": "The permission catalog: the permissions that roles bundle, and the resources and actions they're built from. Read-only; any signed-in user can read it."
+    },
+    {
+      "name": "roles",
+      "description": "Named sets of permissions, scoped to an organization or a project. Whoever can see the organization or project can read its roles; changing one requires the `admin` role."
     },
     {
       "name": "agent-registry",

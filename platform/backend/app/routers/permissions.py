@@ -34,6 +34,7 @@ routers.
 from __future__ import annotations
 
 import uuid
+from typing import Sequence
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -112,6 +113,17 @@ def _action_out(action: Action) -> ActionOut:
     return ActionOut(id=action.id, name=action.name)
 
 
+def permission_list(rows: Sequence[rbac.PermissionRow]) -> PermissionList:
+    """A :class:`PermissionList` from service rows. The roles router uses it too, for a
+    role's permission set."""
+    return PermissionList(
+        permissions=[
+            PermissionOut(id=permission.id, resource=_resource_out(resource), action=_action_out(action))
+            for permission, resource, action in rows
+        ]
+    )
+
+
 # --------------------------------------------------------------------------- #
 # Routes
 # --------------------------------------------------------------------------- #
@@ -125,13 +137,7 @@ async def list_permissions(db: AsyncSession = Depends(get_db_session)) -> Permis
     The catalog changes only when the platform is upgraded, so a client can cache it
     for the length of a session.
     """
-    rows = await rbac.list_permissions(db)
-    return PermissionList(
-        permissions=[
-            PermissionOut(id=permission.id, resource=_resource_out(resource), action=_action_out(action))
-            for permission, resource, action in rows
-        ]
-    )
+    return permission_list(await rbac.list_permissions(db))
 
 
 @router.get("/resources", summary="List permission resources", response_model=ResourceList)

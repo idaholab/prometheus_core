@@ -39,7 +39,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Callable, Optional, Sequence
 
-from sqlalchemy import exists, select
+from sqlalchemy import Select, delete, exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,7 +52,11 @@ from app.db.models import (
     OrganizationUserRole,
     Permission,
     Project,
+    ProjectGroupRole,
+    ProjectUserRole,
     Resource,
+    Role,
+    RolePermission,
     User,
 )
 from app.security import User as Caller, is_platform_admin
@@ -99,6 +103,12 @@ PROJECT_NOT_FOUND = "Project not found"
 PROJECT_NAME_TAKEN = "Another project in this organization already has this name"
 DEEPLYNX_PROJECT_TAKEN = "Another project already uses this DeepLynx project id"
 PROJECT_NAME_NOT_CLEARABLE = "name can't be cleared"
+ROLE_NOT_FOUND = "Role not found"
+ROLE_NAME_TAKEN = "Another role in this organization or project already has this name"
+ROLE_NAME_NOT_CLEARABLE = "name can't be cleared"
+ROLE_IN_USE = "Revoke the role's grants first"
+ROLE_PERMISSIONS_CHANGED = "The role's permissions changed during this request; send it again"
+UNKNOWN_PERMISSION = "permission_ids names a permission that isn't in the catalog"
 
 # Organization fields whose columns are NOT NULL, so a partial update can't clear them
 _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
@@ -114,6 +124,16 @@ _PROJECT_CONFLICTS = {
     _PROJECT_NAME_UNIQUE: PROJECT_NAME_TAKEN,
     _DEEPLYNX_PROJECT_UNIQUE: DEEPLYNX_PROJECT_TAKEN,
 }
+# A role's name is unique within its scope through two partial unique indexes, one per
+# scope column (migration f7ffdabd4851)
+_ROLE_CONFLICTS = {
+    ("uq_roles_org_name", "roles.organization_id, roles.name"): ROLE_NAME_TAKEN,
+    ("uq_roles_project_name", "roles.project_id, roles.name"): ROLE_NAME_TAKEN,
+}
+_ROLE_PERMISSION_UNIQUE = (
+    "uq_role_permissions_role_permission",
+    "role_permissions.role_id, role_permissions.permission_id",
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -510,13 +530,206 @@ async def list_actions(db: AsyncSession) -> Sequence[Action]:
     return (await db.scalars(select(Action).order_by(Action.name))).all()
 
 
-async def list_permissions(db: AsyncSession) -> Sequence[tuple[Permission, Resource, Action]]:
-    """Every grantable permission with its resource and action, sorted by resource
-    name, then action name. One query, however large the catalog."""
-    rows = await db.execute(
+PermissionRow = tuple[Permission, Resource, Action]
+
+
+def _permission_rows() -> Select[Permission, Resource, Action]:
+    """Permissions joined to their resource and action, sorted by resource name, then
+    action name."""
+    return (
         select(Permission, Resource, Action)
         .join(Resource, Permission.resource_id == Resource.id)
         .join(Action, Permission.action_id == Action.id)
         .order_by(Resource.name, Action.name)
     )
+
+
+async def list_permissions(db: AsyncSession) -> Sequence[PermissionRow]:
+    """Every grantable permission with its resource and action, sorted by resource
+    name, then action name. One query, however large the catalog."""
+    rows = await db.execute(_permission_rows())
     return [(permission, resource, action) for permission, resource, action in rows.all()]
+
+
+# --------------------------------------------------------------------------- #
+# Roles
+# --------------------------------------------------------------------------- #
+#
+# A role is scoped to an organization or to a project: exactly one of its scope
+# columns is set, from the URL it's created at, and it can't change. Visibility
+# follows the scope: a role is visible to whoever can see its organization or project.
+
+
+async def get_role(db: AsyncSession, role_id: uuid.UUID) -> Role:
+    role = await db.get(Role, role_id)
+    if role is None:
+        raise NotFound(ROLE_NOT_FOUND)
+    return role
+
+
+async def visible_role(db: AsyncSession, role_id: uuid.UUID, caller: Caller) -> Role:
+    """The role, if *caller* can see its organization or project.
+
+    Raises :class:`NotFound` with the same message whether the role doesn't exist or
+    the caller can't see its scope, so its id can't be probed.
+    """
+    role = await get_role(db, role_id)
+    try:
+        if role.project_id is not None:
+            await visible_project(db, role.project_id, caller)
+        elif role.organization_id is not None:
+            await visible_organization(db, role.organization_id, caller)
+        elif not is_platform_admin(caller):
+            # No scope: only rows written outside these routes. Admins only.
+            raise NotFound(ROLE_NOT_FOUND)
+    except NotFound:
+        raise NotFound(ROLE_NOT_FOUND) from None
+    return role
+
+
+async def list_organization_roles(db: AsyncSession, org_id: uuid.UUID) -> Sequence[Role]:
+    """The organization's own roles, sorted by name. Roles of its projects aren't
+    included. The caller's access is checked by the router."""
+    await get_organization(db, org_id)
+    stmt = select(Role).where(Role.organization_id == org_id, Role.project_id.is_(None)).order_by(Role.name, Role.id)
+    return (await db.scalars(stmt)).all()
+
+
+async def list_project_roles(db: AsyncSession, project_id: uuid.UUID) -> Sequence[Role]:
+    """The project's roles, sorted by name. The caller's access is checked by the
+    router."""
+    await get_project(db, project_id)
+    stmt = select(Role).where(Role.project_id == project_id).order_by(Role.name, Role.id)
+    return (await db.scalars(stmt)).all()
+
+
+async def _role_name_taken(db: AsyncSession, role: Role, name: str, *, exclude: Optional[uuid.UUID] = None) -> bool:
+    """Whether another role in *role*'s scope already has *name*."""
+    stmt = select(Role.id).where(Role.name == name)
+    if role.project_id is not None:
+        stmt = stmt.where(Role.project_id == role.project_id)
+    else:
+        stmt = stmt.where(Role.organization_id == role.organization_id, Role.project_id.is_(None))
+    if exclude is not None:
+        stmt = stmt.where(Role.id != exclude)
+    return await db.scalar(stmt) is not None
+
+
+async def _create_role(db: AsyncSession, role: Role) -> Role:
+    if await _role_name_taken(db, role, role.name):
+        raise Conflict(ROLE_NAME_TAKEN)
+    await _write_or_conflict(db, _ROLE_CONFLICTS, lambda: db.add(role))
+    await db.refresh(role)
+    return role
+
+
+async def create_organization_role(
+    db: AsyncSession, org_id: uuid.UUID, *, name: str, description: Optional[str] = None
+) -> Role:
+    await get_organization(db, org_id)
+    return await _create_role(db, Role(organization_id=org_id, name=name, description=description))
+
+
+async def create_project_role(
+    db: AsyncSession, project_id: uuid.UUID, *, name: str, description: Optional[str] = None
+) -> Role:
+    await get_project(db, project_id)
+    return await _create_role(db, Role(project_id=project_id, name=name, description=description))
+
+
+async def update_role(db: AsyncSession, role_id: uuid.UUID, changes: dict[str, Any]) -> Role:
+    """Apply a partial update. ``changes`` holds only the fields the caller sent.
+
+    ``description`` can be cleared with ``null``; ``name`` can't, because its column is
+    NOT NULL. A role's scope is fixed at creation; the update model has no scope
+    fields, so it can't change here.
+    """
+    if "name" in changes and changes["name"] is None:
+        raise Invalid(ROLE_NAME_NOT_CLEARABLE)
+    role = await get_role(db, role_id)
+    if "name" in changes and await _role_name_taken(db, role, changes["name"], exclude=role_id):
+        raise Conflict(ROLE_NAME_TAKEN)
+
+    def _apply() -> None:
+        for field, value in changes.items():
+            setattr(role, field, value)
+
+    await _write_or_conflict(db, _ROLE_CONFLICTS, _apply)
+    await db.refresh(role)
+    return role
+
+
+async def _role_in_use(db: AsyncSession, role_id: uuid.UUID) -> bool:
+    """True while any user or group holds the role, in an organization or a project."""
+    held = (
+        exists().where(OrganizationUserRole.role_id == role_id)
+        | exists().where(ProjectUserRole.role_id == role_id)
+        | exists().where(ProjectGroupRole.role_id == role_id)
+    )
+    return bool(await db.scalar(select(held)))
+
+
+async def delete_role(db: AsyncSession, role_id: uuid.UUID) -> None:
+    """Delete the role and its permission set.
+
+    Refused while anyone holds the role: no ``ON DELETE`` rules are set on the grant
+    tables (design note 5), so revoke the grants first. The role's own
+    ``role_permissions`` rows belong to it, so they're deleted with it.
+    """
+    role = await get_role(db, role_id)
+    if await _role_in_use(db, role_id):
+        raise Conflict(ROLE_IN_USE)
+    # As in remove_member: a grant added after the pre-check would make the delete
+    # violate its foreign key. Inside a SAVEPOINT that race is a 409, not a 500.
+    try:
+        async with db.begin_nested():
+            await db.execute(delete(RolePermission).where(RolePermission.role_id == role_id))
+            await db.delete(role)
+            await db.flush()
+    except IntegrityError as exc:
+        if _is_foreign_key_violation(exc):
+            raise Conflict(ROLE_IN_USE) from None
+        raise
+
+
+async def list_role_permissions(db: AsyncSession, role_id: uuid.UUID) -> Sequence[PermissionRow]:
+    """The role's permissions with their resources and actions, in the catalog's
+    order. The caller's access is checked by the router."""
+    await get_role(db, role_id)
+    stmt = (
+        _permission_rows()
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .where(RolePermission.role_id == role_id)
+    )
+    rows = await db.execute(stmt)
+    return [(permission, resource, action) for permission, resource, action in rows.all()]
+
+
+async def set_role_permissions(
+    db: AsyncSession, role_id: uuid.UUID, permission_ids: Sequence[uuid.UUID]
+) -> Sequence[PermissionRow]:
+    """Replace the role's whole permission set with *permission_ids*.
+
+    Every id must name a permission in the catalog, or nothing changes and
+    :class:`Invalid` is raised. Repeated ids count once. An empty list leaves the role
+    with no permissions.
+    """
+    await get_role(db, role_id)
+    wanted = set(permission_ids)
+    if wanted:
+        known = set((await db.scalars(select(Permission.id).where(Permission.id.in_(wanted)))).all())
+        if known != wanted:
+            raise Invalid(UNKNOWN_PERMISSION)
+    # Two concurrent replacements of the same role can each delete the old set and
+    # then insert the same permission; the second insert breaks the unique constraint.
+    # Inside a SAVEPOINT that's a 409 the client can retry, not a 500.
+    try:
+        async with db.begin_nested():
+            await db.execute(delete(RolePermission).where(RolePermission.role_id == role_id))
+            db.add_all(RolePermission(role_id=role_id, permission_id=permission_id) for permission_id in wanted)
+            await db.flush()
+    except IntegrityError as exc:
+        if _violates(exc, *_ROLE_PERMISSION_UNIQUE):
+            raise Conflict(ROLE_PERMISSIONS_CHANGED) from None
+        raise
+    return await list_role_permissions(db, role_id)

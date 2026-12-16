@@ -37,9 +37,13 @@ from app.db.models import (
     OidcProvider,
     Organization,
     OrganizationUser,
+    OrganizationUserRole,
     Permission,
     Project,
+    ProjectUserRole,
     Resource,
+    Role,
+    RolePermission,
     User,
 )
 
@@ -119,6 +123,40 @@ async def make_action(db: Any, name: str) -> Action:
 
 async def make_permission(db: Any, resource: Resource, action: Action) -> Permission:
     row = Permission(resource_id=resource.id, action_id=action.id)
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def make_role(
+    db: Any, *, org: Optional[Organization] = None, project: Optional[Project] = None, name: str = "Design Engineer"
+) -> Role:
+    """A role scoped to *org* or to *project* (pass exactly one)."""
+    row = Role(organization_id=org.id if org else None, project_id=project.id if project else None, name=name)
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def make_role_permission(db: Any, role: Role, permission: Permission) -> RolePermission:
+    row = RolePermission(role_id=role.id, permission_id=permission.id)
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def grant_org_role(db: Any, org: Organization, user: User, role: Role) -> OrganizationUserRole:
+    """Grant *role* to *user* in *org*. The user must already be a member."""
+    row = OrganizationUserRole(
+        role_id=role.id, organization_users_organization_id=org.id, organization_users_user_id=user.id
+    )
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def grant_project_role(db: Any, project: Project, user: User, role: Role) -> ProjectUserRole:
+    row = ProjectUserRole(project_id=project.id, user_id=user.id, role_id=role.id)
     db.add(row)
     await db.commit()
     return row
