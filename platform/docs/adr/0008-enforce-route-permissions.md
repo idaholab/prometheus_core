@@ -70,7 +70,7 @@ Routes that need a signed-in user but have no project or organization scope, suc
 async def me(): ...
 ```
 
-Platform administration routes (`/api/admin/*`: users, signing keys and identity providers) declare `sys_admin()`. This is the one check made against a role rather than a permission. Sys admin is a fixed property of the user, not a role defined in the RBAC tables, so no role edit can lock every administrator out. Until the follow-on below decides otherwise, a sys admin keeps today's access: they can see every organization and project, and any other action inside one needs a role there, like any other user.
+Platform administration routes (`/api/admin/*`: users, signing keys and identity providers) declare `sys_admin()`. This is the one check made against a role rather than a permission. Sys admin is a fixed property of the user, not a role defined in the RBAC tables, so no role edit can lock every administrator out. Until the follow-on below decides otherwise, a sys admin keeps today's access: they can see every organization and project, and they can create, update and delete organizations, projects and organization members. Those write routes stay on `sys_admin()` until role grants are available (PPLT-538), then move to `require()`. Any other action inside an organization or project needs a role there, like any other user.
 
 ```python
 @router.post("/api/admin/users", dependencies=[Depends(sys_admin())])
@@ -120,7 +120,7 @@ The backend exposes the signed-in user's effective permissions per project, so t
 - How resources are scoped to projects and organizations, including the URL structure.
 - Whether organization-level and platform-wide roles grant access to the projects under them.
 - Whether specialist agents enforce permissions on calls they receive through `/a2a`.
-- Whether a sys admin's access inside organizations and projects should change from seeing them only, and how the sys-admin flag is assigned and audited.
+- Whether a sys admin's access inside organizations and projects should change from the interim access above, and how the sys-admin flag is assigned and audited.
 - Which allowed actions are sensitive enough to also be audit-logged.
 - How a run is bound to a Prometheus project, so that `delegated()` can check the path's project against it.
 - How an agent's own grant is defined for backend routes, so that `delegated()` can also check that the agent may perform the action, and `service()` that a workload may call a given service route.
