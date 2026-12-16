@@ -229,6 +229,33 @@ def test_cookie_name_env_wins_over_config_yml(monkeypatch):
     assert _cookie_name({"cookie-name": "from_yml"}) == "prometheus_session_dev"
 
 
+@pytest.mark.parametrize("bad", ["a b", "a;b", "a=b", 'a"b', "a,b", "a\tb", "naïve", "a/b", "a(b)"])
+def test_cookie_name_rejects_what_browsers_would_drop(monkeypatch, bad):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", bad)
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({})
+
+
+def test_cookie_name_rejects_a_bad_config_yml_value(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.delenv("BACKEND_COOKIE_NAME", raising=False)
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({"cookie-name": "bad name"})
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({"cookie-name": 12345})
+
+
+@pytest.mark.parametrize("good", ["prometheus_session", "prometheus_session_dev", "ci-session.1", "__Host-sid"])
+def test_cookie_name_accepts_tokens(monkeypatch, good):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", good)
+    assert _cookie_name({}) == good
+
+
 def test_config_yml_default_matches_the_code_default():
     from pathlib import Path
 
