@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills (first part of 10g). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -114,10 +114,17 @@ Pass thresholds are set after the pilot, once that spread is known.
 
 **Orchestrator: 10 scripts of 15 to 40 user turns, about 12 probes each.**
 The user turns are scripted and go through the real loop with a real model.
-The skills are about 10 simulators modelled on the debug agents (material
-data, thermal, corrosion, radiation, synthesis, an artifact-producing pair).
-Each is an `AgentCapability` plus a function that returns a bulky,
-deterministic result. There is no live stack and no exported conversation.
+The skills are nine simulators modelled on the debug agents, in
+`platform/agents/client-agent/evals/skills.py`: three for material data, a
+thermal analysis and a temperature sweep, corrosion (which needs the user's
+approval), radiation damage, a plot and a report. Each is an
+`AgentCapability` plus a function that returns a bulky result. The same calls
+in the same order give the same results, so a conversation can be recorded
+again. A thermal run, a sweep, a corrosion analysis, a plot and a report
+produce artifacts; a sweep produces up to twelve. An unknown material, a
+temperature above a material's validated range and a sweep that is too long
+fail, which gives the conversations errors to recover from. There is no live
+stack and no exported conversation.
 
 1. Screening many materials in a row (repeated results of one tool).
 2. "Redo it with…" references to runs far back.
@@ -167,7 +174,7 @@ tests and recordings.
 | 10d | **Probe and follow-up calls.** Probe batches answered as JSON; a scripted next turn and the grade of the tool call it leads to. | sdk | 10c |
 | 10e | **Scores and report.** One JSON row per run. Per arm and window: recall (also by category, by what became of the fact and by the summaries it went through), fabrication, stale values, follow-up calls, size and cost, each as a mean with its range over the repeats. | sdk | 10d |
 | 10f | **Report as Markdown.** The same report as tables. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10e |
-| 10g | **Orchestrator recorder.** Simulated skills, the script format, the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
+| 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** The replay runner; the pilot run; the measured spread; thresholds fixed. | client-agent, docs | 10g |
 | 10i | **Full run.** The other 8 scripts and recordings; results and the answer to Q-2 in this document. | client-agent, docs | 10h |
 | 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
