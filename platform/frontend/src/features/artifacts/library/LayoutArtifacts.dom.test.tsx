@@ -552,6 +552,8 @@ test("with no match, the list says what was searched, and Clear search brings ev
   await user.click(within(list).getByRole("button", { name: "Clear search" }));
   expect(within(list).getByRole("searchbox", { name: "Search artifacts" })).toHaveValue("");
   expect(within(list).getAllByRole("button", { name: /\.(ifc|json|vtk)/ })).toHaveLength(3);
+  // The button is gone, so focus lands on the list rather than the page
+  expect(within(list).getByRole("tabpanel")).toHaveFocus();
 });
 
 test("a type with nothing in a tab says no match without a search to clear", async () => {

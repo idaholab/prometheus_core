@@ -78,6 +78,8 @@ export function LayoutArtifacts({
 }: LayoutArtifactsProps) {
   // Set by a lineage link only: a card click leaves focus on the card.
   const focusHeading = useRef(false);
+  // Clear search unmounts its own button, so focus moves to the list instead of falling to the page.
+  const list = useRef<HTMLDivElement>(null);
 
   if (knownIds.size === 0) {
     return (
@@ -152,6 +154,7 @@ export function LayoutArtifacts({
         // 4px more than the layout's 16px, for Figma's 20px between the label row and the first card.
         <div className="pt-1">
           <div
+            ref={list}
             id="artifacts-list"
             role="tabpanel"
             aria-label={`${tabLabel} artifacts`}
@@ -169,7 +172,15 @@ export function LayoutArtifacts({
                 hint={`Search looks at file names, descriptions, job IDs and agent names in ${projectName}. Try fewer words, or clear the type filter.`}
                 actions={
                   filters.query && (
-                    <Button label="Clear search" outline size="sm" onClick={() => set({ query: "" })} />
+                    <Button
+                      label="Clear search"
+                      outline
+                      size="sm"
+                      onClick={() => {
+                        set({ query: "" });
+                        list.current?.focus();
+                      }}
+                    />
                   )
                 }
               />
