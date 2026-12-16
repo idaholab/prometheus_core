@@ -139,6 +139,33 @@ emitting artifacts, multi-turn input (`INPUT_REQUIRED`), multiple skills,
 agent-owned workflows, prompt templates, custom HTTP endpoints, DeepLynx
 storage, and both deployment paths (external repo vs. in-tree).
 
+### Agents scaffolded before `PROMETHEUS_PLATFORM_PROJECT`
+
+An agent scaffolded earlier keeps its own copy of `Makefile` and
+`docker-compose.net_internal.yml`, which only join `prometheus_platform_agent-network`.
+It keeps working against the default platform, and nothing changes for it until
+you want to join a platform with another project name. If you haven't edited
+those two files, copy them over from `agent_template/` here. If you have, make
+these changes:
+
+1. In `docker-compose.net_internal.yml`, change the network's `name`:
+
+   ```yaml
+   networks:
+     agent-network:
+       external: true
+       name: ${PROMETHEUS_PLATFORM_PROJECT:-prometheus_platform}_agent-network
+   ```
+
+2. In `Makefile`, add the `read_dotenv_value` definition and the
+   `PROMETHEUS_PLATFORM_PROJECT` block (the default is `prometheus_platform`,
+   exported), then replace the `validate-network` recipe and add `validate-mode`
+   as in `agent_template/Makefile`. Make `down` and `logs` depend on
+   `validate-mode` instead of `validate-network`.
+
+3. Optionally add `PROMETHEUS_PLATFORM_PROJECT` to the agent's `.env` as
+   described above. `setup_agent.py --env-only` keeps it on later syncs.
+
 ## Repository development
 
 This repository's own tooling (the scaffolder) is uv-managed:
