@@ -225,7 +225,8 @@ checkouts of two branches. Start the second from its own checkout with its own `
 DeepLynx publishes fixed ports (`5000` for the API, `3000` for the UI, which only works with the
 API on `5000`), so run one DeepLynx. Set `LOCAL_DEEPLYNX=true` on one stack, and on the others
 `LOCAL_DEEPLYNX=false`, with `DEEPLYNX_BASE_URL=http://prometheus.host.internal:5000/api/v1/` and
-that DeepLynx's key, secret, organization and project IDs.
+that DeepLynx's key, secret, organization and project IDs. `DEEPLYNX_INSIGHT=true` also publishes
+fixed ports (`5672`, `15672` and `15692`, for its message queue), so leave it on for one stack only.
 
 **Session cookies.** Browsers share cookies across ports on one host, so two platforms on
 `localhost` with the same cookie name sign each other out. A platform started under another
