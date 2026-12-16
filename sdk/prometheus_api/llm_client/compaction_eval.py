@@ -23,6 +23,10 @@ A ``Probe`` is a question about the conversation. ``bind`` reads its answer from
 recording's transcript, ``grade`` judges a model's answer by rule, and ``survives``
 says whether a context still holds the answer at all.
 
+``replay`` walks a loop's recorded calls under one strategy (everything, what the loop
+does today, stubs only, compaction, or the tail alone) and returns the context the
+model would see after the last call, with what became of every message.
+
 Nothing here is exported from :mod:`prometheus_api.llm_client`; import this module by
 name. It must not import :mod:`prometheus_api.llm_client.client` at runtime.
 """
@@ -34,11 +38,21 @@ import json
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .budget import IMAGE_BLOCK_TYPES, Message
+from .budget import IMAGE_BLOCK_TYPES, ContextBudget, Message, Tools, message_groups
+from .compaction import (
+    MAX_INEFFECTIVE,
+    CompactionRecord,
+    Compactor,
+    EligiblePredicate,
+    is_summary_message,
+    project,
+    stub_tool_results,
+)
+from .exceptions import LLMClientError
 from .models import ChatResponse
 from .security import redact_secrets
 from .tools import ToolDefinition, _decode_arguments, tool_schemas
@@ -67,6 +81,18 @@ CATEGORIES = (
 KINDS = ("exact", "number", "text")
 # What ``grade`` returns.
 CORRECT, STALE, WRONG, MISSING, FABRICATED = "correct", "stale", "wrong", "missing", "fabricated"
+
+# What ``replay`` can do to a loop's list.
+FULL, TODAY, STUBS, COMPACT, TAIL_ONLY = "full", "today", "stubs", "compact", "tail-only"
+STRATEGIES = (FULL, TODAY, STUBS, COMPACT, TAIL_ONLY)
+# What ``Replay.fate`` returns for a message of the transcript.
+KEPT, STUBBED, SUMMARISED, DROPPED = "kept", "stubbed", "summarised", "dropped"
+BLANK_SUMMARY = "## Goal\nNot recorded."
+
+# ``eligible(view)``: the compactor's ``eligible`` callback for one projected list.
+EligibleFor = Callable[[Sequence[Message]], EligiblePredicate | None]
+# ``today(messages, budget, tools)``: the positions a loop without compaction still sends.
+Keep = Callable[[Sequence[Message], ContextBudget, Tools | None], Iterable[int]]
 
 # A number as people and JSON write it: 612, -5.2, 1,234.5, 1e-05. Not part of a word
 # (SS316) and not part of a dotted version (3.14.15).
@@ -151,6 +177,15 @@ class RecordedCall:
     error: str | None = None
     seconds: float = 0.0
 
+    def after(self) -> list[dict[str, Any]]:
+        """The loop's list once this call has returned, as a new list.
+
+        That is what the call sent, plus its reply when the reply is a plain answer. A
+        reply with tool calls is left out, because their results were never sent.
+        """
+        answer = None if self.tool_calls else self.answer()
+        return [*self.messages, answer] if answer else list(self.messages)
+
     def answer(self) -> dict[str, Any] | None:
         """The reply as an assistant message, or ``None`` when the call gave none."""
         if not self.tool_calls:
@@ -197,16 +232,9 @@ class Recording:
         ]
 
     def transcript(self, alias: str | None = None) -> list[dict[str, Any]]:
-        """The loop's message list after its last call.
-
-        That is what the call sent, plus its reply when the reply is a plain answer. A
-        reply with tool calls is left out, because their results were never sent.
-        """
+        """The loop's message list after its last call (``RecordedCall.after``)."""
         calls = self.loop_calls(alias)
-        if not calls:
-            return []
-        answer = None if calls[-1].tool_calls else calls[-1].answer()
-        return [*calls[-1].messages, answer] if answer else list(calls[-1].messages)
+        return calls[-1].after() if calls else []
 
     def to_dict(self) -> dict[str, Any]:
         """The JSON form, with each distinct message and tool list stored once.
@@ -661,3 +689,316 @@ def survives(fact: Fact, messages: Sequence[Message]) -> bool:
     # A NUL between the parts: no answer is made of the end of one and the start of the next.
     text = _ESCAPE_RE.sub(_unescaped, "\0".join(parts))
     return _states(fact.probe, fact.expected, text, with_unit=False)
+
+
+def newest_that_fit(
+    messages: Sequence[Message], budget: ContextBudget, tools: Tools | None = None
+) -> list[int]:
+    """The positions a loop keeps when all it does is cut its list to the window.
+
+    The system messages and the first user message (the task) stay, then the newest
+    groups that fit what is left of ``budget.usable``, and always the newest group.
+    With an unknown window everything stays. It is the ``today`` baseline for a loop
+    that has no compaction.
+    """
+    groups = message_groups(messages)
+    if budget.usable is None:
+        return list(range(len(messages)))
+    task = next((g for g in groups if messages[g.start].get("role") == "user"), None)
+    fixed = [g for g in groups if messages[g.start].get("role") == "system" or g == task]
+    kept = {index for group in fixed for index in group}
+    used = budget.estimate([messages[index] for index in sorted(kept)], tools=tools)
+    for position, group in reversed(list(enumerate(groups))):
+        if group in fixed:
+            continue
+        used += budget.estimate(messages[group.start : group.stop])
+        if used > budget.usable and position < len(groups) - 1:
+            break
+        kept.update(group)
+    return sorted(kept)
+
+
+class BlankSummariser:
+    """An ``llm`` for a ``Compactor`` whose every summary says nothing.
+
+    It is the damaged-compactor control: a benchmark that scores such a summary like a
+    real one measures nothing.
+    """
+
+    async def chat(self, *args: Any, model: str | None = None, **kwargs: Any) -> ChatResponse:
+        return ChatResponse(
+            text=BLANK_SUMMARY,
+            model_alias=str(model or "default"),
+            provider_model=None,
+            usage=None,
+            raw=None,
+        )
+
+
+@dataclass(frozen=True)
+class Step:
+    """One call of the loop under a strategy: the tokens recorded and the tokens sent.
+
+    ``event`` says what the strategy did before the call: ``stubs``, ``summary``,
+    ``dropped`` (the tail-only strategy), ``failed``, or ``None`` for nothing.
+    """
+
+    tokens_full: int
+    tokens_sent: int
+    event: str | None = None
+
+
+@dataclass(frozen=True)
+class Replay:
+    """A loop's recorded calls under one strategy.
+
+    ``context`` is what the model would be sent after the last reply, and ``origins``
+    the position of each of its messages in ``transcript`` (``None`` for the summary).
+    ``steps`` has one entry per recorded call and a last one for ``context``.
+    ``stubbed`` are the positions whose content is a stub in ``context``. ``summaries``
+    maps a summarised position to the number of summary calls its content has been
+    through. ``records`` are the compactions in order and ``failures`` the errors of
+    those that failed.
+    """
+
+    strategy: str
+    transcript: list[dict[str, Any]]
+    context: list[Message]
+    origins: list[int | None]
+    stubbed: frozenset[int] = frozenset()
+    summaries: dict[int, int] = field(default_factory=dict)
+    steps: list[Step] = field(default_factory=list)
+    records: list[CompactionRecord] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
+
+    def fate(self, index: int) -> str:
+        """What became of the transcript's message at *index*.
+
+        ``kept``, ``stubbed``, ``summarised`` (only a summary may still hold it) or
+        ``dropped`` (nothing does).
+        """
+        if index in self.origins:
+            return STUBBED if index in self.stubbed else KEPT
+        return SUMMARISED if index in self.summaries else DROPPED
+
+
+@dataclass
+class _Track:
+    """What a strategy has taken out of a loop's list so far, by position in that list."""
+
+    covered: dict[int, int] = field(default_factory=dict)  # position -> the summary that took it
+    stubs: dict[int, str] = field(default_factory=dict)
+    insert_at: int = 0
+    record: CompactionRecord | None = None
+    summaries: int = 0
+    ineffective: int = 0
+    floor_fits: bool | None = None  # measured once, as a loop measures it
+
+    def view(self, messages: Sequence[Message]) -> tuple[list[Message], list[int | None]]:
+        """The projected list, and the recorded position of each of its messages."""
+        latest = self.record
+        summary = latest.summary if latest else None
+        record = CompactionRecord(
+            generation=0,
+            based_on=0,
+            summary=summary,
+            anchors=latest.anchors if latest else {},
+            state=latest.state if latest else None,
+            covered=tuple(self.covered),
+            stubs=self.stubs,
+            insert_at=self.insert_at,
+        )
+        origins: list[int | None] = []
+        for index in range(len(messages)):
+            if summary and index == self.insert_at:
+                origins.append(None)
+            if index not in self.covered:
+                origins.append(index)
+        return project(messages, record), origins
+
+    def take(self, record: CompactionRecord, origins: Sequence[int | None]) -> str:
+        """Add one compaction of the projected list, and say what it did."""
+        # The compactor never covers or stubs the summary message, which has no position.
+        positions = [
+            position for index in record.covered if (position := origins[index]) is not None
+        ]
+        self.summaries += bool(positions)
+        self.covered.update(dict.fromkeys(positions, self.summaries))
+        self.stubs.update(
+            {
+                position: stub
+                for index, stub in record.stubs.items()
+                if (position := origins[index]) is not None
+            }
+        )
+        # ``None`` is the earlier summary, which the new one replaces where it is.
+        target = origins[record.insert_at]
+        if target is not None:
+            self.insert_at = target
+        self.record = record
+        return "stubs" if not positions else "summary" if record.summary else "dropped"
+
+
+def _recorded_lists(calls: Sequence[RecordedCall]) -> list[tuple[list[dict[str, Any]], Tools]]:
+    """The list of every call and the list after the last one, each with its tools."""
+    if not calls:
+        raise ValueError("Nothing to replay: no calls")
+    if any(is_summary_message(message) for call in calls for message in call.messages):
+        raise ValueError("The calls hold a summary message; replay a loop recorded uncompacted")
+    for earlier, later in zip(calls, calls[1:]):
+        roles = [[message.get("role") for message in call.messages] for call in (earlier, later)]
+        if roles[1][: len(roles[0])] != roles[0]:
+            raise ValueError(
+                "The calls do not continue one message list; replay one list at a time"
+            )
+    lists: list[tuple[list[dict[str, Any]], Tools]] = [(c.messages, c.tools) for c in calls]
+    return [*lists, (calls[-1].after(), calls[-1].tools)]
+
+
+async def _condense(
+    strategy: str,
+    compactor: Compactor,
+    budget: ContextBudget,
+    track: _Track,
+    view: list[Message],
+    tools: Tools,
+    eligible: EligiblePredicate | None,
+) -> CompactionRecord | None:
+    """One compaction of *view* as *strategy* makes it; ``None`` when there is none to make."""
+    if strategy == COMPACT:
+        # A summary costs a model call, so a loop gives up where it cannot help. It
+        # measures what no compaction removes once, the first time it is over the threshold.
+        if track.floor_fits is None:
+            fixed = [
+                message
+                for index, message in enumerate(view)
+                if message.get("role") == "system"
+                or (compactor.pinned is not None and compactor.pinned(index, message))
+            ]
+            track.floor_fits = budget.floor_fits(budget.estimate(fixed, tools=tools))
+        if track.ineffective >= MAX_INEFFECTIVE or not track.floor_fits:
+            return None
+    head = compactor.head_groups(view, budget, eligible)
+    if not head:
+        return None
+    if strategy == COMPACT:
+        return await compactor.compact(
+            view, budget=budget, previous=track.record, eligible=eligible, tools=tools
+        )
+    generation = track.record.generation if track.record else 0
+    record = CompactionRecord(generation=generation + 1, based_on=generation, summary=None)
+    if strategy == TAIL_ONLY:
+        return replace(record, covered=tuple(index for group in head for index in group))
+    stubs = stub_tool_results(view, head, describe_result=compactor.describe_result)
+    return replace(record, stubs=stubs) if stubs else None
+
+
+async def replay(
+    calls: Sequence[RecordedCall],
+    strategy: str,
+    *,
+    budget: ContextBudget,
+    compactor: Compactor | None = None,
+    eligible: EligibleFor | None = None,
+    today: Keep = newest_that_fit,
+) -> Replay:
+    """Walk one loop's recorded *calls* under *strategy* and return what the model sees.
+
+    *calls* are one message list as it grew (``Recording.loop_calls``): a message keeps
+    its position from call to call. The strategies:
+
+    - ``full``: every message, as recorded.
+    - ``today``: the positions *today* keeps, for a loop without compaction.
+    - ``stubs``: the tool results and images before the tail become stubs.
+    - ``compact``: ``compactor.compact``, so stubs first and a summary when they do
+      not fit. Like a loop, it stops trying after ``MAX_INEFFECTIVE`` attempts in a
+      row that failed or left the list over the threshold, and never tries when the
+      system and pinned messages alone are over it. A compactor on another alias, or
+      on a ``BlankSummariser``, gives the other compaction arms of a benchmark.
+    - ``tail-only``: what a summary would cover is dropped, with no summary.
+
+    The last three need *compactor*, the loop's own configuration, and act before
+    every call whose list is over ``budget.threshold``. A list that is then still over
+    ``budget.hard_limit`` is sent with its older tool results stubbed, as a loop sends
+    it. *eligible* returns the compactor's ``eligible`` callback for a projected list.
+
+    The sizes are the budget's estimates. No call of the loop is made again, so every
+    strategy is measured on the same conversation.
+    """
+    if strategy not in STRATEGIES:
+        raise ValueError(f"Unknown strategy {strategy!r}; one of: {', '.join(STRATEGIES)}")
+    loop = compactor if strategy in (STUBS, COMPACT, TAIL_ONLY) else None
+    if loop is None and strategy not in (FULL, TODAY):
+        raise ValueError(f"The {strategy} strategy needs the loop's compactor")
+    lists = _recorded_lists(calls)
+    track = _Track()
+    steps: list[Step] = []
+    records: list[CompactionRecord] = []
+    failures: list[str] = []
+    sent: list[Message] = []
+    origins: list[int | None] = []
+    stubbed: set[int] = set()
+    for messages, tools in lists:
+        event = None
+        full = tokens = budget.estimate(messages, tools=tools)
+        if loop is None and strategy == TODAY:
+            kept = sorted(set(today(messages, budget, tools)))
+            sent, origins = [messages[index] for index in kept], [*kept]
+            tokens = budget.estimate(sent, tools=tools)
+        elif loop is None:
+            sent, origins = list(messages), list(range(len(messages)))
+        else:
+            sent, origins = track.view(messages)
+            tokens = budget.estimate(sent, tools=tools)
+            if budget.over_threshold(tokens):
+                record = None
+                try:
+                    record = await _condense(
+                        strategy,
+                        loop,
+                        budget,
+                        track,
+                        sent,
+                        tools,
+                        eligible(sent) if eligible else None,
+                    )
+                except LLMClientError as exc:
+                    event = "failed"
+                    track.ineffective += 1
+                    failures.append(f"{type(exc).__name__}: {exc}")
+                if record is not None:
+                    event = track.take(record, origins)
+                    sent, origins = track.view(messages)
+                    before, tokens = tokens, budget.estimate(sent, tools=tools)
+                    records.append(replace(record, tokens_before=before, tokens_after=tokens))
+                    track.ineffective = (
+                        track.ineffective + 1 if budget.over_threshold(tokens) else 0
+                    )
+            stubbed = {position for position in track.stubs if position not in track.covered}
+            if budget.over_hard_limit(tokens):
+                stubs = stub_tool_results(
+                    sent, loop.head_groups(sent, budget), describe_result=loop.describe_result
+                )
+                sent = [
+                    {**message, "content": stubs[index]} if index in stubs else message
+                    for index, message in enumerate(sent)
+                ]
+                stubbed |= {position for index in stubs if (position := origins[index]) is not None}
+                tokens = budget.estimate(sent, tools=tools)
+        steps.append(Step(full, tokens, event))
+    summarised = bool(track.record and track.record.summary)
+    return Replay(
+        strategy=strategy,
+        transcript=lists[-1][0],
+        context=sent,
+        origins=origins,
+        stubbed=frozenset(stubbed),
+        summaries={
+            position: track.summaries - taken + 1
+            for position, taken in track.covered.items()
+            if summarised
+        },
+        steps=steps,
+        records=records,
+        failures=failures,
+    )

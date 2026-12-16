@@ -163,7 +163,7 @@ tests and recordings.
 | --- | --- | --- | --- |
 | 10a | **Recorder.** `RecordingClient` and the `Recording` format (save, load, the transcript of a loop). No model. | sdk | design step 4 |
 | 10b | **Probes and graders.** `Probe`, binding to a recording, rule-based grading, literal survival. No model. | sdk | 10a |
-| 10c | **Strategies and replay.** The six strategies; call-by-call replay that compacts where the loop would; size. | sdk | 10b |
+| 10c | **Strategies and replay.** `full`, `today`, `stubs`, `compact` and `tail-only`; call-by-call replay that compacts where the loop would; size per call. `compact-small` and the damaged control are `compact` with another compactor. | sdk | 10b |
 | 10d | **Probe calls and report.** Probe batches, continuation calls, the report as JSON and Markdown. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10c |
 | 10e | **Orchestrator recorder.** Simulated skills, the script format, the recorder; 2 pilot scripts with their recordings. | client-agent | 10d, design step 6b |
 | 10f | **Pilot.** The replay runner; the pilot run; the measured spread; thresholds fixed. | client-agent, docs | 10e |
