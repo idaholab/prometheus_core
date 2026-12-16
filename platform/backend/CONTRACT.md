@@ -1250,6 +1250,119 @@ Every action, sorted by name, including any that no permission uses yet.
 { "actions": [{ "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }] }
 ```
 
+## Roles
+
+Named sets of permissions (`app/routers/roles.py`, with the rules and queries in
+`app/services/rbac.py`). As for organizations, these models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these routes yet; the role editor that will call
+them is tracked as PPLT-39. Granting a role to a user is PPLT-538.
+
+**Scope.** A role belongs to one organization or one project: exactly one of
+`organization_id` and `project_id` is set. The scope is the URL the role is created at,
+and it can't change afterwards. An organization's roles don't include its projects'
+roles; each project lists its own.
+
+**Paths.** The collections are nested under their scope:
+`/api/organizations/{org_id}/roles` and `/api/projects/{project_id}/roles`. A single
+role is reached by its id alone, `/api/roles/{role_id}`, as a project is: the server
+checks the role's scope from its own row rather than trusting one sent in the path.
+
+**Authentication, roles and errors** are as for [organizations](#organizations): the
+session cookie, reads for whoever can see the role's organization or project (its
+members and platform admins), and writes for the `admin` role. A role the caller can't
+see answers `404` with `Role not found`, the same as one that doesn't exist.
+
+**Unique names.** A role's `name` is unique within its organization or project, so two
+organizations, or an organization and one of its projects, can each have a role of the
+same name. The database enforces it, so two concurrent creates can't both succeed.
+
+**Permissions.** A new role has none. `PUT /api/roles/{role_id}/permissions` sets the
+whole set at once, using permission ids from [the catalog](#permissions), which are the
+same on every deployment.
+
+### `GET /api/organizations/{org_id}/roles` → `RoleList`
+
+The organization's own roles, sorted by name. `GET /api/projects/{project_id}/roles`
+lists a project's roles the same way.
+
+```json
+{
+  "roles": [
+    {
+      "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "project_id": null,
+      "name": "Design Engineer",
+      "description": "Designs cores",
+      "created_at": "2026-12-16T17:12:03.552190Z"
+    }
+  ]
+}
+```
+
+### `POST /api/organizations/{org_id}/roles` → `201 RoleOut`
+
+Creates an organization role. Requires the `admin` role. `name` (1 to 500 characters,
+trimmed) is required. `POST /api/projects/{project_id}/roles` creates a project role
+the same way.
+
+```json
+{ "name": "Design Engineer" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found` (or `Project not found`) |
+| `409` | `Another role in this organization or project already has this name` |
+
+### `GET /api/roles/{role_id}` → `RoleOut`
+
+One role, for whoever can see its organization or project. `404` otherwise.
+
+### `PATCH /api/roles/{role_id}` → `RoleOut`
+
+A partial update with JSON Merge Patch (RFC 7396) semantics, as for organizations.
+Requires the `admin` role. `description` can be cleared with `null`; `name` can't.
+Renaming a role to its own name isn't a conflict. The scope can't change, so
+`organization_id` and `project_id` in the body are ignored.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `Another role in this organization or project already has this name` |
+| `422` | `name can't be cleared`, or a validation error |
+
+### `DELETE /api/roles/{role_id}` → `204 No Content`
+
+Deletes the role and its permission set. Requires the `admin` role.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `Revoke the role's grants first`: a user or group still holds the role |
+
+### `GET /api/roles/{role_id}/permissions` → `PermissionList`
+
+The permissions the role grants, in the [catalog's](#permissions) shape and order. Open
+to whoever can see the role.
+
+### `PUT /api/roles/{role_id}/permissions` → `PermissionList`
+
+Replaces the role's whole permission set and answers with the new one. Requires the
+`admin` role. A permission left out is removed, repeated ids count once, and an empty
+list removes every permission. Sending the same set again changes nothing.
+
+```json
+{ "permission_ids": ["a577944e-71dd-57ef-8d99-2f7bc6829b66"] }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `The role's permissions changed during this request; send it again` |
+| `422` | `permission_ids names a permission that isn't in the catalog` (nothing changes), or a validation error |
+
 ## Workflows
 
 A read view of the workflow templates for the browser (`app/routers/workflows.py`). A
