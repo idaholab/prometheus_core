@@ -152,10 +152,10 @@ test("a status two surfaces block keeps a color that reads on the rest", () => {
   expect(worked.blockedBy.success).toMatch(/^(panels|lines)$/);
 });
 
-// Behavior: when the search's end fails on one surface but the hue still can't
-// read on the rest without it, the tone keeps its own color (a dark gray Page
-// and Panels under a light Lines).
-test("a status that can't read on the rest either keeps its own color", () => {
+// Behavior: when the search's end fails on two surfaces (a dark gray Page and
+// Panels under a light Lines), the tone is worked out for Lines, where the
+// app's green already reads, and is named by the surface it reads worst on.
+test("a status a dark Page and Panels block keeps a color that reads on Lines", () => {
   const colors = { ...PLACEHOLDER_PROJECT_THEME.light, page: "#3A3A3A", panels: "#3A3A3A" };
   const worked = workedOutColors(colors, "light");
   expect(worked.ink.success).toBe(APP_STATUS_COLORS.light.success);
