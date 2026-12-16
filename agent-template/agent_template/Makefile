@@ -86,7 +86,8 @@ else ifeq ($(NETWORK_MODE),internal)
 		echo "PROMETHEUS_PLATFORM_PROJECT must be a Docker Compose project name ([a-z0-9][a-z0-9_-]*), got: $$p"; \
 		exit 1; \
 	fi; \
-	if ! docker network ls --format '{{.Name}}' | grep -Fxq -- "$${p}_agent-network"; then \
+	nets=$$(docker network ls --format '{{.Name}}') || { echo "Could not list Docker networks (is the Docker daemon running and reachable?)"; exit 1; }; \
+	if ! printf '%s\n' "$$nets" | grep -Fxq -- "$${p}_agent-network"; then \
 		echo "\nThe Prometheus Platform must be launched first when internal network mode is selected."; \
 		echo "(Looking for the Docker network '$${p}_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)"; \
 		echo "For standalone agent testing/debugging launch with:"; \

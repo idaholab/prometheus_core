@@ -110,3 +110,11 @@ def test_network_is_matched_by_exact_name_not_regex(tmp_path):
     result, _ = run_validate(tmp_path, networks="dev_agent-network", make_args=["PROMETHEUS_PLATFORM_PROJECT=de"])
     assert result.returncode != 0
     assert "must be launched first" in result.stdout
+
+
+def test_docker_failure_is_reported_as_such_not_as_a_missing_platform(tmp_path):
+    result, _ = run_validate(tmp_path, extra_env={"STUB_EXIT": "1"})
+    out = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "Could not list Docker networks" in out
+    assert "must be launched first" not in out
