@@ -16,9 +16,25 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { PageArtifacts } from "./PageArtifacts.tsx";
+
+// React Flow (the Provenance tab's family tree) watches its box for resizes,
+// and jsdom has no ResizeObserver.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 vi.mock("@/features/artifacts/ArtifactViewerBody", () => ({
   ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => <p>Viewing {artifact.name}</p>,
@@ -54,11 +70,11 @@ test("the open tab stays as another artifact is picked, and a lineage link opens
   renderPage();
   const details = screen.getByRole("region", { name: "Artifact details" });
 
-  await user.click(within(details).getByRole("tab", { name: "Provenance" }));
+  await user.click(within(details).getByRole("tab", { name: /^Provenance/ }));
   await user.click(within(details).getByRole("button", { name: "plant_rc7.ifc" }));
 
   expect(within(details).getByRole("heading", { name: "plant_rc7.ifc" })).toBeInTheDocument();
-  expect(within(details).getByRole("tab", { name: "Provenance" })).toHaveAttribute("aria-selected", "true");
+  expect(within(details).getByRole("tab", { name: /^Provenance/ })).toHaveAttribute("aria-selected", "true");
   expect(within(details).getByRole("tabpanel")).toHaveTextContent("facility_requirements.pdf");
 });
 
@@ -160,7 +176,7 @@ test("a lineage link to an artifact the filters hide clears them, so the list sh
   const router = renderPage(<PageArtifacts />, "/?type=JSON");
   expect(within(list()).queryByRole("button", { name: /plant_rc7\.ifc/ })).not.toBeInTheDocument();
 
-  await user.click(within(details()).getByRole("tab", { name: "Provenance" }));
+  await user.click(within(details()).getByRole("tab", { name: /^Provenance/ }));
   await user.click(within(details()).getByRole("button", { name: "plant_rc7.ifc" }));
 
   expect(router.state.location.search).toBe("");

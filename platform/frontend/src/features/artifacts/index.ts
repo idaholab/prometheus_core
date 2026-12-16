@@ -28,4 +28,5 @@ export {
   type ArtifactFilters,
 } from "./library/artifactLibrary";
 export type { ArtifactTab } from "./library/ArtifactTabs";
+export { DEFAULT_PROVENANCE_VIEW, type ProvenanceView } from "./library/provenance/familyTree";
 export type { ArtifactOrigin, LibraryArtifact } from "./library/types";

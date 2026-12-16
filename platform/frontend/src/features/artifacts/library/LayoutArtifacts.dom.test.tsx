@@ -18,7 +18,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArtifactMeta } from "@/lib/api/types";
 import type { ArtifactTab } from "./ArtifactTabs";
 import {
@@ -30,7 +30,24 @@ import {
   type ArtifactFilters,
 } from "./artifactLibrary";
 import { LayoutArtifacts } from "./LayoutArtifacts";
+import { DEFAULT_PROVENANCE_VIEW, familyTree, type ProvenanceView } from "./provenance/familyTree";
 import type { LibraryArtifact } from "./types";
+
+// React Flow (the Provenance tab's family tree) watches its box for resizes,
+// and jsdom has no ResizeObserver.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 vi.mock("@/features/artifacts/ArtifactViewerBody", () => ({
   ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => <p>Viewing {artifact.name}</p>,
@@ -111,17 +128,26 @@ const ARTIFACTS: LibraryArtifact[] = [
 ];
 
 /** The layout props that don't change between tests. */
-const FIXED = { now: NOW, paths: PATHS, projectName: "MARVEL" };
+const FIXED = {
+  now: NOW,
+  paths: PATHS,
+  projectName: "MARVEL",
+  provenanceView: DEFAULT_PROVENANCE_VIEW,
+  onProvenanceViewChange: () => {},
+};
 
 /** The layout with the page's filter, selection and tab state, so typing, clicking a card or a tab works. */
 function Harness({ artifacts }: { artifacts: LibraryArtifact[] }) {
   const [filters, setFilters] = useState<ArtifactFilters>(NO_FILTERS);
   const [selectedId, setSelectedId] = useState<string | undefined>(artifacts[0]?.artifact_id);
   const [tab, setTab] = useState<ArtifactTab>("artifact");
+  const [provenanceView, setProvenanceView] = useState<ProvenanceView>(DEFAULT_PROVENANCE_VIEW);
   return (
     <LayoutArtifacts
       {...FIXED}
-      knownIds={new Set(artifacts.map((artifact) => artifact.artifact_id))}
+      provenanceView={provenanceView}
+      onProvenanceViewChange={setProvenanceView}
+      library={artifacts}
       artifacts={filterArtifacts(artifacts, filters)}
       filters={filters}
       onFiltersChange={setFilters}
@@ -195,7 +221,8 @@ test("picking another card shows that artifact, and an upload names who uploaded
   expect(within(details()).queryByRole("definition", { name: "Job" })).not.toBeInTheDocument();
 });
 
-const tab = (name: string) => within(details()).getByRole("tab", { name });
+// A tab may end in a count ("Provenance 9"), so match its name from the start.
+const tab = (name: string) => within(details()).getByRole("tab", { name: new RegExp(`^${name}`) });
 const panel = () => within(details()).getByRole("tabpanel");
 const row = (label: string) => within(panel()).getByRole("definition", { name: label });
 
@@ -206,7 +233,7 @@ test("every artifact opens on its Artifact tab, with the Details card", () => {
     within(details())
       .getAllByRole("tab")
       .map((t) => t.textContent),
-  ).toEqual(["Artifact", "Provenance"]);
+  ).toEqual(["Artifact", expect.stringMatching(/^Provenance\d+$/)]);
   expect(tab("Artifact")).toHaveAttribute("aria-selected", "true");
   expect(panel()).toHaveAccessibleName("Artifact");
   expect(row("type")).toHaveTextContent("IFC 4 · building model");
@@ -229,6 +256,65 @@ test("Provenance lists what it was made from, what used it and what that produce
 
   await user.click(within(row("used by")).getByRole("link", { name: "JOB-4034 · Structural Analysis" }));
   expect(router.state.location.pathname).toBe("/jobs");
+});
+
+/** The family tree record Export record would download, read back from its data URL. */
+const exported = () => {
+  const href = within(details()).getByRole("link", { name: "Export record" }).getAttribute("href")!;
+  return JSON.parse(decodeURIComponent(href.replace("data:application/json;charset=utf-8,", "")));
+};
+
+// Behavior: the Provenance tab counts the nodes in the artifact's whole family
+// tree, and Export record downloads the tree as shown, named for the artifact.
+test("Provenance counts the family tree, and Export record downloads it", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+
+  const size = familyTree(ARTIFACTS, "ART-2").nodes.length;
+  expect(tab("Provenance")).toHaveAccessibleName(`Provenance ${size}`);
+  await user.click(tab("Provenance"));
+
+  expect(within(details()).getByRole("link", { name: "Export record" })).toHaveAttribute(
+    "download",
+    "ART-2-provenance.json",
+  );
+  expect(exported()).toMatchObject({
+    artifact: { artifact_id: "ART-2", name: "plant_rc7.ifc" },
+    direction: "both",
+    depth: "all",
+  });
+  expect(exported().nodes).toHaveLength(size);
+  expect(within(details()).getByRole("group", { name: "Family tree" })).toBeInTheDocument();
+});
+
+// Behavior: Ancestors, Descendants and the depth change what the tree shows
+// (and so what Export record downloads), and they stay as another artifact opens.
+test("direction and depth change the tree, and stay as another artifact opens", async () => {
+  const user = userEvent.setup();
+  renderLayout();
+  await user.click(tab("Provenance"));
+
+  await user.click(within(details()).getByRole("radio", { name: "Ancestors" }));
+  expect(exported().direction).toBe("ancestors");
+  expect(exported().nodes).toHaveLength(familyTree(ARTIFACTS, "ART-2", "ancestors").nodes.length);
+
+  await user.selectOptions(within(details()).getByRole("combobox", { name: "Depth" }), "1");
+  expect(exported()).toMatchObject({ direction: "ancestors", depth: "1" });
+
+  await user.click(within(details()).getByRole("radio", { name: "Descendants" }));
+  expect(exported().nodes).toHaveLength(familyTree(ARTIFACTS, "ART-2", "descendants", "1").nodes.length);
+
+  await user.click(
+    within(screen.getByRole("tabpanel", { name: "All artifacts" })).getByRole("button", {
+      name: /sizing\.json/,
+    }),
+  );
+  expect(within(details()).getByRole("radio", { name: "Descendants" })).toBeChecked();
+  expect(exported()).toMatchObject({
+    artifact: { artifact_id: "ART-1" },
+    direction: "descendants",
+    depth: "1",
+  });
 });
 
 test("an artifact named in the lineage opens, and the open tab stays the same", async () => {
@@ -385,7 +471,7 @@ test("with nothing selected, the panel asks for a pick", () => {
           element: (
             <LayoutArtifacts
               {...FIXED}
-              knownIds={new Set(ARTIFACTS.map((artifact) => artifact.artifact_id))}
+              library={ARTIFACTS}
               artifacts={ARTIFACTS}
               filters={NO_FILTERS}
               onFiltersChange={() => {}}

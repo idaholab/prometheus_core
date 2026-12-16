@@ -14,6 +14,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PATHS } from "@/app/paths";
 import {
+  DEFAULT_PROVENANCE_VIEW,
   filterArtifacts,
   filtersFromQuery,
   LayoutArtifacts,
@@ -25,6 +26,7 @@ import {
   type ArtifactFilters,
   type ArtifactTab,
   type LibraryArtifact,
+  type ProvenanceView,
 } from "@/features/artifacts";
 import { useBranding, usePageHeader } from "@/features/shell";
 import { placeholderArtifacts } from "./artifactsPlaceholders";
@@ -50,7 +52,6 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
   // Fixed for the page's life, so the ages don't shift while it's open.
   const [now] = useState(() => givenNow ?? Date.now());
   const artifacts = useMemo(() => sortNewestFirst(given ?? placeholderArtifacts(now)), [given, now]);
-  const knownIds = useMemo(() => new Set(artifacts.map((artifact) => artifact.artifact_id)), [artifacts]);
   const [searchParams, setSearchParams] = useSearchParams();
   const types = typeOptions(artifacts);
   const parsed = filtersFromQuery(searchParams);
@@ -61,6 +62,7 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
   const visible = filterArtifacts(artifacts, filters);
   const [selectedId, setSelectedId] = useState<string | undefined>(() => visible[0]?.artifact_id);
   const [tab, setTab] = useState<ArtifactTab>("artifact");
+  const [provenanceView, setProvenanceView] = useState<ProvenanceView>(DEFAULT_PROVENANCE_VIEW);
 
   const setFilters = (next: ArtifactFilters) => {
     // Typing replaces the history entry rather than adding one per key.
@@ -73,7 +75,7 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
 
   return (
     <LayoutArtifacts
-      knownIds={knownIds}
+      library={artifacts}
       artifacts={visible}
       filters={filters}
       onFiltersChange={setFilters}
@@ -89,6 +91,8 @@ export function PageArtifacts({ artifacts: given, now: givenNow }: PageArtifacts
       }}
       tab={tab}
       onTabChange={setTab}
+      provenanceView={provenanceView}
+      onProvenanceViewChange={setProvenanceView}
       now={now}
       paths={{
         conversation: PATHS.home,
