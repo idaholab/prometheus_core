@@ -38,6 +38,8 @@ interface Props {
 }
 
 const APP_NAME = "Prometheus";
+/** The account menu's button. Closing the settings drawer, opened from this menu, returns focus here. */
+export const ACCOUNT_MENU_ID = "account-menu";
 
 function initials(identifier?: string): string {
   if (!identifier) return "?";
@@ -180,6 +182,7 @@ export function Header({ title, onLogout, onToggleSettings, nav, statusPanel }: 
         <div className="hidden h-6 w-px bg-base-300 md:block" />
         <div className="dropdown dropdown-end">
           <div
+            id={ACCOUNT_MENU_ID}
             tabIndex={0}
             role="button"
             aria-label={`Account: ${user?.identifier ?? "User"}`}

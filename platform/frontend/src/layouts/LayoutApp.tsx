@@ -24,7 +24,15 @@ import {
 } from "@/features/chat";
 import { ApprovalToasts } from "@/features/user-approval";
 import { STATUS_PANEL_ID } from "@/features/dashboard";
-import { Header, LeftPanel, NAV_DRAWER_ID, navLabel, SettingsPanel, useSidebarOpen } from "@/features/shell";
+import {
+  ACCOUNT_MENU_ID,
+  Header,
+  LeftPanel,
+  NAV_DRAWER_ID,
+  navLabel,
+  SettingsPanel,
+  useSidebarOpen,
+} from "@/features/shell";
 import { endSession } from "@/app/endSession";
 import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
 import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
@@ -62,25 +70,23 @@ export function LayoutApp() {
   const [drawer, setDrawer] = useState<OpenDrawer>(null);
   const [rightOpen, setRightOpen] = useState(false);
   const settingsRef = useRef<HTMLElement>(null);
-  const settingsOpener = useRef<HTMLElement | null>(null);
   const closeDrawer = () => setDrawer(null);
   const toggleDrawer = (which: Exclude<OpenDrawer, null>) =>
     setDrawer((open) => (open === which ? null : which));
 
   // Opening the settings drawer moves focus to its heading, so keyboard and
   // screen reader users land in it. Closing it makes it inert, which would
-  // drop focus to the page, so focus goes back to what opened it.
+  // strand focus on a control nobody can see, so focus goes back to the
+  // account menu's button. The menu's Settings item that opened the drawer
+  // is hidden by then, because the menu closes when focus leaves it.
   useEffect(() => {
     // The drawer is always rendered, so its ref is set by the time this runs
     const drawer = settingsRef.current!;
     if (rightOpen) {
-      settingsOpener.current = document.activeElement as HTMLElement | null;
       drawer.querySelector<HTMLElement>("h3")!.focus();
       return;
     }
-    const focused = document.activeElement;
-    if (focused === document.body || drawer.contains(focused)) settingsOpener.current?.focus();
-    settingsOpener.current = null;
+    if (drawer.contains(document.activeElement)) document.getElementById(ACCOUNT_MENU_ID)!.focus();
   }, [rightOpen]);
 
   // Crossing lg, or leaving Home (the only page with a status panel), closes

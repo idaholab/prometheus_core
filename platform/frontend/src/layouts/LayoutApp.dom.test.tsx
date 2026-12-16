@@ -362,16 +362,16 @@ test("the settings drawer is inert until it's opened, and focus moves into it", 
 });
 
 test.each(["Cancel", "Confirm"])(
-  "%s closes the settings drawer and focus goes back to Settings",
+  "%s closes the settings drawer and focus goes back to the account menu",
   async (action) => {
     const user = userEvent.setup();
     open();
-    const opener = screen.getByRole("button", { name: "Settings" });
-    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
 
     await user.click(within(settingsDrawer()).getByRole("button", { name: action }));
     expect(settingsDrawer()).toHaveAttribute("inert");
-    expect(opener).toHaveFocus();
+    // Not the menu's Settings item: the menu closes once focus leaves it, so the item is hidden
+    expect(screen.getByRole("button", { name: /^Account: / })).toHaveFocus();
   },
 );
 

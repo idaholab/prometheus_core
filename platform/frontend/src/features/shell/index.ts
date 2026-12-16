@@ -14,7 +14,7 @@
 // in this folder is internal to it.
 export { BrandHeaderView } from "./BrandHeader";
 export { useLogoFallback } from "./useLogoFallback";
-export { Header } from "./Header";
+export { ACCOUNT_MENU_ID, Header } from "./Header";
 export { LeftPanel, NAV_DRAWER_ID } from "./LeftPanel";
 export { ProjectSwitcher } from "./ProjectSwitcher";
 export { useSidebarOpen } from "./store/sidebar";
