@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Steps 1–4 built behind `ORCHESTRATOR_TASK_PLAN` (off by default); steps 5–6 open. Proposed 2026-12-17. |
+| **Status** | Steps 1–5 built behind `ORCHESTRATOR_TASK_PLAN` (off by default); step 6 open. Proposed 2026-12-17. |
 | **Approver** | Daniel Schwen |
 | **Scope** | `agents/client-agent/` orchestrator loop; `frontend/` plan card. |
 | **Related** | [Client-Agent Orchestration as a Tool-Calling Loop](../docs/dev-docs/agent-loop-orchestration.md), [Mid-Execution User Approval](user-approval.md), [Hierarchical Orchestration](hierarchical-orchestration.md) |
