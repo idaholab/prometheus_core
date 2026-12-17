@@ -555,3 +555,44 @@ async def test_templates_route_reports_disabled_library(templates_app, monkeypat
 
     assert resp.status_code == 200
     assert resp.json() == {"enabled": False, "workflows": [], "errors": []}
+
+
+@pytest.mark.asyncio
+async def test_catalog_route_lists_the_error_of_a_dropped_workflow(monkeypatch, tmp_path) -> None:
+    """A workflow that fails the step-source check is left out of GET /workflows/catalog, and its
+    compile error is in the response's `errors`, where a workflow author looks for it."""
+    monkeypatch.setenv("AGENT_SECRET", AGENT_SECRET)
+    monkeypatch.setenv("AGENT_SECRET_REQUIRED", "true")
+    monkeypatch.setenv("PROMETHEUS_TASK_STORE", "memory")
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    bad_workflow = {
+        "id": "bad_source",
+        "name": "Bad Source",
+        "version": "1.0.0",
+        "description": "test",
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "skill_a"},
+            {"id": "second", "skill_id": "skill_b", "params": {"x": {"from": "step.missing.result"}}},
+        ],
+    }
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(bad_workflow), encoding="utf-8")
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=False)
+    registry.refresh([_capability("skill_a"), _capability("skill_b")])
+    monkeypatch.setattr(service, "get_workflow_registry", lambda: registry)
+    agent = OrchestratorAgent()
+    agent.agent_card_path = str(CLIENT_AGENT_DIR / "agent_card.json")
+    app = agent.build_app(register_on_startup=False)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        resp = await client.get("/workflows/catalog", headers={"Authorization": f"Bearer {AGENT_SECRET}"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "enabled": True,
+        "workflows": [],
+        "errors": [
+            "bad.yaml: Workflow 'bad_source' step 'second' reads unknown step 'missing' in source 'step.missing.result'"
+        ],
+    }
