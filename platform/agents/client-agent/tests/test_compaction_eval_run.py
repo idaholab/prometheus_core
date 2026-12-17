@@ -454,7 +454,13 @@ EXPECTED = [
     ("stubs", "roomy", ["life-SS316"], "correct", {"stubs": 1}),
     ("compact", "roomy", ["life-SS316"], "correct", {"stubs": 1}),
     ("compact-small", "roomy", ["life-SS316"], "correct", {"stubs": 1}),
-    ("tail-only", "roomy", ["peak-SS316", "peak-SS304", "peak-A709", "life-SS316"], "correct", {"dropped": 1}),
+    (
+        "tail-only",
+        "roomy",
+        ["peak-SS316", "peak-SS304", "peak-A709", "peak-IN617", "life-SS316"],
+        "no_call",
+        {"dropped": 1},
+    ),
     ("damaged", "roomy", ["life-SS316"], "correct", {"stubs": 1}),
 ]
 
@@ -485,7 +491,8 @@ def test_what_became_of_each_fact_is_in_the_row(benchmark, windows):
         "kept",
     ]
     assert [_fates(benchmark.by["tail-only", tight])[name] for name in peaks] == [*["dropped"] * 7, "kept"]
-    assert [_fates(benchmark.by["compact", roomy])[name] for name in peaks] == [*["stubbed"] * 4, *["kept"] * 4]
+    # The tail is half of what the system prompt, the tools and a summary leave: three runs.
+    assert [_fates(benchmark.by["compact", roomy])[name] for name in peaks] == [*["stubbed"] * 5, *["kept"] * 3]
     summarised = [probe["summaries"] for probe in benchmark.by["compact", tight]["probes"]]
     assert summarised == [1, 1, 1, 1, 1, 0, 0, 0, 1, 0]
 
@@ -584,10 +591,12 @@ def test_refused_calls_are_all_listed(recorded, windows):
 def test_a_refused_summary_is_a_failure_of_the_run_not_of_the_benchmark(recorded, windows):
     row = _one(recorded, "compact", windows[0], Model(failing=("summary",)))
 
-    # The loop gives up after two summaries in a row that failed.
-    assert _events(row)["failed"] == 2 and "summary" not in _events(row)
-    assert row["failures"] == ["LLMProviderError: the summary call was refused"] * 2
-    assert [call["error"] for call in row["summary_calls"]] == ["LLMProviderError: the summary call was refused"] * 2
+    # A summary is needed whenever a new result arrives, and the stubs of the turn before
+    # it are enough once that turn is over: the two failures in a row are the last two.
+    assert _events(row) == {"stubs": 6, "failed": 4}
+    assert [step["event"] for step in row["steps"]][-6:] == ["failed", "stubs", "failed", "stubs", "failed", "failed"]
+    assert row["failures"] == ["LLMProviderError: the summary call was refused"] * 4
+    assert [call["error"] for call in row["summary_calls"]] == ["LLMProviderError: the summary call was refused"] * 4
     assert _missing(row) == ["life-SS316"]
 
 

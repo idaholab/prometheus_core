@@ -303,7 +303,35 @@ async def test_the_tool_schemas_count_toward_the_estimate(loop):
 
     await loop.send("question c")
 
-    assert len(loop.valkey.lock_calls) == 1 and _results(llm.requests[0]) == [_stub("a"), "whole"]
+    # The tail has room for the newest request and the answer before it, not for a 4,000-token result.
+    assert len(loop.valkey.lock_calls) == 1 and _results(llm.requests[0]) == [_stub("a"), _stub("b")]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_schemas_count_against_the_tail(loop):
+    answer = "word " * 80
+    for name in "ab":
+        _old_turn(name, answer=answer, tool=False)
+    before = loop.valkey.store[KEY]
+    probe = loop.script([reply("Answer c.")], window=200_000)
+    await loop.send("question c")
+    loop.valkey.store[KEY] = before
+    sizes = ContextBudget(window=None)
+    system, turns = probe.requests[0][:1], probe.requests[0][1:]
+    floor, rest = sizes.estimate(system, tools=probe.tools[0]), sizes.estimate(turns)
+    # A threshold just under the request, which the system prompt and the schemas nearly fill.
+    window = int((floor + rest - 10) / 0.7) + 4096 + 2
+    budget = ContextBudget(window=window, reserve_output=4096)
+    without_schemas = sizes.estimate(system) + budget.summary_tokens
+    assert budget.tail_for(floor + budget.summary_tokens) < 10 and budget.tail_for(without_schemas) > rest
+    llm = loop.script([reply("Answer c.")], window=window)
+
+    await loop.send("question c")
+
+    # No room for a tail: it is the last exchange alone, and what is before it is summarised.
+    # A tail that left the schemas out would hold both old turns, with nothing to compact.
+    assert len(llm.summaries) == 1
+    assert [message["content"] for message in llm.requests[0][2:]] == [answer, "question c"]
 
 
 @pytest.mark.asyncio

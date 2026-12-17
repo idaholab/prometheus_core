@@ -230,6 +230,18 @@ class ContextBudget:
         # A small window cannot afford the minimum: a summary must leave room for the tail.
         return min(summary, self.threshold // 8)
 
+    def tail_for(self, kept_tokens: int) -> int:
+        """The verbatim tail of a list in which *kept_tokens* stay through a compaction.
+
+        *kept_tokens* is what a compaction leaves where it is: the system prompt, the
+        tool schemas, the pinned messages and the summary. The tail takes at most half
+        of what they leave under the threshold, so a compacted list can grow by as much
+        as its tail holds before it is compacted again.
+        """
+        if self.threshold is None:
+            return self.tail_tokens
+        return min(self.tail_tokens, max(self.threshold - kept_tokens, 0) // 2)
+
     def estimate(
         self,
         messages: Sequence[Message],
@@ -279,19 +291,22 @@ def select_tail(
     *,
     pinned: PinnedPredicate | None = None,
     keep_last_exchange: bool = False,
+    tail_tokens: int | None = None,
 ) -> int:
     """The index in *groups* where the verbatim tail starts.
 
-    The tail is the newest run of groups that fits ``budget.tail_tokens``, and at
-    least the newest unpinned group. A group with a pinned message costs nothing,
-    because it is kept wherever it is. With *keep_last_exchange* (a conversation with
-    a user) the tail also reaches back to the newest unpinned user message and to the
-    last plain assistant answer, whatever they cost.
+    The tail is the newest run of groups that fits *tail_tokens* (``budget.tail_tokens``
+    when it is not given), and at least the newest unpinned group. A group with a
+    pinned message costs nothing, because it is kept wherever it is. With
+    *keep_last_exchange* (a conversation with a user) the tail also reaches back to the
+    newest unpinned user message and to the last plain assistant answer, whatever they
+    cost.
     """
 
     def is_pinned(group: range) -> bool:
         return pinned is not None and any(pinned(index, messages[index]) for index in group)
 
+    limit = budget.tail_tokens if tail_tokens is None else tail_tokens
     start = len(groups)
     used = 0
     for position in range(len(groups) - 1, -1, -1):
@@ -299,7 +314,7 @@ def select_tail(
         if is_pinned(group):
             continue
         cost = budget.estimate(messages[group.start : group.stop])
-        if start < len(groups) and used + cost > budget.tail_tokens:
+        if start < len(groups) and used + cost > limit:
             break
         start = position
         used += cost

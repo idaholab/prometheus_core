@@ -48,7 +48,8 @@ from prometheus_api.llm_client.compaction_eval import (
 SYSTEM = {"role": "system", "content": "You are an engineering assistant."}
 TASK = {"role": "user", "content": "Screen the alloys."}
 TOOLS = [{"type": "function", "function": {"name": "thermal", "parameters": {"type": "object"}}}]
-# threshold 1,400, hard limit 1,800, tail 700 tokens, at four characters per token.
+# threshold 1,400, hard limit 1,800, at four characters per token. The tail is 589 tokens:
+# half of what SYSTEM, TASK and TOOLS (46) and a summary (175) leave under the threshold.
 BUDGET = ContextBudget(window=2_000, reserve_output=0)
 UNKNOWN = ContextBudget(window=None)
 
@@ -362,12 +363,14 @@ async def test_stubs_replace_the_old_tool_results_before_each_call_over_the_thre
     result = await replay(RESULTS, STUBS, budget=BUDGET, compactor=_compactor(llm))
 
     assert llm.requests == [] and result.strategy == "stubs"
-    assert _events(result) == [None, None, None, None, "stubs", None, "stubs", None, "stubs", None]
-    assert [(step.tokens_full, step.tokens_sent) for step in result.steps[3:7]] == [
+    # One 340-token turn fits the tail, so the first three results are stubbed at once.
+    assert _events(result) == [None, None, None, None, "stubs", None, None, "stubs", None, None]
+    assert [(step.tokens_full, step.tokens_sent) for step in result.steps[3:8]] == [
         (1_065, 1_065),
-        (1_405, 809),
-        (1_745, 1_149),
-        (2_084, 893),
+        (1_405, 512),
+        (1_745, 851),
+        (2_084, 1_191),
+        (2_424, 638),
     ]
     assert result.origins == list(range(19))
     assert result.stubbed == {3, 5, 7, 9, 11, 13}
@@ -383,15 +386,30 @@ async def test_stubs_replace_the_old_tool_results_before_each_call_over_the_thre
     assert [(r.generation, r.based_on, r.summary, r.covered) for r in result.records] == [
         (1, 0, None, ()),
         (2, 1, None, ()),
-        (3, 2, None, ()),
     ]
-    assert [sorted(record.stubs) for record in result.records] == [[3, 5], [7, 9], [11, 13]]
+    assert [sorted(record.stubs) for record in result.records] == [[3, 5, 7], [9, 11, 13]]
     assert [(r.tokens_before, r.tokens_after) for r in result.records] == [
-        (1_405, 809),
-        (1_489, 893),
-        (1_573, 977),
+        (1_405, 512),
+        (1_531, 638),
     ]
     assert result.transcript[3]["content"].startswith("Run 1: peak 601 K\nxxx")
+
+
+async def test_the_tools_of_a_call_count_against_the_tail():
+    """REQ-016-25: the tail is the one the loop would keep, which depends on its tools."""
+    bulky = [{"type": "function", "function": {"name": "thermal", "description": "d" * 2_400}}]
+    calls = [
+        RecordedCall("large", call.messages, bulky, text=call.text, tool_calls=call.tool_calls)
+        for call in _calls(6, result=800)  # 240 tokens per turn
+    ]
+
+    result = await replay(calls, STUBS, budget=BUDGET, compactor=_compactor())
+
+    # 642 tokens of tools, system prompt and task and 175 for a summary leave 583 under the
+    # threshold: a tail of 291, one turn. Without the tools it would be 600, two turns.
+    assert BUDGET.estimate([SYSTEM, TASK], tools=bulky) == 642
+    assert _events(result)[:5] == [None, None, None, None, "stubs"]
+    assert sorted(result.records[0].stubs) == [3, 5, 7]
 
 
 async def test_stubs_never_summarise_however_large_the_list_stays():
@@ -455,8 +473,8 @@ async def test_compact_is_stubs_alone_while_they_fit():
         stubbed.steps,
         stubbed.stubbed,
     )
-    assert [sorted(record.stubs) for record in compacted.records] == [[3, 5], [7, 9], [11, 13]]
-    assert [record.anchors["tools"] for record in compacted.records] == [["thermal"]] * 3
+    assert [sorted(record.stubs) for record in compacted.records] == [[3, 5, 7], [9, 11, 13]]
+    assert [record.anchors["tools"] for record in compacted.records] == [["thermal"]] * 2
 
 
 async def test_compact_summarises_when_stubs_do_not_fit_and_updates_the_summary_later():
@@ -562,9 +580,10 @@ async def test_messages_the_loop_holds_back_are_neither_stubbed_nor_dropped():
         RESULTS, TAIL_ONLY, budget=BUDGET, compactor=_compactor(), eligible=eligible
     )
 
-    assert stubbed.stubbed == {7, 9, 11, 13}
+    # Everything the loop allows, up to the one turn of the tail.
+    assert stubbed.stubbed == {7, 9, 11, 13, 15}
     assert all(stubbed.context[index] is held[index - 2] for index in range(2, 6))
-    assert dropped.origins == [0, 1, 2, 3, 4, 5, *range(14, 19)]
+    assert dropped.origins == [0, 1, 2, 3, 4, 5, 16, 17, 18]
 
 
 async def test_with_nothing_eligible_no_summary_is_tried_and_the_list_is_stubbed_where_it_is_sent():
@@ -733,7 +752,8 @@ async def test_a_fixed_part_over_the_threshold_is_never_summarised():
     assert set(_events(result)) == {None}
     assert result.origins == list(range(19))
     # Over the hard limit the unpinned results before the tail are stubbed where they are sent.
-    assert result.stubbed == {11, 13, 15}
+    # A fixed part over the threshold leaves the tail its minimum, the newest group: the answer.
+    assert result.stubbed == {11, 13, 15, 17}
 
 
 @pytest.mark.parametrize(
@@ -764,7 +784,8 @@ async def test_the_system_prompt_and_the_tools_count_as_fixed(system, tools, flo
     without_large_part = min(BUDGET.estimate([TASK], tools=tools), BUDGET.estimate([system, TASK]))
     assert without_large_part < 50
     assert llm.requests == [] and result.records == [] and set(_events(result)) == {None}
-    assert result.stubbed == {3, 5, 7, 9, 11, 13, 15}
+    # The tail is its minimum, the newest group, so every result before the answer is stubbed.
+    assert result.stubbed == {3, 5, 7, 9, 11, 13, 15, 17}
 
 
 async def test_the_fixed_part_is_measured_once_at_the_first_call_over_the_threshold():
@@ -781,9 +802,22 @@ async def test_the_fixed_part_is_measured_once_at_the_first_call_over_the_thresh
 
     # At the first call over the threshold only turn 4 is pinned; at the end the pins alone are over it.
     assert BUDGET.estimate([SYSTEM, *later], tools=TOOLS) == 1_645 > BUDGET.threshold
-    assert _events(result) == [None, None, None, None, "summary", None, None, None, "summary", None]
-    assert len(llm.requests) == 2
-    assert result.origins == [0, None, *range(8, 19)]
+    # With the pins over the threshold the tail is the newest unpinned group, and nothing more:
+    # turn 3 is summarised when turn 8 arrives, and turn 8 when the answer does.
+    assert _events(result) == [
+        None,
+        None,
+        None,
+        None,
+        "summary",
+        None,
+        None,
+        None,
+        "summary",
+        "summary",
+    ]
+    assert len(llm.requests) == 3
+    assert result.origins == [0, None, *range(8, 16), 18]
 
 
 # --- replay: tail-only -----------------------------------------------------------------
@@ -814,4 +848,4 @@ async def test_tail_only_drops_where_stubs_would_have_been_enough():
     result = await replay(RESULTS, TAIL_ONLY, budget=BUDGET, compactor=_compactor())
 
     assert result.origins == [0, 1, 14, 15, 16, 17, 18] and result.stubbed == frozenset()
-    assert _events(result).count("dropped") == 3
+    assert _events(result).count("dropped") == 2

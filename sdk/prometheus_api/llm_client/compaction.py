@@ -394,13 +394,36 @@ class Compactor:
             or (self.pinned is not None and self.pinned(index, message))
         )
 
+    def _kept_tokens(
+        self, messages: Sequence[Message], budget: ContextBudget, tools: Tools | None
+    ) -> int:
+        """What a compaction leaves where it is: system and pinned messages, tools, a summary.
+
+        The summary counts as the longer of the one in the list and the one the budget
+        asks for: a summariser that overran its limit once will do so again.
+        """
+        earlier = next((message for message in messages if is_summary_message(message)), None)
+        kept = [
+            message
+            for index, message in enumerate(messages)
+            if message is not earlier and self._is_fixed(index, message)
+        ]
+        summary = budget.estimate([earlier]) if earlier is not None else 0
+        return budget.estimate(kept, tools=tools) + max(summary, budget.summary_tokens)
+
     def head_groups(
         self,
         messages: Sequence[Message],
         budget: ContextBudget,
         eligible: EligiblePredicate | None = None,
+        *,
+        tools: Tools | None = None,
     ) -> list[range]:
-        """The groups a compaction may stub and summarise: eligible, and before the tail."""
+        """The groups a compaction may stub and summarise: eligible, and before the tail.
+
+        The tail is ``budget.tail_for`` what stays in place, which includes *tools*: pass
+        the tools of the call, as ``compact`` does.
+        """
         groups = message_groups(messages)
         tail = select_tail(
             messages,
@@ -408,6 +431,7 @@ class Compactor:
             budget,
             pinned=self._is_fixed,
             keep_last_exchange=self.keep_last_exchange,
+            tail_tokens=budget.tail_for(self._kept_tokens(messages, budget, tools)),
         )
         return [
             group
@@ -440,7 +464,7 @@ class Compactor:
         summary message cannot be compacted without it. An error of the summary call
         is raised as it is.
         """
-        head = self.head_groups(messages, budget, eligible)
+        head = self.head_groups(messages, budget, eligible, tools=tools)
         if not head:
             raise CompactionFailed("Nothing to compact: no message before the tail is eligible")
         earlier = next((m for m in messages if is_summary_message(m)), None)
@@ -590,11 +614,13 @@ class Compactor:
         return self._floor[1]
 
     def _stubbed(
-        self, messages: list[dict[str, Any]], budget: ContextBudget
+        self, messages: list[dict[str, Any]], budget: ContextBudget, tools: Tools | None
     ) -> list[dict[str, Any]]:
         """A copy with the tool results before the tail stubbed; *messages* when none are."""
         stubs = stub_tool_results(
-            messages, self.head_groups(messages, budget), describe_result=self.describe_result
+            messages,
+            self.head_groups(messages, budget, tools=tools),
+            describe_result=self.describe_result,
         )
         if not stubs:
             return messages
@@ -643,7 +669,9 @@ class Compactor:
             compacted = await self._attempt(messages, budget, tools)
             exhausted = not compacted or bool(self.record and self.record.covered)
             tokens = budget.estimate(messages, tools=tools, anchor=self._anchor)
-        view = self._stubbed(messages, budget) if budget.over_hard_limit(tokens) else messages
+        view = (
+            self._stubbed(messages, budget, tools) if budget.over_hard_limit(tokens) else messages
+        )
         try:
             response = await call(view)
         except LLMContextWindowError:
@@ -652,7 +680,7 @@ class Compactor:
             if not exhausted and await self._attempt(messages, budget, tools, force_summary=True):
                 compacted, retry = True, messages
             else:
-                retry = self._stubbed(messages, budget)
+                retry = self._stubbed(messages, budget, tools)
                 if retry == view:
                     raise
             view = retry
@@ -680,7 +708,7 @@ class Compactor:
 
         A list with nothing to compact is not a failure: it may have something later.
         """
-        if not self.head_groups(messages, budget):
+        if not self.head_groups(messages, budget, tools=tools):
             return False
         compacted = await self.compact_in_place(
             messages, budget=budget, tools=tools, force_summary=force_summary

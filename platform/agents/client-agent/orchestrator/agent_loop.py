@@ -730,7 +730,7 @@ async def compact_transcript(
         # Index 0 is the system message, which has no stored message behind it.
         sources = [MessageSource(None, None), *sources]
         eligible = may_summarise(sources, state, stored)
-        if not compactor.head_groups(messages, budget, eligible):
+        if not compactor.head_groups(messages, budget, eligible, tools=tools):
             return adopted
         runtime.store_status_update(conv_id, "Condensing earlier turns.")
         try:

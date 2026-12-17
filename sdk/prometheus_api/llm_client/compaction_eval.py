@@ -903,7 +903,7 @@ async def _condense(
             track.floor_fits = budget.floor_fits(budget.estimate(fixed, tools=tools))
         if track.ineffective >= MAX_INEFFECTIVE or not track.floor_fits:
             return None
-    head = compactor.head_groups(view, budget, eligible)
+    head = compactor.head_groups(view, budget, eligible, tools=tools)
     if not head:
         return None
     if strategy == COMPACT:
@@ -1002,7 +1002,9 @@ async def replay(
             stubbed = {position for position in track.stubs if position not in track.covered}
             if budget.over_hard_limit(tokens):
                 stubs = stub_tool_results(
-                    sent, loop.head_groups(sent, budget), describe_result=loop.describe_result
+                    sent,
+                    loop.head_groups(sent, budget, tools=tools),
+                    describe_result=loop.describe_result,
                 )
                 sent = [
                     {**message, "content": stubs[index]} if index in stubs else message

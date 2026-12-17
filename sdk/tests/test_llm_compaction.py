@@ -398,6 +398,57 @@ async def test_nothing_eligible_is_a_failed_compaction():
     assert llm.calls == []
 
 
+# threshold 70,000, tail 8,000 and a summary of 2,500 tokens.
+ROOMY = ContextBudget(window=100_000, reserve_output=0)
+BULK = "d" * 240_000  # 60,000 tokens
+
+
+def _ten_calls() -> list:
+    """Ten calls of 1,043 tokens each."""
+    return [message for n in range(10) for message in _call(str(n), results=("x" * 4_000,))]
+
+
+def _tail_calls(messages: list, budget: ContextBudget = ROOMY, *, tools=None) -> int:
+    """How many of the ten calls the tail keeps: the task is pinned, the rest may go."""
+    compactor = _compactor(pinned=lambda index, message: index == 1)
+    return 10 - len(compactor.head_groups(messages, budget, tools=tools))
+
+
+def test_the_tail_leaves_room_for_what_a_compaction_keeps():
+    system, task, calls, new = _system(), _user("task"), _ten_calls(), _user()
+    tools = [{"type": "function", "function": {"name": "run_thermal", "description": BULK}}]
+
+    # Little is kept: the budget's whole tail, which holds seven calls.
+    assert _tail_calls([system, task, *calls, new]) == 7
+    # 60,000 tokens that stay and the 2,500 of a summary leave 7,500 under the threshold.
+    # The tail is half of that, three calls, whether the tools, the system prompt or a
+    # pinned message are what stays.
+    assert _tail_calls([system, task, *calls, new], tools=tools) == 3
+    assert _tail_calls([{"role": "system", "content": BULK}, task, *calls, new]) == 3
+    assert _tail_calls([system, _user(BULK), *calls, new]) == 3
+    # An earlier summary counts once: as itself when it is longer than the one asked for
+    # (9,944 tokens are left, so four calls), and as the one asked for when it is shorter.
+    assert _tail_calls([system, task, summary_message(BULK), *calls, new]) == 4
+    shorter = summary_message("s" * 9_600)  # 2,435 tokens
+    assert _tail_calls([system, task, shorter, *calls, new], tools=tools) == 3
+    # An unknown window has no threshold to leave room under.
+    assert _tail_calls([system, task, *calls, new], ContextBudget(window=None), tools=tools) == 7
+
+
+@pytest.mark.asyncio
+async def test_a_compaction_counts_the_tools_of_its_call_against_the_tail():
+    messages = [_system(), _user("task"), *_ten_calls(), _user()]
+    tools = [{"type": "function", "function": {"name": "run_thermal", "description": BULK}}]
+
+    with_tools = await _compactor().compact(messages, budget=ROOMY, tools=tools)
+    without = await _compactor().compact(messages, budget=ROOMY)
+
+    # Stubs are enough either way; the tail of three calls leaves seven results to stub.
+    assert (with_tools.summary, without.summary) == (None, None)
+    assert sorted(with_tools.stubs) == [3, 5, 7, 9, 11, 13, 15]
+    assert sorted(without.stubs) == [3, 5, 7]
+
+
 def _oversized() -> list:
     """A list that stubs cannot bring under the budget: the big message is ineligible."""
     return [_system(), _user("task " * 2_000), *_call("a"), *_call("b"), _user("new")]

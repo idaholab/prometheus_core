@@ -208,6 +208,30 @@ def test_a_summary_is_clamped_and_leaves_room_in_a_small_window(window, summary)
     assert ContextBudget(window=window).summary_tokens == summary
 
 
+@pytest.mark.parametrize(
+    ("window", "kept", "tail"),
+    [
+        # threshold 8,332, tail 4,166: the tail is half of what stays free under the threshold.
+        (16_000, 0, 4_166),
+        (16_000, 1, 4_165),
+        (16_000, 2_000, 3_166),
+        (16_000, 8_330, 1),
+        (16_000, 8_331, 0),
+        (16_000, 9_000, 0),
+        # threshold 137,132, tail 10,000: never more than the budget's own tail.
+        (200_000, 100_000, 10_000),
+        (200_000, 117_132, 10_000),
+        (200_000, 117_134, 9_999),
+        (200_000, 120_000, 8_566),
+        # No threshold to leave room under.
+        (None, 0, 8_000),
+        (None, 1_000_000, 8_000),
+    ],
+)
+def test_the_tail_leaves_room_for_what_a_compaction_keeps(window, kept, tail):
+    assert ContextBudget(window=window).tail_for(kept) == tail
+
+
 def test_an_unknown_window_never_triggers():
     budget = ContextBudget(window=None)
 
@@ -306,6 +330,19 @@ def test_tail_is_the_newest_run_that_fits(monkeypatch):
     assert select_tail(messages, groups, ContextBudget(window=None)) == 3
     # 25,000 hold all three call groups and the user message (21,000).
     assert select_tail(messages, groups, ContextBudget(window=1_000_000)) == 0
+
+
+def test_a_tail_can_be_given_fewer_tokens_than_the_budgets(monkeypatch):
+    _fixed_cost(monkeypatch, 3_000)
+    messages = [_user("old"), *_call("a"), *_call("b"), *_call("c")]
+    groups = message_groups(messages)
+    roomy = ContextBudget(window=1_000_000)
+
+    assert select_tail(messages, groups, roomy, tail_tokens=12_000) == 2
+    assert select_tail(messages, groups, roomy, tail_tokens=11_999) == 3
+    # No room at all is still the newest group, and not the budget's own tail.
+    assert select_tail(messages, groups, roomy, tail_tokens=0) == 3
+    assert select_tail(messages, groups, roomy, tail_tokens=None) == 0
 
 
 def test_tail_always_holds_the_newest_group(monkeypatch):

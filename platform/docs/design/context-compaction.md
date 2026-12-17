@@ -229,7 +229,8 @@ With `usable = window − reserve_output`:
 | `threshold` | 70 % of `usable` | Compact before the next call. |
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
 | overflow | provider says no | `LLMContextWindowError`: summarise even when the estimate is under `threshold` (or stub, if this call already tried a summary), retry once, then fail. |
-| `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | Newest tokens kept verbatim. |
+| `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | The most a compaction keeps verbatim at the newest end. |
+| `tail_for(kept)` | `min(tail_tokens, (threshold − kept) / 2)`, never below 0 | The tail of a list in which `kept` tokens stay through a compaction ([section 6.1](#61-what-may-be-touched)). |
 | `summary_tokens` | `clamp(2.5 % × window, 1.5K, 3K)`, at most an eighth of `threshold` | The length the summariser is asked to stay within. |
 
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
@@ -274,9 +275,19 @@ a request for its size.
   is false and its `eligible(index, message)` callback is true for all of the
   group's messages. In-process loops pass no `eligible` callback; the
   orchestrator passes one ([section 7.3](#73-who-compacts-and-when)).
-- The **tail** is the newest run of groups that fits `tail_tokens`, chosen
-  newest first. It always contains the newest unpinned group, even when that
-  exceeds the tail budget. A pinned group costs the tail nothing.
+- The **tail** is the newest run of groups that fits `budget.tail_for(kept)`,
+  chosen newest first. It always contains the newest unpinned group, even
+  when that exceeds the tail budget. A pinned group costs the tail nothing.
+- `kept` is what a compaction leaves where it is: the system prompt, the tool
+  schemas of the call, the pinned messages and the summary. The summary
+  counts as the longer of the one in the list and `summary_tokens`, because
+  a summariser that overran the length once does so again. The tail takes
+  at most half of what `kept` leaves under `threshold`. A compacted list can
+  then grow by as much as its tail holds before the next compaction, and a
+  large system prompt shrinks the tail and not the room to work in. With
+  the full `tail_tokens` a 16K window was over its threshold on 38 to 62 %
+  of the calls of the pilot conversations
+  ([evaluation](context-compaction-eval.md)).
 - With `keep_last_exchange=True` (the orchestrator) the tail also reaches
   back to the newest unpinned user message and to the last plain assistant
   answer. In-process loops leave it off. There a user message or a plain
@@ -643,9 +654,10 @@ running turn's local copy can still have them) and places the summary as in
 4. **Still above `hard_limit`:** send a copy with the tool results before
    the tail stubbed. The copy is never stored, so it may stub the task in
    progress ([section 8.5](#85-a-turn-larger-than-the-budget)). Its tail is
-   the newest `tail_tokens` only. It does not reach back to the user's
-   request as a compaction's tail does: a stub rewrites tool results only,
-   and the request of a long task is its first message.
+   the newest `tail_tokens` only, whatever the system prompt takes. It does
+   not reach back to the user's request as a compaction's tail does: a stub
+   rewrites tool results only, and the request of a long task is its first
+   message.
 5. **The provider refuses the request for its size:**
    `compact_transcript(force_summary=True)`, then stub the copy, and send
    once more. If that changed nothing, or the provider refuses again, the

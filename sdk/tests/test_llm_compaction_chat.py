@@ -31,7 +31,7 @@ SUMMARY = "## Goal\nMesh the valve."
 # Each about 4,000 tokens at four characters per token.
 RESULT = "Peak temperature 612 K\n" + "node data " * 1_600
 NOTE = "note " * 3_200
-# threshold 14,000, hard limit 18,000, tail 7,000 tokens.
+# threshold 14,000, hard limit 18,000, tail 7,000 tokens at most (see ``tail_for``).
 BUDGET = ContextBudget(window=20_000, reserve_output=0)
 UNKNOWN = ContextBudget(window=None)
 
@@ -393,14 +393,14 @@ async def test_a_list_with_nothing_to_compact_yet_is_not_a_failed_compaction(cap
 
 
 async def test_without_usage_the_estimate_decides_whether_a_compaction_helped():
-    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
-    # A summary as long as what it replaces... leaves the list over the threshold.
+    messages = [*_task(), _note(), _note(), _note(), _note()]
+    # A summary of 11,250 tokens and the newest note, which is always kept, are over the threshold.
     llm = LoopLLM(summary="word " * 9_000)
     compactor = _compactor(llm)
 
     for _ in range(3):
         await compactor.chat(messages, budget=BUDGET)
-        messages += [_note(), _note(), _go()]
+        messages += [_note(), _note()]
 
     assert len(llm.summaries) == 2 and len(llm.sent) == 3
 
@@ -420,6 +420,45 @@ async def test_a_floor_above_the_threshold_turns_compaction_off_and_warns_once(c
     # Over the hard limit, each call still gets its older tool results stubbed.
     assert [sent[7]["content"] for sent in llm.sent] == ["[mesh] Peak temperature 612 K"] * 2
     assert messages[7]["content"] == RESULT
+
+
+def _bulky(tokens: int) -> list:
+    """Tool schemas of about *tokens* tokens."""
+    description = "d" * (4 * tokens)
+    return [{"type": "function", "function": {"name": "mesh", "description": description}}]
+
+
+async def test_the_tools_of_the_call_count_against_the_tail_of_a_stubbed_copy():
+    # 15,041 tokens of tools and task are over the threshold: no compaction, and no room
+    # for a tail beyond the newest group.
+    messages = [*_task(), *_call("a"), _go()]
+    llm = LoopLLM()
+    tools = _bulky(15_000)
+    assert BUDGET.over_hard_limit(BUDGET.estimate(messages, tools=tools))
+    assert not BUDGET.over_threshold(BUDGET.estimate(messages))
+
+    await _compactor(llm).chat(messages, budget=BUDGET, tools=tools)
+
+    (sent,) = llm.sent
+    assert llm.summaries == [] and messages[3]["content"] == RESULT
+    assert sent[3]["content"] == "[mesh] Peak temperature 612 K"
+
+
+async def test_the_tools_of_the_call_count_against_the_tail_after_an_overflow():
+    # 13,084 tokens: under the threshold, so the list goes out whole and the provider refuses it.
+    messages = [*_task(), *_call("a"), _go()]
+    llm = LoopLLM(_overflow(), _response("recovered"), summary="")
+    tools = _bulky(9_000)
+    assert not BUDGET.over_threshold(BUDGET.estimate(messages, tools=tools))
+
+    response = await _compactor(llm).chat(messages, budget=BUDGET, tools=tools)
+
+    # With 9,041 tokens of tools and task and 1,500 for a summary, the tail has 1,729 tokens:
+    # the call is before it. The summary is tried, fails, and the retry is a stubbed copy.
+    assert response.text == "recovered" and len(llm.summaries) == 1
+    first, retry = llm.sent
+    assert first is messages and messages[3]["content"] == RESULT
+    assert retry[3]["content"] == "[mesh] Peak temperature 612 K"
 
 
 async def test_another_error_of_the_call_is_raised_as_it_is():
