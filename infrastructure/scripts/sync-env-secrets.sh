@@ -6,8 +6,15 @@
 #                           the backend's signing and admin-plane keys and the
 #                           database passwords
 #
-# Compose keeps the private keys off the agents too. Re-running updates both
-# Secrets in place; values never pass through Helm.
+# Only the keys named below are copied; every other .env key stays on the host.
+# The shared Secret holds exactly what Compose gives the agents from .env
+# (x-common-env and the agents' own environment), less what the chart sets
+# itself (REGISTRY_URL, REDIS_URL, JWKS_URL). So no pod sees the local
+# DeepLynx's secrets, the proxy and its credentials, ADMIN_DATABASE_URL or
+# anything else Compose keeps off the agents. A key an agent gets from .env in
+# Compose goes in shared_keys too; test_cluster_scripts.py checks the two agree.
+#
+# Re-running updates both Secrets in place; values never pass through Helm.
 #
 # Usage: sync-env-secrets.sh <env-file> <kube-context> <namespace>
 set -euo pipefail
@@ -16,6 +23,14 @@ env_file="$1"
 context="$2"
 namespace="$3"
 
+# Space-separated, for the " $key " matches below; a \ at the end of a line
+# inside the quotes joins it to the next
+shared_keys="AGENT_SECRET AGENT_SECRET_REQUIRED REDIS_PASSWORD \
+  ARTIFACT_REGISTRY_TTL_SECONDS CREDENTIAL_BROKER PROMETHEUS_MAX_UPLOAD_BYTES \
+  LLM_CONFIG_PROFILE LLM_CONFIG_FILE LLM_API_KEY EMBEDDING_API_KEY \
+  DEEPLYNX_BASE_URL DEEPLYNX_KEY DEEPLYNX_SECRET DEEPLYNX_JWT_TOKEN \
+  DEEPLYNX_ORG_ID DEEPLYNX_PROJECT_ID DEEPLYNX_DATA_SOURCE_ID \
+  USER_IDENTITY_PUBLIC_KEY USER_IDENTITY_ISS USER_IDENTITY_AUD USER_IDENTITY_REQUIRED"
 private_keys="BACKEND_JWT_SECRET USER_IDENTITY_PRIVATE_KEY ADMIN_DB_ENCRYPTION_KEY ADMIN_DB_PASSWORD"
 
 shared="$(mktemp)"
@@ -47,7 +62,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$value" ] || continue
   if [[ " $private_keys " == *" $key "* ]]; then
     printf '%s=%s\n' "$key" "$value" >> "$private"
-  else
+  elif [[ " $shared_keys " == *" $key "* ]]; then
     printf '%s=%s\n' "$key" "$value" >> "$shared"
   fi
 done < "$env_file"

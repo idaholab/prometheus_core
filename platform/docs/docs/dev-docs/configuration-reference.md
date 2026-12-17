@@ -210,11 +210,13 @@ running pod. The chart's own settings are in
 ### Secrets modes
 
 `secrets.mode` in the chart chooses where the two Secrets pods read come from. The
-names and the key split are the same in every mode: `prometheus-env` for everything
-the backend and agents read, and `prometheus-env-private` for the backend-only keys
-(`BACKEND_JWT_SECRET`, `ADMIN_DB_ENCRYPTION_KEY`, `ADMIN_DB_PASSWORD`,
-`USER_IDENTITY_PRIVATE_KEY`). What breaks when one is lost is in
-`encryption-and-keys.md`.
+names and the key split are the same in every mode: `prometheus-env`, which every
+agent and the backend load whole, for the keys Compose gives the agents from `.env`,
+and `prometheus-env-private` for the backend-only keys (`BACKEND_JWT_SECRET`,
+`ADMIN_DB_ENCRYPTION_KEY`, `ADMIN_DB_PASSWORD`, `USER_IDENTITY_PRIVATE_KEY`). In `env`
+mode `sync-env-secrets.sh` copies only those keys, so the local DeepLynx's secrets,
+the proxy settings and `ADMIN_DATABASE_URL` stay on the host, as under Compose. What
+breaks when one is lost is in `encryption-and-keys.md`.
 
 | Mode | Source | Use it for | Notes |
 |---|---|---|---|

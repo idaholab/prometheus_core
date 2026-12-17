@@ -36,6 +36,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 def _bashes() -> list[str]:
@@ -279,25 +280,26 @@ def test_sse_check_never_sends_localhost_through_a_proxy(run_script, env, expect
 
 
 # One .env line each, and the value Compose reads from it. The Compose test
-# below checks the values against docker compose where it's installed
+# below checks the values against docker compose where it's installed. The key
+# is one the agents read, since sync-env-secrets.sh copies no other
 ENV_LINES = {
-    "unquoted": ("SOME_KEY=x", "x"),
-    "comment after a value": ("SOME_KEY=x # note", "x"),
-    "comment after two spaces": ("SOME_KEY=x  # note", "x"),
-    "hash with no space before it": ("SOME_KEY=x#y", "x#y"),
-    "hash after a tab": ("SOME_KEY=x\t# note", "x\t# note"),
-    "value that starts with a hash": ("SOME_KEY=#x", "#x"),
-    "comment after double quotes": ('SOME_KEY="x" # note', "x"),
-    "comment after single quotes": ("SOME_KEY='x' # note", "x"),
-    "hash inside quotes": ('SOME_KEY="a # b"', "a # b"),
-    "other quote inside quotes": ("SOME_KEY='a\"b'", 'a"b'),
-    "export": ("export SOME_KEY=x", "x"),
-    "export with two spaces": ("export  SOME_KEY=x", "x"),
-    "indented": ("  SOME_KEY=x", "x"),
-    "spaces around the =": ("SOME_KEY = x", "x"),
-    "spaces after the value": ("SOME_KEY=x   ", "x"),
-    "spaces inside the value": ("SOME_KEY=a  b", "a  b"),
-    "CRLF after quotes": ('SOME_KEY="x"\r', "x"),
+    "unquoted": ("DEEPLYNX_ORG_ID=x", "x"),
+    "comment after a value": ("DEEPLYNX_ORG_ID=x # note", "x"),
+    "comment after two spaces": ("DEEPLYNX_ORG_ID=x  # note", "x"),
+    "hash with no space before it": ("DEEPLYNX_ORG_ID=x#y", "x#y"),
+    "hash after a tab": ("DEEPLYNX_ORG_ID=x\t# note", "x\t# note"),
+    "value that starts with a hash": ("DEEPLYNX_ORG_ID=#x", "#x"),
+    "comment after double quotes": ('DEEPLYNX_ORG_ID="x" # note', "x"),
+    "comment after single quotes": ("DEEPLYNX_ORG_ID='x' # note", "x"),
+    "hash inside quotes": ('DEEPLYNX_ORG_ID="a # b"', "a # b"),
+    "other quote inside quotes": ("DEEPLYNX_ORG_ID='a\"b'", 'a"b'),
+    "export": ("export DEEPLYNX_ORG_ID=x", "x"),
+    "export with two spaces": ("export  DEEPLYNX_ORG_ID=x", "x"),
+    "indented": ("  DEEPLYNX_ORG_ID=x", "x"),
+    "spaces around the =": ("DEEPLYNX_ORG_ID = x", "x"),
+    "spaces after the value": ("DEEPLYNX_ORG_ID=x   ", "x"),
+    "spaces inside the value": ("DEEPLYNX_ORG_ID=a  b", "a  b"),
+    "CRLF after quotes": ('DEEPLYNX_ORG_ID="x"\r', "x"),
 }
 
 
@@ -318,14 +320,76 @@ def test_sync_env_secrets_reads_a_line_as_compose_does(run_script, line, value):
     script has to do what Compose does first: ``K=x # note`` reached the pods
     as ``x # note``, and ``export K=x`` didn't reach them at all.
     """
-    assert _synced(run_script, line + "\n")["prometheus-env"] == f"SOME_KEY={value}\n"
+    assert _synced(run_script, line + "\n")["prometheus-env"] == f"DEEPLYNX_ORG_ID={value}\n"
 
 
 def test_sync_env_secrets_keeps_an_exported_private_key_private(run_script):
     """``export`` and a comment don't change which Secret a private key goes to."""
-    secrets = _synced(run_script, "export BACKEND_JWT_SECRET=s3cret # note\nSOME_KEY=x\n")
+    secrets = _synced(run_script, "export BACKEND_JWT_SECRET=s3cret # note\nDEEPLYNX_ORG_ID=x\n")
     assert secrets["prometheus-env-private"] == "BACKEND_JWT_SECRET=s3cret\n"
-    assert secrets["prometheus-env"] == "SOME_KEY=x\n"
+    assert secrets["prometheus-env"] == "DEEPLYNX_ORG_ID=x\n"
+
+
+# Variables Compose gives an agent from .env that the chart sets in the pod
+# itself, so the shared Secret leaves them out (explicit env wins over envFrom
+# anyway). Besides these, each agent's helm-values.yaml `env` (see _chart_env)
+CHART_SETS = {"REGISTRY_URL", "REDIS_URL", "JWKS_URL"}
+
+
+def _compose_agent_env(project_root: Path) -> set[str]:
+    """The .env variables Compose reads into an agent's environment.
+
+    The client-agent's environment, which merges x-common-env, and every
+    agent's own docker-compose.yml. Build args and ports don't count: they
+    never reach a running container.
+    """
+    root = yaml.safe_load((project_root / "docker-compose.yml").read_text())
+    environments = [root["services"]["client-agent"]["environment"]]
+    for path in sorted((project_root / "agents").glob("**/docker-compose.yml")):
+        for service in yaml.safe_load(path.read_text())["services"].values():
+            environments.append(service.get("environment", {}))
+    names: set[str] = set()
+    for environment in environments:
+        values = environment.values() if isinstance(environment, dict) else environment
+        for value in values:
+            names.update(re.findall(r"\$\{([A-Z_][A-Z0-9_]*)", str(value)))
+    return names
+
+
+def _chart_env(project_root: Path) -> set[str]:
+    """The variables some agent's helm-values.yaml sets with `env`."""
+    names: set[str] = set()
+    for path in (project_root / "agents").glob("**/helm-values.yaml"):
+        for agent in yaml.safe_load(path.read_text())["agents"].values():
+            names.update(agent.get("env", {}))
+    return names
+
+
+def test_sync_env_secrets_shares_only_what_compose_gives_the_agents(run_script, project_root):
+    """The shared Secret holds the keys Compose gives the agents from .env, and no other.
+
+    Every agent loads the shared Secret with envFrom. When it took every .env
+    key but the private ones, each agent could read the local DeepLynx's
+    secrets, the proxy with its credentials and ADMIN_DATABASE_URL, none of
+    which Compose gives an agent. The .env here sets every key .env.example
+    names, commented out or not, and every key Compose reads for an agent.
+    """
+    example = (project_root / ".env.example").read_text()
+    in_example = set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", example, re.MULTILINE))
+    agent_env = _compose_agent_env(project_root)
+    private = {"BACKEND_JWT_SECRET", "USER_IDENTITY_PRIVATE_KEY", "ADMIN_DB_ENCRYPTION_KEY", "ADMIN_DB_PASSWORD"}
+    given = in_example | agent_env | private | {"ADMIN_DATABASE_URL"}
+    secrets = _synced(run_script, "".join(f"{key}=value-of-{key}\n" for key in sorted(given)))
+
+    def keys(env_file: str) -> set[str]:
+        return {line.partition("=")[0] for line in env_file.splitlines()}
+
+    shared = keys(secrets["prometheus-env"])
+    assert shared == agent_env - CHART_SETS - _chart_env(project_root)
+    assert keys(secrets["prometheus-env-private"]) == private
+    leaked = {"DEEPLYNX_DB_PASSWORD", "DEEPLYNX_JWT_SECRET", "DEEPLYNX_ENCRYPTION_KEY", "HTTPS_PROXY", "HTTP_PROXY"}
+    assert leaked <= given
+    assert not (leaked | {"ADMIN_DATABASE_URL"} | private) & shared
 
 
 def _has_compose() -> bool:
@@ -345,9 +409,9 @@ def test_compose_reads_the_line_as_the_table_says(tmp_path, line, value):
     """
     (tmp_path / ".env").write_text(line + "\n")
     (tmp_path / "compose.yml").write_text(
-        'services:\n  s:\n    image: alpine\n    environment:\n      SOME_KEY: "${SOME_KEY-unset}"\n'
+        'services:\n  s:\n    image: alpine\n    environment:\n      DEEPLYNX_ORG_ID: "${DEEPLYNX_ORG_ID-unset}"\n'
     )
-    env = {k: v for k, v in os.environ.items() if k != "SOME_KEY" and not k.startswith("COMPOSE_")}
+    env = {k: v for k, v in os.environ.items() if k != "DEEPLYNX_ORG_ID" and not k.startswith("COMPOSE_")}
     result = subprocess.run(
         ["docker", "compose", "--project-directory", str(tmp_path), "config", "--format", "json"],
         cwd=tmp_path,
@@ -357,7 +421,7 @@ def test_compose_reads_the_line_as_the_table_says(tmp_path, line, value):
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["services"]["s"]["environment"]["SOME_KEY"] == value
+    assert json.loads(result.stdout)["services"]["s"]["environment"]["DEEPLYNX_ORG_ID"] == value
 
 
 FAKE_SCRIPT = """#!/bin/sh

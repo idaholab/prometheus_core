@@ -20,8 +20,9 @@ global:
     pullSecrets: []
 
 # Where the Secrets pods read come from. Two Secrets, the same in every mode:
-#   shared   every agent and the backend, with envFrom: AGENT_SECRET,
-#            REDIS_PASSWORD, the LLM provider keys, ...
+#   shared   every agent and the backend, with envFrom: what Compose gives
+#            the agents from .env (AGENT_SECRET, REDIS_PASSWORD, the LLM and
+#            DeepLynx keys, ...) and nothing else
 #   private  keys only the backend may see, one by one with secretKeyRef:
 #            BACKEND_JWT_SECRET, USER_IDENTITY_PRIVATE_KEY,
 #            ADMIN_DB_ENCRYPTION_KEY, ADMIN_DB_PASSWORD. Compose keeps these
