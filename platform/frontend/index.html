@@ -31,7 +31,8 @@
          about 1.8x (1.4x on a phone), sized to the Figma frames. The theme script above has set data-theme by the
          time it paints. Every animation delay adds --t, which the router's copy
          sets so the animation and the 4 s and 15 s messages carry on, not
-         restart. -->
+         restart. It is the page's main landmark, "Loading Prometheus", until
+         the app renders; "Starting Prometheus" is its one status message. -->
     <style>
       @property --app-loader-p {
         syntax: "<number>";
@@ -296,7 +297,7 @@
   </head>
   <body>
     <div id="root">
-      <div class="app-loader">
+      <main class="app-loader" aria-label="Loading Prometheus">
         <div class="app-loader__body">
           <div class="app-loader__brand">
             <div class="app-loader__mark">
@@ -371,7 +372,7 @@
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
