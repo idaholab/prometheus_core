@@ -164,10 +164,10 @@ export function classifyElement(el: AnyElement): ElementKind {
 // updates it in place and the resolved lazy() stays (checked in the viewer
 // playground, PPLT-565). Editing this file itself still remounts the open viewers.
 //
-// Eager, the dev server's first page waited for ~38 MB it rarely needs: 7.3 s
-// on a cold cache, 3.3 s on demand (PPLT-565). vite.config.ts lists the viewers' libraries
-// in optimizeDeps.include, so opening the first model doesn't make Vite bundle
-// again and reload the page.
+// When they were eager, the dev server's first page waited for ~38 MB it
+// rarely needs: 7.3 s on a cold cache, 3.3 s on demand (PPLT-565).
+// vite.config.ts lists the viewers' libraries in optimizeDeps.include, so
+// opening the first model doesn't make Vite bundle again and reload the page.
 const IFCViewerElement = lazy(() => import("./viewers/ifc/IFCViewerElement"));
 // Shared by STL and Exodus (both emit COMPONENT_NAME="MeshViewer" — see
 // classifyElement above). Known pipeline limitations, not blockers to
