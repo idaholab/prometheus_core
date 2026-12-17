@@ -132,6 +132,7 @@ services:
       LLM_CONFIG_FILE: ${LLM_CONFIG_FILE:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      ORCHESTRATOR_TASK_PLAN: ${ORCHESTRATOR_TASK_PLAN:-false}
     depends_on:
       backend:
         condition: service_healthy
