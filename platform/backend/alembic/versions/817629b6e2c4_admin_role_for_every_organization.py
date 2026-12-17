@@ -18,7 +18,10 @@ organization; this backfills the ones created before.
 
 An organization that already has an organization role named "admin" in another case
 or with extra spaces gets that role renamed to "Admin" instead of a second one, since
-the name is reserved case-insensitively. The values are written out here rather than
+the name is reserved case-insensitively. An exact "Admin" is kept in preference to a
+variant. Any further admin-named role is renamed to its own name plus " (renamed)",
+for example "ADMIN (renamed)", because the service treats every admin-named role as
+Admin, and no route could remove a second one. Grants of a renamed role keep working. The values are written out here rather than
 imported from the service, so this migration keeps doing the same thing if the
 service changes.
 
@@ -46,6 +49,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 ADMIN_ROLE_NAME = "Admin"
 ADMIN_ROLE_DESCRIPTION = "Every permission in this organization and all of its projects."
+RENAMED_SUFFIX = " (renamed)"
 
 _organizations = sa.table("organizations", sa.column("id", sa.Uuid()))
 _roles = sa.table(
@@ -63,19 +67,28 @@ def upgrade() -> None:
     conn = op.get_bind()
     org_ids = list(conn.execute(sa.select(_organizations.c.id)).scalars())
     existing = conn.execute(
-        sa.select(_roles.c.id, _roles.c.organization_id, _roles.c.name).where(
+        sa.select(_roles.c.id, _roles.c.organization_id, _roles.c.name)
+        .where(
             _roles.c.project_id.is_(None),
             _roles.c.organization_id.is_not(None),
             sa.func.lower(sa.func.trim(_roles.c.name)) == ADMIN_ROLE_NAME.lower(),
         )
+        # Per organization, an exact "Admin" comes first, so a variant is never renamed
+        # onto it (that would break uq_roles_org_name). The name breaks ties between
+        # variants, so the result doesn't depend on row order.
+        .order_by(_roles.c.organization_id, _roles.c.name != ADMIN_ROLE_NAME, _roles.c.name)
     ).all()
     has_admin = set()
     for role_id, org_id, name in existing:
         if org_id in has_admin:
-            continue  # rename one per organization; a second would break uq_roles_org_name
-        has_admin.add(org_id)
-        if name != ADMIN_ROLE_NAME:
-            conn.execute(_roles.update().where(_roles.c.id == role_id).values(name=ADMIN_ROLE_NAME))
+            # A second admin-named role would also count as Admin; give it a name that
+            # isn't reserved
+            new_name = name.strip() + RENAMED_SUFFIX
+        else:
+            has_admin.add(org_id)
+            new_name = ADMIN_ROLE_NAME
+        if name != new_name:
+            conn.execute(_roles.update().where(_roles.c.id == role_id).values(name=new_name))
     missing = [org_id for org_id in org_ids if org_id not in has_admin]
     if missing:
         op.bulk_insert(

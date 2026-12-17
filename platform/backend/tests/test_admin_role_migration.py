@@ -137,3 +137,40 @@ def test_downgrade_leaves_the_roles(connection):
     migration.downgrade()
 
     assert _org_role_names(connection, org) == ["Admin"]
+
+
+def test_an_exact_admin_is_kept_and_a_variant_is_renamed_away(connection):
+    """Whatever order the rows come in, the exact "Admin" stays, and the variant gets a
+    name that isn't reserved, so the organization ends up with one Admin role."""
+    org = _add_org(connection)
+    _add_role(connection, org, "ADMIN")
+    _add_role(connection, org, "Admin")
+
+    migration.upgrade()
+
+    assert _org_role_names(connection, org) == ["ADMIN (renamed)", "Admin"]
+
+
+def test_of_two_variants_one_becomes_admin_and_the_other_is_renamed(connection):
+    org = _add_org(connection)
+    _add_role(connection, org, "admin")
+    _add_role(connection, org, " ADMIN ")
+
+    migration.upgrade()
+
+    names = _org_role_names(connection, org)
+    assert "Admin" in names
+    assert sum(rbac.is_admin_name(name) for name in names) == 1
+    assert len(names) == 2
+
+
+def test_other_organizations_are_handled_separately(connection):
+    first, second = _add_org(connection), _add_org(connection)
+    _add_role(connection, first, "admin")
+    _add_role(connection, second, "Admin")
+    _add_role(connection, second, "aDmIn")
+
+    migration.upgrade()
+
+    assert _org_role_names(connection, first) == ["Admin"]
+    assert _org_role_names(connection, second) == ["Admin", "aDmIn (renamed)"]
