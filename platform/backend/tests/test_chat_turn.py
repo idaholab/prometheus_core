@@ -821,6 +821,32 @@ def test_post_message_forwards_a_composer_selection(monkeypatch):
     assert calls[0]["query"] == "SS316 at 350"
 
 
+@pytest.mark.parametrize(
+    ("body", "query"),
+    [
+        pytest.param({"selection_source": "composer"}, "", id="composer-keeps-the-empty-query"),
+        pytest.param({}, "Please process the uploaded file(s).", id="console-run-gets-the-default"),
+    ],
+)
+def test_a_composer_workflow_sent_with_only_files_keeps_its_empty_query(monkeypatch, body, query):
+    """The default upload query would be the composer workflow's free-text arguments."""
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={
+            "query": "",
+            "workflow_id": "w",
+            "upload_ids": [{"upload_id": "u1", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 10}],
+            **body,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["query"] == query
+
+
 def test_post_message_rejects_an_unknown_selection_source(monkeypatch):
     client, _sid = _authed_client(monkeypatch)
     _capture_turn(monkeypatch)
