@@ -15,7 +15,7 @@
 Restores the mesh pipeline that lived in the old Chainlit frontend
 (``frontend/components/exodus/*`` + ``mesh_view.py`` + ``stl_integration.py``),
 deleted in the ``old-frontend-removal`` cutover. The React viewer
-(``frontend/src/viewers/mesh/*``) was rebuilt and is already wired; it only needs
+(``frontend/src/features/artifacts/viewers/mesh/*``) was rebuilt and is already wired; it only needs
 the ``.vtp`` timesteps + manifest this package produces.
 
 Layout:

@@ -189,8 +189,12 @@ because VTK does not reliably release memory between datasets.
 
 Nothing converts during a chat turn or a resume. A mesh artifact carries a `mesh_url`
 (`GET /api/conversations/{cid}/artifacts/{aid}/mesh`), and the frontend's MeshViewer
-requests it when it scrolls into view; the first request converts, later ones read the
-result through the cache's source index.
+requests it when it scrolls into view. The first request converts. A later request for
+a `deeplynx://` source, which is what agents and uploads produce, reads the result
+through the cache's source index, with no download. A `file://` or `http(s)://` source
+can change under the same URI, so it has no index entry: every request reads it again
+(a download, for `http(s)://`) and hashes it, and the hash finds the stored conversion,
+so VTK doesn't run again.
 
 Consequences worth knowing:
 

@@ -219,8 +219,8 @@ async def _readable_artifact(
     "/conversations/{conversation_id}/artifacts/{artifact_id}/mesh",
     summary="Get a mesh artifact's viewer data",
     response_model=dict[str, Any],
-    response_description="The MeshViewer props, the same object a live turn puts in a mesh artifact's "
-    "`json_body`: `datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, "
+    response_description="The MeshViewer props, the object the viewer mounts with: "
+    "`datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, "
     "`initialVariable`, `initialColorPreset`, `height`, `showControls`, `allowPicking`.",
     dependencies=[Depends(SESSION_COOKIE)],
     responses={

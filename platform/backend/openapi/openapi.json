@@ -1335,7 +1335,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The MeshViewer props, the same object a live turn puts in a mesh artifact's `json_body`: `datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, `initialVariable`, `initialColorPreset`, `height`, `showControls`, `allowPicking`.",
+            "description": "The MeshViewer props, the object the viewer mounts with: `datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, `initialVariable`, `initialColorPreset`, `height`, `showControls`, `allowPicking`.",
             "content": {
               "application/json": {
                 "schema": {
