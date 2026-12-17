@@ -44,6 +44,13 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "StepIcon label",
+    ticket: "PPLT-377",
+    summary:
+      'StepIcon takes an optional label that replaces the spoken word for its state, for a list that draws a state with an existing icon but means something else by it. The plan card\'s task list draws a skipped or removed task as stopped and reads it out as "Skipped" or "Removed".',
+    action: "Pass label when the icon's state word isn't what the step means.",
+  },
+  {
     title: "StepIcon",
     ticket: "PPLT-377",
     summary:
