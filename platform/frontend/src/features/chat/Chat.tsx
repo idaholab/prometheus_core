@@ -187,6 +187,18 @@ const DEFAULT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const USER_MESSAGE_TOP_PADDING = 16;
 const LATEST_MESSAGE_BOTTOM_PADDING = 24;
 const RESUME_FOLLOW_THRESHOLD = 40;
+const COMPOSER_MAX_HEIGHT = 200;
+
+/**
+ * Fit the composer's input to its text, up to COMPOSER_MAX_HEIGHT. An input that
+ * is not laid out measures 0, so it gets no fixed height and keeps its one-line
+ * size from `rows` and its padding until the next fit.
+ */
+function fitTextarea(ta: HTMLTextAreaElement): void {
+  ta.style.height = "auto";
+  const height = ta.scrollHeight;
+  ta.style.height = height > 0 ? `${Math.min(height, COMPOSER_MAX_HEIGHT)}px` : "";
+}
 
 interface Attachment {
   localId: string;
@@ -482,12 +494,25 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
 
   // Fit the input to its text. The padding changes when an attachment or workflow
   // comes or goes, so refit then too, or the old height clips the line.
+  // The input always renders, so the ref is set by the time an effect runs.
   useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+    fitTextarea(textareaRef.current!);
   }, [input, hasAttachments]);
+
+  // A fit while the input is not laid out (a hidden tree during a route change)
+  // measures nothing, so refit once it has a width again, or when the width
+  // changes and the text wraps differently.
+  useEffect(() => {
+    const ta = textareaRef.current!;
+    let width = ta.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (ta.clientWidth === width) return;
+      width = ta.clientWidth;
+      fitTextarea(ta);
+    });
+    observer.observe(ta);
+    return () => observer.disconnect();
+  }, []);
 
   const showLoadingDots = awaiting && lastItem?.kind === "user";
 
