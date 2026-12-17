@@ -278,6 +278,18 @@ jobs:
           done
           echo "Expected 404 from Traefik on localhost:8080, last got '$code'" >&2
           exit 1
+      - name: Check the ports are loopback only
+        # The registry takes pushes with no auth and the ingress serves first-admin bootstrap,
+        # so neither may answer on an address other machines can reach
+        run: |
+          ip="$(hostname -I | awk '{print $1}')"
+          [ -n "$ip" ] || { echo "No non-loopback address found" >&2; exit 1; }
+          for url in "http://$ip:8080/" "http://$ip:5001/v2/"; do
+            if curl -s -o /dev/null --max-time 5 "$url"; then
+              echo "$url answered; the k3d ports must listen on 127.0.0.1 only" >&2
+              exit 1
+            fi
+          done
       - name: Run cluster-up again
         # A running cluster is left alone
         run: make cluster-up | tee "$RUNNER_TEMP/up.log" && grep -q 'already running' "$RUNNER_TEMP/up.log"

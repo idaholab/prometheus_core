@@ -196,6 +196,20 @@ def test_cluster_up_starts_a_stopped_cluster(run_script):
     assert ["cluster", "start", "prometheus"] in _calls(run_script.log, "k3d")
 
 
+def test_k3d_cluster_listens_on_loopback_only(project_root):
+    """The registry and the ingress are published on 127.0.0.1 only.
+
+    The registry takes pushes with no auth, and pods run its images with the
+    backend's keys; the ingress serves the first-admin bootstrap. On 0.0.0.0
+    anyone on the LAN could reach both. CI's k3d job checks the running cluster.
+    """
+    config = yaml.safe_load((Path(project_root).parent / "infrastructure" / "local" / "k3d-config.yaml").read_text())
+    assert config["registries"]["create"]["host"] == "127.0.0.1"
+    assert config["ports"]
+    for mapping in config["ports"]:
+        assert mapping["port"].startswith("127.0.0.1:"), mapping
+
+
 def _check_platform_args(run) -> list[str]:
     """The arguments cluster-check gave check_platform.py, after the script path."""
     calls = _calls(run.log, "python3")
