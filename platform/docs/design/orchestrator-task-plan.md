@@ -8,7 +8,7 @@
 | **Related** | [Client-Agent Orchestration as a Tool-Calling Loop](../docs/dev-docs/agent-loop-orchestration.md), [Mid-Execution User Approval](user-approval.md), [Hierarchical Orchestration](hierarchical-orchestration.md) |
 
 For a request that needs several skill calls, the orchestrator first drafts a short
-to-do list, the **task plan**, and shows it to the user for approval. The loop stays
+list of tasks, the **task plan**, and shows it to the user for approval. The loop stays
 dynamic: the model still picks each next call after the previous result arrives. But it
 sees the approved plan on every step, keeps the task statuses current, and when it wants
 to change the plan itself (add, drop, skip or reword a task) the user is asked again.
@@ -34,7 +34,7 @@ the level of *tasks* (outcomes), not tool calls with arguments.
 
 | # | Decision |
 | --- | --- |
-| D-1 | **The plan is a flat to-do list** with optional `depends_on` between tasks. No nesting, at most 20 tasks. The first iteration renders it as a list; `depends_on` shows as "after 1, 2". |
+| D-1 | **The plan is a flat list of tasks** with optional `depends_on` between tasks. No nesting, at most 20 tasks. The plan card lists the tasks so that each comes after the tasks it depends on, without numbers (tasks that don't depend on each other may run in any order or at the same time), and shows each task's state with the Jobs Console's step icons. |
 | D-2 | **Plan only multi-step requests.** The model proposes a plan when a request needs more than one skill call. Single-skill requests and conversational answers run as today, with no extra approval. |
 | D-3 | **The model keeps the list current** with an `update_plan` tool that takes the whole list (status per task). |
 | D-4 | **Deviation is a structural diff**, decided by the platform, not the model. Against the approved list: a task *added*, *removed*, newly *skipped*, or *retitled* is a deviation and pauses for approval. Status changes (`pending` → `in_progress` → `completed`, or `failed`) and `depends_on` changes apply silently. |
@@ -152,7 +152,7 @@ The approval is a normal `plan_ready` response. The `plan` dict is opaque at eve
 `steps` are strings, which today's `PlanCard` (`frontend/src/features/chat/Chat.tsx`)
 renders as a numbered list with Approve and Reject. A revision marks its tasks
 "(new)", "(removed)", "(skipped)" or "(was: old title)". The structured `task_plan`
-feeds a dedicated checklist rendering in the plan card (step 5). The backend's
+feeds the task list in the plan card (step 5). The backend's
 `auto_approve` applies to a task plan like any other plan.
 
 ## 4. Consequences
@@ -180,8 +180,10 @@ Each step is its own PR, mergeable on its own; the flag stays off until step 6.
    rule, prompt section, dropping a finished plan.
 4. Track and revise: `update_plan`, the silent status path and progress line, structural
    revision approval, plan-before-skill approval order.
-5. Frontend: the plan card renders `plan.task_plan` as a checklist with status marks,
-   dependencies and change marks; other plans render as today.
+5. Frontend: the plan card renders `plan.task_plan` as a list of tasks in dependency
+   order, with the Jobs Console's step icons (`StepIcon`, moved to `components/ui` first)
+   and change marks; other plans render as today. How changes and the goal look waits
+   for a Figma design.
 6. Turn the flag on by default after a trial with a real model.
 
 ## 6. Open questions
