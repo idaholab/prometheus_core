@@ -313,7 +313,7 @@ outputs:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `final` | object | `{}` | Final output mapping. Only `from` is currently interpreted. |
-| `final.from` | string | -- | Step result reference, usually `step.<step_id>.result`. A `step.` value must name a step of the workflow. |
+| `final.from` | string | -- | Step result reference, usually `step.<step_id>.result`. The bare form `<step_id>.result` also works. Either form must name a step of the workflow. |
 
 If `outputs.final.from` is not set, the executor returns the first `is_final: true` step result. If no step is
 marked final, it returns the last step result.

@@ -273,6 +273,8 @@ def _validate_step_sources(definition: WorkflowDefinition, steps: List[Dict[str,
     A `step.<id>.*` source in a step's params must name a known step that is an ancestor
     of the reading step through `depends_on`. An `outputs.final.from` that starts with
     `step.` must name a known step; it resolves after every step, so no ancestor rule applies.
+    The executor resolves a bare `outputs.final.from` (`<id>.result`) against the step results,
+    so its first segment must name a known step too.
     """
     known = {str(step["id"]) for step in steps}
     ancestors_by_step = _build_ancestor_map(steps)
@@ -291,8 +293,9 @@ def _validate_step_sources(definition: WorkflowDefinition, steps: List[Dict[str,
                     f"but '{source_id}' is not an ancestor through depends_on"
                 )
     final = definition.outputs.final.get("from")
-    if isinstance(final, str) and final.startswith("step."):
-        final_id = final[len("step.") :].split(".", 1)[0]
+    if isinstance(final, str) and final:
+        final_path = final[len("step.") :] if final.startswith("step.") else final
+        final_id = final_path.split(".", 1)[0]
         if final_id not in known:
             raise WorkflowCompileError(
                 f"Workflow '{definition.id}' outputs.final reads unknown step '{final_id}' in source '{final}'"

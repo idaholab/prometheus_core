@@ -935,20 +935,22 @@ def _final_output_workflow(workflow_id: str, final_source: str) -> Dict[str, Any
     }
 
 
-def test_compile_rejects_final_output_from_unknown_step() -> None:
+@pytest.mark.parametrize("final_source", ["step.ghost.result", "ghost.result"], ids=["step_prefix", "bare"])
+def test_compile_rejects_final_output_from_unknown_step(final_source: str) -> None:
     with pytest.raises(WorkflowCompileError) as exc_info:
-        _compile(_final_output_workflow("bad_final", "step.ghost.result"))
+        _compile(_final_output_workflow("bad_final", final_source))
 
     assert str(exc_info.value) == (
-        "Workflow 'bad_final' outputs.final reads unknown step 'ghost' in source 'step.ghost.result'"
+        f"Workflow 'bad_final' outputs.final reads unknown step 'ghost' in source '{final_source}'"
     )
 
 
-def test_compile_accepts_final_output_from_known_step_that_is_not_last() -> None:
-    workflow = _compile(_final_output_workflow("good_final", "step.first.result"))
+@pytest.mark.parametrize("final_source", ["step.first.result", "first.result"], ids=["step_prefix", "bare"])
+def test_compile_accepts_final_output_from_known_step_that_is_not_last(final_source: str) -> None:
+    workflow = _compile(_final_output_workflow("good_final", final_source))
 
     assert workflow.step_ids == ["first", "second"]
-    assert workflow.definition.outputs.final == {"from": "step.first.result"}
+    assert workflow.definition.outputs.final == {"from": final_source}
 
 
 def test_registry_drops_workflow_with_bad_step_source() -> None:
