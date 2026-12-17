@@ -499,9 +499,9 @@ def test_the_summary_is_written_by_the_arms_alias(recorded, windows):
 
         summaries = [call for call in model.calls if call["kind"] == "summary"]
         assert [call["alias"] for call in summaries] == [alias]
-        # A summary call offers no tools and sets no output limit, as the loop's does.
+        # A summary call offers no tools, and its output limit is the compactor's, as the loop's.
         assert (summaries[0]["tools"], summaries[0]["tool_choice"]) == (None, None)
-        assert set(summaries[0]) == {"kind", "alias", "messages", "tools", "tool_choice"}
+        assert set(summaries[0]) == {"kind", "alias", "messages", "tools", "tool_choice", "max_tokens"}
         assert len(row["summary_calls"]) == 1 and row["summary_calls"][0]["error"] is None
         assert row["summary_calls"][0]["prompt_tokens"] > row["summary_calls"][0]["reply_tokens"] > 0
         assert row["compactions"][4][0] > row["compactions"][4][1]

@@ -47,6 +47,9 @@ HARD_LIMIT_FRACTION = 0.90
 TAIL_FRACTION = 0.05
 MIN_TAIL_TOKENS = 8_000
 MAX_TAIL_TOKENS = 25_000
+SUMMARY_FRACTION = 0.025
+MIN_SUMMARY_TOKENS = 1_500
+MAX_SUMMARY_TOKENS = 3_000
 
 IMAGE_BLOCK_TYPES = frozenset({"image_url", "image", "input_image"})
 _CHARS_PER_TOKEN = 4
@@ -216,6 +219,16 @@ class ContextBudget:
         tail = max(MIN_TAIL_TOKENS, min(MAX_TAIL_TOKENS, int(self.window * TAIL_FRACTION)))
         # A small window cannot afford the minimum: the tail must leave room to compact.
         return min(tail, self.threshold // 2)
+
+    @property
+    def summary_tokens(self) -> int:
+        """How long a compaction's summary may get, which its writer is told."""
+        if self.window is None or self.threshold is None:
+            return MIN_SUMMARY_TOKENS
+        fraction = int(self.window * SUMMARY_FRACTION)
+        summary = max(MIN_SUMMARY_TOKENS, min(MAX_SUMMARY_TOKENS, fraction))
+        # A small window cannot afford the minimum: a summary must leave room for the tail.
+        return min(summary, self.threshold // 8)
 
     def estimate(
         self,

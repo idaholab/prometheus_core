@@ -408,8 +408,8 @@ def _not_the_task(index, message):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("window, covered", [(None, (2, 3)), (1_200, (2, 3, 4, 5))])
-async def test_a_summary_covers_the_head_when_stubs_do_not_fit(window, covered):
+@pytest.mark.parametrize("window, covered, words", [(None, (2, 3), 750), (1_200, (2, 3, 4, 5), 52)])
+async def test_a_summary_covers_the_head_when_stubs_do_not_fit(window, covered, words):
     messages = _oversized()
     before = copy.deepcopy(messages)
     llm = FakeLLM()
@@ -431,13 +431,17 @@ async def test_a_summary_covers_the_head_when_stubs_do_not_fit(window, covered):
     assert projected[2] is messages[1] and projected[-1] is messages[-1]
     assert len(projected) == len(messages) - len(covered) + 1
 
-    # One call on the compactor's alias, with no tools and no output limit.
+    # One call on the compactor's alias, with no tools. The summariser is told how long
+    # the summary may get. An unknown window sends no output limit.
     (call,) = llm.calls
-    assert set(call) == {"messages", "model"} and call["model"] == "medium"
+    assert set(call) == {"messages", "model"} | ({"max_tokens"} if window else set())
+    assert call["model"] == "medium"
     system, request = call["messages"]
     assert (system["role"], request["role"]) == ("system", "user")
     assert "## Constraints & Requirements" in system["content"]
     assert "## Critical Values" in system["content"]
+    assert f"\n- Write at most {words} words. " in system["content"]
+    assert "{" not in system["content"]
     # The summariser reads the stubbed head, not the raw results or the kept messages.
     assert "<transcript>\n[assistant calls] run_thermal(" in request["content"]
     assert "[tool] [run_thermal] Peak temperature 612 K" in request["content"]
@@ -465,7 +469,10 @@ async def test_an_update_hands_the_previous_summary_to_the_summariser():
 
     request = llm.calls[0]["messages"][1]["content"]
     assert "<previous-summary>\n## Goal\nold goal\n</previous-summary>" in request
-    assert "PRESERVE every item" in request and "continue the numbering" in request
+    assert "keep what it holds, ADD the new information" in request
+    assert "continue the numbering" in request
+    # An update is held to the same length as a first summary.
+    assert "The length limit is for the whole updated summary." in request
     # The earlier summary message is not part of the transcript: it is the previous summary.
     assert SUMMARY_HEADER not in request
     assert (record.generation, record.based_on, record.ineffective) == (3, 2, 1)
@@ -522,6 +529,55 @@ async def test_instructions_go_to_the_summariser_and_the_state_never_does():
     assert "- URIs: deeplynx://o/1/items/7\n- Tools called: run_thermal" in content
     assert content.endswith(f"## State\nSaved meshes: valve.msh (quality 0.82)\n\n{SUMMARY_FOOTER}")
     assert_valid(projected)
+
+
+def _long_head() -> list:
+    """Ten calls of about 4,000 tokens each: more than the largest tail keeps."""
+    return [_system(), _user("task"), *(m for n in range(10) for m in _call(str(n))), _user()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "window, words", [(64_000, 800), (100_000, 1_250), (200_000, 1_500), (1_000_000, 1_500)]
+)
+async def test_the_length_asked_for_follows_the_window(window, words):
+    llm = FakeLLM()
+
+    await _compactor(llm).compact(
+        _long_head(), budget=ContextBudget(window=window, reserve_output=0), force_summary=True
+    )
+
+    (call,) = llm.calls
+    assert f"\n- Write at most {words} words. " in call["messages"][0]["content"]
+    # The output limit stops a reply that runs away: it is far above the length asked for.
+    assert call["max_tokens"] == 16_000
+
+
+@pytest.mark.asyncio
+async def test_the_output_limit_is_what_the_window_leaves_after_the_request():
+    llm = FakeLLM()
+    budget = ContextBudget(window=16_000, reserve_output=0)
+
+    await _compactor(llm).compact(_long_head(), budget=budget, force_summary=True)
+
+    (call,) = llm.calls
+    request = budget.estimate(call["messages"])
+    assert 500 < request < 4_000
+    assert call["max_tokens"] == 16_000 - request
+
+
+@pytest.mark.asyncio
+async def test_the_output_limit_is_never_under_the_length_asked_for():
+    llm = FakeLLM()
+    budget = ContextBudget(window=2_000, reserve_output=0)
+    # Plain text is not stubbed, so the request alone is larger than the window.
+    messages = [_system(), _user("task " * 3_000), _answer("plan " * 3_000), _user("new")]
+
+    await _compactor(llm).compact(messages, budget=budget)
+
+    (call,) = llm.calls
+    assert budget.estimate(call["messages"]) > budget.window
+    assert call["max_tokens"] == budget.summary_tokens == 175
 
 
 @pytest.mark.asyncio

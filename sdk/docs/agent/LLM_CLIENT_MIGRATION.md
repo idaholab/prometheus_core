@@ -421,7 +421,9 @@ for turn in range(1, MAX_TOOL_TURNS + 1):
 
 - Above 70 % of the window (less the tokens reserved for the answer), older tool
   results become one-line stubs. When that is not enough, one summary call replaces
-  the older messages with a summary message.
+  the older messages with a summary message. The summariser is asked to stay within
+  `budget.summary_tokens` (2.5 % of the window, between 1,500 and 3,000 tokens), also
+  when it updates an earlier summary, so the summary does not grow with every compaction.
 - `history` is changed in place. Pinned messages and the newest messages stay the same
   objects, so code that holds on to a message still finds it.
 - When the provider rejects a request for its size (`LLMContextWindowError`), the helper

@@ -65,6 +65,7 @@ class FakeLLM:
         self.requests: List[List[Dict[str, Any]]] = []
         self.tools: List[Any] = []
         self.summaries: List[str] = []
+        self.limits: List[Optional[int]] = []
         self.lookups: List[str] = []
 
     def __call__(self) -> "FakeLLM":
@@ -105,8 +106,10 @@ class FakeLLM:
         )
 
     async def chat(self, messages: List[Dict[str, Any]], **kwargs: Any) -> ChatResponse:
-        assert kwargs == {"model": "medium"}
+        # The output limit is the compactor's: none when the window is unknown.
+        assert set(kwargs) == {"model"} | ({"max_tokens"} if self.window else set()) and kwargs["model"] == "medium"
         self.summaries.append(messages[-1]["content"])
+        self.limits.append(kwargs.get("max_tokens"))
         if isinstance(self.summary, Exception):
             raise self.summary
         return ChatResponse(text=self.summary, model_alias="medium", provider_model=None, usage=None, raw=None)
@@ -269,6 +272,8 @@ async def test_over_the_threshold_the_closed_turns_are_summarised_before_the_cal
 
     assert (response.status, response.message) == ("answer", "Answer d.")
     assert len(llm.summaries) == 1 and "question a" in llm.summaries[0]
+    # The summary may take what the window leaves after its request.
+    assert SMALL // 2 < llm.limits[0] < SMALL - len(llm.summaries[0]) // 4
     (request,) = llm.requests
     assert [message["role"] for message in request] == ["system", "user", "assistant", "user"]
     assert SUMMARY in request[1]["content"]

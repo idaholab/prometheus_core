@@ -230,6 +230,7 @@ With `usable = window − reserve_output`:
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
 | overflow | provider says no | `LLMContextWindowError`: summarise even when the estimate is under `threshold` (or stub, if this call already tried a summary), retry once, then fail. |
 | `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | Newest tokens kept verbatim. |
+| `summary_tokens` | `clamp(2.5 % × window, 1.5K, 3K)`, at most an eighth of `threshold` | The length the summariser is asked to stay within. |
 
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
   measured once. If the floor alone is above `threshold`, compaction is turned
@@ -314,8 +315,18 @@ and every image block becomes a text placeholder:
 ### 6.3 Phase 2: one summary call
 
 The head (stubbed, then serialised as plain text with roles) and the previous
-summary go to one call on the compactor's model. No tools are passed, and
-`max_tokens` is not set.
+summary go to one call on the compactor's model. No tools are passed.
+
+The summariser is told how long the summary may get: half as many words as
+`summary_tokens`, for a first summary and for an update alike, and which
+content to shorten first (the oldest completed calls; what the user stated,
+corrected, decided or left open goes last). Without that bound a summary grew
+with every generation ([benchmark, section 8](context-compaction-eval.md#8-pilot-results-2026-12-17)).
+The call's `max_tokens` is 16,000, or what the window leaves after the
+request when that is less. It only stops a reply that runs away: a model
+overruns a word limit, numbers and ids take more tokens than the estimate
+assumes, and some models think before they write. With an unknown window no
+`max_tokens` is sent.
 
 ```text
 ## Goal

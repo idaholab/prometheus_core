@@ -315,7 +315,7 @@ async def test_a_row_holds_what_a_replay_cost_and_what_became_of_every_fact():
         },
         {
             "step": 8,
-            "prompt_tokens": 1_256,
+            "prompt_tokens": 1_439,
             "reply_tokens": 24,
             "seconds": 0.75,
             "usage": {"prompt_tokens": 902},
@@ -323,7 +323,7 @@ async def test_a_row_holds_what_a_replay_cost_and_what_became_of_every_fact():
         },
     ]
     assert (row["summary_calls"][0]["prompt_tokens"], row["summary_calls"][0]["reply_tokens"]) == (
-        1_482,
+        1_654,
         24,
     )
     assert row["follow_ups"] == {"redo": CORRECT} and row["follow_ups"] is not follow_ups
@@ -382,7 +382,7 @@ async def test_a_failed_summary_call_is_a_call_that_was_paid_for():
     failed, worked = row["summary_calls"][:2]
     assert failed == {
         "step": 5,
-        "prompt_tokens": 1_482,
+        "prompt_tokens": 1_654,
         "reply_tokens": 0,
         "seconds": 0.75,
         "usage": None,
@@ -821,10 +821,10 @@ async def test_every_strategy_of_one_recording_side_by_side():
     assert compact["cost"]["loop_tokens"] == _spread(7_305)
     assert by_arm[TODAY]["cost"]["loop_tokens"] == _spread(10_936)
     assert compact["cost"]["summary_calls"] == _spread(2)
-    assert compact["cost"]["summary_prompt_tokens"] == _spread(1_482 + 1_256)
+    assert compact["cost"]["summary_prompt_tokens"] == _spread(1_654 + 1_439)
     assert compact["cost"]["summary_reply_tokens"] == _spread(48)
     assert compact["cost"]["summary_seconds"] == _spread(1.5)
-    assert compact["cost"]["against_baseline"] == _spread((7_305 + 2_786) / 10_936)
+    assert compact["cost"]["against_baseline"] == _spread((7_305 + 3_141) / 10_936)
     assert by_arm[FULL]["cost"]["against_baseline"] == _spread(14_959 / 10_936)
     # 526 + 1,506 against 1,662, then 2,960 against 3,324.
     assert compact["cost"]["break_even"] == _spread(2)
@@ -834,7 +834,7 @@ async def test_every_strategy_of_one_recording_side_by_side():
 # --- markdown -------------------------------------------------------------------------
 
 SIZES = (100, 1_500, 2_500, 3_000)
-CUT_OFF = "CompactionFailed: The summary was cut off at the model's output limit"
+CUT_OFF = "CompactionFailed: The summary was cut off at its output limit"
 NO_JSON = "The reply to a probe batch holds no JSON object"
 
 

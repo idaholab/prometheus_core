@@ -209,7 +209,7 @@ tests and recordings.
 | 10f | **Report as Markdown.** The same report as tables. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10e |
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
-| 10i | **Full run.** The other 8 scripts and recordings; results and the answer to Q-2 in this document. | client-agent, docs | 10h |
+| 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures), catalog workflows in the recorder, the other 8 scripts and recordings, then the results and the answer to Q-2 in this document. | sdk, client-agent, docs | 10h |
 | 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
 | 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |

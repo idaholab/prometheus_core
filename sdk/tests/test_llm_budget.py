@@ -193,6 +193,21 @@ def test_tail_is_clamped_and_leaves_room_in_a_small_window(window, tail):
     assert ContextBudget(window=window).tail_tokens == tail
 
 
+@pytest.mark.parametrize(
+    ("window", "summary"),
+    [
+        (1_000_000, 3_000),
+        (100_000, 2_500),
+        (64_000, 1_600),
+        (32_000, 1_500),
+        (16_000, 1_041),
+        (None, 1_500),
+    ],
+)
+def test_a_summary_is_clamped_and_leaves_room_in_a_small_window(window, summary):
+    assert ContextBudget(window=window).summary_tokens == summary
+
+
 def test_an_unknown_window_never_triggers():
     budget = ContextBudget(window=None)
 
