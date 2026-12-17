@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format and recorder (first two parts of 10g). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder (first two parts of 10g) and replay runner (first part of 10h). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -53,6 +53,13 @@ Readers: whoever reviews the benchmark code, and whoever reads its results.
 | `tail-only` | The verbatim tail with no summary. The floor; it catches answers that leak from outside the transcript. | none |
 
 Each strategy runs at every window, three times.
+
+The orchestrator's runner (`evals/run_compaction.py`) runs these as arms, plus
+`damaged`, the control of [section 4](#4-method). Its compactor is the loop's
+own, so the tail, the stubs and the summary prompt are what a turn would use.
+Within one repeat, arms that leave the same context share one set of answers:
+the model is asked once per distinct context, so two arms differ only where
+what they kept differs.
 
 ## 3. What is measured
 
@@ -187,7 +194,7 @@ tests and recordings.
 | 10e | **Scores and report.** One JSON row per run. Per arm and window: recall (also by category, by what became of the fact and by the summaries it went through), fabrication, stale values, follow-up calls, size and cost, each as a mean with its range over the repeats. | sdk | 10d |
 | 10f | **Report as Markdown.** The same report as tables. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10e |
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
-| 10h | **Pilot.** The replay runner; the pilot run; the measured spread; thresholds fixed. | client-agent, docs | 10g |
+| 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
 | 10i | **Full run.** The other 8 scripts and recordings; results and the answer to Q-2 in this document. | client-agent, docs | 10h |
 | 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
