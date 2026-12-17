@@ -57,9 +57,6 @@ SUMMARY_HEADER = (
 )
 SUMMARY_FOOTER = "[END OF SUMMARY]"
 MAX_ANCHORS = 100
-# After this many compactions in a row that did not help, ``chat`` stops compacting
-# before a call and only recovers from the provider's overflow error.
-MAX_INEFFECTIVE = 2
 _STUB_CHARS = 200
 _URI_RE = re.compile(r"deeplynx://[^\s\"'<>)\]\\]+")
 _ARTIFACT_ID_RE = re.compile(r"\\?\"artifact_id\\?\"\s*:\s*\\?\"([^\"\\]+)")
@@ -153,7 +150,6 @@ class CompactionRecord:
     tokens_before: int = 0
     tokens_after: int = 0
     model: str | None = None
-    ineffective: int = 0
     covered: tuple[int, ...] = ()
     stubs: dict[int, str] = field(default_factory=dict)
     insert_at: int = 0
@@ -383,7 +379,9 @@ class Compactor:
         # What ``chat`` and ``compact_in_place`` remember about their list.
         self.record: CompactionRecord | None = None
         self._anchor: UsageAnchor | None = None
-        self._ineffective = 0
+        # Set by a compaction that did not help: ``chat`` makes no other before a call
+        # until the list is estimated above this.
+        self._retry_above: int | None = None
         self._floor: tuple[ContextBudget, bool] | None = None
 
     def _is_fixed(self, index: int, message: Message) -> bool:
@@ -488,7 +486,6 @@ class Compactor:
             anchors=merge_anchors(messages, head, previous.anchors if previous else None),
             tokens_before=budget.estimate(messages, tools=tools),
             model=previous.model if previous else None,
-            ineffective=previous.ineffective if previous else 0,
             stubs=stub_tool_results(messages, head, describe_result=self.describe_result),
             insert_at=insert_at,
             state=self.state_digest() if self.state_digest else None,
@@ -590,10 +587,10 @@ class Compactor:
         return True
 
     def _may_compact(
-        self, messages: Sequence[Message], budget: ContextBudget, tools: Tools | None
+        self, messages: Sequence[Message], budget: ContextBudget, tools: Tools | None, tokens: int
     ) -> bool:
-        """Whether a compaction before the call can help."""
-        if self._ineffective >= MAX_INEFFECTIVE:
+        """Whether a compaction before a call estimated at *tokens* can help."""
+        if self._retry_above is not None and tokens <= self._retry_above:
             return False
         if self._floor is None or self._floor[0] != budget:
             fixed = [
@@ -665,8 +662,8 @@ class Compactor:
         # exhausted: this call has summarised already, or tried to and could not.
         compacted = exhausted = False
         tokens = budget.estimate(messages, tools=tools, anchor=self._anchor)
-        if budget.over_threshold(tokens) and self._may_compact(messages, budget, tools):
-            compacted = await self._attempt(messages, budget, tools)
+        if budget.over_threshold(tokens) and self._may_compact(messages, budget, tools, tokens):
+            compacted = await self._attempt(messages, budget, tools, tokens)
             exhausted = not compacted or bool(self.record and self.record.covered)
             tokens = budget.estimate(messages, tools=tools, anchor=self._anchor)
         view = (
@@ -677,7 +674,9 @@ class Compactor:
         except LLMContextWindowError:
             # The estimate or the configured window was wrong, so being under the
             # threshold means nothing here: summarise the whole head.
-            if not exhausted and await self._attempt(messages, budget, tools, force_summary=True):
+            if not exhausted and await self._attempt(
+                messages, budget, tools, tokens, force_summary=True
+            ):
                 compacted, retry = True, messages
             else:
                 retry = self._stubbed(messages, budget, tools)
@@ -694,7 +693,8 @@ class Compactor:
             used = (
                 self._anchor.prompt_tokens if self._anchor else budget.estimate(view, tools=tools)
             )
-            self._ineffective = self._ineffective + 1 if budget.over_threshold(used) else 0
+            # Still over the threshold: the next compaction waits for more to take out.
+            self._retry_above = used + budget.retry_tokens if budget.over_threshold(used) else None
         return response
 
     async def _attempt(
@@ -702,11 +702,14 @@ class Compactor:
         messages: list[dict[str, Any]],
         budget: ContextBudget,
         tools: Tools | None,
+        tokens: int,
         force_summary: bool = False,
     ) -> bool:
-        """``compact_in_place`` for ``chat``: a failure counts as an ineffective compaction.
+        """``compact_in_place`` for ``chat``, whose list is estimated at *tokens*.
 
-        A list with nothing to compact is not a failure: it may have something later.
+        After a failure the next compaction before a call waits until the list has
+        grown by ``budget.retry_tokens``. A list with nothing to compact is not a
+        failure: it may have something later.
         """
         if not self.head_groups(messages, budget, tools=tools):
             return False
@@ -714,5 +717,5 @@ class Compactor:
             messages, budget=budget, tools=tools, force_summary=force_summary
         )
         if not compacted:
-            self._ineffective += 1
+            self._retry_above = tokens + budget.retry_tokens
         return compacted

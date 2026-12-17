@@ -57,7 +57,6 @@ from prometheus_api.llm_client import (
     summary_message,
     tool_result_message,
 )
-from prometheus_api.llm_client.compaction import MAX_INEFFECTIVE
 
 import conversation_store
 
@@ -756,8 +755,11 @@ async def compact_transcript(
             "tokens_before": record.tokens_before,
             "tokens_after": record.tokens_after,
             "model": record.model,
-            # Still over the threshold: the next call would compact again and gain nothing.
-            "ineffective": record.ineffective + 1 if budget.over_threshold(record.tokens_after) else 0,
+            # Still over the threshold: the next call would compact again and gain nothing,
+            # so no turn compacts before the list is estimated above this.
+            "retry_above": (
+                record.tokens_after + budget.retry_tokens if budget.over_threshold(record.tokens_after) else None
+            ),
             "created_at": time.time(),
             "turn_id": task_tracking.current_turn_id(),
         }
@@ -804,7 +806,6 @@ def _compaction_record(document: Mapping[str, Any]) -> CompactionRecord:
         summary=document.get("summary"),
         anchors={kind: list(values) for kind, values in (document.get("anchors") or {}).items()},
         model=document.get("model"),
-        ineffective=int(document.get("ineffective") or 0),
     )
 
 
@@ -828,11 +829,10 @@ class _ContextKeeper:
         self.budget: Optional[ContextBudget] = None
         # The provider's token count of the previous call, and the messages it counted.
         self.anchor: Optional[Tuple[UsageAnchor, List[Dict[str, Any]]]] = None
-        # Compactions this advance may still try before a call. One that changes nothing
-        # costs an attempt: nothing was eligible, another turn held the lock, or the
-        # summary failed.
-        self.attempts_left = MAX_INEFFECTIVE
-        self._floor_checked = False
+        # Set by an attempt that changed nothing (nothing was eligible, another turn held
+        # the lock, or the summary failed): no other before the list is estimated above this.
+        self.retry_above: Optional[int] = None
+        self._floor_fits: Optional[bool] = None
 
     def _usage_anchor(self, messages: List[Dict[str, Any]]) -> Optional[UsageAnchor]:
         """The previous call's count, while the messages it counted still start the view.
@@ -845,22 +845,26 @@ class _ContextKeeper:
         usage, counted = self.anchor
         return usage if messages[1 : usage.message_count] == counted[1:] else None
 
-    def _may_compact(self, state: Mapping[str, Any], system: Dict[str, Any], tools: Sequence[ToolDefinition]) -> bool:
-        """Whether a compaction before the call can help."""
+    def _may_compact(
+        self, state: Mapping[str, Any], messages: List[Dict[str, Any]], tools: Sequence[ToolDefinition], tokens: int
+    ) -> bool:
+        """Whether a compaction before the call of *messages*, estimated at *tokens*, can help."""
         budget = cast(ContextBudget, self.budget)
-        if not self._floor_checked:
-            self._floor_checked = True
-            floor = budget.estimate([system], tools=tools)
-            if not budget.floor_fits(floor):
+        if self._floor_fits is None:
+            floor = budget.estimate(messages[:1], tools=tools)
+            self._floor_fits = budget.floor_fits(floor)
+            if not self._floor_fits:
                 logger.warning(
                     "Context compaction is off: the system prompt and tools take %d tokens, the threshold is %s",
                     floor,
                     budget.threshold,
                 )
-                self.attempts_left = 0
-        # Two compactions in a row that stayed over the threshold: stop paying for more.
-        ineffective = int((state.get("compaction") or {}).get("ineffective") or 0)
-        return self.attempts_left > 0 and ineffective < MAX_INEFFECTIVE
+        if not self._floor_fits or (self.retry_above is not None and tokens <= self.retry_above):
+            return False
+        # The conversation's last compaction left it over the threshold: wait until there
+        # is more to take out. The record's mark is a plain estimate, so this one is too.
+        mark = (state.get("compaction") or {}).get("retry_above")
+        return mark is None or budget.estimate(messages, tools=tools) > int(mark)
 
     def _stubbed(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """A copy with the tool results before the tail stubbed; *messages* when none are.
@@ -901,12 +905,14 @@ class _ContextKeeper:
 
         messages = view()
         tokens = budget.estimate(messages, tools=tools, anchor=self._usage_anchor(messages))
-        if budget.over_threshold(tokens) and self._may_compact(state, system, tools):
+        if budget.over_threshold(tokens) and self._may_compact(state, messages, tools, tokens):
             if await compact():
                 messages = view()
                 tokens = budget.estimate(messages, tools=tools)
+                # What this compaction left is the record's to judge (``retry_above`` there).
+                self.retry_above = None
             else:
-                self.attempts_left -= 1
+                self.retry_above = tokens + budget.retry_tokens
         sent = self._stubbed(messages) if budget.over_hard_limit(tokens) else messages
         try:
             response = await send(sent)

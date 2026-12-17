@@ -237,11 +237,18 @@ With `usable = window − reserve_output`:
   measured once. If the floor alone is above `threshold`, compaction is turned
   off for that budget and a warning is logged, so it does not re-fire on
   every call.
-- **Anti-thrash.** If two compactions in a row leave the next real
-  `prompt_tokens` above `threshold`, the compactor stops compacting
-  proactively for that run and relies on overflow recovery. The orchestrator
-  keeps this count per conversation, in the record
+- **Anti-thrash.** A compaction that leaves the next real `prompt_tokens`
+  above `threshold`, or that fails, sets a mark: that size plus
+  `retry_tokens` (half of `tail_tokens`). The compactor does not compact
+  before a call until the list is estimated above the mark. New messages
+  fill the tail first, so less growth than that leaves little more to take
+  out than the last attempt found. A compaction that gets under `threshold`
+  removes the mark, and overflow recovery ignores it. The orchestrator keeps
+  the mark per conversation, in the record
   ([section 7.2](#72-the-compaction-record)).
+  - An earlier version stopped for good after two such compactions in a
+    row. In the pilot that ended compaction by call 22 of 69, and every
+    later list grew unchecked ([evaluation](context-compaction-eval.md)).
 
 ### 5.4 Overflow detection
 
@@ -448,7 +455,7 @@ else keeps its order:
   "model": "medium",
   "created_at": 1765800000.0,
   "turn_id": "t_…",
-  "ineffective": 0
+  "retry_above": null
 }
 ```
 
@@ -462,15 +469,16 @@ else keeps its order:
 - `covered_ids` lists the messages this generation covered. Earlier
   generations' messages are already gone from storage, so the list does not
   grow from one compaction to the next.
-- `ineffective` counts compactions in a row whose result was still
-  estimated above `threshold` (`tokens_after`). At 2 the conversation stops
-  compacting proactively ([section 5.3](#53-thresholds)). A compaction that
-  gets under `threshold` sets it back to 0.
+- `retry_above` is set when the result was still estimated above
+  `threshold`: `tokens_after` plus `retry_tokens`. No turn compacts the
+  conversation proactively before its request is estimated above that
+  ([section 5.3](#53-thresholds)). A compaction that gets under `threshold`
+  stores `null`.
   - It uses the estimate, not the next call's `prompt_tokens`. The record is
     committed before that call returns, and the estimate is the one the
     trigger uses.
-  - Overflow recovery still compacts at 2, and its record starts the count
-    again when it gets under `threshold`.
+  - Overflow recovery compacts whatever the mark, and its record stores
+    `null` when it gets under `threshold`.
 
 **Commit.** `conversation_store.commit_compaction(conv_id, record, stubs)`
 is one `_update_conversation` transaction (`WATCH`/`MULTI`, like every
@@ -647,10 +655,12 @@ running turn's local copy can still have them) and places the summary as in
 3. **Above `threshold`:** `compact_transcript`, when compacting can help:
    - the system prompt and the tool schemas alone are under `threshold`
      (checked once, with one warning);
-   - the record's `ineffective` is under 2;
-   - fewer than two attempts of this request changed nothing. An attempt
-     changes nothing when no closed turn is left, another turn holds the
-     lock, or the summary fails.
+   - the request is estimated above the record's `retry_above`, when it
+     has one. That comparison uses the plain estimate, as the mark does,
+     and not the provider's count;
+   - the request has grown by `retry_tokens` since an attempt of this
+     request that changed nothing. An attempt changes nothing when no
+     closed turn is left, another turn holds the lock, or the summary fails.
 4. **Still above `hard_limit`:** send a copy with the tool results before
    the tail stubbed. The copy is never stored, so it may stub the task in
    progress ([section 8.5](#85-a-turn-larger-than-the-budget)). Its tail is
@@ -832,7 +842,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4; merges after 5 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths (`join_task`); the `eligible` callback over `sources`, the turn's state and the stored document (`may_summarise`); the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction_lock` (`compaction-lock:{id}`); `merged_with_stored` re-reads and merges before compacting; `commit_compaction`, the compare-and-set that writes the record, removes covered messages and writes stubs; `agent_loop.compact_transcript`, which runs the three with the SDK's `Compactor`. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
-| 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `ineffective` count. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. |
+| 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `retry_above` mark. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |

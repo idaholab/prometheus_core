@@ -349,7 +349,7 @@ async def test_stubs_alone_are_a_compaction_when_they_fit():
     messages = [_system(), _user("task"), *_call("a"), *_call("b"), _answer(), _user("new")]
     budget = ContextBudget(window=9_000, reserve_output=1_000)
     previous = CompactionRecord(
-        generation=3, based_on=2, summary="## Goal\nx", ineffective=1, model="small", state="old"
+        generation=3, based_on=2, summary="## Goal\nx", model="small", state="old"
     )
     before = copy.deepcopy(messages)
     llm = FakeLLM()
@@ -363,7 +363,7 @@ async def test_stubs_alone_are_a_compaction_when_they_fit():
     # The summary and the alias that wrote it are the previous record's.
     assert (record.summary, record.model, record.covered) == ("## Goal\nx", "small", ())
     assert set(record.stubs) == {3, 5} and record.insert_at == 1
-    assert record.ineffective == 1 and record.state == "step 3 of 9"
+    assert record.state == "step 3 of 9"
     assert record.anchors["tools"] == ["run_thermal"]
     assert record.tokens_after < record.tokens_before
     assert record.tokens_after <= budget.threshold < record.tokens_before
@@ -507,7 +507,6 @@ async def test_an_update_hands_the_previous_summary_to_the_summariser():
         based_on=1,
         summary="## Goal\nold goal",
         anchors={"artifact_ids": ["a-old"], "uris": [], "tools": ["mesh"]},
-        ineffective=1,
         model="small",
     )
     earlier = summary_message(previous.summary, anchors=previous.anchors)
@@ -526,7 +525,7 @@ async def test_an_update_hands_the_previous_summary_to_the_summariser():
     assert "The length limit is for the whole updated summary." in request
     # The earlier summary message is not part of the transcript: it is the previous summary.
     assert SUMMARY_HEADER not in request
-    assert (record.generation, record.based_on, record.ineffective) == (3, 2, 1)
+    assert (record.generation, record.based_on) == (3, 2)
     assert (record.summary, record.model, record.insert_at) == (SUMMARY, "medium", 1)
     assert record.anchors["artifact_ids"] == ["a-old"]
     assert record.anchors["tools"] == ["mesh", "run_thermal"]

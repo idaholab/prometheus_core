@@ -426,6 +426,9 @@ for turn in range(1, MAX_TOOL_TURNS + 1):
   when it updates an earlier summary, so the summary does not grow with every compaction.
 - `history` is changed in place. Pinned messages and the newest messages stay the same
   objects, so code that holds on to a message still finds it.
+- A compaction that fails, or that leaves the list above the threshold, is not repeated
+  on every call. The next one waits until the list has grown by `budget.retry_tokens`
+  (half of the tail), when there is more to take out.
 - When the provider rejects a request for its size (`LLMContextWindowError`), the helper
   summarises and retries once. This also covers an alias whose window is unknown
   (`llm.context_window(alias)` returns `None`), which is never compacted ahead of a call.

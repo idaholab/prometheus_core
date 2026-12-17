@@ -634,13 +634,18 @@ async def test_a_blank_summary_takes_the_place_of_the_real_one():
     )
 
 
-async def test_a_failed_summary_is_counted_and_the_loop_stops_trying_after_two():
-    """REQ-016-27."""
-    refused = LLMProviderError("upstream timed out", status_code=504, detail="timeout")
-    llm = Summariser(refused, "   ")
+REFUSED = LLMProviderError("upstream timed out", status_code=504, detail="timeout")
+# Five turns with notes (403 tokens each), then three short ones of exactly 175 tokens.
+QUIET = _loop(*[(1_200, 400)] * 5, *[(0, 541)] * 3)
+
+
+async def test_a_failed_summary_is_counted_and_tried_again_when_the_list_has_grown():
+    """REQ-016-27: a turn of 403 tokens is more than the 350 a failed attempt waits for."""
+    llm = Summariser(REFUSED, "   ")
 
     result = await replay(NOTES, COMPACT, budget=BUDGET, compactor=_compactor(llm))
 
+    assert BUDGET.retry_tokens == 350
     assert _events(result) == [
         None,
         None,
@@ -649,34 +654,38 @@ async def test_a_failed_summary_is_counted_and_the_loop_stops_trying_after_two()
         "stubs",
         "failed",
         "failed",
-        None,
+        "summary",
         None,
         None,
     ]
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
     assert result.failures == [
         "LLMProviderError: upstream timed out",
         "CompactionFailed: The summary call returned no text",
     ]
-    assert len(result.records) == 1 and result.summaries == {}
-    assert result.origins == list(range(19))
-    # Over the hard limit the older results are stubbed in what is sent, as a loop does.
-    assert result.stubbed == {3, 5, 7, 9, 11, 13, 15}
-    assert result.steps[-1] == Step(3_271, 2_587, None)
-    assert result.context[15]["content"] == "[thermal] Run 7: peak 607 K"
-    assert [result.fate(index) for index in (3, 15, 16, 17)] == [STUBBED, STUBBED, KEPT, KEPT]
+    assert len(result.records) == 2
+    assert result.summaries == dict.fromkeys(range(2, 14), 1)
+    assert result.origins == [0, 1, None, *range(14, 19)]
+    # While the summary fails, the older results are stubbed in what is sent over the hard limit.
+    assert [step.tokens_sent for step in result.steps[5:8]] == [1_764, 1_971, 505]
 
 
-async def test_one_failure_does_not_stop_the_next_attempt():
+async def test_a_failed_summary_is_not_tried_again_while_the_list_has_grown_little():
     """REQ-016-27."""
-    llm = Summariser(LLMProviderError("upstream timed out", status_code=504, detail="timeout"))
+    llm = Summariser(REFUSED, REFUSED)
 
-    result = await replay(NOTES, COMPACT, budget=BUDGET, compactor=_compactor(llm))
+    result = await replay(QUIET, COMPACT, budget=BUDGET, compactor=_compactor(llm))
 
-    assert _events(result)[4:] == ["stubs", "failed", "summary", None, None, None]
-    assert len(llm.requests) == 2 and result.failures == ["LLMProviderError: upstream timed out"]
-    assert result.summaries == dict.fromkeys(range(2, 12), 1)
-    assert result.origins == [0, 1, None, *range(12, 19)]
+    # The summary fails at 1,764 tokens, so the mark is 2,114. One short turn more is under
+    # it, two are exactly at it, and three are the first list above it.
+    assert BUDGET.estimate(_turn(6, 0, 541)) == 175
+    assert _events(result)[4:] == ["stubs", "failed", None, None, "failed", None]
+    assert len(llm.requests) == 2 and len(result.failures) == 2
+    assert result.summaries == {} and result.origins == list(range(19))
+    # Over the hard limit the older results are stubbed in what is sent, as a loop does.
+    assert result.stubbed == {3, 5, 7, 9, 11}
+    assert result.context[11]["content"] == "[thermal] Run 5: peak 605 K"
+    assert [result.fate(index) for index in (3, 11, 12, 13)] == [STUBBED, STUBBED, KEPT, KEPT]
 
 
 async def test_an_error_that_is_not_the_clients_stops_the_replay():
@@ -690,46 +699,65 @@ async def test_an_error_that_is_not_the_clients_stops_the_replay():
         )
 
 
-async def test_two_compactions_that_leave_the_list_over_the_threshold_stop_a_third():
-    """REQ-016-27: every turn's result alone is larger than the threshold."""
+async def test_a_compaction_that_leaves_the_list_over_the_threshold_waits_for_it_to_grow():
+    """REQ-016-27: the first two results are each larger than the threshold."""
+    big, short = (0, 6_400), (0, 400)
     llm = Summariser()
 
     result = await replay(
-        _calls(5, result=6_400), COMPACT, budget=BUDGET, compactor=_compactor(llm)
+        _loop(big, big, short, short, short, short),
+        COMPACT,
+        budget=BUDGET,
+        compactor=_compactor(llm),
     )
 
-    # Call 2 has nothing before its tail; calls 3 and 4 summarise one turn each.
-    assert _events(result) == [None, None, "summary", "summary", None, None, None]
-    assert len(llm.requests) == 2
-    assert [step.tokens_sent for step in result.steps] == [
-        46,
-        1_686,
-        1_743,
-        1_743,
-        1_785,
-        1_827,
-        237,
-    ]
-    assert result.summaries == {2: 2, 3: 2, 4: 1, 5: 1}
-    # From then on the list is only stubbed where it is sent.
-    assert result.origins == [0, 1, None, 6, 7, 8, 9, 10, 11, 12]
-    assert result.stubbed == {7, 9, 11}
-    assert result.context[4]["content"] == "[thermal] Run 3: peak 603 K"
-    assert result.transcript[7]["content"].startswith("Run 3: peak 603 K\nxxx")
+    # Call 2 has nothing before its tail. Call 3 summarises the first turn and stays at
+    # 1,743 tokens, so the next compaction waits for 2,093: calls 4 and 5 are 1,883 and
+    # 2,023 tokens as recorded here, and are sent stubbed. Call 6 is over the mark.
+    assert _events(result) == [None, None, "summary", None, None, "stubs", None, None]
+    assert [step.tokens_sent for step in result.steps[2:6]] == [1_743, 285, 425, 564]
+    assert len(llm.requests) == 1 and result.failures == []
+    assert result.summaries == {2: 1, 3: 1}
+    assert result.origins == [0, 1, None, *range(4, 15)]
+    # What calls 4 and 5 stubbed was only in what they sent; call 6 recorded its stub.
+    assert result.stubbed == {5}
+    assert result.context[4]["content"] == "[thermal] Run 2: peak 602 K"
+    assert result.transcript[5]["content"].startswith("Run 2: peak 602 K\nxxx")
 
 
-async def test_a_compaction_that_gets_under_the_threshold_resets_the_count():
+async def test_a_compaction_that_gets_under_the_threshold_leaves_no_mark():
+    """REQ-016-27: the next list over the threshold is compacted, however little it grew."""
+    llm = Summariser()
+
+    result = await replay(
+        _loop(*[(1_200, 400)] * 4, (0, 400), (0, 400)),
+        COMPACT,
+        budget=BUDGET,
+        compactor=_compactor(llm),
+    )
+
+    # Stubs bring call 5 to 1,362 tokens. Call 6 is 140 tokens more, over the threshold.
+    assert _events(result) == [None, None, None, None, "stubs", "summary", None, None]
+    assert [step.tokens_sent for step in result.steps[4:6]] == [1_362, 645]
+    assert len(llm.requests) == 1
+
+
+async def test_a_compaction_that_gets_under_the_threshold_ends_the_wait():
     """REQ-016-27."""
     big, small = (0, 6_400), (1_200, 400)
     llm = Summariser()
 
     result = await replay(
-        _loop(big, big, small, big, small, small), COMPACT, budget=BUDGET, compactor=_compactor(llm)
+        _loop(big, big, small, (0, 4_000), small),
+        COMPACT,
+        budget=BUDGET,
+        compactor=_compactor(llm),
     )
 
-    # Summary (still over), stubs (under), summary (still over), stubs: never two in a row.
-    assert _events(result) == [None, None, "summary", "stubs", "summary", "stubs", None, None]
-    assert [step.tokens_sent for step in result.steps[2:6]] == [1_743, 547, 1_743, 547]
+    # Summary (still over, so a mark of 2,093), stubs (under: no mark). Call 5 is at 1,587
+    # tokens before it is compacted, under that mark, and is summarised all the same.
+    assert _events(result) == [None, None, "summary", "stubs", "summary", "stubs", None]
+    assert [step.tokens_sent for step in result.steps[2:6]] == [1_743, 547, 1_143, 547]
     assert len(llm.requests) == 2 and result.failures == []
     # Stubbing is not a summary: the first two turns went through two, the next two through one.
     assert result.summaries == {2: 2, 3: 2, 4: 1, 5: 1, 6: 1, 7: 1}
@@ -803,21 +831,11 @@ async def test_the_fixed_part_is_measured_once_at_the_first_call_over_the_thresh
     # At the first call over the threshold only turn 4 is pinned; at the end the pins alone are over it.
     assert BUDGET.estimate([SYSTEM, *later], tools=TOOLS) == 1_645 > BUDGET.threshold
     # With the pins over the threshold the tail is the newest unpinned group, and nothing more:
-    # turn 3 is summarised when turn 8 arrives, and turn 8 when the answer does.
-    assert _events(result) == [
-        None,
-        None,
-        None,
-        None,
-        "summary",
-        None,
-        None,
-        None,
-        "summary",
-        "summary",
-    ]
-    assert len(llm.requests) == 3
-    assert result.origins == [0, None, *range(8, 16), 18]
+    # turn 3 is summarised when turn 8 arrives. That leaves the list over the threshold,
+    # and the answer adds too little for another summary.
+    assert _events(result) == [None, None, None, None, "summary", None, None, None, "summary", None]
+    assert len(llm.requests) == 2
+    assert result.origins == [0, None, *range(8, 19)]
 
 
 # --- replay: tail-only -----------------------------------------------------------------

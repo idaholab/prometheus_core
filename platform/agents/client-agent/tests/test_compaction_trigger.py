@@ -283,7 +283,7 @@ async def test_over_the_threshold_the_closed_turns_are_summarised_before_the_cal
     assert [status for status in loop.valkey.statuses if status in (CONDENSING, DECIDING)] == [CONDENSING, DECIDING]
     # The turn's own store keeps the record and adds its messages to what is left.
     stored = _stored(loop)
-    assert (stored["compaction"]["generation"], stored["compaction"]["ineffective"]) == (1, 0)
+    assert (stored["compaction"]["generation"], stored["compaction"]["retry_above"]) == (1, None)
     assert [message["content"] for message in stored["llm_messages"]] == ["answer c", "question d", "Answer d."]
 
 
@@ -347,8 +347,34 @@ async def test_a_compaction_that_gets_under_the_hard_limit_leaves_the_request_wh
     assert len(llm.summaries) == 1 and "question a" in llm.summaries[0]
     assert [_results(request) for request in llm.requests] == [[], ["whole"], ["whole", "whole"]]
     assert SUMMARY in llm.requests[2][1]["content"]
-    # The task alone is over the threshold, so this compaction did not get under it.
-    assert _stored(loop)["compaction"]["ineffective"] == 1
+    # The task alone is over the threshold of 5,000, so this compaction did not get under it:
+    # the next one waits until the request has grown by 1,250 tokens.
+    record = _stored(loop)["compaction"]
+    assert record["tokens_after"] > 5_000 and record["retry_above"] == record["tokens_after"] + 1_250
+
+
+@pytest.mark.asyncio
+async def test_the_records_mark_is_compared_with_an_estimate_not_with_the_providers_count(loop):
+    _old_turn("a", answer="A long answer. " * 267, tool=False)
+    _old_turn("b", tool=False)
+    steps = [
+        _thermal_call(100),
+        _thermal_call(200),
+        # The provider counts about twice what the estimate does.
+        (reply(calls=[tool_call("teleport", {}, "x")]), {"prompt_tokens": 12_000}),
+        reply("Done."),
+    ]
+    llm = loop.script(steps, window=MEDIUM)
+
+    await loop.send("Run SS316 at two temperatures")
+
+    # The third request is compacted and stays over the threshold, so the record's mark is
+    # 1,250 tokens above its estimate. The fourth holds one short error more: 12,000 and a
+    # little by the provider's count, far above the mark, but under it by the estimate
+    # that the mark was made from. No second compaction.
+    record = _stored(loop)["compaction"]
+    assert record["generation"] == 1 and record["retry_above"] < 12_000
+    assert len(loop.valkey.lock_calls) == 1 and len(llm.summaries) == 1
 
 
 @pytest.mark.asyncio
@@ -368,20 +394,26 @@ async def test_stubbing_the_old_results_is_the_whole_compaction_when_it_fits(loo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ineffective, compacts", [(1, True), (2, False)])
-async def test_a_conversation_whose_compactions_did_not_help_stops_compacting(loop, ineffective, compacts):
+@pytest.mark.parametrize("grown, compacts", [(0, False), (1, True)])
+async def test_a_conversation_whose_last_compaction_did_not_help_waits_for_more(loop, grown, compacts):
     for name in "abcde":
         _old_turn(name)
+    before = loop.valkey.store[KEY]
+    probe = loop.script([reply("Answer f.")], window=None)
+    await loop.send("question f")
+    loop.valkey.store[KEY] = before
+    request = ContextBudget(window=LARGE, reserve_output=4096).estimate(probe.requests[0], tools=probe.tools[0])
     document = _stored(loop)
-    document["compaction"] = {"generation": 1, "based_on": 0, "summary": None, "ineffective": ineffective}
+    # The mark of a compaction that stayed over the threshold: none before the request is above it.
+    document["compaction"] = {"generation": 1, "based_on": 0, "summary": None, "retry_above": request - grown}
     loop.valkey.store[KEY] = json.dumps(document)
     llm = loop.script([reply("Answer f.")], window=LARGE)
 
     await loop.send("question f")
 
     assert len(loop.valkey.lock_calls) == (1 if compacts else 0)
-    # A compaction that gets under the threshold starts the count again.
-    assert _stored(loop)["compaction"]["ineffective"] == (0 if compacts else 2)
+    # A compaction that gets under the threshold leaves no mark.
+    assert _stored(loop)["compaction"]["retry_above"] == (None if compacts else request)
     # Over the hard limit the request is stubbed all the same, in the request only.
     assert _results(llm.requests[0]) == [_stub("a"), _stub("b"), _stub("c"), _stub("d"), "whole"]
     assert _results(_stored(loop)["llm_messages"]) == (
@@ -391,9 +423,10 @@ async def test_a_conversation_whose_compactions_did_not_help_stops_compacting(lo
 
 
 @pytest.mark.asyncio
-async def test_two_compactions_that_leave_the_request_over_the_threshold_stop_a_third(loop):
+async def test_a_compaction_that_leaves_the_request_over_the_threshold_waits_for_it_to_grow(loop):
     """The last answer always stays verbatim. When it alone is over the threshold, a
-    compaction cannot help, and the conversation stops paying for more."""
+    compaction cannot help, and the conversation pays for the next one only when there
+    is more to take out."""
     long_answer = "A long answer. " * 1_000  # about 3,750 tokens
     state = _begin("An early question. " * 60)
     state["llm_messages"].append({"role": "assistant", "content": "An early answer. " * 60})
@@ -402,13 +435,19 @@ async def test_two_compactions_that_leave_the_request_over_the_threshold_stop_a_
     llm = loop.script([reply(long_answer), reply("Answer d."), reply("Answer e.")], window=SMALL)
 
     await loop.send("question c")
-    assert (_stored(loop)["compaction"]["generation"], _stored(loop)["compaction"]["ineffective"]) == (1, 1)
+    first = _stored(loop)["compaction"]
+    # Still over the threshold of 3,432: the next compaction waits for 858 tokens more.
+    assert first["generation"] == 1 and first["tokens_after"] > 3_432
+    assert first["retry_above"] == first["tokens_after"] + 858
 
+    # The answer to question c is 3,750 tokens more, so turn c is summarised too.
     await loop.send("question d")
-    assert (_stored(loop)["compaction"]["generation"], _stored(loop)["compaction"]["ineffective"]) == (2, 2)
+    second = _stored(loop)["compaction"]
+    assert (second["generation"], second["retry_above"]) == (2, second["tokens_after"] + 858)
 
     await loop.send("question e")
-    # No third compaction, although the request is still over the threshold.
+    # A short answer and a question are not 858 tokens: no third compaction, although the
+    # request is still over the threshold.
     assert (_stored(loop)["compaction"]["generation"], len(llm.summaries), len(loop.valkey.lock_calls)) == (2, 2, 2)
     assert [message["content"] for message in llm.requests[2][2:]] == [
         long_answer,
@@ -443,13 +482,73 @@ async def test_a_task_larger_than_the_budget_is_stubbed_in_the_request_only(loop
     ]
     for request in llm.requests:
         assert_transcript_valid(request[1:])
-    # Two tries found nothing closed to compact; the fifth call did not try again.
-    assert len(loop.valkey.lock_calls) == 2
+    # Each call holds a result of about 2,100 tokens more than the one before, and a try
+    # that found nothing waits for 1,250: calls three to five each look for a closed turn.
+    assert len(loop.valkey.lock_calls) == 3
     # The window is looked up once for the five calls.
     assert llm.lookups == ["medium"]
     assert (llm.summaries, CONDENSING in loop.valkey.statuses) == ([], False)
     stored = _stored(loop)
     assert stored["compaction"] is None and _results(stored["llm_messages"]) == ["whole"] * 4
+
+
+@pytest.mark.asyncio
+async def test_a_try_that_found_nothing_is_repeated_only_when_the_request_has_grown(loop):
+    steps = [
+        _thermal_call(100),
+        _thermal_call(200),
+        _thermal_call(300),
+        reply(calls=[tool_call("teleport", {}, "x")]),
+        reply("Done."),
+    ]
+    llm = loop.script(steps, window=MEDIUM)
+
+    await loop.send("Run SS316 at three temperatures")
+
+    # Requests three and four each hold a result of about 2,100 tokens more, and a try that
+    # found nothing waits for 1,250. Request five holds only the error of the unknown tool
+    # more, so it does not look again.
+    assert len(loop.valkey.lock_calls) == 2
+    assert llm.summaries == [] and _stored(loop)["compaction"] is None
+
+
+def test_a_try_is_repeated_above_its_mark_and_not_at_it():
+    keeper = agent_loop._ContextKeeper(None)
+    keeper.budget = ContextBudget(window=MEDIUM, reserve_output=4096)
+    keeper.retry_above = 6_000
+    messages = [{"role": "system", "content": "You are an assistant."}, {"role": "user", "content": "question"}]
+
+    assert not keeper._may_compact({}, messages, (), 6_000)
+    assert keeper._may_compact({}, messages, (), 6_001)
+
+
+@pytest.mark.asyncio
+async def test_a_try_that_another_turns_lock_stopped_does_not_hold_back_later_compactions(loop, monkeypatch):
+    for name in "ab":
+        _old_turn(name)
+    loop.valkey.locks["compaction-lock:c1"] = object()  # another turn is compacting
+
+    async def invoke(skill_id, params, conversation_id, emit_status=True):
+        loop.valkey.locks.clear()  # and is done by the time the skill has run
+        return {"skill_id": skill_id, **_thermal(params)}
+
+    monkeypatch.setattr(agent_loop, "invoke_skill", invoke)
+    llm = loop.script([_thermal_call(100), _thermal_call(200), reply("Done.")], window=MEDIUM)
+
+    await loop.send("question c")
+
+    # Request one: the lock is taken, so nothing is compacted and the try leaves its mark,
+    # 1,250 tokens above a request of about 9,600. It is sent with the old results stubbed.
+    # Request two is above the mark, and stubbing the old results in storage gets it under
+    # the threshold. Request three is over the threshold again, far under that mark, and
+    # the old turns are summarised all the same: a compaction that worked ends the wait.
+    assert len(loop.valkey.lock_calls) == 3 and len(llm.summaries) == 1
+    assert [_results(request) for request in llm.requests] == [
+        [_stub("a"), _stub("b")],
+        [_stub("a"), _stub("b"), "whole"],
+        ["whole", "whole"],
+    ]
+    assert SUMMARY in llm.requests[2][1]["content"]
 
 
 @pytest.mark.asyncio

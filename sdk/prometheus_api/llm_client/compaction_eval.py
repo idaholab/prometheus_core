@@ -54,7 +54,6 @@ from typing import TYPE_CHECKING, Any, cast
 from .budget import IMAGE_BLOCK_TYPES, ContextBudget, Message, Tools, message_groups
 from .compaction import (
     _THINK_RE,
-    MAX_INEFFECTIVE,
     CompactionRecord,
     Compactor,
     EligiblePredicate,
@@ -816,7 +815,7 @@ class _Track:
     insert_at: int = 0
     record: CompactionRecord | None = None
     summaries: int = 0
-    ineffective: int = 0
+    retry_above: int | None = None  # as a loop: no summary before the list is larger
     floor_fits: bool | None = None  # measured once, as a loop measures it
 
     def view(self, messages: Sequence[Message]) -> tuple[list[Message], list[int | None]]:
@@ -888,10 +887,14 @@ async def _condense(
     view: list[Message],
     tools: Tools,
     eligible: EligiblePredicate | None,
+    tokens: int,
 ) -> CompactionRecord | None:
-    """One compaction of *view* as *strategy* makes it; ``None`` when there is none to make."""
+    """One compaction of *view*, estimated at *tokens*, as *strategy* makes it.
+
+    ``None`` when there is none to make.
+    """
     if strategy == COMPACT:
-        # A summary costs a model call, so a loop gives up where it cannot help. It
+        # A summary costs a model call, so a loop makes none where it cannot help. It
         # measures what no compaction removes once, the first time it is over the threshold.
         if track.floor_fits is None:
             fixed = [
@@ -901,7 +904,8 @@ async def _condense(
                 or (compactor.pinned is not None and compactor.pinned(index, message))
             ]
             track.floor_fits = budget.floor_fits(budget.estimate(fixed, tools=tools))
-        if track.ineffective >= MAX_INEFFECTIVE or not track.floor_fits:
+        waiting = track.retry_above is not None and tokens <= track.retry_above
+        if waiting or not track.floor_fits:
             return None
     head = compactor.head_groups(view, budget, eligible, tools=tools)
     if not head:
@@ -936,10 +940,11 @@ async def replay(
     - ``today``: the positions *today* keeps, for a loop without compaction.
     - ``stubs``: the tool results and images before the tail become stubs.
     - ``compact``: ``compactor.compact``, so stubs first and a summary when they do
-      not fit. Like a loop, it stops trying after ``MAX_INEFFECTIVE`` attempts in a
-      row that failed or left the list over the threshold, and never tries when the
-      system and pinned messages alone are over it. A compactor on another alias, or
-      on a ``BlankSummariser``, gives the other compaction arms of a benchmark.
+      not fit. Like a loop, after an attempt that failed or left the list over the
+      threshold it waits until the list has grown by ``budget.retry_tokens``, and it
+      never tries when the system and pinned messages alone are over the threshold.
+      A compactor on another alias, or on a ``BlankSummariser``, gives the other
+      compaction arms of a benchmark.
     - ``tail-only``: what a summary would cover is dropped, with no summary.
 
     The last three need *compactor*, the loop's own configuration, and act before
@@ -986,18 +991,19 @@ async def replay(
                         sent,
                         tools,
                         eligible(sent) if eligible else None,
+                        tokens,
                     )
                 except LLMClientError as exc:
                     event = "failed"
-                    track.ineffective += 1
+                    track.retry_above = tokens + budget.retry_tokens
                     failures.append(f"{type(exc).__name__}: {exc}")
                 if record is not None:
                     event = track.take(record, origins)
                     sent, origins = track.view(messages)
                     before, tokens = tokens, budget.estimate(sent, tools=tools)
                     records.append(replace(record, tokens_before=before, tokens_after=tokens))
-                    track.ineffective = (
-                        track.ineffective + 1 if budget.over_threshold(tokens) else 0
+                    track.retry_above = (
+                        tokens + budget.retry_tokens if budget.over_threshold(tokens) else None
                     )
             stubbed = {position for position in track.stubs if position not in track.covered}
             if budget.over_hard_limit(tokens):

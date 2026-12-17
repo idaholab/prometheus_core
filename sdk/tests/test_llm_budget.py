@@ -232,6 +232,13 @@ def test_the_tail_leaves_room_for_what_a_compaction_keeps(window, kept, tail):
     assert ContextBudget(window=window).tail_for(kept) == tail
 
 
+@pytest.mark.parametrize(
+    ("window", "growth"), [(1_000_000, 12_500), (200_000, 5_000), (16_000, 2_083), (None, 4_000)]
+)
+def test_a_retry_waits_for_half_a_tail_of_growth(window, growth):
+    assert ContextBudget(window=window).retry_tokens == growth
+
+
 def test_an_unknown_window_never_triggers():
     budget = ContextBudget(window=None)
 

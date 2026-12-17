@@ -435,7 +435,7 @@ async def test_the_next_compaction_builds_on_the_stored_record(valkey):
     _three_old_turns()
     await _compact(_begin("question d"), Summariser())
     document = valkey.document()
-    document["compaction"]["ineffective"] = 1
+    document["compaction"]["retry_above"] = 9_000
     valkey.store[KEY] = json.dumps(document)
     for name in ("e", "f", "g"):
         _run_turn(name, tool="generate_mesh")
@@ -445,8 +445,8 @@ async def test_the_next_compaction_builds_on_the_stored_record(valkey):
     assert await _compact(state, llm)
 
     record = valkey.document()["compaction"]
-    # The stored record had not got under the threshold; this one has.
-    assert (record["generation"], record["based_on"], record["ineffective"]) == (2, 1, 0)
+    # The stored record had not got under the threshold; this one has, and leaves no mark.
+    assert (record["generation"], record["based_on"], record["retry_above"]) == (2, 1, None)
     assert f"<previous-summary>\n{SUMMARY}\n</previous-summary>" in llm.requests[0]
     # The stored task list names turn g, which has ended: it is summarised like the rest.
     assert "question g" in llm.requests[0]

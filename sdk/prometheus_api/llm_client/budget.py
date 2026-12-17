@@ -242,6 +242,15 @@ class ContextBudget:
             return self.tail_tokens
         return min(self.tail_tokens, max(self.threshold - kept_tokens, 0) // 2)
 
+    @property
+    def retry_tokens(self) -> int:
+        """How much a list must grow before a compaction that did not help is tried again.
+
+        New messages fill the tail first, so less growth than this leaves little more
+        to take out than the last attempt found.
+        """
+        return self.tail_tokens // 2
+
     def estimate(
         self,
         messages: Sequence[Message],

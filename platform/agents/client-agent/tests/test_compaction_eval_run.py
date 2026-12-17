@@ -591,12 +591,12 @@ def test_refused_calls_are_all_listed(recorded, windows):
 def test_a_refused_summary_is_a_failure_of_the_run_not_of_the_benchmark(recorded, windows):
     row = _one(recorded, "compact", windows[0], Model(failing=("summary",)))
 
-    # A summary is needed whenever a new result arrives, and the stubs of the turn before
-    # it are enough once that turn is over: the two failures in a row are the last two.
-    assert _events(row) == {"stubs": 6, "failed": 4}
-    assert [step["event"] for step in row["steps"]][-6:] == ["failed", "stubs", "failed", "stubs", "failed", "failed"]
-    assert row["failures"] == ["LLMProviderError: the summary call was refused"] * 4
-    assert [call["error"] for call in row["summary_calls"]] == ["LLMProviderError: the summary call was refused"] * 4
+    # The summary is tried again when a new result has arrived (about 1,200 tokens, and a
+    # failure waits for 1,032), and not for the short answer after it.
+    assert _events(row) == {"stubs": 4, "failed": 3}
+    assert [step["event"] for step in row["steps"]][-6:] == ["failed", None, "failed", None, "failed", None]
+    assert row["failures"] == ["LLMProviderError: the summary call was refused"] * 3
+    assert [call["error"] for call in row["summary_calls"]] == ["LLMProviderError: the summary call was refused"] * 3
     assert _missing(row) == ["life-SS316"]
 
 

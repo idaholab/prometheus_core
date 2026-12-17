@@ -96,6 +96,11 @@ def _go() -> dict:
     return {"role": "user", "content": "go on"}
 
 
+def _small() -> dict:
+    """A user message of 1,005 tokens: six of them fill the tail, so one more leaves a head."""
+    return {"role": "user", "content": "note " * 800}
+
+
 def _compactor(llm: LoopLLM, **kwargs) -> Compactor:
     return Compactor(llm, model="vision", pinned=lambda index, message: index == 1, **kwargs)
 
@@ -228,14 +233,15 @@ async def test_a_failed_compaction_over_the_hard_limit_stubs_a_copy(caplog):
     assert sent[1] is messages[1] and sent[-1] is messages[-1]
 
     # The usage of a stubbed copy says nothing about the list, so it is not an anchor:
-    # the next call estimates the whole list again, tries the summary again and stubs.
+    # the next call estimates the whole list again. One short message more is too little
+    # to try the summary again, so the list is only stubbed.
     messages.append(_go())
     await compactor.chat(messages, budget=BUDGET)
-    assert len(llm.summaries) == 2
+    assert len(llm.summaries) == 1
     assert llm.sent[1] is not messages and llm.sent[1][6]["content"].startswith("[mesh] ")
 
-    # Two failed compactions count like two that did not help: no third summary call.
-    messages.append(_go())
+    # A note of 4,005 tokens is more than the 3,500 a failed compaction waits for.
+    messages.append(_note())
     await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 2 and llm.sent[2] is not messages
     assert messages[:-2] == before
@@ -348,30 +354,43 @@ async def test_an_overflow_of_a_stubbed_copy_is_raised_without_a_retry():
     assert len(llm.sent) == 1 and len(llm.summaries) == 1
 
 
-async def test_two_compactions_that_do_not_help_stop_compacting_before_a_call():
-    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
-    # The provider keeps reporting a prompt above the threshold of 14,000.
-    llm = LoopLLM(
-        _response(prompt_tokens=19_000),
-        _response(prompt_tokens=19_000),
-        _response(prompt_tokens=19_000),
-        _overflow(),
-        _response(prompt_tokens=5_000),
-    )
+async def test_a_compaction_that_does_not_help_waits_for_the_list_to_grow():
+    messages = [*_task(), *(_small() for _ in range(15))]
+    # After the compaction the provider still reports a prompt above the threshold of 14,000.
+    llm = LoopLLM(_response(prompt_tokens=19_000), _response(prompt_tokens=22_500))
     compactor = _compactor(llm)
+    assert BUDGET.retry_tokens == 3_500
 
-    for _ in range(3):
-        await compactor.chat(messages, budget=BUDGET)
-        messages += [_note(), _note(), _go()]
-    # The third call was over the threshold too, and was sent without a compaction.
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 1
+    # Exactly 3,500 tokens more than those 19,000 is not above the mark: no compaction.
+    messages.append({"role": "user", "content": "x" * 13_980})
+    assert BUDGET.estimate(messages[-1:]) == 3_500
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 1 and len(llm.sent) == 2
+    # Seven tokens more are.
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 2 and len(llm.sent) == 3
 
-    # Overflow recovery still compacts, and a compaction that helps starts it again.
+
+async def test_an_overflow_does_not_wait_and_a_compaction_that_helps_ends_the_wait():
+    messages = [*_task(), *(_small() for _ in range(15))]
+    llm = LoopLLM(_response(prompt_tokens=19_000), _overflow(), _response(prompt_tokens=13_000))
+    compactor = _compactor(llm)
     await compactor.chat(messages, budget=BUDGET)
-    assert len(llm.summaries) == 3 and len(llm.sent) == 5
-    messages += [_note(), _note(), _note(), _note(), _go()]
+
+    # 20,005 tokens are under the mark of 22,500, so the call goes out as it is. The
+    # provider refuses it, and the recovery summarises whatever the mark says.
+    messages.append(_small())
     await compactor.chat(messages, budget=BUDGET)
-    assert len(llm.summaries) == 4
+    assert len(llm.summaries) == 2 and len(llm.sent) == 3
+
+    # That compaction got the list under the threshold, so there is no mark any more:
+    # 14,005 tokens are compacted, although 13,000 + 3,500 would be the mark of one that had not helped.
+    messages.append(_small())
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 3
 
 
 async def test_a_list_with_nothing_to_compact_yet_is_not_a_failed_compaction(caplog):
@@ -398,11 +417,14 @@ async def test_without_usage_the_estimate_decides_whether_a_compaction_helped():
     llm = LoopLLM(summary="word " * 9_000)
     compactor = _compactor(llm)
 
-    for _ in range(3):
-        await compactor.chat(messages, budget=BUDGET)
-        messages += [_note(), _note()]
-
-    assert len(llm.summaries) == 2 and len(llm.sent) == 3
+    await compactor.chat(messages, budget=BUDGET)
+    # About 15,300 tokens by the estimate, so the next compaction waits for 3,500 more.
+    messages.append(_go())
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 1 and len(llm.sent) == 2
+    messages.append(_note())
+    await compactor.chat(messages, budget=BUDGET)
+    assert len(llm.summaries) == 2
 
 
 async def test_a_floor_above_the_threshold_turns_compaction_off_and_warns_once(caplog):
