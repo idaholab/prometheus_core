@@ -9169,6 +9169,19 @@
             "title": "Workflow Inputs",
             "description": "Input values for the run that `workflow_id` starts, keyed by `WorkflowInputField.id`; needs `workflow_id`, and cannot be sent with `followup_answers` or with `plan_approved` or `plan_rejected`."
           },
+          "selection_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "composer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Source",
+            "description": "How the user chose `workflow_id`: `composer` for a workflow attached to the message in the chat composer, whose inputs the model fills from `query`; null to start the workflow with `workflow_inputs` alone. Ignored without `workflow_id`."
+          },
           "upload_ids": {
             "anyOf": [
               {

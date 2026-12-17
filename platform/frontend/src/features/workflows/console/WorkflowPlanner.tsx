@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { useEffect, useRef, useState } from "react";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { SplitButton } from "@/components/ui/SplitButton";
@@ -19,6 +21,8 @@ import {
   type WorkflowGraphNode,
   type WorkflowGraphWire,
 } from "@/features/workflows/graph/WorkflowGraph";
+import type { WorkflowInputs } from "@/lib/api/types";
+import { RunInputsForm } from "./RunInputsForm";
 
 export interface WorkflowPlan {
   /** Breadcrumb above the graph, e.g. ["Chat", "Workflow Plan", "comprehensive_material_analysis"]. */
@@ -38,6 +42,8 @@ export interface WorkflowPlan {
   templateName: string;
   /** The `id` (input path) of each input field, the optional ones marked " (optional)". */
   inputs: string[];
+  /** The inputs as form fields, which the run form asks for before the run starts. */
+  inputFields: WorkflowInputs;
   outputs: string[];
 }
 
@@ -78,15 +84,47 @@ function FileList({ label, files, empty }: { label: string; files: string[]; emp
  *
  * DOM order follows the stacked order. "Modify Plan" is a split button
  * (PPLT-409 D.1): its main click calls `onModifyPlan("run")` and its menu
- * offers both modes. "Approve & Execute Pipeline" has no handler yet.
+ * offers both modes. "Approve & Execute Pipeline" runs the template: at once
+ * when it has no required inputs, else after the run form (RunInputsForm),
+ * which opens in its place. While the run starts the button (or the form's
+ * Run) shows it and can't be pressed again; if it can't start, the error
+ * shows above the actions and the buttons work again.
  */
 export function WorkflowPlanner({
   plan,
   onModifyPlan,
+  onRun,
 }: {
   plan: WorkflowPlan;
   onModifyPlan?: (mode: BuilderMode) => void;
+  /** Starts the run with the input values given, by field id. Resolves with why it couldn't start, or null once it has. */
+  onRun: (inputs: Record<string, unknown>) => Promise<string | null>;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  // Set by Cancel: focus goes back to the button that opened the form, once it's back
+  const [refocus, setRefocus] = useState<object>();
+  const approveRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (refocus) approveRef.current?.querySelector("button")?.focus();
+  }, [refocus]);
+
+  const run = async (inputs: Record<string, unknown>) => {
+    // A second press can't land while starting: the buttons are disabled then
+    setStarting(true);
+    setRunError(null);
+    let error: string | null;
+    try {
+      error = await onRun(inputs);
+    } catch {
+      error = "The run couldn't start.";
+    }
+    setStarting(false);
+    setRunError(error);
+  };
+
   const modifyOptions = (["run", "template"] as const).map((mode) => ({
     label: BUILDER_MODES[mode].option,
     description: BUILDER_MODES[mode].description(plan.templateName),
@@ -139,7 +177,42 @@ export function WorkflowPlanner({
         <FileList label="Input Requirements" files={plan.inputs} empty="No inputs needed" />
         <FileList label="Expected Outputs" files={plan.outputs} />
         <div className="grid gap-2.5 md:col-span-3 md:grid-cols-2 xl:grid-cols-1 xl:pt-5">
-          <Button label="Approve & Execute Pipeline" variant="primary" wide />
+          {/* Read out as the run starts, which the buttons' busy state alone isn't */}
+          <p role="status" className="sr-only">
+            {starting ? "Starting the run..." : ""}
+          </p>
+          {runError && (
+            <Alert tone="error" title="The run didn't start" className="md:col-span-2 xl:col-span-1">
+              {runError}
+            </Alert>
+          )}
+          {formOpen ? (
+            <div className="md:col-span-2 xl:col-span-1">
+              <RunInputsForm
+                inputs={plan.inputFields}
+                busy={starting}
+                onRun={(inputs) => void run(inputs)}
+                onCancel={() => {
+                  setFormOpen(false);
+                  setRunError(null);
+                  setRefocus({});
+                }}
+              />
+            </div>
+          ) : (
+            <div ref={approveRef} className="grid">
+              <Button
+                label="Approve & Execute Pipeline"
+                variant="primary"
+                wide
+                loading={starting}
+                onClick={() => {
+                  if (plan.inputFields.required.length === 0) void run({});
+                  else setFormOpen(true);
+                }}
+              />
+            </div>
+          )}
           <SplitButton
             label="Modify Plan"
             outline

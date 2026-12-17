@@ -44,6 +44,22 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "MenuButton",
+    ticket: "PPLT-502",
+    summary:
+      "New MenuButton is a WAI-ARIA menu button: an icon button that opens a menu of items, labeled groups of items, dividers and a group status such as \"Loading workflows...\". The arrow keys, Home and End move between the enabled items, Escape closes the menu back to the button, and the menu opens above or to the left of the button when there's no room below or to the right. The chat composer's add button uses it.",
+    action:
+      "Use MenuButton for a button that opens a list of choices. Keep SplitButton for a primary action with a menu of alternatives.",
+  },
+  {
+    title: "FormFieldControl",
+    ticket: "PPLT-501",
+    summary:
+      "New FormFieldControl draws the input for one form field by its input type: text, number, email, password, date, a textarea, a select or a checkbox, marked invalid and described by its error when the form says so. initialValues gives each field's starting value. The chat follow-up form and the Workflow Console's run form share it. It stands in for the shared Field (PPLT-578) until that lands.",
+    action:
+      "Use FormFieldControl, with your own label and error, for a form built from FormField data. Move to Field once PPLT-578 lands.",
+  },
+  {
     title: "Stories for every shared component",
     ticket: "PPLT-509",
     summary:

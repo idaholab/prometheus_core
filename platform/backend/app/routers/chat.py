@@ -224,7 +224,10 @@ async def post_message(
         )
     # Uploads with no caption is a supported flow (T-1): supply the neutral default
     # query the agent expects (ports message_handler.py:227) so the turn isn't empty.
-    if not query and body.upload_ids:
+    # Not for a workflow attached in the composer: its query is the workflow's
+    # free-text arguments, and without any the workflow starts from its inputs alone.
+    composer_workflow = body.workflow_id and body.selection_source == "composer"
+    if not query and body.upload_ids and not composer_workflow:
         query = "Please process the uploaded file(s)."
 
     turn_id = body.turn_id or str(uuid.uuid4())
@@ -250,6 +253,7 @@ async def post_message(
             plan_approved=body.plan_approved,
             plan_rejected=body.plan_rejected,
             workflow_id=body.workflow_id,
+            selection_source=body.selection_source,
             uploaded_files=chat_service.upload_descriptors_to_dicts(body.upload_ids),
             auto_approve=settings.auto_approve_steps,
             on_status=on_status,

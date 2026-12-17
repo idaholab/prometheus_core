@@ -1533,6 +1533,70 @@ def test_workflow_slash_command_with_args_keeps_the_given_values(harness, monkey
     assert_transcript_valid(harness.store[CONV]["llm_messages"])
 
 
+def test_composer_workflow_takes_its_inputs_from_the_message(harness, monkeypatch) -> None:
+    """A workflow attached in the chat composer: the model fills its inputs from the message."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call(
+                        "workflow_thermal_quick_check", {"material_id": "SS316", "context.temperature_c": 350}, "w1"
+                    )
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="Screen SS316 at 350 C", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "completed"
+    assert "workflow_thermal_quick_check" in llm.requests[0]["tools"]
+    assert _runs(executed) == [("SS316", {"temperature_c": 350})]
+    user = next(m for m in harness.store[CONV]["llm_messages"] if m["role"] == "user")
+    assert user["content"].startswith("Screen SS316 at 350 C")
+    assert "[Use the workflow_thermal_quick_check tool for this request.]" in user["content"]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_composer_workflow_asks_for_what_the_message_leaves_out(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")])])
+
+    response = send(query="Screen SS316", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+
+
+def test_composer_workflow_with_no_message_asks_for_every_input(harness, monkeypatch) -> None:
+    _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([])
+
+    response = send(query="  ", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == [
+        "material_id",
+        "context.temperature_c",
+    ]
+    assert llm.requests == []
+
+
+def test_workflow_start_with_text_and_no_selection_source_does_not_ask_the_model(harness, monkeypatch) -> None:
+    """The Workflow Console's run: its text names the run, and the inputs come only as values."""
+    _install_workflow(monkeypatch)
+    llm = harness.script([])
+
+    response = send(query="Run Thermal Quick Check", workflow_id=WORKFLOW_ID)
+
+    assert response.status == "needs_info"
+    assert response.followup_questions[0]["field"] == "material_id"
+    assert llm.requests == []
+
+
 def test_workflow_slash_command_values_go_only_to_the_workflow_call(harness, monkeypatch) -> None:
     """A call the model makes before the workflow call keeps its own arguments."""
     executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])

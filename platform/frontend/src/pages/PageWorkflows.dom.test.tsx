@@ -13,8 +13,11 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { Workflow, WorkflowDetail, WorkflowListResponse } from "@/lib/api/types";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { wantsComposerFocus } from "@/app/paths";
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
+import { chatStore } from "@/features/chat";
+import type { Workflow, WorkflowDetail, WorkflowInputField, WorkflowListResponse } from "@/lib/api/types";
 import { createAppStore } from "@/lib/api/store";
 import { OTHER, OTHER_DETAIL, SEED, SEED_DETAIL } from "@/test/workflowFixtures";
 import { PageWorkflows } from "./PageWorkflows.tsx";
@@ -43,10 +46,22 @@ let answerDetail: (id: string) => Promise<Response>;
 const requested = () => fetchMock.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
 const detailPath = (id: string) => `/api/workflows/${id}`;
 
+/** Home, saying whether it was asked to put focus in the message box (the shell does that). */
+function Home() {
+  const { state } = useLocation();
+  return <p data-focus-composer={wantsComposerFocus(state)}>Home page</p>;
+}
+
+/** The page at /workflows, with Home (where a run's chat shows) one route away. */
 function renderPage() {
   return render(
     <Provider store={createAppStore()}>
-      <PageWorkflows />
+      <MemoryRouter initialEntries={["/workflows"]}>
+        <Routes>
+          <Route path="/workflows" element={<PageWorkflows />} />
+          <Route path="/" element={<Home />} />
+        </Routes>
+      </MemoryRouter>
     </Provider>,
   );
 }
@@ -413,5 +428,254 @@ describe("workflow_console_states", () => {
     // Within the max age the seed's detail comes from the cache: it was requested once.
     expect(requested().filter((p) => p === detailPath(SEED.workflow_id))).toHaveLength(1);
     expect(requested().at(-1)).toBe(detailPath(OTHER.workflow_id));
+  });
+});
+
+describe("approve_and_execute", () => {
+  const approve = () => screen.findByRole("button", { name: "Approve & Execute Pipeline" });
+  const form = () => screen.getByRole("form", { name: "Run inputs" });
+  /** The seed, with a range on its coolant temperature. */
+  const RANGED: WorkflowDetail = {
+    ...SEED_DETAIL,
+    inputs: {
+      ...SEED_DETAIL.inputs,
+      required: SEED_DETAIL.inputs.required.map((f) =>
+        f.id === "context.temperature_c" ? { ...f, max: 400 } : f,
+      ),
+    },
+  };
+
+  let runWorkflow: MockInstance<typeof chatStore.runWorkflow>;
+  beforeEach(() => {
+    runWorkflow = vi.spyOn(chatStore, "runWorkflow").mockResolvedValue(null);
+  });
+  afterEach(() => runWorkflow.mockRestore());
+
+  test("a template with no required inputs runs at once, in a new chat on Home", async () => {
+    const user = userEvent.setup();
+    answerList = async () => respond(200, listed(OTHER));
+    renderPage();
+
+    await user.click(await approve());
+
+    expect(runWorkflow).toHaveBeenCalledTimes(1);
+    expect(runWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ workflowId: OTHER.workflow_id, name: OTHER.name, inputs: {} }),
+    );
+    // Home is asked to put focus in the message box, as this page and its button go away
+    expect(await screen.findByText("Home page")).toHaveAttribute("data-focus-composer", "true");
+  });
+
+  test("optional inputs go with the run only once the user has changed them", async () => {
+    const user = userEvent.setup();
+    const optional = (f: Partial<WorkflowInputField>): WorkflowInputField => ({
+      id: "x",
+      label: "X",
+      input_type: "text",
+      required: false,
+      unit: null,
+      example: null,
+      ...f,
+    });
+    answerDetail = async () =>
+      respond(200, {
+        ...SEED_DETAIL,
+        inputs: {
+          required: SEED_DETAIL.inputs.required,
+          optional: [
+            optional({
+              id: "grade",
+              label: "Grade",
+              input_type: "select",
+              options: [
+                { label: "SS316", value: "ss316" },
+                { label: "SS304", value: "ss304" },
+              ],
+            }),
+            optional({ id: "irradiated", label: "Irradiated", input_type: "checkbox" }),
+            optional({ id: "notes", label: "Notes" }),
+          ],
+        },
+      });
+    renderPage();
+
+    await user.click(await approve());
+    const fields = within(form());
+    await user.type(fields.getByLabelText("Material ID"), "SS316");
+    await user.type(fields.getByLabelText("Coolant temperature (C)"), "300");
+    await user.click(fields.getByRole("button", { name: "More options" }));
+    await user.click(fields.getByLabelText("Irradiated"));
+    await user.click(fields.getByRole("button", { name: "Run" }));
+
+    // The select at its first option and the empty notes were never touched, so they aren't sent
+    expect(runWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputs: { material_id: "SS316", "context.temperature_c": 300, irradiated: true },
+      }),
+    );
+  });
+
+  test("a template with required inputs asks for them first: the required ones, the optional ones under More options", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await approve());
+
+    expect(runWorkflow).not.toHaveBeenCalled();
+    const fields = within(form());
+    expect(fields.getByLabelText("Material ID")).toHaveFocus();
+    expect(fields.getByLabelText("Coolant temperature (C)")).toHaveAttribute("aria-required", "true");
+    expect(fields.getByLabelText("System pressure (MPa)")).not.toBeVisible();
+
+    const more = fields.getByRole("button", { name: "More options" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(fields.getByLabelText("System pressure (MPa)")).toBeVisible();
+    expect(fields.getByLabelText("Neutron flux")).toBeVisible();
+    expect(fields.getByLabelText("Operating duration (h)")).toBeVisible();
+    // Modify Plan stays as it was beside the form
+    expect(screen.getByRole("button", { name: "Modify Plan" })).toBeEnabled();
+  });
+
+  test("Cancel closes the form without running and gives focus back to Approve & Execute", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await approve());
+    await user.click(within(form()).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("form", { name: "Run inputs" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve & Execute Pipeline" })).toHaveFocus();
+    expect(runWorkflow).not.toHaveBeenCalled();
+  });
+
+  test("a Run with a required field empty and a value out of range doesn't run, shows each error and focuses the first", async () => {
+    const user = userEvent.setup();
+    answerDetail = async () => respond(200, RANGED);
+    renderPage();
+
+    await user.click(await approve());
+    const fields = within(form());
+    const material = fields.getByLabelText("Material ID");
+    const temperature = fields.getByLabelText("Coolant temperature (C)");
+    await user.type(temperature, "900");
+    await user.click(fields.getByRole("button", { name: "Run" }));
+
+    expect(runWorkflow).not.toHaveBeenCalled();
+    expect(material).toHaveFocus();
+    expect(material).toHaveAttribute("aria-invalid", "true");
+    expect(material).toHaveAccessibleDescription(/Enter Material ID\./);
+    expect(temperature).toHaveAccessibleDescription(/Enter at most 400 C\./);
+
+    // The errors follow the typing from then on
+    await user.type(material, "SS316");
+    expect(material).not.toHaveAttribute("aria-invalid");
+    expect(fields.queryByText("Enter Material ID.")).not.toBeInTheDocument();
+    await user.clear(temperature);
+    await user.type(temperature, "300");
+    expect(fields.queryByText("Enter at most 400 C.")).not.toBeInTheDocument();
+
+    await user.click(fields.getByRole("button", { name: "Run" }));
+    expect(runWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowId: SEED.workflow_id,
+        inputs: { material_id: "SS316", "context.temperature_c": 300 },
+      }),
+    );
+  });
+
+  test("a wrong optional value opens More options and takes focus", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await approve());
+    const fields = within(form());
+    await user.type(fields.getByLabelText("Material ID"), "SS316");
+    await user.type(fields.getByLabelText("Coolant temperature (C)"), "300");
+    await user.click(fields.getByRole("button", { name: "More options" }));
+    await user.type(fields.getByLabelText("Operating duration (h)"), "1.5");
+    await user.click(fields.getByRole("button", { name: "More options" }));
+    await user.click(fields.getByRole("button", { name: "Run" }));
+
+    expect(runWorkflow).not.toHaveBeenCalled();
+    const duration = fields.getByLabelText("Operating duration (h)");
+    expect(duration).toBeVisible();
+    expect(duration).toHaveFocus();
+    expect(duration).toHaveAccessibleDescription(/Enter a whole number\./);
+  });
+
+  test("while the run starts the button is busy, says so, and can't start it twice", async () => {
+    const user = userEvent.setup();
+    let finish!: (error: string | null) => void;
+    runWorkflow.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    answerList = async () => respond(200, listed(OTHER));
+    renderPage();
+
+    const button = await approve();
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Starting the run...");
+    await user.click(button);
+    expect(runWorkflow).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish(null));
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+  });
+
+  test("a run that can't start shows why in the planner, and the button works again", async () => {
+    const user = userEvent.setup();
+    runWorkflow.mockResolvedValueOnce("Session store unavailable");
+    answerList = async () => respond(200, listed(OTHER));
+    renderPage();
+
+    const button = await approve();
+    await user.click(button);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run didn't start");
+    expect(screen.getByRole("alert")).toHaveTextContent("Session store unavailable");
+    expect(screen.queryByText("Home page")).not.toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-busy");
+
+    await user.click(button);
+    expect(runWorkflow).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+  });
+
+  test("a run that throws shows a general error in the planner", async () => {
+    const user = userEvent.setup();
+    runWorkflow.mockRejectedValueOnce(new Error("boom"));
+    answerList = async () => respond(200, listed(OTHER));
+    renderPage();
+
+    await user.click(await approve());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run couldn't start.");
+  });
+
+  test("a field shows its own placeholder, else its example", async () => {
+    const user = userEvent.setup();
+    answerDetail = async () =>
+      respond(200, {
+        ...SEED_DETAIL,
+        inputs: {
+          ...SEED_DETAIL.inputs,
+          required: SEED_DETAIL.inputs.required.map((f) =>
+            f.id === "material_id" ? { ...f, placeholder: "A grade from the materials database" } : f,
+          ),
+        },
+      });
+    renderPage();
+
+    await user.click(await approve());
+
+    const fields = within(form());
+    expect(fields.getByLabelText("Material ID")).toHaveAttribute(
+      "placeholder",
+      "A grade from the materials database",
+    );
+    expect(fields.getByLabelText("Coolant temperature (C)")).toHaveAttribute("placeholder", "e.g. 300");
   });
 });

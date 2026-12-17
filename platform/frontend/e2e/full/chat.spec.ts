@@ -90,8 +90,24 @@ test("Tab skips the scroll-to-latest button at the latest message and reaches it
   // getByRole can't find it then; this finds it by its label instead
   const buttonWrapper = main.locator('div:has(> * > [aria-label="Scroll to latest message"])');
 
-  // Three turns are taller than the chat at Desktop Chrome's size
-  for (let turn = 1; turn <= 3; turn++) {
+  /** Whether the chat holds more than it shows, so it can scroll: its scroll container
+   * is the nearest ancestor of the latest reply that scrolls (Chat.tsx). */
+  const chatOverflows = () =>
+    main
+      .getByText(STUB_ANSWER, { exact: true })
+      .last()
+      .evaluate((reply) => {
+        for (let node = reply.parentElement; node; node = node.parentElement) {
+          if (getComputedStyle(node).overflowY === "auto") return node.scrollHeight > node.clientHeight;
+        }
+        return false;
+      });
+
+  // Turns until the chat is taller than its view: three or four at Desktop Chrome's
+  // size, as the composer's height decides (52px with nothing attached, Figma B′.2)
+  const MAX_TURNS = 6;
+  for (let turn = 1; turn === 1 || !(await chatOverflows()); turn++) {
+    if (turn > MAX_TURNS) throw new Error(`The chat didn't scroll after ${MAX_TURNS} turns`);
     await message.fill(`Scroll test ${turn} ${Date.now()}`);
     await message.press("Enter");
     await expect(main.getByText(STUB_ANSWER, { exact: true })).toHaveCount(turn, { timeout: 30_000 });

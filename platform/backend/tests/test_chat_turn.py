@@ -804,6 +804,56 @@ def test_post_message_with_workflow_id_and_query_only_sends_no_followup_answers(
     assert len(calls) == 1
     assert calls[0]["followup_answers"] is None
     assert calls[0]["workflow_id"] == "w"
+    assert calls[0]["selection_source"] is None
+
+
+def test_post_message_forwards_a_composer_selection(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={"query": "SS316 at 350", "workflow_id": "w", "selection_source": "composer"},
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["selection_source"] == "composer"
+    assert calls[0]["query"] == "SS316 at 350"
+
+
+@pytest.mark.parametrize(
+    ("body", "query"),
+    [
+        pytest.param({"selection_source": "composer"}, "", id="composer-keeps-the-empty-query"),
+        pytest.param({}, "Please process the uploaded file(s).", id="console-run-gets-the-default"),
+    ],
+)
+def test_a_composer_workflow_sent_with_only_files_keeps_its_empty_query(monkeypatch, body, query):
+    """The default upload query would be the composer workflow's free-text arguments."""
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={
+            "query": "",
+            "workflow_id": "w",
+            "upload_ids": [{"upload_id": "u1", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 10}],
+            **body,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["query"] == query
+
+
+def test_post_message_rejects_an_unknown_selection_source(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": "q", "workflow_id": "w", "selection_source": "matcher"})
+
+    assert resp.status_code == 422
 
 
 @pytest.mark.parametrize(

@@ -33,7 +33,9 @@ import type {
   UploadDescriptor,
   TurnDoneEvent,
   UploadStatus,
+  WorkflowDetail,
 } from "@/lib/api/types";
+import { OTHER, OTHER_DETAIL, SEED, SEED_DETAIL } from "@/test/workflowFixtures";
 import { baseApi } from "@/lib/api/baseApi";
 import { ApiError } from "@/lib/api/client";
 import { appStore, createAppStore } from "@/lib/api/store";
@@ -156,6 +158,10 @@ const server = {
   conversation: null as ConversationDetailResponse | null,
   /** What GET /api/interactions?state=pending returns: Chat's approval cards load it. */
   pending: [] as Interaction[],
+  /** GET /api/workflows, which the add menu lists. */
+  workflows: vi.fn<() => Promise<Response>>(),
+  /** GET /api/workflows/{id}, which the input hint reads. */
+  details: {} as Record<string, WorkflowDetail>,
 };
 
 const fetchMock = vi.fn<typeof fetch>(async (input) => {
@@ -164,6 +170,11 @@ const fetchMock = vi.fn<typeof fetch>(async (input) => {
   if (call === "GET /api/config") return json(server.config);
   if (call === "GET /api/commands") return server.commands();
   if (call === "GET /api/interactions") return json(server.pending);
+  if (call === "GET /api/workflows") return server.workflows();
+  const detail = /^GET \/api\/workflows\/([^/]+)$/.exec(call);
+  if (detail && server.details[decodeURIComponent(detail[1])]) {
+    return json(server.details[decodeURIComponent(detail[1])]);
+  }
   if (call === "POST /api/uploads") {
     const file = formOf.get(request)?.get("file");
     if (file == null || typeof file === "string") return json({ detail: "No file field" }, 422);
@@ -205,6 +216,10 @@ beforeEach(() => {
   server.upload.mockReset();
   server.conversation = null;
   server.pending = [];
+  server.workflows.mockReset();
+  server.workflows.mockImplementation(async () => json({ available: true, workflows: [SEED, OTHER] }));
+  server.details = { [SEED.workflow_id]: SEED_DETAIL, [OTHER.workflow_id]: OTHER_DETAIL };
+  localStorage.clear(); // the add menu's recent workflows
   mocks.sendMessage.mockReset();
   mocks.stream = {};
   mocks.realStore = false;
@@ -233,6 +248,7 @@ function renderChat(
   state: Partial<ComposerState> = {},
   scrollRef = createRef<HTMLDivElement>(),
   store = createAppStore(),
+  onBrowseWorkflows?: () => void,
 ) {
   mocks.state = {
     items: [],
@@ -243,7 +259,7 @@ function renderChat(
   };
   const tree = () => (
     <Provider store={store}>
-      <Chat scrollContainerRef={scrollRef} />
+      <Chat scrollContainerRef={scrollRef} onBrowseWorkflows={onBrowseWorkflows} />
     </Provider>
   );
   const result = render(tree());
@@ -786,8 +802,10 @@ describe("slash command menu", () => {
 
   describe("slash_menu_click_and_states", () => {
     const UNAVAILABLE_TEXT = "Commands are unavailable. Type / again to retry, or press Enter to send.";
-    /** The menu's status line beside the listbox: loading, unavailable or no match. */
-    const slashStatus = () => screen.getByRole("status");
+    /** The menu's status line beside the listbox: loading, unavailable or no match. The
+     * add button's menu has a status region too, so this one is found in the slash menu. */
+    const slashStatus = () =>
+      within(screen.getByRole("listbox", { name: "Slash commands" }).parentElement!).getByRole("status");
 
     test("a pending command list shows the loading text and Enter sends /", async () => {
       server.commands.mockReturnValue(new Promise<Response>(() => {}));
@@ -1305,5 +1323,230 @@ describe("prompt_param_prefills_composer", () => {
     renderChat();
     expect(composer()).toHaveValue("");
     expect(window.location.search).toBe("?tab=files");
+  });
+});
+
+// Figma B′.2, B′.11, B′.12: the add button's menu, and the workflow it attaches to the next message.
+describe("composer_workflow", () => {
+  // The sends of one test mustn't reach another's "nothing was sent"
+  beforeEach(() => {
+    mocks.sendTurn.mockReset();
+  });
+
+  const addButton = () => screen.getByRole("button", { name: "Add" });
+  const addMenu = () => screen.getByRole("menu", { name: "Add to message" });
+  const workflowGroup = () => within(addMenu()).getByRole("group", { name: "Use a workflow" });
+  const chip = (name: string) => screen.queryByRole("button", { name: `Remove workflow ${name}` });
+  const SEED_ITEM = `${SEED.name} v${SEED.version}`;
+  const OTHER_ITEM = `${OTHER.name} v${OTHER.version}`;
+
+  async function attach(user: ReturnType<typeof userEvent.setup>, item: string) {
+    await user.click(addButton());
+    await user.click(await within(workflowGroup()).findByRole("menuitem", { name: item }));
+  }
+
+  test("the add button opens Attach files and the listed workflows with their versions, fetched on open", async () => {
+    const user = userEvent.setup();
+    const browse = vi.fn();
+    renderChat({}, undefined, undefined, browse);
+    expect(addButton()).toHaveAttribute("aria-haspopup", "menu");
+    expect(requests()).not.toContain("GET /api/workflows");
+
+    await user.click(addButton());
+
+    expect(within(addMenu()).getByRole("menuitem", { name: "Attach files" })).toHaveFocus();
+    await within(workflowGroup()).findByRole("menuitem", { name: "Browse all workflows…" });
+    const items = within(workflowGroup()).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual([
+      `${SEED.name}v${SEED.version}`,
+      `${OTHER.name}v${OTHER.version}`,
+      "Browse all workflows…",
+    ]);
+    await user.click(within(workflowGroup()).getByRole("menuitem", { name: "Browse all workflows…" }));
+    expect(browse).toHaveBeenCalledTimes(1);
+  });
+
+  test("while the list loads the menu says so, and Attach files still opens the file picker", async () => {
+    const user = userEvent.setup();
+    server.workflows.mockImplementation(() => new Promise(() => {}));
+    const pick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    renderChat();
+
+    await user.click(addButton());
+    expect(within(workflowGroup()).getAllByRole("menuitem")).toHaveLength(1);
+    expect(within(workflowGroup()).getByRole("menuitem", { name: "Loading workflows..." })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(within(addMenu()).getByRole("menuitem", { name: "Attach files" }));
+
+    expect(pick).toHaveBeenCalledTimes(1);
+    pick.mockRestore();
+  });
+
+  test.each([
+    ["fails (503)", () => json({ detail: "down" }, 503)],
+    ["is unavailable", () => json({ available: false, workflows: [] })],
+  ])("when the list %s the menu says so", async (_case, answer) => {
+    const user = userEvent.setup();
+    server.workflows.mockImplementation(async () => answer());
+    renderChat();
+
+    await user.click(addButton());
+
+    expect(
+      await within(workflowGroup()).findByText("The workflows can't be listed right now."),
+    ).toBeInTheDocument();
+    expect(within(addMenu()).getByRole("menuitem", { name: "Attach files" })).toBeEnabled();
+  });
+
+  test("with nothing attached there is no chip and the placeholder is the usual one", () => {
+    renderChat();
+    expect(screen.queryByRole("button", { name: /^Remove workflow/ })).not.toBeInTheDocument();
+    expect(composer()).toHaveAttribute("placeholder", "Message...");
+  });
+
+  test("a chosen workflow shows as a chip and the placeholder says what it needs", async () => {
+    const user = userEvent.setup();
+    renderChat();
+
+    await attach(user, SEED_ITEM);
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(chip(SEED.name)).toBeInTheDocument();
+    expect(screen.getByTitle(SEED_ITEM)).toHaveTextContent(`Workflow: ${SEED.name}v${SEED.version}`);
+    await waitFor(() =>
+      expect(composer()).toHaveAttribute(
+        "placeholder",
+        "Material ID and coolant temperature (°C), e.g. SS316, 300",
+      ),
+    );
+    expect(composer()).toHaveFocus();
+  });
+
+  test("choosing another workflow replaces it, and one with no inputs keeps the usual placeholder", async () => {
+    const user = userEvent.setup();
+    renderChat();
+
+    await attach(user, SEED_ITEM);
+    await attach(user, OTHER_ITEM);
+
+    expect(chip(SEED.name)).not.toBeInTheDocument();
+    expect(chip(OTHER.name)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Remove workflow/ })).toHaveLength(1);
+    await waitFor(() => expect(composer()).toHaveAttribute("placeholder", "Message..."));
+    // The one used last leads the menu next time
+    await user.click(addButton());
+    await within(workflowGroup()).findByRole("menuitem", { name: SEED_ITEM });
+    const first = within(workflowGroup()).getAllByRole("menuitem")[0];
+    expect(first).toHaveAccessibleName(OTHER_ITEM);
+  });
+
+  test("removing the chip clears the workflow and its hint", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await attach(user, SEED_ITEM);
+    await waitFor(() => expect(composer()).not.toHaveAttribute("placeholder", "Message..."));
+
+    await user.click(chip(SEED.name)!);
+
+    expect(chip(SEED.name)).not.toBeInTheDocument();
+    expect(composer()).toHaveAttribute("placeholder", "Message...");
+    expect(composer()).toHaveFocus();
+  });
+
+  test("sending runs the workflow with the message, and the chip clears like file chips", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await attach(user, SEED_ITEM);
+
+    await user.type(composer(), "Comprehensive analysis of SS316 at 350 °C{Enter}");
+
+    expect(mocks.sendTurn).toHaveBeenCalledWith("Comprehensive analysis of SS316 at 350 °C", [], {
+      workflowId: SEED.workflow_id,
+      name: SEED.name,
+      version: SEED.version,
+    });
+    expect(chip(SEED.name)).not.toBeInTheDocument();
+    expect(composer()).toHaveValue("");
+  });
+
+  test("a workflow alone can be sent, and a normal send carries none", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await user.type(composer(), "hello{Enter}");
+    expect(mocks.sendTurn).toHaveBeenLastCalledWith("hello", []);
+
+    await attach(user, OTHER_ITEM);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    expect(mocks.sendTurn).toHaveBeenLastCalledWith(
+      "",
+      [],
+      expect.objectContaining({ workflowId: OTHER.workflow_id }),
+    );
+  });
+
+  test("Escape closes the add menu and returns focus to the add button", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await user.click(addButton());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(addButton()).toHaveFocus();
+  });
+
+  test("a workflow picked from the / menu attaches as a chip instead of being typed", async () => {
+    const user = userEvent.setup();
+    const workflowCommand: SlashCommand = {
+      name: "comprehensive_material_analysis",
+      usage: "/comprehensive_material_analysis [details]",
+      description: SEED.summary,
+      kind: "workflow",
+    };
+    server.commands.mockImplementation(async () =>
+      json({ available: true, commands: [workflowCommand] } satisfies CommandListResponse),
+    );
+    renderChat();
+
+    await user.type(composer(), "/comp");
+    await screen.findByRole("option", { name: /comprehensive_material_analysis/ });
+    // The workflow list loads with the commands, so the pick can become a chip
+    await waitFor(() => expect(requests()).toContain("GET /api/workflows"));
+    await waitFor(() => expect(requests().filter((r) => r === "GET /api/workflows")).toHaveLength(1));
+    await user.keyboard("{Tab}");
+
+    await waitFor(() => expect(chip(SEED.name)).toBeInTheDocument());
+    expect(composer()).toHaveValue("");
+  });
+
+  test("an empty workflow list says there are none", async () => {
+    const user = userEvent.setup();
+    server.workflows.mockImplementation(async () => json({ available: true, workflows: [] }));
+    renderChat();
+    await user.click(addButton());
+    expect(await within(workflowGroup()).findByText("No workflows are available.")).toBeInTheDocument();
+  });
+
+  test("a sent message with a workflow shows its chip, without a remove button", () => {
+    renderChat({
+      items: [
+        {
+          id: "u1",
+          kind: "user",
+          text: "SS316 at 350",
+          uploads: [],
+          workflow: { name: SEED.name, version: SEED.version },
+        },
+      ],
+    });
+    expect(screen.getByTitle(SEED_ITEM)).toHaveTextContent(`Workflow: ${SEED.name}`);
+    expect(chip(SEED.name)).not.toBeInTheDocument();
+  });
+
+  test("Enter in an empty composer with nothing attached sends nothing", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await user.type(composer(), "{Enter}");
+    expect(mocks.sendTurn).not.toHaveBeenCalled();
   });
 });

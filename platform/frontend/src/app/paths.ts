@@ -35,6 +35,14 @@ export const PATHS = {
   legacyAdmin: "/admin",
 } as const;
 
+/** The navigation state that opens Home with focus in the chat's message box, e.g.
+ * after a run from the Workflow Console, so the user goes on from the chat it shows in. */
+export const FOCUS_COMPOSER = { focusComposer: true } as const;
+
+/** Whether a location's navigation state asks for the message box's focus (FOCUS_COMPOSER). */
+export const wantsComposerFocus = (state: unknown): boolean =>
+  (state as Partial<typeof FOCUS_COMPOSER> | null)?.focusComposer === true;
+
 /** The URL of each sidebar destination. */
 export const NAV_PATHS: Record<NavId, string> = {
   home: PATHS.home,

@@ -291,7 +291,10 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
                     f"Workflow '{workflow_id}' is unavailable.",
                     f"Workflow '{workflow_id}' is unavailable.",
                 )
-            args = workflow_slash["args"] if workflow_slash else ""
+            # A workflow attached to the message in the chat composer: the message is its
+            # free-text arguments, as a workflow slash command's are.
+            composer_text = (request.query or "").strip() if request.selection_source == "composer" else ""
+            args = workflow_slash["args"] if workflow_slash else composer_text
             query = request.query if not workflow_slash else (args or f"Start workflow {workflow_id}")
             query = query or f"Start workflow {workflow_id}"
             if has_pending:

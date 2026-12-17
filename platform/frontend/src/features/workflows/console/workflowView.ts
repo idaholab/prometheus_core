@@ -83,6 +83,7 @@ export function toPlan(d: WorkflowDetail): WorkflowPlan {
       ...d.inputs.required.map(fieldLabel),
       ...d.inputs.optional.map((f) => `${fieldLabel(f)} (optional)`),
     ],
+    inputFields: d.inputs,
     outputs: PLAN_OUTPUTS,
   };
 }

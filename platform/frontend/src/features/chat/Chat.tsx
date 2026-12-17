@@ -19,24 +19,40 @@ import {
   ChevronRight,
   Wrench,
   Paperclip,
+  Plus,
+  Workflow as WorkflowIcon,
   X,
   FileText,
   Loader2,
   AlertCircle,
 } from "lucide-react";
+import { skipToken } from "@reduxjs/toolkit/query/react";
 import { apiErrorMessage } from "@/lib/api/baseApi";
 import { useGetConfigQuery, useLazyListCommandsQuery, useUploadFileMutation } from "./chatApi";
 import { chatStore, useChatState } from "./store/chat";
 import type { ChatItem, NeedsInfoItem, PlanItem, ToolItem } from "./store/chat";
-import type { SlashCommand, UploadDescriptor } from "@/lib/api/types";
+import type { SlashCommand, UploadDescriptor, Workflow } from "@/lib/api/types";
 import { formatBytes } from "@/lib/bytes";
+import {
+  inputHint,
+  readRecentWorkflowIds,
+  recentWorkflows,
+  rememberRecentWorkflow,
+  toComposerWorkflow,
+  versionLabel,
+  workflowForCommand,
+  type ComposerWorkflow,
+} from "./composerWorkflow";
+import { WorkflowChip } from "./WorkflowChip";
 import { FollowupForm } from "./FollowupForm";
 import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
 import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";
 import { UploadLines } from "./UploadLines";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { Button } from "@/components/ui/Button";
+import { MenuButton, type MenuItem } from "@/components/ui/Menu";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { useGetWorkflowQuery, useListWorkflowsQuery, WORKFLOWS_MAX_AGE_SECONDS } from "@/features/workflows";
 import { Markdown } from "@/components/ui/Markdown";
 import { ElementList } from "@/features/artifacts";
 import { logoCandidates, useBranding, useLogoFallback } from "@/features/shell";
@@ -198,6 +214,9 @@ function promptFromUrl(): string {
 // Main Chat component
 // ---------------------------------------------------------------------------
 
+/** The message box's id, so the shell can give it focus, e.g. once a run from the Workflow Console opens Home. */
+export const CHAT_COMPOSER_ID = "chat-composer";
+
 interface ChatProps {
   // Owned by the parent (LayoutHome) so that, once a second panel (artifact
   // viewer) is added alongside Chat, each panel scrolls independently and
@@ -206,9 +225,11 @@ interface ChatProps {
   // *behavior* (autoscroll, spacer sizing, follow-latest detection) — only
   // the DOM node + its overflow styling live one level up.
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  /** The add menu's "Browse all workflows…"; left out, the item isn't shown. */
+  onBrowseWorkflows?: () => void;
 }
 
-export function Chat({ scrollContainerRef }: ChatProps) {
+export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
   const { items, awaiting, resumingConversationId, conversationId } = useChatState();
   const { data: config } = useGetConfigQuery();
   const approvals = useApprovals();
@@ -268,6 +289,20 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const slashOptions = slashMenuOpen && readyCommands ? filterCommands(readyCommands, query) : [];
   const activeCommand: SlashCommand | undefined = slashOptions[slashActiveIndex];
 
+  // The workflow attached to the next message (Figma B′.12), one at a time. The list is
+  // fetched once the add menu opens or a slash session starts, and the attached
+  // workflow's detail for its input hint.
+  const [workflow, setWorkflow] = useState<ComposerWorkflow | null>(null);
+  const [workflowsWanted, setWorkflowsWanted] = useState(false);
+  const workflowList = useListWorkflowsQuery(undefined, {
+    skip: !workflowsWanted,
+    refetchOnMountOrArgChange: WORKFLOWS_MAX_AGE_SECONDS,
+  });
+  const listedWorkflows = workflowList.data?.available ? workflowList.data.workflows : [];
+  const workflowDetail = useGetWorkflowQuery(workflow?.workflowId ?? skipToken);
+  const workflowHint =
+    workflow && workflowDetail.currentData ? inputHint(workflowDetail.currentData.inputs.required) : null;
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadFile] = useUploadFileMutation();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -321,14 +356,36 @@ export function Chat({ scrollContainerRef }: ChatProps) {
     setAttachments((prev) => prev.filter((a) => a.localId !== localId));
 
   const changeInput = (value: string) => {
-    if (!slashing && slashQuery(value) !== null) requestCommands();
+    if (!slashing && slashQuery(value) !== null) {
+      requestCommands();
+      // So a workflow picked from the menu can be attached as a chip
+      setWorkflowsWanted(true);
+    }
     setInput(value);
     setSlashDismissed(false);
     setSlashActiveIndex(0);
   };
 
-  // The trailing space of the completion closes the menu (slashQuery turns null).
-  const completeCommand = (command: SlashCommand) => changeInput(completion(command));
+  /** Attach `w` to the next message, replacing any attached workflow. */
+  const attachWorkflow = (w: Workflow) => {
+    setWorkflow(toComposerWorkflow(w));
+    rememberRecentWorkflow(w.workflow_id);
+    textareaRef.current?.focus();
+  };
+
+  // The trailing space of the completion closes the menu (slashQuery turns null). A
+  // workflow's command attaches the workflow instead, as the add menu does, when the
+  // list has it; else it's typed like any command.
+  const completeCommand = (command: SlashCommand) => {
+    const listed =
+      command.kind === "workflow" ? workflowForCommand(command.name, listedWorkflows) : undefined;
+    if (listed) {
+      attachWorkflow(listed);
+      changeInput("");
+    } else {
+      changeInput(completion(command));
+    }
+  };
 
   // `input` started from the ?prompt= param (promptFromUrl). A prefilled `/name`
   // starts a slash session too, so fetch the commands; nothing has been fetched
@@ -552,15 +609,38 @@ export function Chat({ scrollContainerRef }: ChatProps) {
   const handleSend = (content = input.trim()) => {
     // One turn at a time (the store refuses too); keep the draft until this one ends.
     if (awaiting) return;
-    if (!content && !readyDescriptors.length) return;
+    if (!content && !readyDescriptors.length && !workflow) return;
     if (uploadingCount > 0) return;
     followLatestRef.current = true;
     pendingUserScrollRef.current = true;
     setShowScrollToLatest(false);
-    void chatStore.sendTurn(content, readyDescriptors);
+    void (workflow
+      ? chatStore.sendTurn(content, readyDescriptors, workflow)
+      : chatStore.sendTurn(content, readyDescriptors));
     setInput("");
     setAttachments([]);
+    setWorkflow(null);
   };
+
+  const workflowStatus =
+    workflowList.isError || workflowList.data?.available === false
+      ? "The workflows can't be listed right now."
+      : !workflowList.data
+        ? "Loading workflows..."
+        : listedWorkflows.length === 0
+          ? "No workflows are available."
+          : undefined;
+  const workflowItems: MenuItem[] = workflowStatus
+    ? []
+    : [
+        ...recentWorkflows(listedWorkflows, readRecentWorkflowIds()).map((w): MenuItem => ({
+          label: w.name,
+          hint: versionLabel(w.version),
+          onSelect: () => attachWorkflow(w),
+        })),
+        ...(onBrowseWorkflows ? [{ label: "Browse all workflows…", onSelect: onBrowseWorkflows }] : []),
+      ];
+  const hasAttachments = attachments.length > 0 || workflow !== null;
 
   const handleStop = () => chatStore.stop();
 
@@ -593,6 +673,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
       case "user":
         return (
           <div key={item.id} ref={userRef} className="flex flex-col items-end gap-2">
+            {item.workflow && <WorkflowChip name={item.workflow.name} version={item.workflow.version} />}
             {item.text ? (
               <span className="px-4 py-2 rounded-xl max-w-xl text-base whitespace-pre-wrap bg-base-300 text-base-content">
                 {item.text}
@@ -793,8 +874,18 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 }}
               />
             )}
-            {attachments.length > 0 && (
-              <div className="flex flex-wrap gap-2 px-3 pt-3">
+            {hasAttachments && (
+              <div className="flex flex-wrap gap-2 px-3 pt-2">
+                {workflow && (
+                  <WorkflowChip
+                    name={workflow.name}
+                    version={workflow.version}
+                    onRemove={() => {
+                      setWorkflow(null);
+                      textareaRef.current?.focus();
+                    }}
+                  />
+                )}
                 {attachments.map((a) => (
                   <div
                     key={a.localId}
@@ -822,21 +913,43 @@ export function Chat({ scrollContainerRef }: ChatProps) {
               </div>
             )}
             <div className="relative flex items-end">
-              <div className="absolute bottom-2.5 left-2.5">
-                <Button
+              {/* One line high with nothing attached (52px, B′.2); with the attachments
+                  row above it the input is shorter, so the whole is 74px (B′.12) */}
+              <div className={`absolute left-2.5 ${hasAttachments ? "bottom-1" : "bottom-2.5"}`}>
+                <MenuButton
+                  ariaLabel="Add"
+                  menuLabel="Add to message"
+                  icon={<Plus className="size-4.5" />}
                   variant="ghost"
-                  shape="circle"
                   size="sm"
-                  icon={<Paperclip />}
-                  ariaLabel="Attach files"
-                  tooltipPlacement="right"
-                  onClick={handlePickFiles}
-                  disabled={uploadDisabled}
+                  disabled={resuming}
+                  onOpen={() => setWorkflowsWanted(true)}
+                  entries={[
+                    {
+                      label: "Attach files",
+                      icon: <Paperclip />,
+                      onSelect: handlePickFiles,
+                      disabled: uploadDisabled,
+                    },
+                    { kind: "divider" },
+                    {
+                      kind: "group",
+                      label: "Use a workflow",
+                      icon: <WorkflowIcon className="text-accent" />,
+                      hint: <kbd className="kbd kbd-xs">/</kbd>,
+                      status: workflowStatus,
+                      items: workflowItems,
+                    },
+                  ]}
                 />
               </div>
               <textarea
                 ref={textareaRef}
-                className="flex-1 bg-transparent resize-none outline-none pl-14 pr-14 py-4 text-base leading-6 placeholder:text-content-subtle max-h-50"
+                id={CHAT_COMPOSER_ID}
+                // The placeholder stays one line, cut off on a narrow screen: a workflow's hint can be long
+                className={`flex-1 bg-transparent resize-none outline-none pl-14 pr-14 text-base leading-6 placeholder:text-content-subtle placeholder:truncate max-h-50 ${
+                  hasAttachments ? "py-2" : "py-3.5"
+                }`}
                 rows={1}
                 value={input}
                 onChange={(e) => changeInput(e.target.value)}
@@ -844,7 +957,8 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 // Close the slash command menu when focus leaves the composer; an option's
                 // mousedown keeps focus, and the next change reopens it
                 onBlur={() => setSlashDismissed(true)}
-                placeholder="Message..."
+                // With a workflow attached, what its message should give (B′.12)
+                placeholder={workflowHint ?? "Message..."}
                 aria-label="Message"
                 aria-autocomplete={slashMenuOpen ? "list" : undefined}
                 aria-controls={slashMenuOpen ? slashMenuId : undefined}
@@ -854,7 +968,7 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                 // PREVIOUS conversation, so a turn sent now lands in the wrong one.
                 disabled={resuming}
               />
-              <div className="absolute bottom-2.5 right-2.5">
+              <div className={`absolute right-2.5 ${hasAttachments ? "bottom-1" : "bottom-2.5"}`}>
                 <Button
                   variant="primary"
                   shape="circle"
@@ -864,7 +978,10 @@ export function Chat({ scrollContainerRef }: ChatProps) {
                   tooltipPlacement="left"
                   loading={!awaiting && uploadingCount > 0}
                   onClick={() => (awaiting ? handleStop() : handleSend())}
-                  disabled={resuming || (!awaiting && !input.trim() && readyDescriptors.length === 0)}
+                  disabled={
+                    resuming ||
+                    (!awaiting && !input.trim() && readyDescriptors.length === 0 && workflow === null)
+                  }
                 />
               </div>
             </div>

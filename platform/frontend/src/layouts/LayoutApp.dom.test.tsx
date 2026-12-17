@@ -40,7 +40,15 @@ vi.stubGlobal("matchMedia", (query: string) => {
 });
 
 vi.mock("@/features/chat", () => ({
-  Chat: () => <p>chat</p>,
+  // Its add menu's "Browse all workflows…", which the shell opens the Workflow Console for
+  Chat: ({ onBrowseWorkflows }: { onBrowseWorkflows?: () => void }) => (
+    <>
+      <p>chat</p>
+      <button onClick={onBrowseWorkflows}>Browse all workflows…</button>
+      <textarea id="chat-composer" aria-label="Message" />
+    </>
+  ),
+  CHAT_COMPOSER_ID: "chat-composer",
   ChatHistory: ({
     onOpenConversation,
     onNewChat,
@@ -82,6 +90,7 @@ vi.mock("@/features/user-approval", () => ({ ApprovalToasts: () => null }));
 vi.mock("@/lib/api/events", () => ({ openEventStream: () => () => {} }));
 
 const { LayoutApp } = await import("./LayoutApp");
+const { FOCUS_COMPOSER } = await import("@/app/paths");
 const { setCurrentUser } = await import("@/features/auth");
 const { SIDEBAR_STORAGE_KEY } = await import("@/features/shell/store/sidebar");
 const { PLACEHOLDER_BRANDING } = await import("@/features/shell/store/branding");
@@ -125,6 +134,24 @@ test("from lg the sidebar docks with its collapse toggle, and there is no menu o
   expect(screen.queryByRole("button", { name: "Open navigation" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Open status panel" })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+});
+
+test("a run from the Workflow Console opens Home with focus in the message box; a plain visit doesn't move it", async () => {
+  const router = open("/workflows");
+  await act(() => router.navigate("/"));
+  expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus();
+
+  await act(() => router.navigate("/workflows"));
+  await act(() => router.navigate("/", { state: FOCUS_COMPOSER }));
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+});
+
+test("the chat's Browse all workflows… opens the Workflow Console", async () => {
+  const user = userEvent.setup();
+  const router = open();
+  await user.click(screen.getByRole("button", { name: "Browse all workflows…" }));
+  expect(router.state.location.pathname).toBe("/workflows");
+  expect(screen.getByText("Workflows page")).toBeInTheDocument();
 });
 
 test("from lg the sidebar's collapsed choice is saved, and a reload starts collapsed", async () => {

@@ -142,6 +142,8 @@ export interface ChatMessageRequest {
   workflow_id?: string | null;
   /** Input values for the run that `workflow_id` starts, keyed by input path. */
   workflow_inputs?: Record<string, unknown> | null;
+  /** How the user chose `workflow_id`: `composer` when attached to the message, whose inputs the model fills from `query`. */
+  selection_source?: "composer" | null;
   upload_ids?: UploadDescriptor[] | null;
   /** Client-made id for this turn (see `backend/CONTRACT.md`, "Delivery"). */
   turn_id?: string | null;

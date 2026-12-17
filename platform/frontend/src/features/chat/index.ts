@@ -12,7 +12,7 @@
 
 // What the rest of the app may import from features/chat. Anything else
 // in this folder is internal to it.
-export { Chat } from "./Chat";
+export { Chat, CHAT_COMPOSER_ID } from "./Chat";
 export { ChatHistory } from "./ChatHistory";
 export { ChatTypeSelect } from "./ChatTypeSelect";
 export { chatStore, useAuthLost, useChatState, useOpenConversationId } from "./store/chat";

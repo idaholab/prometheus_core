@@ -20,6 +20,8 @@ interface PageHomeProps {
   statusDrawerOpen?: boolean;
   onStatusDrawerClose?: () => void;
   onStatusDrawerOpen?: () => void;
+  /** The chat's "Browse all workflows…": LayoutApp opens the Workflow Console. */
+  onBrowseWorkflows?: () => void;
 }
 
 /**
@@ -32,6 +34,7 @@ export function PageHome({
   statusDrawerOpen,
   onStatusDrawerClose,
   onStatusDrawerOpen,
+  onBrowseWorkflows,
 }: PageHomeProps) {
   const [statusCollapsed, setStatusCollapsed] = useState(false);
   return (
@@ -42,6 +45,7 @@ export function PageHome({
       statusDrawerOpen={statusDrawerOpen}
       onStatusDrawerClose={onStatusDrawerClose}
       onStatusDrawerOpen={onStatusDrawerOpen}
+      onBrowseWorkflows={onBrowseWorkflows}
     />
   );
 }
