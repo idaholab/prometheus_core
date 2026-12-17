@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder (first two parts of 10g) and replay runner (first part of 10h). The corpus and the runs are not. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g) and the replay runner (first part of 10h). The other 8 conversations and the runs are not. Proposed 2026-12-16. No results yet. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -144,6 +144,20 @@ conversation in full. A conversation that goes another way than its script is
 not saved. A recording carries a digest of what its script sends; `--check`
 binds a script's probes and follow-ups to the recording that is there, without
 a model call, so they can be corrected without recording again.
+
+The two pilot conversations are recorded: `screening` (case 1, 45 user turns,
+87 loop calls) and `corrections` (case 4, 35 user turns, 68 loop calls), on
+`claude-sonnet-5-5` through the `inl_litellm` profile. Recording them showed
+two things that every script now follows:
+
+- **A conversation must not end on what its probes ask.** The model repeats a
+  running table of the earlier results in most replies, and a closing recap
+  repeats the rest. In the first recordings `tail-only` answered 15 of 15
+  probes at the smallest window. Both scripts now end with ten turns on an
+  unrelated topic and no recap, and the probes name the first topic.
+- **A question about a corrected value asks for the value that holds now.**
+  Otherwise the model answers "700 C (corrected from 650 C)", which names the
+  old value and is graded as wrong even with the whole conversation in view.
 
 1. Screening many materials in a row (repeated results of one tool).
 2. "Redo it with…" references to runs far back.
