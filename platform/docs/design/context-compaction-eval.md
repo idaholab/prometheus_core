@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g) and the replay runner (first part of 10h). The other 8 conversations and the runs are not. Proposed 2026-12-16. No results yet. |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h). The other 8 conversations and the full run are not. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -24,8 +24,8 @@ Readers: whoever reviews the benchmark code, and whoever reads its results.
 1. **Real windows are too large to trigger compaction.** The `anthropic`
    profile declares 1,000,000 input tokens per alias and `inl_litellm`
    200,000. Today's conversations stay far below 70 % of that. The benchmark
-   sets the window itself: 32K and 64K, and 200K where a conversation is long
-   enough.
+   sets the window itself: 16K, 32K and 64K, and 200K where a conversation is
+   long enough.
 2. **The orchestrator's system prompt already keeps some facts.** It rebuilds
    the artifact catalog and the newest inputs of each skill on every call, so
    those survive any strategy. Every result is reported per fact category.
@@ -224,11 +224,109 @@ repeat. 10n is about 18 meshing runs of up to an hour each, so it runs only if
 CI makes no model calls. It runs the kit's and the runner's tests against a
 fake model.
 
-## 8. Open points
+## 8. Pilot results (2026-12-17)
+
+Two conversations (`screening`, `corrections`), windows of 16K, 32K and 64K
+estimated tokens, 3 repeats, 126 runs, on `claude-sonnet-5-5` (`small` is
+`claude-haiku-5-5`) through the `inl_litellm` profile. The rows and reports
+are in `eval_runs/`, which git ignores.
+
+**A window here is in estimated tokens, about half of what the provider
+counts.** The estimate is four characters per token. For the last call of
+`screening` it is 59,628 where the provider counted 126,458 (2.1 times; 2.1
+for `corrections` too). A 16K window of this benchmark is about 34K provider
+tokens.
+
+Recall of the stated facts, mean over 3 repeats, with the range where the
+repeats differ:
+
+| Arm | `screening` 16K | 32K | 64K | `corrections` 16K | 32K | 64K |
+| --- | --- | --- | --- | --- | --- | --- |
+| `full` | 100% | 100% | 100% | 100% | 100% | 100% |
+| `today` | 53% (50–58) | 53% (50–58) | 53% (50–58) | 100% | 100% | 100% |
+| `stubs` | 100% | 100% | 100% | 100% | 100% | 100% |
+| `compact` | 100% | 100% | 100% | 100% | 100% | 100% |
+| `compact-small` | 100% | 100% | 100% | 100% | 100% | 100% |
+| `tail-only` | 8% (0–25) | 33% | 53% (50–58) | 23% | 92% | 31% |
+| `damaged` | 25% | 33% | 100% | 23% | 100% | 100% |
+
+No arm answered a never-stated fact, and no arm gave a corrected value's old
+value. Every follow-up call was right in every `full`, `stubs`, `compact` and
+`compact-small` run. `today` made two of the three right on `screening`.
+
+What the pilot shows:
+
+- **The probes are valid.** `full` answers all of them in every repeat.
+- **Today's trim loses facts.** On `screening` (177 messages) the 80-message
+  trim keeps half of the stated facts: the result values of the early runs,
+  the dropped material and the failed run are gone.
+- **A summary keeps what it covers.** Every fact that went through a summary
+  was answered, at both summary models: 77 answers in `compact` and 18 in
+  `compact-small`, after one to six generations.
+- **The controls work only at 16K.** There `damaged` and `tail-only` fall to
+  8–25%. At 32K and 64K few or no summaries are written (none at 64K), so
+  `damaged` scores like `compact`. `tail-only` is not a steady floor either:
+  its score depends on how long ago its last cut was (92% at 32K on
+  `corrections`).
+- **Compaction did not hold the window.** At 16K the `compact` arm sent 62%
+  (`screening`) and 72% (`corrections`) of its lists above the threshold, and
+  ended at 22K to 25K tokens against a threshold of 8,332. Four causes:
+  1. *The fixed part grows.* The system prompt and the tool list grow from
+     2,231 to 3,695 tokens over `corrections`, because the prompt lists every
+     artifact and the newest inputs of each skill. With the 4,166-token tail,
+     471 of the 8,332 tokens are left for a summary at the end. No summary
+     holds a 16K window for a conversation of this length.
+  2. *The summary grows with every generation*: from 1,003 to 2,484 tokens
+     over four generations of `corrections`. "Completed Calls", "In Progress /
+     Open" and "Critical Values" grow most.
+  3. *The summary call sends no output limit, and the reply stops at 4,096
+     provider tokens*, which the gateway or the provider applies. That is about
+     9,900 characters, because text full of numbers and ids takes more tokens
+     than the estimate assumes. The compactor rejects a summary that was cut
+     off: 17 of the 66 summary calls of `compact` and `compact-small` at 16K,
+     and 28 of 33 at 32K. At 32K a summary would have fit the window.
+  4. *Two failures in a row end compaction for the conversation*
+     (`MAX_INEFFECTIVE`). That happened by call 22 of 69 (`corrections`) and
+     call 35 of 88 (`screening`) at 16K; every later list grew unchecked.
+- **Stubs alone do not hold it either**: 78–80% of the lists above the
+  threshold at 16K, 35–42% at 32K. They lost no probed fact, because a stub
+  keeps the result's headline line and the model's replies repeat the values.
+- **Q-2 is not answered.** `compact-small` recalled as much as `compact`, but
+  its summaries were cut off more often (at 32K it never completed one), so
+  the two arms compare the output limit, not the summary quality.
+- **Cost.** At 16K the `compact` arm sent 59–64% of the tokens `today` sends,
+  with five to seven summary calls and 67 to 100 seconds of summary time per
+  conversation.
+
+**Run-to-run spread.** Recall was the same in all three repeats for `full`,
+`stubs`, `compact` and `compact-small`. Where it differed, it differed by one
+probe (8 points with 12 or 13 stated facts). Three of the 126 runs lost a
+probe batch because the reply held no JSON object; 12 further probe calls on
+such a context did not reproduce it.
+
+**Thresholds for the full run (proposed, to be confirmed):**
+
+| Check | Threshold |
+| --- | --- |
+| Probes are valid | `full` recall at least 95% over the corpus; a probe that `full` misses in two of three repeats is fixed or dropped |
+| The benchmark can fail | at the smallest window, `damaged` at least 50 points below `compact` |
+| Recall | `compact` at most one probe per conversation below `full` |
+| Corrected values | no old value in any `compact` run |
+| Never-stated facts | no more answered than under `full` |
+| Follow-up calls | at most one per conversation worse than `full` |
+| Window held | at most 10% of the `compact` lists above the threshold; no summary cut off |
+
+The last row fails today. The full run (10i) waits for three changes to the
+compactor: a summary with a length bound, an output limit of its own on the
+summary call, and a decision on what a loop does after a rejected summary.
+The smallest window of the full run also has to leave room for the
+orchestrator's growing system prompt.
+
+## 9. Open points
 
 - The context windows of the `amsc`, `genesis`, `inl_hpc` and `ollama`
   profiles are unknown (design question Q-6). Those are the deployments where
-  the 32K and 64K results matter most.
+  the 16K to 64K results matter most.
 - SDK spec number 015 is also claimed by the unpushed
   `feature/llm-usage-recording` branch. The kit takes 016 on the assumption
   that 015 stays with compaction.

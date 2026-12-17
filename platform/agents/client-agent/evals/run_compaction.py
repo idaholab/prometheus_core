@@ -85,7 +85,7 @@ from orchestrator import agent_loop, runtime
 
 from .record import LOOP_ALIAS, RECORDINGS, Script, ScriptError, check
 
-WINDOWS = (32_000, 64_000)
+WINDOWS = (16_000, 32_000, 64_000)
 REPEATS = 3
 
 

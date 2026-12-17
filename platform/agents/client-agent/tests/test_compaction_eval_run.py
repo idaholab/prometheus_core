@@ -305,7 +305,7 @@ def test_the_arms_are_the_strategies_and_who_writes_the_summary():
     ]
     # ``compact`` is what a turn does: the loop's own alias writes its summaries.
     assert _arm("compact").alias == agent_loop._ContextKeeper(None).compactor.model == record.LOOP_ALIAS
-    assert (run_compaction.WINDOWS, run_compaction.REPEATS) == ((32_000, 64_000), 3)
+    assert (run_compaction.WINDOWS, run_compaction.REPEATS) == ((16_000, 32_000, 64_000), 3)
 
 
 # --- what the loop keeps today -------------------------------------------------------
@@ -647,7 +647,7 @@ def test_every_repeat_and_every_conversation_asks_again(recorded, windows):
     assert model.kinds() == {"probes": 4, "hotter": 4, "plot": 4}
 
 
-def test_the_defaults_are_every_arm_at_both_windows_three_times(recorded, monkeypatch):
+def test_the_defaults_are_every_arm_at_three_windows_three_times(recorded, monkeypatch):
     asked: List[Tuple[str, int, int]] = []
 
     async def one(arm, calls, facts, follow_ups, llm, *, window, conversation, repeat, answered):
@@ -659,8 +659,9 @@ def test_the_defaults_are_every_arm_at_both_windows_three_times(recorded, monkey
 
     rows = asyncio.run(run([recorded], Model()))
 
-    assert asked == [(arm.name, window, repeat) for repeat in range(3) for window in (32_000, 64_000) for arm in ARMS]
-    assert len(rows) == 42
+    windows = (16_000, 32_000, 64_000)
+    assert asked == [(arm.name, window, repeat) for repeat in range(3) for window in windows for arm in ARMS]
+    assert len(rows) == 63
 
 
 def test_nothing_is_asked_when_a_script_does_not_bind_to_its_recording(recorded):
