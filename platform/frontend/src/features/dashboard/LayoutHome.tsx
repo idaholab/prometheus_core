@@ -30,6 +30,8 @@ interface LayoutHomeProps {
   /** Below lg: open the drawer, when the panel has something to show (an upload
    * line clicked in the chat, or a panel-only artifact arriving). */
   onStatusDrawerOpen?: () => void;
+  /** The chat add menu's "Browse all workflows…". */
+  onBrowseWorkflows?: () => void;
 }
 
 /**
@@ -55,6 +57,7 @@ export function LayoutHome({
   statusDrawerOpen = false,
   onStatusDrawerClose,
   onStatusDrawerOpen,
+  onBrowseWorkflows,
 }: LayoutHomeProps) {
   // Only a drawer closes, and only below lg, where LayoutApp passes this
   const closeDrawer = () => onStatusDrawerClose?.();
@@ -68,7 +71,7 @@ export function LayoutHome({
   return (
     <div className="flex flex-1 overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col lg:border-r lg:border-base-300">
-        <Chat scrollContainerRef={scrollRef} />
+        <Chat scrollContainerRef={scrollRef} onBrowseWorkflows={onBrowseWorkflows} />
       </section>
       <Drawer
         id={STATUS_PANEL_ID}

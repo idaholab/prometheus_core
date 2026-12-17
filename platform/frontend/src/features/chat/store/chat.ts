@@ -66,6 +66,8 @@ export interface UserItem extends BaseItem {
   text: string;
   /** One line per file attached to this turn (see `uploadLines.ts`). */
   uploads: UploadLine[];
+  /** The workflow attached to this turn in the composer, shown on its bubble. Not in a replayed transcript. */
+  workflow?: { name: string; version: string };
 }
 export interface AssistantItem extends BaseItem {
   kind: "assistant";
@@ -826,19 +828,32 @@ function onTurnDone(e: TurnDoneEvent): void {
   settle(e.turn_id, e.response, "stream");
 }
 
-/** Send a user turn (optionally with staged uploads). */
-async function sendTurn(query: string, uploads: UploadDescriptor[] = []): Promise<void> {
+/**
+ * Send a user turn, optionally with staged uploads and a workflow attached in the
+ * composer. The workflow runs in this chat: the client-agent's model fills its inputs
+ * from the message (`selection_source: "composer"`), and asks for the rest.
+ */
+async function sendTurn(
+  query: string,
+  uploads: UploadDescriptor[] = [],
+  workflow?: { workflowId: string; name: string; version: string },
+): Promise<void> {
   const text = query.trim();
-  if (state.awaiting || (!text && uploads.length === 0)) return;
+  if (state.awaiting || (!text && uploads.length === 0 && !workflow)) return;
   const item: UserItem = {
     id: nextId("user"),
     kind: "user",
-    text: text || "(uploaded file)",
+    text: text || (uploads.length ? "(uploaded file)" : ""),
     uploads: pendingUploadLines(uploads),
+    ...(workflow && { workflow: { name: workflow.name, version: workflow.version } }),
   };
   setItems((items) => [...items, item]);
   await post(
-    { query: text, upload_ids: uploads.length ? uploads : null },
+    {
+      query: text,
+      upload_ids: uploads.length ? uploads : null,
+      ...(workflow && { workflow_id: workflow.workflowId, selection_source: "composer" as const }),
+    },
     uploads.length ? item.id : undefined,
     item,
   );

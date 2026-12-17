@@ -198,6 +198,7 @@ export function LayoutApp() {
                 statusDrawerOpen={drawer === "status"}
                 onStatusDrawerClose={closeDrawer}
                 onStatusDrawerOpen={() => setDrawer("status")}
+                onBrowseWorkflows={() => navigate(PATHS.workflows)}
               />
             </div>
             <Fragment key={navId === "workflows" ? navCount : undefined}>
