@@ -327,9 +327,9 @@ class WorkflowRegistry:
 
         checksum = hashlib.sha256("\n".join(sorted(checksum_parts)).encode("utf-8")).hexdigest()
         previous_errors = set(self._snapshot.errors)
-        for error in errors:
+        for error in dict.fromkeys(errors):
             if error not in previous_errors:
-                logger.warning("Workflow dropped from the library: %s", error)
+                logger.warning("Workflow library error: %s", error)
         next_snapshot = WorkflowSnapshot(
             by_key=by_key,
             by_id=by_id,

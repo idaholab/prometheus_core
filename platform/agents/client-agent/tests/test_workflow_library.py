@@ -1036,9 +1036,23 @@ steps:
     assert registry.get("bad_source") is None
     assert len(first) == 1
     assert first[0].levelno == logging.WARNING
-    assert first[0].getMessage().startswith("Workflow dropped from the library: bad.yaml: ")
+    assert first[0].getMessage().startswith("Workflow library error: bad.yaml: ")
     assert "is not an ancestor through depends_on" in first[0].getMessage()
     assert second == []
+
+
+def test_registry_logs_a_repeated_error_once_per_refresh(caplog: pytest.LogCaptureFixture) -> None:
+    with TemporaryDirectory() as tmpdir:
+        registry = WorkflowRegistry(workflows_dir=tmpdir, strict=False)
+
+        with caplog.at_level(logging.WARNING, logger="workflow_library.registry"):
+            registry.refresh([_capability("analyze_thermal")], agent_cards=["not a record", "not a record"])
+
+    records = [r for r in caplog.records if r.name == "workflow_library.registry"]
+    assert registry.snapshot.errors == ["agent_card: expected agent-card record object"] * 2
+    assert [r.getMessage() for r in records] == [
+        "Workflow library error: agent_card: expected agent-card record object"
+    ]
 
 
 def test_registry_drops_agent_card_workflow_with_bad_step_source() -> None:
