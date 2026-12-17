@@ -306,6 +306,8 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadFile] = useUploadFileMutation();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // Something sits above the input, which makes the input's padding smaller (B′.12)
+  const hasAttachments = attachments.length > 0 || workflow !== null;
   const [dragActive, setDragActive] = useState(false);
   // Counts dragenter minus dragleave, so the target stays steady while the
   // pointer crosses the textarea and the buttons inside the composer.
@@ -478,12 +480,14 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
     if (!resuming) textareaRef.current?.focus();
   }, [resuming]);
 
+  // Fit the input to its text. The padding changes when an attachment or workflow
+  // comes or goes, so refit then too, or the old height clips the line.
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
-  }, [input]);
+  }, [input, hasAttachments]);
 
   const showLoadingDots = awaiting && lastItem?.kind === "user";
 
@@ -640,8 +644,6 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
         })),
         ...(onBrowseWorkflows ? [{ label: "Browse all workflows…", onSelect: onBrowseWorkflows }] : []),
       ];
-  const hasAttachments = attachments.length > 0 || workflow !== null;
-
   const handleStop = () => chatStore.stop();
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
