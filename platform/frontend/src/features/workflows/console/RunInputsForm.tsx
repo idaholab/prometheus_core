@@ -14,7 +14,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/SectionLabel";
-import { FormFieldControl, initialValues } from "@/features/chat";
+import { FormFieldControl, initialValues } from "@/components/ui/FormFieldControl";
 import type { WorkflowInputField, WorkflowInputs } from "@/lib/api/types";
 import { inputErrors, toWorkflowInputs } from "./runInputs";
 
@@ -34,7 +34,9 @@ function withPlaceholder(f: WorkflowInputField): WorkflowInputField {
  * fails its check (runInputs.ts) doesn't run, shows each field's error under
  * it and moves focus to the first one, opening More options if it's there.
  * From then on the errors follow the typing. Its first field takes focus when
- * it opens.
+ * it opens. An optional input goes with the run only once the user has changed
+ * it, so a select's first option or an unchecked box nobody touched isn't sent
+ * as if they had chosen it.
  */
 export function RunInputsForm({
   inputs,
@@ -52,6 +54,8 @@ export function RunInputsForm({
   const uid = useId();
   const all = [...inputs.required, ...inputs.optional];
   const [values, setValues] = useState(() => initialValues(all));
+  // The ids of the fields the user has changed
+  const [changed, setChanged] = useState<ReadonlySet<string>>(() => new Set());
   const [showErrors, setShowErrors] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // The field a turned-away Run sends focus to, once its error shows. A new object each time, so each Run moves it
@@ -87,13 +91,17 @@ export function RunInputsForm({
           disabled={busy}
           invalid={Boolean(error)}
           describedBy={describedBy}
-          onChange={(value) => setValues((current) => ({ ...current, [f.id]: value }))}
+          onChange={(value) => {
+            setValues((current) => ({ ...current, [f.id]: value }));
+            setChanged((current) => new Set(current).add(f.id));
+          }}
         />
         {/* Always there, so a screen reader reads out an error as it comes and goes */}
         <p
           id={`${id}-error`}
           aria-live="polite"
-          className="m-0 text-xs leading-4 text-error-ink empty:hidden"
+          // Visually hidden while empty, but still in the accessibility tree, so it stays a live region
+          className="m-0 text-xs leading-4 text-error-ink empty:sr-only"
         >
           {error}
         </p>
@@ -124,7 +132,12 @@ export function RunInputsForm({
           setFocusRequest({ id: elementId(first) });
           return;
         }
-        onRun(toWorkflowInputs(all, values));
+        onRun(
+          toWorkflowInputs(
+            all.filter((f) => f.required || changed.has(f.id)),
+            values,
+          ),
+        );
       }}
     >
       <SectionLabel as="h3">Run Inputs</SectionLabel>

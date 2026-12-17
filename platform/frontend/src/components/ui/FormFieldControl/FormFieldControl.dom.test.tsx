@@ -10,13 +10,13 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* The inputs the chat follow-up form and the Workflow Console's run form share: one per
- * input type, its starting value, and what a change gives back. */
+/* The input for one FormField, which the chat follow-up form and the Workflow Console's
+ * run form share: one per input type, its starting value, and what a change gives back. */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { FormField } from "@/lib/api/types";
-import { FollowupForm } from "./FollowupForm";
 import { FormFieldControl } from "./FormFieldControl";
 import { initialValues } from "./formValues";
 
@@ -27,6 +27,24 @@ const field = (over: Partial<FormField>): FormField => ({
   required: false,
   ...over,
 });
+
+/** The control with a label, holding its value, and reporting each change to `onChange`. */
+function Labeled({ f, onChange }: { f: FormField; onChange: (value: unknown) => void }) {
+  const [value, setValue] = useState(() => initialValues([f])[f.id]);
+  return (
+    <>
+      <label htmlFor={f.id}>{f.label}</label>
+      <FormFieldControl
+        field={f}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+      />
+    </>
+  );
+}
 
 test("each field starts at its default, else unchecked, its first option, or empty", () => {
   expect(
@@ -40,59 +58,46 @@ test("each field starts at its default, else unchecked, its first option, or emp
   ).toEqual({ given: 5, box: false, pick: "a", none: "", text: "" });
 });
 
-test("the follow-up form draws every input type and sends what was entered", async () => {
+test("each input type gives back its kind of value", async () => {
   const user = userEvent.setup();
-  const onSubmit = vi.fn();
+  const changes = vi.fn();
+  const options = [
+    { label: "SS316", value: "ss316" },
+    { label: "SS304", value: "ss304" },
+  ];
   render(
-    <FollowupForm
-      fields={[
-        field({ id: "notes", label: "Notes", input_type: "textarea", placeholder: "Anything else", rows: 2 }),
-        field({
-          id: "grade",
-          label: "Grade",
-          input_type: "select",
-          options: [
-            { label: "SS316", value: "ss316" },
-            { label: "SS304", value: "ss304" },
-          ],
-        }),
-        field({ id: "irradiated", label: "Irradiated", input_type: "checkbox" }),
-        field({ id: "temp", label: "Temperature", input_type: "number", min: 0, max: 900, step: 1 }),
-        field({ id: "email", label: "Email", input_type: "email" }),
-        field({ id: "secret", label: "Secret", input_type: "password" }),
-        field({ id: "day", label: "Day", input_type: "date" }),
-        field({ id: "when", label: "When", input_type: "datetime" }),
-        field({ id: "name", label: "Name", required: true }),
-      ]}
-      onSubmit={onSubmit}
-    />,
+    <>
+      <Labeled f={field({ id: "notes", label: "Notes", input_type: "textarea" })} onChange={changes} />
+      <Labeled f={field({ id: "grade", label: "Grade", input_type: "select", options })} onChange={changes} />
+      <Labeled f={field({ id: "hot", label: "Irradiated", input_type: "checkbox" })} onChange={changes} />
+      <Labeled
+        f={field({ id: "temp", label: "Temperature", input_type: "number", max: 900 })}
+        onChange={changes}
+      />
+    </>,
   );
 
-  expect(screen.getByLabelText("Notes")).toHaveAttribute("rows", "2");
-  expect(screen.getByLabelText("Notes")).toHaveAttribute("placeholder", "Anything else");
-  expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
-  expect(screen.getByLabelText("Secret")).toHaveAttribute("type", "password");
-  expect(screen.getByLabelText("Day")).toHaveAttribute("type", "date");
-  expect(screen.getByLabelText("When")).toHaveAttribute("type", "datetime-local");
-  expect(screen.getByLabelText("Temperature")).toHaveAttribute("max", "900");
-  expect(screen.getByLabelText(/Name/)).toHaveAttribute("aria-required", "true");
+  await user.type(screen.getByRole("textbox", { name: "Notes" }), "x");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Grade" }), "ss304");
+  await user.click(screen.getByRole("checkbox", { name: "Irradiated" }));
+  await user.type(screen.getByRole("spinbutton", { name: "Temperature" }), "3");
 
-  await user.type(screen.getByLabelText("Notes"), "fresh sample");
-  await user.selectOptions(screen.getByLabelText("Grade"), "ss304");
-  await user.click(screen.getByLabelText("Irradiated"));
-  await user.type(screen.getByLabelText("Temperature"), "350");
-  await user.type(screen.getByLabelText(/Name/), "run 1");
-  await user.click(screen.getByRole("button", { name: "Submit" }));
+  expect(changes.mock.calls.map(([value]) => value)).toEqual(["x", "ss304", true, 3]);
+  expect(screen.getByRole("spinbutton", { name: "Temperature" })).toHaveAttribute("max", "900");
+});
 
-  expect(onSubmit).toHaveBeenCalledWith(
-    expect.objectContaining({
-      notes: "fresh sample",
-      grade: "ss304",
-      irradiated: true,
-      temp: 350,
-      name: "run 1",
-    }),
+test.each([
+  ["email", "email"],
+  ["password", "password"],
+  ["date", "date"],
+  ["datetime", "datetime-local"],
+  ["text", "text"],
+] as const)("a %s field is an input of type %s", (input_type, type) => {
+  const { container } = render(
+    <FormFieldControl field={field({ input_type })} value="" onChange={() => {}} />,
   );
+  // A password or date input has no role to find it by
+  expect(container.querySelector("input")).toHaveAttribute("type", type);
 });
 
 test("an emptied number is empty again, not zero", async () => {
@@ -103,10 +108,15 @@ test("an emptied number is empty again, not zero", async () => {
   expect(onChange).toHaveBeenLastCalledWith("");
 });
 
+test("a required field says so", () => {
+  render(<FormFieldControl field={field({ required: true })} value="" onChange={() => {}} />);
+  expect(screen.getByRole("textbox")).toHaveAttribute("aria-required", "true");
+});
+
 test("an invalid field is marked and styled as wrong in every input type, and starts empty with no value", () => {
   const types = ["textarea", "select", "checkbox", "text"] as const;
   for (const input_type of types) {
-    const { container, unmount } = render(
+    const { unmount } = render(
       <FormFieldControl
         field={field({ id: input_type, input_type })}
         value={undefined}
@@ -115,7 +125,10 @@ test("an invalid field is marked and styled as wrong in every input type, and st
         onChange={() => {}}
       />,
     );
-    const control = container.querySelector("textarea, select, input")!;
+    const role = { textarea: "textbox", select: "combobox", checkbox: "checkbox", text: "textbox" }[
+      input_type
+    ];
+    const control = screen.getByRole(role);
     expect(control, input_type).toHaveAttribute("aria-invalid", "true");
     expect(control, input_type).toHaveAttribute("aria-describedby", "why");
     // A select with no options has no value at all
@@ -127,7 +140,18 @@ test("an invalid field is marked and styled as wrong in every input type, and st
   }
 });
 
-test("a textarea is three rows unless the field says otherwise", () => {
-  render(<FormFieldControl field={field({ input_type: "textarea" })} value="" onChange={() => {}} />);
+test("a textarea is three rows unless the field says otherwise, and shows its placeholder", () => {
+  const { rerender } = render(
+    <FormFieldControl field={field({ input_type: "textarea" })} value="" onChange={() => {}} />,
+  );
   expect(screen.getByRole("textbox")).toHaveAttribute("rows", "3");
+  rerender(
+    <FormFieldControl
+      field={field({ input_type: "textarea", rows: 2, placeholder: "Anything else" })}
+      value=""
+      onChange={() => {}}
+    />,
+  );
+  expect(screen.getByRole("textbox")).toHaveAttribute("rows", "2");
+  expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "Anything else");
 });

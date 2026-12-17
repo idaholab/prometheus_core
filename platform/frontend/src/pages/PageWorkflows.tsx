@@ -13,7 +13,7 @@
 import { useMemo, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query/react";
 import { useNavigate } from "react-router";
-import { PATHS } from "@/app/paths";
+import { FOCUS_COMPOSER, PATHS } from "@/app/paths";
 import { chatProfileName, chatStore, useChatType } from "@/features/chat";
 import { usePageHeader } from "@/features/shell";
 import { LayoutWorkflowBuilder } from "@/features/workflows";
@@ -119,7 +119,8 @@ function ConsoleView({
       inputs,
       profile: chatProfileName(chatType),
     });
-    if (error === null) navigate(PATHS.home);
+    // Focus goes to the message box there, as this page and its button go away
+    if (error === null) navigate(PATHS.home, { state: FOCUS_COMPOSER });
     return error;
   };
 

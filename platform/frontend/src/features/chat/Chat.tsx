@@ -214,6 +214,9 @@ function promptFromUrl(): string {
 // Main Chat component
 // ---------------------------------------------------------------------------
 
+/** The message box's id, so the shell can give it focus, e.g. once a run from the Workflow Console opens Home. */
+export const CHAT_COMPOSER_ID = "chat-composer";
+
 interface ChatProps {
   // Owned by the parent (LayoutHome) so that, once a second panel (artifact
   // viewer) is added alongside Chat, each panel scrolls independently and
@@ -942,6 +945,7 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
               </div>
               <textarea
                 ref={textareaRef}
+                id={CHAT_COMPOSER_ID}
                 // The placeholder stays one line, cut off on a narrow screen: a workflow's hint can be long
                 className={`flex-1 bg-transparent resize-none outline-none pl-14 pr-14 text-base leading-6 placeholder:text-content-subtle placeholder:truncate max-h-50 ${
                   hasAttachments ? "py-2" : "py-3.5"

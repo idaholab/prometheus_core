@@ -33,6 +33,9 @@ const STUB_ANSWER = "This is the e2e stub agent. It gives this same answer to ev
  * - then Home opens with "Run Comprehensive Material Analysis" in the transcript,
  * - and the agent's reply appears after it, and the chat settles,
  * - and the turn's POST carried the workflow_id and the values.
+ *
+ * Why end-to-end: the run goes through nginx, the backend's chat route and the agent,
+ * which a faked test would only restate.
  */
 test("a template run from the Workflow Console starts a chat turn on Home", async ({ page }) => {
   await page.goto("/workflows");

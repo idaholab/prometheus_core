@@ -227,12 +227,11 @@ export function MenuButton({
       >
         {icon}
       </button>
-      {/* While the menu is open, so a screen reader reads out a group's status as it changes */}
-      {open && (
-        <span role="status" className="sr-only">
-          {statuses.join(" ")}
-        </span>
-      )}
+      {/* Always there, empty while the menu is closed, so a screen reader reads out a
+          group's status when the menu opens with it and as it changes */}
+      <span role="status" className="sr-only">
+        {open ? statuses.join(" ") : ""}
+      </span>
       {open && (
         <ul
           ref={menuRef}

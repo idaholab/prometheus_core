@@ -20,8 +20,7 @@
 import { useState } from "react";
 import type { FormField } from "@/lib/api/types";
 import { Button } from "@/components/ui/Button";
-import { FormFieldControl } from "./FormFieldControl";
-import { initialValues } from "./formValues";
+import { FormFieldControl, initialValues } from "@/components/ui/FormFieldControl";
 
 export function FollowupForm({
   fields,

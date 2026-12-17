@@ -13,10 +13,11 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { wantsComposerFocus } from "@/app/paths";
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import { chatStore } from "@/features/chat";
-import type { Workflow, WorkflowDetail, WorkflowListResponse } from "@/lib/api/types";
+import type { Workflow, WorkflowDetail, WorkflowInputField, WorkflowListResponse } from "@/lib/api/types";
 import { createAppStore } from "@/lib/api/store";
 import { OTHER, OTHER_DETAIL, SEED, SEED_DETAIL } from "@/test/workflowFixtures";
 import { PageWorkflows } from "./PageWorkflows.tsx";
@@ -45,6 +46,12 @@ let answerDetail: (id: string) => Promise<Response>;
 const requested = () => fetchMock.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
 const detailPath = (id: string) => `/api/workflows/${id}`;
 
+/** Home, saying whether it was asked to put focus in the message box (the shell does that). */
+function Home() {
+  const { state } = useLocation();
+  return <p data-focus-composer={wantsComposerFocus(state)}>Home page</p>;
+}
+
 /** The page at /workflows, with Home (where a run's chat shows) one route away. */
 function renderPage() {
   return render(
@@ -52,7 +59,7 @@ function renderPage() {
       <MemoryRouter initialEntries={["/workflows"]}>
         <Routes>
           <Route path="/workflows" element={<PageWorkflows />} />
-          <Route path="/" element={<p>Home page</p>} />
+          <Route path="/" element={<Home />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -455,7 +462,57 @@ describe("approve_and_execute", () => {
     expect(runWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({ workflowId: OTHER.workflow_id, name: OTHER.name, inputs: {} }),
     );
-    expect(await screen.findByText("Home page")).toBeInTheDocument();
+    // Home is asked to put focus in the message box, as this page and its button go away
+    expect(await screen.findByText("Home page")).toHaveAttribute("data-focus-composer", "true");
+  });
+
+  test("optional inputs go with the run only once the user has changed them", async () => {
+    const user = userEvent.setup();
+    const optional = (f: Partial<WorkflowInputField>): WorkflowInputField => ({
+      id: "x",
+      label: "X",
+      input_type: "text",
+      required: false,
+      unit: null,
+      example: null,
+      ...f,
+    });
+    answerDetail = async () =>
+      respond(200, {
+        ...SEED_DETAIL,
+        inputs: {
+          required: SEED_DETAIL.inputs.required,
+          optional: [
+            optional({
+              id: "grade",
+              label: "Grade",
+              input_type: "select",
+              options: [
+                { label: "SS316", value: "ss316" },
+                { label: "SS304", value: "ss304" },
+              ],
+            }),
+            optional({ id: "irradiated", label: "Irradiated", input_type: "checkbox" }),
+            optional({ id: "notes", label: "Notes" }),
+          ],
+        },
+      });
+    renderPage();
+
+    await user.click(await approve());
+    const fields = within(form());
+    await user.type(fields.getByLabelText("Material ID"), "SS316");
+    await user.type(fields.getByLabelText("Coolant temperature (C)"), "300");
+    await user.click(fields.getByRole("button", { name: "More options" }));
+    await user.click(fields.getByLabelText("Irradiated"));
+    await user.click(fields.getByRole("button", { name: "Run" }));
+
+    // The select at its first option and the empty notes were never touched, so they aren't sent
+    expect(runWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputs: { material_id: "SS316", "context.temperature_c": 300, irradiated: true },
+      }),
+    );
   });
 
   test("a template with required inputs asks for them first: the required ones, the optional ones under More options", async () => {

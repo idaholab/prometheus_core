@@ -15,6 +15,7 @@ import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "@/lib/api/client";
 import { eventStream } from "@/lib/api/stream";
 import {
+  CHAT_COMPOSER_ID,
   chatProfileName,
   chatStore,
   ChatHistory,
@@ -34,7 +35,7 @@ import {
   useSidebarOpen,
 } from "@/features/shell";
 import { endSession } from "@/app/endSession";
-import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
+import { loginPathFor, NAV_PATHS, navIdForPath, PATHS, wantsComposerFocus } from "@/app/paths";
 import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
 import { LG_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { PageHome } from "@/pages/PageHome";
@@ -98,6 +99,13 @@ export function LayoutApp() {
     setDrawerFor({ docked, onHome });
     setDrawer(null);
   }
+  // A run from the Workflow Console opens Home with focus in the message box, as the
+  // console that held it goes away. Home shows by the time effects run; once per visit.
+  const focusComposer = onHome && wantsComposerFocus(location.state);
+  useEffect(() => {
+    if (focusComposer) document.getElementById(CHAT_COMPOSER_ID)?.focus();
+  }, [focusComposer, location.key]);
+
   const [chatType] = useChatType();
   const authLost = useAuthLost();
   const conversationId = useOpenConversationId();

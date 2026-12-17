@@ -104,6 +104,8 @@ test("a click outside closes the menu", async () => {
 test("a group's status shows under its heading, announced, and the other items still work", async () => {
   const user = userEvent.setup();
   const { button, attach } = setup("Loading workflows...");
+  // The live region is there, empty, before the menu opens, so its text on opening is a change it reads out
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
   await user.click(button);
 
   const group = screen.getByRole("group", { name: "Use a workflow" });

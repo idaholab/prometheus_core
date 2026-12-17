@@ -802,8 +802,10 @@ describe("slash command menu", () => {
 
   describe("slash_menu_click_and_states", () => {
     const UNAVAILABLE_TEXT = "Commands are unavailable. Type / again to retry, or press Enter to send.";
-    /** The menu's status line beside the listbox: loading, unavailable or no match. */
-    const slashStatus = () => screen.getByRole("status");
+    /** The menu's status line beside the listbox: loading, unavailable or no match. The
+     * add button's menu has a status region too, so this one is found in the slash menu. */
+    const slashStatus = () =>
+      within(screen.getByRole("listbox", { name: "Slash commands" }).parentElement!).getByRole("status");
 
     test("a pending command list shows the loading text and Enter sends /", async () => {
       server.commands.mockReturnValue(new Promise<Response>(() => {}));
@@ -1326,6 +1328,11 @@ describe("prompt_param_prefills_composer", () => {
 
 // Figma B′.2, B′.11, B′.12: the add button's menu, and the workflow it attaches to the next message.
 describe("composer_workflow", () => {
+  // The sends of one test mustn't reach another's "nothing was sent"
+  beforeEach(() => {
+    mocks.sendTurn.mockReset();
+  });
+
   const addButton = () => screen.getByRole("button", { name: "Add" });
   const addMenu = () => screen.getByRole("menu", { name: "Add to message" });
   const workflowGroup = () => within(addMenu()).getByRole("group", { name: "Use a workflow" });
