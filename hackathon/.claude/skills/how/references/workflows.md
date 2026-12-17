@@ -26,7 +26,8 @@ steps:
 ```
 
 Bindings: `input.*`, `context.*`, `step.<id>.result`, `{literal: ...}`. A plain `input.*` binding is
-required: add `optional: true` for a form answer. Example: `prometheus_platform/agents/debug-agents/artifact-debug-agent/workflows/patriotic_usa_png.yaml`.
+required: add `optional: true` for a form answer. A step that reads `step.<id>` must list `<id>` in
+its `depends_on` chain, in every mode, `sequential` included, or the workflow does not compile. Example: `prometheus_platform/agents/debug-agents/artifact-debug-agent/workflows/patriotic_usa_png.yaml`.
 
 ## Discovery and errors
 

@@ -1526,8 +1526,8 @@ ui: {category: Meshing, display_name: STEP → checked mesh,
 {.sm}
 - Files next to `agent_card.json` are merged into the card at startup (`AGENT_WORKFLOWS` overrides the directory). The template ships `example_workflow.yaml.example`.
 - The client-agent compiles them at discovery. Each becomes an orchestrator tool (`workflow_<id slug>`, parameters = `inputs.required`) **and** a slash command: `/neutron.step_to_checked_mesh` or `/step_to_checked_mesh`.
-- **Bindings**: `from: input.<x>`, `from: step.<id>.result`, `from: context.<key>`, `literal: <v>`, `optional: true`. `conversation_id` and `artifacts` are added automatically.
-- `mode`: `sequential`, `parallel`, or `dag` (use `depends_on`); `on_error`: `fail_fast` or `continue_with_partial`.
+- **Bindings**: `from: input.<x>`, `from: step.<id>.result`, `from: context.<key>`, `literal: <v>`, `optional: true`. `conversation_id` and `artifacts` are added automatically. A step that reads `step.<id>` lists `<id>` in its `depends_on`, in every mode.
+- `mode`: `sequential`, `parallel`, or `dag`; `depends_on` sets the order in all three. `on_error`: `fail_fast` or `continue_with_partial`.
 - Before starting, the client-agent calls the owning agent's `/healthz`.
 - If a step pauses for input, the whole template **re-runs** with the answers merged into its inputs: bind them as optional inputs (`{from: input.x_column, optional: true}`).
 

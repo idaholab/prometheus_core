@@ -282,7 +282,9 @@ steps:
 ```
 
 Workflow files are loaded by the client-agent's workflow library module. Parameters use `from: input.*`
-for user-provided values and `from: step.<id>.*` for outputs from previous steps.
+for user-provided values and `from: step.<id>.*` for outputs from previous steps. A step that reads
+`step.<id>` must list `<id>` in its `depends_on` chain, in every mode, including `sequential`.
+Otherwise the workflow does not compile and the client-agent drops it.
 
 Agents can also contribute workflow templates directly from their `agent_card.json` by adding a top-level
 `workflows` array. The client-agent reads these cards during discovery, compiles the definitions against
