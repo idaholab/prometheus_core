@@ -757,6 +757,63 @@ test("runWorkflow whose new chat fails (503) says why and sends nothing", async 
   assert.deepEqual(kinds(), [], "the error is the caller's to show, not the chat's");
 });
 
+test.each([
+  ["opens", (request: HeldRebind) => request.answer()],
+  ["fails", (request: HeldRebind) => request.fail()],
+])("runWorkflow whose new chat %s after another chat took over sends nothing there", async (_end, end) => {
+  server.hold = true;
+  const run = chatStore.runWorkflow({ workflowId: "w", name: "W", inputs: {} });
+  const other = chatStore.loadConversation("conv-B");
+  const [session, resume] = await heldRebinds(2);
+  resume.answer();
+  await other;
+  end(session);
+
+  assert.equal(await run, "Another chat was opened before the run started.");
+  assert.equal(sends.length, 0);
+  assert.equal(readState().conversationId, "conv-B");
+});
+
+test("a workflow attached in the composer goes with the message, and alone it still sends", async () => {
+  const workflow = { workflowId: "w", name: "W", version: "1.0" };
+  void chatStore.sendTurn("SS316 at 350", [], workflow);
+  await tick();
+  assert.deepEqual(
+    { ...sends[0].body, turn_id: undefined },
+    {
+      query: "SS316 at 350",
+      upload_ids: null,
+      workflow_id: "w",
+      selection_source: "composer",
+      turn_id: undefined,
+    },
+  );
+  const bubble = items()[0] as Item & { workflow?: unknown };
+  assert.deepEqual(bubble.workflow, { name: "W", version: "1.0" });
+  sends[0].reply.resolve(answer(sends[0].body.turn_id!, "done"));
+  await vi.waitFor(() => assert.equal(readState().awaiting, false));
+
+  void chatStore.sendTurn("  ", [], workflow);
+  await tick();
+  assert.equal(sends[1].body.query, "");
+  assert.equal((items().at(-1) as Item).text, "", "no text in the bubble, only the workflow");
+});
+
+test("a file sent with no text shows as an uploaded file", async () => {
+  const upload = { upload_id: "u-2", name: "part.stl", mime_type: "model/stl", size_bytes: 40213 };
+  void chatStore.sendTurn("", [upload]);
+  await tick();
+  assert.equal((items()[0] as Item).text, "(uploaded file)");
+  assert.deepEqual(sends[0].body.upload_ids, [upload]);
+  assert.equal(sends[0].body.workflow_id, undefined);
+});
+
+test("a send with no text, no file and no workflow does nothing", async () => {
+  await chatStore.sendTurn("   ");
+  assert.equal(sends.length, 0);
+  assert.deepEqual(kinds(), []);
+});
+
 test("a task backgrounded after New chat reports its end through the reopened stream", async () => {
   await chatStore.reset();
   g.__chatTestApi.sendMessage = async (body) => ({

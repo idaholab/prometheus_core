@@ -41,7 +41,7 @@ interface WorkflowConsoleProps {
   /** "Modify Plan" in the planner: opens the Builder in the mode picked. */
   onModifyPlan?: (mode: BuilderMode) => void;
   /** "Approve & Execute Pipeline" in the planner: starts the selected template's run (see WorkflowPlanner). */
-  onRun?: (inputs: Record<string, unknown>) => Promise<string | null>;
+  onRun: (inputs: Record<string, unknown>) => Promise<string | null>;
   /** "+ New Workflow" beside the templates heading. */
   onNewWorkflow?: () => void;
 }

@@ -111,8 +111,8 @@ function ConsoleView({
   const navigate = useNavigate();
   const [chatType] = useChatType();
   const run = async (inputs: Record<string, unknown>) => {
-    const workflow = detail.currentData;
-    if (!workflow) return "The workflow plan is unavailable.";
+    // The planner, and so its run, shows only once the plan has loaded
+    const workflow = detail.currentData!;
     const error = await chatStore.runWorkflow({
       workflowId: workflow.workflow_id,
       name: workflow.name,

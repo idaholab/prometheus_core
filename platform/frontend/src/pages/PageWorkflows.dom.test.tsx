@@ -586,4 +586,39 @@ describe("approve_and_execute", () => {
     expect(runWorkflow).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("Home page")).toBeInTheDocument();
   });
+
+  test("a run that throws shows a general error in the planner", async () => {
+    const user = userEvent.setup();
+    runWorkflow.mockRejectedValueOnce(new Error("boom"));
+    answerList = async () => respond(200, listed(OTHER));
+    renderPage();
+
+    await user.click(await approve());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run couldn't start.");
+  });
+
+  test("a field shows its own placeholder, else its example", async () => {
+    const user = userEvent.setup();
+    answerDetail = async () =>
+      respond(200, {
+        ...SEED_DETAIL,
+        inputs: {
+          ...SEED_DETAIL.inputs,
+          required: SEED_DETAIL.inputs.required.map((f) =>
+            f.id === "material_id" ? { ...f, placeholder: "A grade from the materials database" } : f,
+          ),
+        },
+      });
+    renderPage();
+
+    await user.click(await approve());
+
+    const fields = within(form());
+    expect(fields.getByLabelText("Material ID")).toHaveAttribute(
+      "placeholder",
+      "A grade from the materials database",
+    );
+    expect(fields.getByLabelText("Coolant temperature (C)")).toHaveAttribute("placeholder", "e.g. 300");
+  });
 });

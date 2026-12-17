@@ -99,9 +99,9 @@ function midSentence(label: string): string {
 
 /** "a", "a and b", "a, b and c". */
 function list(parts: string[]): string {
-  return parts.length <= 1
-    ? (parts[0] ?? "")
-    : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
+    : parts.join("");
 }
 
 /**

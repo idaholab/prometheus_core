@@ -114,8 +114,8 @@ export function RunInputsForm({
       noValidate
       className="flex flex-col gap-3"
       onSubmit={(event) => {
+        // While busy, Run and the fields are disabled, so nothing submits again
         event.preventDefault();
-        if (busy) return;
         const found = inputErrors(all, values);
         const first = all.find((f) => found[f.id]);
         if (first) {

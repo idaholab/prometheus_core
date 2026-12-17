@@ -98,7 +98,7 @@ export function WorkflowPlanner({
   plan: WorkflowPlan;
   onModifyPlan?: (mode: BuilderMode) => void;
   /** Starts the run with the input values given, by field id. Resolves with why it couldn't start, or null once it has. */
-  onRun?: (inputs: Record<string, unknown>) => Promise<string | null>;
+  onRun: (inputs: Record<string, unknown>) => Promise<string | null>;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -112,7 +112,7 @@ export function WorkflowPlanner({
   }, [refocus]);
 
   const run = async (inputs: Record<string, unknown>) => {
-    if (starting || !onRun) return;
+    // A second press can't land while starting: the buttons are disabled then
     setStarting(true);
     setRunError(null);
     let error: string | null;

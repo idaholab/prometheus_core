@@ -40,7 +40,13 @@ vi.stubGlobal("matchMedia", (query: string) => {
 });
 
 vi.mock("@/features/chat", () => ({
-  Chat: () => <p>chat</p>,
+  // Its add menu's "Browse all workflows…", which the shell opens the Workflow Console for
+  Chat: ({ onBrowseWorkflows }: { onBrowseWorkflows?: () => void }) => (
+    <>
+      <p>chat</p>
+      <button onClick={onBrowseWorkflows}>Browse all workflows…</button>
+    </>
+  ),
   ChatHistory: ({
     onOpenConversation,
     onNewChat,
@@ -125,6 +131,14 @@ test("from lg the sidebar docks with its collapse toggle, and there is no menu o
   expect(screen.queryByRole("button", { name: "Open navigation" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Open status panel" })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+});
+
+test("the chat's Browse all workflows… opens the Workflow Console", async () => {
+  const user = userEvent.setup();
+  const router = open();
+  await user.click(screen.getByRole("button", { name: "Browse all workflows…" }));
+  expect(router.state.location.pathname).toBe("/workflows");
+  expect(screen.getByText("Workflows page")).toBeInTheDocument();
 });
 
 test("from lg the sidebar's collapsed choice is saved, and a reload starts collapsed", async () => {

@@ -48,6 +48,13 @@ test("a number is checked against its range, with the unit, and its step", () =>
   expect(inputError(field({ input_type: "number" }), "abc")).toBe("Enter a number.");
 });
 
+test("a step counts from the minimum, and a select with no options takes nothing", () => {
+  const halves = field({ input_type: "number", min: 0.5, step: 1 });
+  expect(inputError(halves, 2.5)).toBeUndefined();
+  expect(inputError(halves, 2)).toBe("Enter a whole number.");
+  expect(inputError(field({ input_type: "select", options: null }), "a")).toBe("Choose one of the options.");
+});
+
 test("a select takes only its options, and an email needs an address", () => {
   const options = [
     { label: "Steel", value: "steel" },

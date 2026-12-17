@@ -10,16 +10,61 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Workflow, WorkflowInputField } from "@/lib/api/types";
 import { OTHER, SEED, SEED_DETAIL } from "@/test/workflowFixtures";
 import {
   inputHint,
+  readRecentWorkflowIds,
   recentWorkflows,
+  rememberRecentWorkflow,
   versionLabel,
   workflowCommandName,
   workflowForCommand,
 } from "./composerWorkflow";
+
+// A unit test runs in node, which has no localStorage
+class MemoryStorage {
+  private items = new Map<string, string>();
+  getItem(key: string) {
+    return this.items.get(key) ?? null;
+  }
+  setItem(key: string, value: string) {
+    this.items.set(key, value);
+  }
+}
+let storage: MemoryStorage;
+beforeEach(() => {
+  storage = new MemoryStorage();
+  vi.stubGlobal("localStorage", storage);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test("the recent workflows are kept newest first, each once, and survive bad or blocked storage", () => {
+  rememberRecentWorkflow("a");
+  rememberRecentWorkflow("b");
+  rememberRecentWorkflow("a");
+  expect(readRecentWorkflowIds()).toEqual(["a", "b"]);
+
+  localStorage.setItem("prometheus:recent-workflows", JSON.stringify({ not: "a list" }));
+  expect(readRecentWorkflowIds()).toEqual([]);
+  localStorage.setItem("prometheus:recent-workflows", JSON.stringify(["a", 3, null, "b"]));
+  expect(readRecentWorkflowIds()).toEqual(["a", "b"]);
+  localStorage.setItem("prometheus:recent-workflows", "{not json");
+  expect(readRecentWorkflowIds()).toEqual([]);
+
+  vi.spyOn(storage, "setItem").mockImplementation(() => {
+    throw new DOMException("blocked", "SecurityError");
+  });
+  expect(() => rememberRecentWorkflow("c")).not.toThrow();
+});
+
+test("a workflow id with no letters or digits still gets a command name", () => {
+  expect(workflowCommandName("---")).toBe("workflow");
+});
 
 test("a workflow's command name is its id as the client-agent slugs it, and finds it again", () => {
   expect(workflowCommandName("comprehensive_material_analysis")).toBe("comprehensive_material_analysis");

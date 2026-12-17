@@ -118,3 +118,105 @@ test("a group's status shows under its heading, announced, and the other items s
   await user.keyboard("{Enter}");
   expect(attach).toHaveBeenCalledTimes(1);
 });
+
+test("a disabled item can't be picked, and a second press on the button closes the menu", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  render(
+    <MenuButton
+      ariaLabel="Add"
+      icon={<Plus />}
+      entries={[
+        { label: "Attach files", onSelect: pick, disabled: true },
+        { label: "Other", onSelect: vi.fn() },
+      ]}
+    />,
+  );
+  const button = screen.getByRole("button", { name: "Add" });
+  await user.click(button);
+  // The menu opens on the first enabled item
+  expect(screen.getByRole("menuitem", { name: "Other" })).toHaveFocus();
+
+  await user.click(screen.getByRole("menuitem", { name: "Attach files" }));
+  expect(pick).not.toHaveBeenCalled();
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+
+  await user.click(button);
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
+});
+
+test("a menu with no item takes focus itself, and the keys do nothing in it", async () => {
+  const user = userEvent.setup();
+  render(
+    <MenuButton
+      ariaLabel="Add"
+      icon={<Plus />}
+      entries={[{ kind: "group", label: "Use a workflow", status: "Loading workflows...", items: [] }]}
+    />,
+  );
+  const button = screen.getByRole("button", { name: "Add" });
+  button.focus();
+  await user.keyboard("a");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menu")).toHaveFocus();
+  await user.keyboard("{ArrowDown}{Home}{End}");
+  expect(screen.getByRole("menu")).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await user.keyboard("{ArrowUp}");
+  expect(screen.getByRole("menu")).toHaveFocus();
+  await user.click(document.body);
+  await user.click(button);
+  expect(screen.getByRole("menu")).toHaveFocus();
+});
+
+test("when the item in focus turns disabled, the keys go on from the first or last enabled one", async () => {
+  const user = userEvent.setup();
+  const entries = (betaDisabled: boolean): MenuEntry[] => [
+    { label: "Alpha", onSelect: vi.fn() },
+    { label: "Beta", onSelect: vi.fn(), disabled: betaDisabled },
+    { label: "Gamma", onSelect: vi.fn() },
+  ];
+  const { rerender } = render(<MenuButton ariaLabel="Add" icon={<Plus />} entries={entries(false)} />);
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menuitem", { name: "Beta" })).toHaveFocus();
+
+  rerender(<MenuButton ariaLabel="Add" icon={<Plus />} entries={entries(true)} />);
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menuitem", { name: "Alpha" })).toHaveFocus();
+
+  rerender(<MenuButton ariaLabel="Add" icon={<Plus />} entries={entries(false)} />);
+  await user.keyboard("{ArrowDown}");
+  rerender(<MenuButton ariaLabel="Add" icon={<Plus />} entries={entries(true)} />);
+  await user.keyboard("{ArrowUp}");
+  expect(screen.getByRole("menuitem", { name: "Gamma" })).toHaveFocus();
+});
+
+test("the menu opens above the button and to its left when there's no room below or to the right", async () => {
+  const user = userEvent.setup();
+  const rect = (top: number, left: number, height: number, width: number) =>
+    ({ top, left, bottom: top + height, right: left + width, height, width, x: left, y: top }) as DOMRect;
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    // The menu is 300 by 300; the button sits near the bottom right of the 1024 by 768 window
+    return this.getAttribute("role") === "menu" ? rect(0, 0, 300, 300) : rect(700, 900, 40, 40);
+  });
+  try {
+    setup();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menu")).toHaveClass("bottom-full", "right-0");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("with room below and to the right, the menu opens below the button, at its left edge", async () => {
+  const user = userEvent.setup();
+  setup();
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getByRole("menu")).toHaveClass("top-full", "left-0");
+});

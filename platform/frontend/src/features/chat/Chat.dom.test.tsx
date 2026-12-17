@@ -1511,4 +1511,35 @@ describe("composer_workflow", () => {
     await waitFor(() => expect(chip(SEED.name)).toBeInTheDocument());
     expect(composer()).toHaveValue("");
   });
+
+  test("an empty workflow list says there are none", async () => {
+    const user = userEvent.setup();
+    server.workflows.mockImplementation(async () => json({ available: true, workflows: [] }));
+    renderChat();
+    await user.click(addButton());
+    expect(await within(workflowGroup()).findByText("No workflows are available.")).toBeInTheDocument();
+  });
+
+  test("a sent message with a workflow shows its chip, without a remove button", () => {
+    renderChat({
+      items: [
+        {
+          id: "u1",
+          kind: "user",
+          text: "SS316 at 350",
+          uploads: [],
+          workflow: { name: SEED.name, version: SEED.version },
+        },
+      ],
+    });
+    expect(screen.getByTitle(SEED_ITEM)).toHaveTextContent(`Workflow: ${SEED.name}`);
+    expect(chip(SEED.name)).not.toBeInTheDocument();
+  });
+
+  test("Enter in an empty composer with nothing attached sends nothing", async () => {
+    const user = userEvent.setup();
+    renderChat();
+    await user.type(composer(), "{Enter}");
+    expect(mocks.sendTurn).not.toHaveBeenCalled();
+  });
 });
