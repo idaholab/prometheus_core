@@ -12,8 +12,8 @@
 
 """Run the cluster scripts in infrastructure/scripts with fake tools.
 
-cluster-up.sh, cluster-check.sh and check-sse-stream.sh run directly, and
-cluster-up.sh once more through ``make cluster-up``. ``make cluster-deploy``
+cluster-up.sh, cluster-check.sh, check-sse-stream.sh and sync-env-secrets.sh
+run directly, and cluster-up.sh once more through ``make cluster-up``. ``make cluster-deploy``
 runs too, for the envChecksum it gives helm, which the Tiltfile computes the
 same way.
 
@@ -27,6 +27,7 @@ The fakes log each call, one argument per line after a ``--`` line.
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -74,6 +75,15 @@ FAKE_KUBECTL = (
     # Stays up like a real port-forward, until the script's EXIT trap kills it
     "  *port-forward*) exec sleep 30 ;;\n"
     '  *"get deploy"*) printf "%s" "$DEPLOYED" ;;\n'
+    # sync-env-secrets.sh deletes its env files on exit, so keep a copy of
+    # each, named after the Secret, next to the log
+    '  *"create secret generic"*)\n'
+    "    prev=\n"
+    "    for a; do\n"
+    '      case "$a" in --from-env-file=*) cp "${a#--from-env-file=}" "$FAKE_LOG.$name" ;; esac\n'
+    '      [ "$prev" = generic ] && name="$a"\n'
+    '      prev="$a"\n'
+    "    done ;;\n"
     "esac\n"
 )
 
@@ -266,6 +276,88 @@ def test_sse_check_never_sends_localhost_through_a_proxy(run_script, env, expect
     assert "already set up" in result.stderr
     (call,) = _calls(run_script.log, "curl")
     assert call[:2] == [f"no_proxy={expected}", f"NO_PROXY={expected}"]
+
+
+# One .env line each, and the value Compose reads from it. The Compose test
+# below checks the values against docker compose where it's installed
+ENV_LINES = {
+    "unquoted": ("SOME_KEY=x", "x"),
+    "comment after a value": ("SOME_KEY=x # note", "x"),
+    "comment after two spaces": ("SOME_KEY=x  # note", "x"),
+    "hash with no space before it": ("SOME_KEY=x#y", "x#y"),
+    "hash after a tab": ("SOME_KEY=x\t# note", "x\t# note"),
+    "value that starts with a hash": ("SOME_KEY=#x", "#x"),
+    "comment after double quotes": ('SOME_KEY="x" # note', "x"),
+    "comment after single quotes": ("SOME_KEY='x' # note", "x"),
+    "hash inside quotes": ('SOME_KEY="a # b"', "a # b"),
+    "other quote inside quotes": ("SOME_KEY='a\"b'", 'a"b'),
+    "export": ("export SOME_KEY=x", "x"),
+    "export with two spaces": ("export  SOME_KEY=x", "x"),
+    "indented": ("  SOME_KEY=x", "x"),
+    "spaces around the =": ("SOME_KEY = x", "x"),
+    "spaces after the value": ("SOME_KEY=x   ", "x"),
+    "spaces inside the value": ("SOME_KEY=a  b", "a  b"),
+    "CRLF after quotes": ('SOME_KEY="x"\r', "x"),
+}
+
+
+def _synced(run_script, env_lines: str) -> dict[str, str]:
+    """Run sync-env-secrets.sh on ``env_lines``; each Secret's env file as kubectl got it."""
+    env_file = run_script.log.parent / "test.env"
+    env_file.write_text(env_lines)
+    result = run_script("sync-env-secrets.sh", str(env_file), "k3d-test", "prometheus")
+    assert result.returncode == 0, result.stderr
+    return {name: Path(f"{run_script.log}.{name}").read_text() for name in ("prometheus-env", "prometheus-env-private")}
+
+
+@pytest.mark.parametrize(("line", "value"), ENV_LINES.values(), ids=ENV_LINES.keys())
+def test_sync_env_secrets_reads_a_line_as_compose_does(run_script, line, value):
+    """The shared Secret gets the value Compose reads from the line.
+
+    kubectl's --from-env-file keeps everything after the = as it is, so the
+    script has to do what Compose does first: ``K=x # note`` reached the pods
+    as ``x # note``, and ``export K=x`` didn't reach them at all.
+    """
+    assert _synced(run_script, line + "\n")["prometheus-env"] == f"SOME_KEY={value}\n"
+
+
+def test_sync_env_secrets_keeps_an_exported_private_key_private(run_script):
+    """``export`` and a comment don't change which Secret a private key goes to."""
+    secrets = _synced(run_script, "export BACKEND_JWT_SECRET=s3cret # note\nSOME_KEY=x\n")
+    assert secrets["prometheus-env-private"] == "BACKEND_JWT_SECRET=s3cret\n"
+    assert secrets["prometheus-env"] == "SOME_KEY=x\n"
+
+
+def _has_compose() -> bool:
+    """Whether ``docker compose`` runs here; ``config`` needs no daemon."""
+    if shutil.which("docker") is None:
+        return False
+    return subprocess.run(["docker", "compose", "version"], capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _has_compose(), reason="needs docker compose")
+@pytest.mark.parametrize(("line", "value"), ENV_LINES.values(), ids=ENV_LINES.keys())
+def test_compose_reads_the_line_as_the_table_says(tmp_path, line, value):
+    """``docker compose config`` reads each ENV_LINES line as the value the table gives.
+
+    This is what makes the sync test above a check against Compose, not
+    against what someone thought Compose does.
+    """
+    (tmp_path / ".env").write_text(line + "\n")
+    (tmp_path / "compose.yml").write_text(
+        'services:\n  s:\n    image: alpine\n    environment:\n      SOME_KEY: "${SOME_KEY-unset}"\n'
+    )
+    env = {k: v for k, v in os.environ.items() if k != "SOME_KEY" and not k.startswith("COMPOSE_")}
+    result = subprocess.run(
+        ["docker", "compose", "--project-directory", str(tmp_path), "config", "--format", "json"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["services"]["s"]["environment"]["SOME_KEY"] == value
 
 
 FAKE_SCRIPT = """#!/bin/sh

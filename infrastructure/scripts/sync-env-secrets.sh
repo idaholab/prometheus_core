@@ -24,14 +24,25 @@ trap 'rm -f "$shared" "$private"' EXIT
 
 # KEY=value lines only; comments and blanks are dropped. An empty value is
 # skipped, so optional keys stay unset in the pod as they are in Compose.
+#
+# Each line is read the way Compose reads .env, since kubectl would keep
+# everything after the = as it is: an optional `export `, spaces around the
+# = and the value, one pair of quotes with anything after the closing quote
+# dropped, and a comment from the first " #" of an unquoted value
+# (`K=x # note` is x, `K=x#y` is x#y).
+line_re='^[[:space:]]*(export[[:space:]]+)?([A-Z][A-Z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$'
+double_re='^"((\\.|[^"\\])*)"'
+single_re="^'([^']*)'"
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
-  [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]] || continue
-  key="${BASH_REMATCH[1]}"
-  value="${BASH_REMATCH[2]}"
-  # Compose strips one pair of matching quotes; kubectl would keep them
-  if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then
+  [[ "$line" =~ $line_re ]] || continue
+  key="${BASH_REMATCH[2]}"
+  value="${BASH_REMATCH[3]}"
+  if [[ "$value" =~ $double_re || "$value" =~ $single_re ]]; then
     value="${BASH_REMATCH[1]}"
+  else
+    value="${value%% #*}"
+    value="${value%"${value##*[![:space:]]}"}"
   fi
   [ -n "$value" ] || continue
   if [[ " $private_keys " == *" $key "* ]]; then
