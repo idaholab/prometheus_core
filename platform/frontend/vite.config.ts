@@ -76,17 +76,19 @@ export default defineConfig({
       "@viewer-samples": path.resolve(import.meta.dirname, "./e2e/samples"),
     },
   },
-  // mermaid is only reachable through a nested dynamic import inside a lazily
-  // loaded viewer (features/artifacts/elements.ts -> viewers/MermaidElement.tsx ->
-  // `await import("mermaid")`), so on a cold cache Vite can miss it during
-  // cold-start scanning, discover it when the first agent-rendered diagram
-  // mounts, and then hard-reload the page ("optimized dependencies changed,
-  // reloading") in the middle of a live conversation. Naming it here forces it
-  // into the first optimize pass, so there is never a second one.
-  //
-  // The other heavy viewer deps (@thatopen/components + three for IFC,
-  // @kitware/vtk.js for meshes) don't need listing: elements.ts top-level-awaits
-  // their dynamic imports in DEV, which puts them in the initial scan already.
+  // The heavy viewers load on demand in dev as in production
+  // (features/artifacts/elements.ts), so the first page doesn't fetch their
+  // libraries. Those libraries are reachable only through lazy imports (mermaid
+  // through a second one inside viewers/MermaidElement.tsx). Vite's start-up
+  // scan follows those today, but when it misses one (it has missed mermaid),
+  // Vite finds it when the first diagram, IFC model or mesh mounts and then
+  // hard-reloads the page ("optimized dependencies changed, reloading") in the
+  // middle of a live conversation. Naming them here puts them in the first
+  // optimize pass, so there is never a second one. It costs the first page
+  // nothing: Vite bundles them at start-up, and the browser fetches them only
+  // when a viewer mounts. vtk.js has no package entry, so each module the mesh
+  // viewer imports is listed (viewers/mesh/MeshViewerEngine.ts); keep the two
+  // in step.
   //
   // The rest are for the browser tests (`--project browser`). A test that asks
   // for a file that isn't there (PdfViewerElement's "/spec.pdf" in
@@ -99,7 +101,27 @@ export default defineConfig({
   // changed. reloading", add the packages from the "dependencies optimized:"
   // line just above it (PPLT-629, same fix as Storybook's in PPLT-630).
   optimizeDeps: {
-    include: ["mermaid", "@reduxjs/toolkit", "react-dom/client", "react-redux"],
+    include: [
+      "mermaid",
+      // IFC viewer (viewers/ifc/IFCViewerEngine.ts)
+      "@thatopen/components",
+      "@thatopen/fragments",
+      "camera-controls",
+      "three",
+      "web-ifc",
+      // Mesh viewer (viewers/mesh/MeshViewerEngine.ts)
+      "@kitware/vtk.js/Rendering/Profiles/Geometry",
+      "@kitware/vtk.js/Rendering/Misc/FullScreenRenderWindow",
+      "@kitware/vtk.js/Rendering/Core/ColorTransferFunction",
+      "@kitware/vtk.js/Rendering/Core/Mapper",
+      "@kitware/vtk.js/Rendering/Core/Actor",
+      "@kitware/vtk.js/Rendering/Core/CellPicker",
+      "@kitware/vtk.js/IO/XML/XMLPolyDataReader",
+      // Browser tests, below
+      "@reduxjs/toolkit",
+      "react-dom/client",
+      "react-redux",
+    ],
   },
   test: {
     // Off by default; `npm run test:coverage` turns it on. Every source file

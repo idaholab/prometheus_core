@@ -14,6 +14,8 @@
  * Redux store. The API is stubbed (the client mock, and `fetch` for the server
  * data the RTK Query cache reads) and the heavier pages are stand-ins, so this
  * checks routing and access, not what each screen shows. */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
@@ -124,6 +126,7 @@ vi.stubGlobal("fetch", fetchMock);
 
 const { setCurrentUser } = await import("@/features/auth");
 const { routes } = await import("./router.tsx");
+const { keepStartupLoader } = await import("./startupLoaderMarkup");
 const { ApiError } = await import("@/lib/api/client");
 const { appStore } = await import("@/lib/api/store");
 const { baseApi } = await import("@/lib/api/baseApi");
@@ -161,6 +164,7 @@ beforeEach(() => {
 
 // The app's store and its event stream are module state: each test starts with an empty cache.
 afterEach(() => {
+  keepStartupLoader(document.createElement("div"));
   eventStream.stop();
   appStore.dispatch(baseApi.util.resetApiState());
 });
@@ -488,6 +492,39 @@ test("a page that throws shows the error page, never a blank screen", async () =
 
   expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
+});
+
+/** Keeps the loader markup index.html puts in #root, as main.tsx does. */
+function keepIndexHtmlLoader() {
+  const html = readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8");
+  keepStartupLoader(new DOMParser().parseFromString(html, "text/html").getElementById("root")!);
+}
+
+test("the loader stays up while the sign-in checks run, then gives way to the first screen", async () => {
+  keepIndexHtmlLoader();
+  let answer!: (error: Error) => void;
+  api.me.mockReturnValue(new Promise((_, reject) => (answer = reject)));
+  open("/");
+
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent("Starting Prometheus");
+  // Its animations carry on from where index.html's copy was, not from the start
+  expect(status.closest<HTMLElement>("[style]")?.style.getPropertyValue("--t")).toMatch(/^-\d/);
+
+  await act(async () => answer(new ApiError(401, "Not authenticated")));
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(screen.queryByText("Starting Prometheus")).not.toBeInTheDocument();
+});
+
+test("the error page replaces the loader too", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  keepIndexHtmlLoader();
+  setCurrentUser(USER);
+  pages.registryThrows = true;
+  open("/agent-registry");
+
+  expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeVisible();
+  expect(screen.queryByText("Starting Prometheus")).not.toBeInTheDocument();
 });
 
 test("signing in on the Login form opens the page it was sent from", async () => {
