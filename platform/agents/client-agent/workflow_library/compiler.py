@@ -340,6 +340,9 @@ def compile_workflow(
     step_ids = [step.id for step in definition.steps]
     if len(step_ids) != len(set(step_ids)):
         raise WorkflowCompileError(f"Workflow '{definition.id}' has duplicate step IDs")
+    for step_id in step_ids:
+        if "." in step_id:
+            raise WorkflowCompileError(f"Workflow '{definition.id}' step id '{step_id}' contains a '.'")
 
     steps_raw = [step.model_dump() for step in definition.steps]
     _validate_dependencies(step_ids, steps_raw)

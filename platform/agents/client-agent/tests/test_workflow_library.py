@@ -789,6 +789,26 @@ def test_compile_rejects_step_source_from_unknown_step(second_params: Dict[str, 
     assert str(exc_info.value) == expected
 
 
+def test_compile_rejects_step_id_with_a_dot() -> None:
+    raw = {
+        "id": "dotted_id",
+        "name": "Dotted Id",
+        "version": "1.0.0",
+        "description": "test",
+        "matching": {"patterns": ["dotted id"]},
+        "execution": {"mode": "dag", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "a.b", "skill_id": "s_first"},
+            {"id": "c", "skill_id": "s_second", "depends_on": ["a.b"], "params": {"x": {"from": "step.a.b.result"}}},
+        ],
+    }
+
+    with pytest.raises(WorkflowCompileError) as exc_info:
+        _compile(raw)
+
+    assert str(exc_info.value) == "Workflow 'dotted_id' step id 'a.b' contains a '.'"
+
+
 def test_compile_ignores_step_source_inside_literal() -> None:
     workflow = _compile(
         {

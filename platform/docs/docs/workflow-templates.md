@@ -215,7 +215,7 @@ steps:
 | `when` | object | No | `{}` | Conditional skip rules. Currently supports `not_in_context`. |
 | `is_final` | boolean | No | `false` | Marks this step as the fallback final output when `outputs.final` is not set. |
 
-Step IDs must be unique. Unknown `depends_on` references and dependency cycles are compile errors.
+Step IDs must be unique and contain no `.`. Unknown `depends_on` references and dependency cycles are compile errors.
 A `from: step.<id>.*` binding is a compile error when `<id>` is not a step of the workflow.
 It is also a compile error when `<id>` is not a `depends_on` ancestor of the reading step.
 An ancestor is a direct or transitive dependency. This rule applies in strict and non-strict mode.
