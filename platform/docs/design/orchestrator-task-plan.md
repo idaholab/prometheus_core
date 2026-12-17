@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Design, not built. Proposed 2026-12-17. |
+| **Status** | Steps 1–4 built behind `ORCHESTRATOR_TASK_PLAN` (off by default); steps 5–6 open. Proposed 2026-12-17. |
 | **Approver** | Daniel Schwen |
 | **Scope** | `agents/client-agent/` orchestrator loop; `frontend/` plan card. |
 | **Related** | [Client-Agent Orchestration as a Tool-Calling Loop](../docs/dev-docs/agent-loop-orchestration.md), [Mid-Execution User Approval](user-approval.md), [Hierarchical Orchestration](hierarchical-orchestration.md) |
@@ -144,7 +144,8 @@ The approval is a normal `plan_ready` response. The `plan` dict is opaque at eve
   "steps": ["Create an SVG with the word", "Convert the SVG to PNG (after 1)"],
   "task_plan": {
     "goal": "...", "version": 1, "tasks": [ ... ],
-    "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []}
+    "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []},
+    "previous_titles": {}            // id -> approved title, for removed and retitled tasks
   }
 }
 ```

@@ -234,6 +234,7 @@ def test_approval_of_a_proposal_lists_tasks_with_positions() -> None:
     assert payload["steps"] == ["First", "Second (after 1)"]
     assert payload["task_plan"]["tasks"] == plan["tasks"]
     assert payload["task_plan"]["changes"] == Changes().as_dict()
+    assert payload["task_plan"]["previous_titles"] == {}
 
 
 def test_approval_of_a_revision_marks_every_change() -> None:
@@ -262,6 +263,7 @@ def test_approval_of_a_revision_marks_every_change() -> None:
         "retitled": ["2"],
         "restored": [],
     }
+    assert payload["task_plan"]["previous_titles"] == {"3": "c", "2": "b"}
 
 
 def test_approval_marks_a_new_skip() -> None:
