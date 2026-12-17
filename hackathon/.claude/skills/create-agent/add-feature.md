@@ -72,5 +72,7 @@ in the container:
 4. Say that `make up` stops a running call of this agent. `make up`, wait for
    `docker compose -p <project> logs --no-log-prefix <service> 2>&1 | grep "Registered '" | tail -1`, then the discovery refresh.
    Give one chat prompt for a fresh conversation. Errors go to `/diagnose`; not called or wrong
-   arguments go to `/diagnose trace my last chat`.
+   arguments go to `/diagnose trace my last chat`. A workflow missing from `/workflows` did not
+   compile: show the catalog errors (`workflows.md`, "Discovery and errors"), or run
+   `docker compose -p prometheus_platform logs --no-log-prefix client-agent 2>&1 | grep "Workflow library error:"`.
 5. Sum up in three lines. Offer `/how explain <pattern>`, and another pattern.
