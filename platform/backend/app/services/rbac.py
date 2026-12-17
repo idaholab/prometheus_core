@@ -575,6 +575,27 @@ async def list_permissions(db: AsyncSession) -> Sequence[PermissionRow]:
 # follows the scope: a role is visible to whoever can see its organization or project.
 
 
+def lock_role_statement(role_id: uuid.UUID) -> Select[Role]:
+    """The query that loads a role and locks its row until the transaction ends.
+
+    A request that replaces a role's permission set, or deletes the role, takes this
+    lock first, so two such requests on the same role run one after the other.
+    Without it, two replacements of the same role under Postgres READ COMMITTED could
+    merge: the second request's ``DELETE`` waits for the first to commit, then skips
+    the rows the first one inserted, so the role ends up with both sets. SQLite has no
+    row locks and ignores ``FOR UPDATE``. ``populate_existing`` refreshes a role already
+    loaded in the session with the locked row's values.
+    """
+    return select(Role).where(Role.id == role_id).with_for_update().execution_options(populate_existing=True)
+
+
+async def _lock_role(db: AsyncSession, role_id: uuid.UUID) -> Role:
+    role = await db.scalar(lock_role_statement(role_id))
+    if role is None:
+        raise NotFound(ROLE_NOT_FOUND)
+    return role
+
+
 def is_admin_name(name: str) -> bool:
     """Whether *name* is the reserved Admin name, ignoring case and surrounding spaces,
     so "admin" and " ADMIN " can't be created beside it."""
@@ -708,9 +729,11 @@ async def delete_role(db: AsyncSession, role_id: uuid.UUID) -> None:
 
     Refused while anyone holds the role: no ``ON DELETE`` rules are set on the grant
     tables (design note 5), so revoke the grants first. The role's own
-    ``role_permissions`` rows belong to it, so they're deleted with it.
+    ``role_permissions`` rows belong to it, so they're deleted with it. The role is
+    locked first (:func:`lock_role_statement`), so a concurrent replacement of its
+    permission set finishes first, or finds the role gone.
     """
-    role = await get_role(db, role_id)
+    role = await _lock_role(db, role_id)
     if is_admin_role(role):
         raise Conflict(ADMIN_ROLE_NOT_DELETABLE)
     if await _role_in_use(db, role_id):
@@ -751,17 +774,21 @@ async def set_role_permissions(
     Every id must name a permission in the catalog, or nothing changes and
     :class:`Invalid` is raised. Repeated ids count once. An empty list leaves the role
     with no permissions. The Admin role's set is fixed: it has every permission.
+
+    The role is locked first (:func:`lock_role_statement`), so concurrent replacements
+    of the same role run one after the other and the last one's set wins.
     """
-    if is_admin_role(await get_role(db, role_id)):
+    if is_admin_role(await _lock_role(db, role_id)):
         raise Conflict(ADMIN_ROLE_PERMISSIONS_FIXED)
     wanted = set(permission_ids)
     if wanted:
         known = set((await db.scalars(select(Permission.id).where(Permission.id.in_(wanted)))).all())
         if known != wanted:
             raise Invalid(UNKNOWN_PERMISSION)
-    # Two concurrent replacements of the same role can each delete the old set and
-    # then insert the same permission; the second insert breaks the unique constraint.
-    # Inside a SAVEPOINT that's a 409 the client can retry, not a 500.
+    # A backstop: with the role locked, two replacements can't both insert the same
+    # permission. If that ever happens anyway (a path that skipped the lock, or a
+    # database without row locks), the unique constraint stops the second insert, and
+    # inside a SAVEPOINT that's a 409 the client can retry, not a 500.
     try:
         async with db.begin_nested():
             await db.execute(delete(RolePermission).where(RolePermission.role_id == role_id))

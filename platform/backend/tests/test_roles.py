@@ -595,3 +595,12 @@ async def test_a_project_role_named_admin_by_hand_is_not_admin(wire_db_session):
     role = await make_role(db, project=project, name="Admin")
 
     assert rbac.is_admin_role(role) is False
+
+
+def test_replacing_or_deleting_locks_the_role_row():
+    """Concurrent replacements of one role run one after the other because the role row
+    is locked first. SQLite ignores row locks, so this checks the Postgres SQL."""
+    from sqlalchemy.dialects import postgresql
+
+    sql = str(rbac.lock_role_statement(uuid.uuid4()).compile(dialect=postgresql.dialect()))
+    assert sql.rstrip().endswith("FOR UPDATE")
