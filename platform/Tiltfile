@@ -55,7 +55,10 @@ local_resource('secrets', cmd=secrets_cmd, deps=['.env'], labels=['setup'])
 
 # ---- backend --------------------------------------------------------------
 # Built from the checked-out SDK, with the same two named contexts as Compose.
-proxy_flags = ' '.join(['--build-arg %s=%s' % (k, "'" + v + "'") for k, v in proxy_args.items() if v])
+# --build-arg with a name and no value: docker build reads the value from the
+# environment, which it inherits from Tilt. The proxy URL can hold a password;
+# Tilt logs this command when the build fails, and ps shows it while it runs.
+proxy_flags = ' '.join(['--build-arg %s' % k for k, v in proxy_args.items() if v])
 custom_build(
     'prometheus_backend-devel',
     ('docker build -t $EXPECTED_REF -f backend/Dockerfile %s ' % proxy_flags +

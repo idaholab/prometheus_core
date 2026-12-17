@@ -446,12 +446,13 @@ printf '%s\\n' -- "$(basename "$0")" $(env | grep -i '^[a-z_]*_proxy=' | sort) >
 
 @pytest.fixture
 def make_cluster_up(project_root, tmp_path):
-    """A function that runs ``make cluster-up`` in a copy of platform/, with fake scripts.
+    """A function that runs ``make cluster-up`` (or cluster-dev) in a copy of platform/, with fakes.
 
     The Makefile is copied next to an .env holding ``env_file``. The fake
-    check-local-prereqs.sh and cluster-up.sh log the proxy variables they
-    were given. ``run(env_file, **env)`` returns the finished make; ``run.log``
-    is the log.
+    check-local-prereqs.sh, cluster-up.sh and tilt log the proxy variables
+    they were given; k3d finds a cluster. ``run(env_file, target, **env)``
+    returns the finished make (target defaults to cluster-up); ``run.log`` is
+    the log.
     """
     if shutil.which("make") is None:
         pytest.skip("needs make")
@@ -463,14 +464,23 @@ def make_cluster_up(project_root, tmp_path):
     for name in ("check-local-prereqs.sh", "cluster-up.sh"):
         (scripts / name).write_text(FAKE_SCRIPT)
         (scripts / name).chmod(0o755)
+    # cluster-dev runs the .env rule, which runs init_env.py
+    (platform / "scripts").mkdir()
+    (platform / "scripts" / "init_env.py").write_text("")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in {"tilt": FAKE_SCRIPT, "k3d": "#!/bin/sh\n"}.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
     log = tmp_path / "calls.log"
 
-    def run(env_file: str, **env: str) -> subprocess.CompletedProcess[str]:
+    def run(env_file: str, target: str = "cluster-up", **env: str) -> subprocess.CompletedProcess[str]:
         (platform / ".env").write_text(env_file)
         # No proxy or make settings from the host
         clean = {k: v for k, v in os.environ.items() if not re.match(r"(?i).*_proxy$|MAKE", k)}
+        clean["PATH"] = f"{bin_dir}:{clean['PATH']}"
         return subprocess.run(
-            ["make", "cluster-up"],
+            ["make", target],
             cwd=platform,
             env={**clean, "FAKE_LOG": str(log), **env},
             capture_output=True,
@@ -502,6 +512,36 @@ def test_make_cluster_up_keeps_the_shell_proxy(make_cluster_up):
     assert result.returncode == 0, result.stderr
     (call,) = _calls(make_cluster_up.log, "cluster-up.sh")
     assert "HTTP_PROXY=http://proxy.example:3128" in call
+
+
+def test_make_cluster_dev_passes_the_proxy_without_printing_it(make_cluster_up):
+    """Tilt gets the .env proxy, and make doesn't echo the line that holds it.
+
+    The recipe line had no @, so make printed HTTPS_PROXY with its password
+    before running tilt.
+    """
+    result = make_cluster_up("HTTPS_PROXY=http://user:pw@proxy.example:8080\n", "cluster-dev")
+    assert result.returncode == 0, result.stderr
+    (call,) = _calls(make_cluster_up.log, "tilt")
+    assert "HTTPS_PROXY=http://user:pw@proxy.example:8080" in call
+    assert "pw@" not in result.stdout + result.stderr
+
+
+def test_tilt_keeps_the_proxy_out_of_the_build_command(project_root):
+    """The backend's docker build names the proxy variables and takes their values from the environment.
+
+    The command had the values in it, so a proxy password showed in Tilt's
+    log when the build failed, and in ps while it ran. Tilt isn't installed in
+    CI, so this evaluates the Tiltfile's own expression; Starlark's list
+    comprehensions and % formatting are Python's.
+    """
+    tiltfile = (Path(project_root) / "Tiltfile").read_text()
+    (line,) = [line for line in tiltfile.splitlines() if line.startswith("proxy_flags = ")]
+    proxy_args = {"HTTP_PROXY": "", "HTTPS_PROXY": "http://user:pw@proxy.example:8080", "NO_PROXY": "corp.example"}
+    flags = eval(line.partition("=")[2], {}, {"proxy_args": proxy_args})  # noqa: S307 - our own Tiltfile
+    assert flags.split() == ["--build-arg", "HTTPS_PROXY", "--build-arg", "NO_PROXY"]
+    # The backend build is the command that uses them
+    assert "-f backend/Dockerfile %s ' % proxy_flags" in tiltfile
 
 
 ENV_FILE = "LOCAL_SDK=true\nAGENT_SECRET=s3cret\n"
