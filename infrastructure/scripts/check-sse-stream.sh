@@ -30,10 +30,12 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 jar="$work/cookies"
 
-# post <path> <json>: prints the HTTP status; the session cookie lands in $jar on success
+# post <path> <json>: prints the HTTP status; the session cookie lands in $jar on success.
+# The body, which holds a password, goes to curl on stdin from the printf
+# builtin: on the command line, ps would show it to every user on the machine.
 post() {
-  curl -sS -o /dev/null -w '%{http_code}' -c "$jar" \
-    -H 'Content-Type: application/json' -d "$2" "$base$1"
+  printf '%s' "$2" | curl -sS -o /dev/null -w '%{http_code}' -c "$jar" \
+    -H 'Content-Type: application/json' --data-binary @- "$base$1"
 }
 
 if [ -n "${SSE_CHECK_USERNAME:-}" ] && [ -n "${SSE_CHECK_PASSWORD:-}" ]; then

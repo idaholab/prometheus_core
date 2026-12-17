@@ -63,11 +63,13 @@ FAKE_K3D = (
     "fi\n"
     "exit 0\n"
 )
-# Logs the no_proxy settings it got too. By default it fails as off the INL
+# Logs the no_proxy settings it got too, and saves what it reads from stdin for
+# --data-binary @- in $FAKE_LOG.stdin. By default it fails as off the INL
 # network, where the CA download does; check-sse-stream.sh reads $CURL_STATUS
 FAKE_CURL = (
     "#!/bin/sh\n"
     'printf "%s\\n" -- curl "no_proxy=$no_proxy" "NO_PROXY=$NO_PROXY" "$@" >> "$FAKE_LOG"\n'
+    'case " $* " in *" @- "*) cat >> "$FAKE_LOG.stdin" ;; esac\n'
     'printf "%s" "$CURL_STATUS"\n'
     'exit "${CURL_EXIT:-7}"\n'
 )
@@ -291,6 +293,31 @@ def test_sse_check_never_sends_localhost_through_a_proxy(run_script, env, expect
     assert "already set up" in result.stderr
     (call,) = _calls(run_script.log, "curl")
     assert call[:2] == [f"no_proxy={expected}", f"NO_PROXY={expected}"]
+
+
+@pytest.mark.parametrize(
+    ("env", "password"),
+    [
+        ({"SSE_CHECK_USERNAME": "alice", "SSE_CHECK_PASSWORD": "pa55word"}, "pa55word"),
+        # Bootstrap with a password the script makes up
+        ({}, "smoke-check-"),
+    ],
+    ids=["login", "bootstrap"],
+)
+def test_sse_check_sends_the_password_on_stdin(run_script, env, password):
+    """The login body reaches curl on stdin, so the password is in no argument.
+
+    It was ``-d "$body"``, where ps showed it to every user on the machine.
+    The fake curl answers 401 or 409, so the script stops after the POST.
+    """
+    result = run_script("check-sse-stream.sh", CURL_STATUS="401" if env else "409", CURL_EXIT="0", **env)
+    assert result.returncode == 1
+    (call,) = _calls(run_script.log, "curl")
+    assert not [arg for arg in call if password in arg]
+    assert call[call.index("--data-binary") + 1] == "@-"
+    body = json.loads(Path(f"{run_script.log}.stdin").read_text())
+    assert body["password"].startswith(password)
+    assert body["username"] == env.get("SSE_CHECK_USERNAME", "smoke-check")
 
 
 # One .env line each, and the value Compose reads from it. The Compose test
