@@ -97,3 +97,20 @@ test("the input is one full line high again once its attachment is removed", asy
   expect(screen.queryByRole("button", { name: "Remove a.txt" })).not.toBeInTheDocument();
   expect(height()).toBe(52);
 });
+
+// Behavior: a composer that mounts or refits while it is not laid out (a hidden tree during
+// a route change, as after Run in the Workflow Console) is one full line high once shown.
+// Measured hidden, the input read 0 and kept a 0px height, which left only its padding.
+test("the input is one full line high once a hidden composer is shown", async () => {
+  render(
+    <Provider store={createAppStore()}>
+      <div data-testid="frame" style={{ display: "none" }}>
+        <Chat scrollContainerRef={createRef<HTMLDivElement>()} />
+      </div>
+    </Provider>,
+  );
+
+  screen.getByTestId("frame").style.display = "";
+
+  await waitFor(() => expect(height()).toBe(52));
+});
