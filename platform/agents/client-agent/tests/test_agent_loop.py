@@ -2292,3 +2292,169 @@ def test_early_store_failure_keeps_the_turn(harness, monkeypatch, caplog) -> Non
     ]
     warnings = [r for r in caplog.records if r.name == "orchestrator.chat_flow" and r.levelno == logging.WARNING]
     assert any(CONV in r.getMessage() for r in warnings), "no warning names the conversation id"
+
+
+# --------------------------------------------------------------------------- #
+# Task plan (ORCHESTRATOR_TASK_PLAN)
+# --------------------------------------------------------------------------- #
+
+PLAN = {
+    "goal": "A PNG with the word",
+    "tasks": [{"id": "1", "title": "Create the SVG"}, {"id": "2", "title": "Convert it to PNG", "depends_on": ["1"]}],
+}
+
+
+@pytest.fixture
+def planning(harness, monkeypatch):
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
+    harness.results.update(create_svg_artifact=svg_result, convert_svg_to_png=png_result)
+    return harness
+
+
+def system_prompt(request: Dict[str, Any]) -> str:
+    return request["messages"][0]["content"]
+
+
+def last_result(request: Dict[str, Any]) -> Dict[str, Any]:
+    return json.loads(request["messages"][-1]["content"])
+
+
+def test_task_plan_is_off_by_default(harness) -> None:
+    llm = harness.script([reply("Hello!")])
+
+    send(query="Hi")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL not in llm.requests[0]["tools"]
+    assert "TASK PLAN" not in system_prompt(llm.requests[0])
+
+
+def test_proposed_plan_waits_for_approval_then_steers_every_step(planning) -> None:
+    def sees_approved_plan(request):
+        assert last_result(request)["status"] == "approved"
+        assert "1. [pending] Create the SVG\n2. [pending] Convert it to PNG (after 1)" in system_prompt(request)
+        return reply(calls=[tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2")])
+
+    def still_sees_plan(request):
+        assert "Goal: A PNG with the word" in system_prompt(request)
+        return reply(calls=[tool_call("convert_svg_to_png", {"artifact_id": "svg-1"}, "c3")])
+
+    llm = planning.script(
+        [
+            reply("Here is my plan.", calls=[tool_call("propose_plan", PLAN, "c1")]),
+            sees_approved_plan,
+            still_sees_plan,
+            reply("Here is the PNG."),
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL in llm.requests[0]["tools"]
+    assert first.status == "plan_ready"
+    assert first.message == "Here is my plan."
+    assert first.plan["kind"] == "task_plan"
+    assert first.plan["intent"] == "A PNG with the word"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+    assert planning.invocations == []
+    assert planning.store[CONV]["task_plan"] is None
+
+    second = send(plan_approved=True)
+
+    assert second.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact", "convert_svg_to_png"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1
+    assert [task["title"] for task in plan["tasks"]] == ["Create the SVG", "Convert it to PNG"]
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_rejected_proposal_keeps_the_approved_plan(planning) -> None:
+    def sees_open_plan(request):
+        assert "1. [pending] Create the SVG" in system_prompt(request)
+        return reply(calls=[tool_call("propose_plan", {"goal": "Other", "tasks": [{"id": "1", "title": "x"}]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), reply("Plan approved."), sees_open_plan])
+
+    send(query="Create a PNG image with the word Popelnase")
+    send(plan_approved=True)
+    send(query="Do something else instead")
+    response = send(plan_rejected=True)
+
+    assert response.status == "answer"
+    assert planning.store[CONV]["task_plan"]["goal"] == "A PNG with the word"
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+    assert planning.invocations == []
+
+
+def test_reply_to_a_proposal_gets_a_revised_one(planning) -> None:
+    def revises(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed"
+        assert "only the SVG" in result["message"]
+        return reply(calls=[tool_call("propose_plan", {"goal": "An SVG", "tasks": [PLAN["tasks"][0]]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), revises])
+
+    send(query="Create a PNG image with the word Popelnase")
+    response = send(query="only the SVG please")
+
+    assert response.status == "plan_ready"
+    assert response.plan["steps"] == ["Create the SVG"]
+    assert planning.invocations == []
+
+
+def test_plan_proposal_runs_alone(planning) -> None:
+    def sees_held_calls(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert [r["status"] for r in results] == ["approved", "not_executed", "not_executed"]
+        assert results[1]["message"] == "Wait for the plan to be approved before running steps."
+        return reply("Starting now.")
+
+    planning.script(
+        [
+            reply(
+                calls=[
+                    tool_call("propose_plan", PLAN, "c1"),
+                    tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2"),
+                    tool_call("propose_plan", PLAN, "c3"),
+                ]
+            ),
+            sees_held_calls,
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+    assert first.status == "plan_ready"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+
+    second = send(plan_approved=True)
+
+    assert second.status == "answer"
+    assert planning.invocations == []
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_malformed_proposal_is_an_error_for_the_model(planning) -> None:
+    def sees_error(request):
+        assert last_result(request) == {"status": "failed", "error": "tasks must be a non-empty list."}
+        return reply("I could not draft a plan.")
+
+    planning.script([reply(calls=[tool_call("propose_plan", {"goal": "g", "tasks": []}, "c1")]), sees_error])
+
+    assert send(query="Do two things").status == "answer"
+
+
+def test_finished_plan_is_dropped_when_the_next_request_starts(planning) -> None:
+    done = agent_loop.task_plan.approve(agent_loop.task_plan.propose("g", [{"id": "1", "title": "a"}]), None)
+    done["tasks"][0]["status"] = "completed"
+    planning.store[CONV] = {"task_plan": done}
+
+    def sees_no_plan(request):
+        assert "CURRENT PLAN\n(no approved plan)" in system_prompt(request)
+        return reply("Hello!")
+
+    planning.script([sees_no_plan])
+
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None

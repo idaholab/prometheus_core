@@ -101,6 +101,7 @@ def _new_state(conv_id: str, existing: Optional[Dict[str, Any]]) -> AgentState:
     state.setdefault("missing_info", [])
     state.setdefault("awaiting_approval", False)
     state.setdefault("final_report", None)
+    state.setdefault("task_plan", None)
     return cast(AgentState, state)
 
 
