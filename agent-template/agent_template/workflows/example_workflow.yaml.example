@@ -17,6 +17,14 @@ steps:
     params:
       input_data:
         from: input.input_data
+  # A step that reads step.<id> must list <id> in its depends_on, in every mode,
+  # sequential included. Uncomment this step to pass the first result on:
+  # - id: use_primary_result
+  #   skill_id: TEMPLATE_SKILL_ID
+  #   depends_on: [run_primary_skill]
+  #   params:
+  #     input_data:
+  #       from: step.run_primary_skill.result
 outputs:
   final:
     from: step.run_primary_skill.result

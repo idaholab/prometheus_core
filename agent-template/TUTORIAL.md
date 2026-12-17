@@ -1003,6 +1003,7 @@ bindings, and output mapping.
 id: my_agent.example_workflow
 name: My Agent Example Workflow
 version: "1.0.0"
+description: Runs the primary skill of My Agent.
 steps:
   - id: run_primary_skill
     skill_id: my_skill
