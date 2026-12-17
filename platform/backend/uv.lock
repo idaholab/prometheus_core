@@ -1069,6 +1069,20 @@ wheels = [
 ]
 
 [[package]]
+name = "deeplynx-nexus-client"
+version = "0.8.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "attrs" },
+    { name = "httpx" },
+    { name = "python-dateutil" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bf/26/0bf246e50ab4906902b5079fd8db812004de655c8ffa595af4306456b5ed/deeplynx_nexus_client-0.8.0.0.tar.gz", hash = "sha256:4412a9be456ec9f17bab43ed5fe6bb5dd87ff3824cf60d70fd5f54909ddc6ea9", size = 263263, upload-time = "2026-12-17T22:21:23.895Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/58/e89f6efa095011a27eed5bc98a5de85a689cdf4380f1b7bf42415d87c0fc/deeplynx_nexus_client-0.8.0.0-py3-none-any.whl", hash = "sha256:ccafa7dd55fbfca5cd20b1a86236356d02520019a48ddd381f33bd7b9a56d00b", size = 1377296, upload-time = "2026-12-17T22:21:21.689Z" },
+]
+
+[[package]]
 name = "distro"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2626,12 +2640,15 @@ version = "0.17.0"
 source = { editable = "../../sdk" }
 dependencies = [
     { name = "a2a-sdk", extra = ["http-server"] },
+    { name = "attrs" },
+    { name = "deeplynx-nexus-client" },
     { name = "fsspec" },
     { name = "httpx" },
     { name = "litellm", extra = ["mcp"] },
     { name = "protobuf" },
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "python-dateutil" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "redis" },
@@ -2642,12 +2659,15 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server"], specifier = ">=1.0.0,<2" },
+    { name = "attrs", specifier = ">=22.2.0" },
+    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.0" },
     { name = "fsspec", specifier = ">=2026.2.0" },
     { name = "httpx", specifier = ">=0.26.0" },
     { name = "litellm", extras = ["mcp"], specifier = ">=1.80,<2" },
     { name = "protobuf", specifier = ">=5.29.5,<7" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8.0" },
+    { name = "python-dateutil", specifier = ">=2.8.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "redis", specifier = ">=5.0.0" },

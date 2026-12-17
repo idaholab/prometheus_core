@@ -73,6 +73,8 @@ DeepLynx edges carry no name of their own: an edge's type is a `relationship_id`
 
 `ConnectionConfig` is a frozen Pydantic model that requires either (`api_key` + `api_secret`) **or** `jwt_token`, never both. It validates at construction. Use `ConnectionConfig.from_env()` to load from `DEEPLYNX_*` env vars (see `.env.example`). The default `base_url` is `https://deeplynx.inl.gov/api/v1`.
 
+**Generated Nexus client (migration in progress).** Resources are being moved onto the generated `deeplynx_nexus_client` package (so far only the project's default data source lookup). It is a hard dependency used like any package: resources import the operations and models directly (`from deeplynx_nexus_client.api.record import api_get_a_record`, `from deeplynx_nexus_client.models import RecordResponseDto`). `storage_client/nexus_routing.py` holds the one piece of glue: `generated_client(owner)` returns a generated `Client` whose httpx calls are routed through `StorageClient._request` / `AsyncStorageClient._request`, so auth, retries and error mapping stay in one place (resources reach it through `_generated()` on the resource base classes). The package is published on PyPI as `deeplynx-nexus-client` and is listed in `pyproject.toml` (`0.8.0.0` or later), so a plain `uv run pytest` and `mypy` find it like any dependency.
+
 `DeepLynxFileSystem` (fsspec) maps `deeplynx://` URIs to DeepLynx file records, storing object keys in record metadata rather than building a separate index. It's wired up automatically via the `[project.entry-points."fsspec.specs"]` declaration in `pyproject.toml`.
 
 ### PrometheusAgent contract
