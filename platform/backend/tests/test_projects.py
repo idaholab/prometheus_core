@@ -446,6 +446,6 @@ def test_contract_timestamps_use_the_suffix_the_routes_send():
     contract = (Path(__file__).resolve().parent.parent / "CONTRACT.md").read_text(encoding="utf-8")
     sections = contract[contract.index("## Organizations") : contract.index("## Workflows")]
     documented = re.findall(r'"(?:created_at|joined_at)": "([^"]+)"', sections)
-    assert len(documented) == 4, documented
+    assert len(documented) == 5, documented
     for value in documented:
         assert value.endswith("Z"), f"{value} doesn't end in Z, as the models write it"

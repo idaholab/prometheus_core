@@ -95,7 +95,7 @@ class ActionList(BaseModel):
 
 
 class PermissionList(BaseModel):
-    """The catalog's permissions."""
+    """A list of permissions: the whole catalog, or one role's permission set."""
 
     permissions: list[PermissionOut] = Field(description="Sorted by resource name, then action name.")
 

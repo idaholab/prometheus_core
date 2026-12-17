@@ -1283,10 +1283,11 @@ whole set at once, using permission ids from [the catalog](#permissions), which 
 same on every deployment.
 
 **The Admin role.** Every organization has exactly one Admin role, created with it. It
-grants everything in the organization and all of its projects (the check that enforces
-this is PPLT-489), but not sensitivity tag eligibility: an Admin still needs a tag grant
-to use a tagged agent (PPLT-705). It's recognized by its name for now, so the name is
-protected:
+is meant to grant everything in the organization and all of its projects, but not
+sensitivity tag eligibility. No access check reads it yet (PPLT-489 adds the
+enforcement), so every write still needs the platform `admin` role. An Admin still needs
+a tag grant to use a tagged agent (PPLT-705). It's recognized by its name for now, so
+the name is protected:
 
 - `Admin` is reserved, ignoring case and surrounding spaces. No role can be created
   with it, in an organization or a project, and no role can be renamed to it.
@@ -1299,12 +1300,23 @@ protected:
 
 ### `GET /api/organizations/{org_id}/roles` → `RoleList`
 
-The organization's own roles, sorted by name. `GET /api/projects/{project_id}/roles`
-lists a project's roles the same way.
+The organization's own roles, sorted by name. The organization's Admin role is always
+among them. `GET /api/projects/{project_id}/roles` lists a project's roles the same way.
+An organization or project the caller can't see answers `404` with
+`Organization not found` or `Project not found`.
 
 ```json
 {
   "roles": [
+    {
+      "id": "1c7a5e93-4b2d-4f8e-a6c0-9d3b2e1f7a54",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "project_id": null,
+      "name": "Admin",
+      "description": "Every permission in this organization and all of its projects.",
+      "is_admin": true,
+      "created_at": "2026-12-16T17:10:41.118204Z"
+    },
     {
       "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36",
       "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
@@ -1344,6 +1356,10 @@ A partial update with JSON Merge Patch (RFC 7396) semantics, as for organization
 Requires the `admin` role. `description` can be cleared with `null`; `name` can't.
 Renaming a role to its own name isn't a conflict. The scope can't change, so
 `organization_id` and `project_id` in the body are ignored.
+
+```json
+{ "name": "Senior Design Engineer" }
+```
 
 | Status | `detail` |
 |---|---|

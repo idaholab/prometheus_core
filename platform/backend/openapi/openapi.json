@@ -10838,7 +10838,7 @@
           "permissions"
         ],
         "title": "PermissionList",
-        "description": "The catalog's permissions."
+        "description": "A list of permissions: the whole catalog, or one role's permission set."
       },
       "PermissionOut": {
         "properties": {
