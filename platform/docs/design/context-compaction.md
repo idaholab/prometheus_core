@@ -476,10 +476,10 @@ running turn's local copy can still have them) and places the summary as in
   (`merge_conversation`): the turn whose pending input the user answers next
   owns it.
 - **One compactor per conversation.** Before compacting, the turn takes
-  `compaction-lock:{id}` with redis-py's `Lock`. It holds a random token
-  (`SET NX EX 120`), and only the token's owner can release it, after the
-  commit. If the lock is taken, the turn stubs in the view only for this call
-  and compacts on a later one.
+  `compaction-lock:{id}`: a random token, set with `SET NX PX` for 120 s.
+  Only the token's owner can release it, after the commit. If the lock is
+  taken, the turn stubs in the view only for this call and compacts on a later
+  one.
   - The lock only saves duplicate summary calls; correctness comes from the
     compare-and-set commit. A summary call that outlives the lease costs at
     most one wasted call.
@@ -487,6 +487,20 @@ running turn's local copy can still have them) and places the summary as in
     fallback scans `conversation:*` and parses every value as a conversation
     (`backend/app/conversation_state.py`). One lock value would empty the
     whole Chat History list.
+  - **Valkey ACL (decided 2026-12-17).** ADR-004 section 7.3 limits the
+    client-agent's Valkey ACL user to `conversation:*`, `tasks:*` and its
+    capability cache, and ADR-005 section 2.4 repeats that list. This design
+    adds `compaction-lock:*` to it, recorded as an amendment of ADR-004
+    section 7.3. The ACL user is not built yet (PPLT-349). It must carry the
+    pattern from its first version, or taking the lock fails with `NOPERM`.
+  - The key pattern is the whole amendment only if the lock is released
+    without a Lua script. redis-py's `Lock.release` runs one (`EVALSHA`,
+    after a `SCRIPT LOAD`), and the ACL pattern that ADR-004 section 7.5
+    points to withholds the `@scripting` category. Nothing else in the
+    client-agent runs a script. So the release is a compare-and-delete in a
+    `WATCH` / `MULTI` transaction (`GET`, then `DEL` if the token is still the
+    turn's own), the same commands the conversation store already uses
+    (step 6e).
 - **Build on the newest state.** After taking the lock, the turn re-reads the
   stored document and merges its own state into it, as `store_conversation`
   would, without writing. It rebuilds the view and `sources` from the result,
@@ -668,6 +682,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
+| 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
