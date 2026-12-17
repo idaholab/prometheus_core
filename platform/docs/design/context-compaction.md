@@ -490,17 +490,19 @@ running turn's local copy can still have them) and places the summary as in
   - **Valkey ACL (decided 2026-12-17).** ADR-004 section 7.3 limits the
     client-agent's Valkey ACL user to `conversation:*`, `tasks:*` and its
     capability cache, and ADR-005 section 2.4 repeats that list. This design
-    adds `compaction-lock:*` to it, recorded as an amendment of ADR-004
-    section 7.3. The ACL user is not built yet (PPLT-349). It must carry the
-    pattern from its first version, or taking the lock fails with `NOPERM`.
+    adds `compaction-lock:*` to it. The amendment is recorded as ADR-004
+    section 10, and ADR-005 section 2.4 lists the pattern. The ACL user is not
+    built yet (PPLT-349). It must carry the pattern from its first version, or
+    taking the lock fails with `NOPERM`.
   - The key pattern is the whole amendment only if the lock is released
-    without a Lua script. redis-py's `Lock.release` runs one (`EVALSHA`,
-    after a `SCRIPT LOAD`), and the ACL pattern that ADR-004 section 7.5
-    points to withholds the `@scripting` category. Nothing else in the
-    client-agent runs a script. So the release is a compare-and-delete in a
-    `WATCH` / `MULTI` transaction (`GET`, then `DEL` if the token is still the
-    turn's own), the same commands the conversation store already uses
-    (step 6e).
+    without a Lua script. redis-py's `Lock.release` runs one (`EVALSHA`, and
+    `SCRIPT LOAD` when Valkey has not cached it), and the ACL pattern that
+    ADR-004 section 7.5 points to withholds the `@scripting` category. Nothing
+    else in the client-agent runs a script. So the release is a
+    compare-and-delete in a `WATCH` / `MULTI` transaction (`GET`, then `DEL`
+    if the token is still the turn's own), the same commands the conversation
+    store already uses (step 6e). This is proposed, and ADR-004 section 10.4
+    lists it as open.
 - **Build on the newest state.** After taking the lock, the turn re-reads the
   stored document and merges its own state into it, as `store_conversation`
   would, without writing. It rebuilds the view and `sources` from the result,
