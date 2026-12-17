@@ -239,7 +239,7 @@ def approval(
     """The ``plan_ready`` payload for a proposal (no *changes*) or a revision of *previous*.
 
     ``steps`` are display strings, which every plan card renders; ``task_plan`` carries the
-    structure (tasks, statuses, changes) for the plan card's task list.
+    structure (tasks, statuses, changes, the old titles) for the plan card's task list.
     """
     changes = changes or Changes()
     tasks = plan.get("tasks") or []
@@ -266,5 +266,10 @@ def approval(
         "kind": "task_plan",
         "intent": _short(reason, MAX_REASON, "reason") or plan.get("goal") or "",
         "steps": steps,
-        "task_plan": {**dict(plan), "changes": changes.as_dict()},
+        "task_plan": {
+            **dict(plan),
+            "changes": changes.as_dict(),
+            # The approved titles of removed and retitled tasks, which the new list no longer has.
+            "previous_titles": {task_id: old[task_id]["title"] for task_id in (*changes.removed, *changes.retitled)},
+        },
     }
