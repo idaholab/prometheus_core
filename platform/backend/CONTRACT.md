@@ -1349,6 +1349,8 @@ workflow's result.
 
 **Node inputs (`GraphNodeInput`).** One entry per step parameter, in parameter order. `port`
 is the parameter name; a nested parameter joins its keys with `.` (`tool_results.radiation`).
+A list parameter is one entry with a `null` source, even when its items bind sources, so it
+draws no data edge.
 `source` is one of:
 
 - `input.<path>`: a workflow input.
