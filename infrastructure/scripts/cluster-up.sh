@@ -41,7 +41,10 @@ fi
 
 args=(--config "$root/infrastructure/local/k3d-config.yaml")
 # containerd trusts every certificate in /etc/ssl/certs. Mounted from a stable
-# path because the node keeps referring to it across restarts.
+# path because the node keeps referring to it across restarts. No :z for
+# SELinux: k3d runs its nodes privileged, and Docker and Podman both turn off
+# SELinux separation for a privileged container, so the node reads the file
+# without a relabel.
 [ -f "$ca" ] && args+=(--volume "$ca:/etc/ssl/certs/CAINLROOT_B64.crt@server:*")
 
 # In-cluster traffic must never go through the proxy.
