@@ -897,9 +897,30 @@ async def test_detail_and_resume_do_not_convert_meshes(monkeypatch, session_stor
     assert conversions == []
 
 
+async def test_detail_and_resume_pass_an_older_inline_mesh_body_through(monkeypatch, session_store):
+    """A catalog written before on-request conversion holds the props in ``json_body``.
+    Reopening returns that entry as stored, so its viewer still mounts from the body."""
+    body = {"datasetId": "0123456789abcdef", "baseUrl": "/api/artifacts/mesh/0123456789abcdef", "manifest": {}}
+    mesh = {
+        "artifact_id": "m1",
+        "name": "block.e",
+        "mime_type": "application/x-exodus",
+        "uri": "file:///tmp/block.e",
+        "json_body": body,
+    }
+    fake = _detail_client(monkeypatch, conversations={"c1": {}}, owners={"c1": "alice"})
+    monkeypatch.setattr(fake, "get_artifacts", lambda conv_id: [dict(mesh)], raising=False)
+    client = _authed_client(monkeypatch)
+
+    for resp in (client.get("/api/conversations/c1"), client.post("/api/conversations/c1/resume")):
+        (artifact,) = resp.json()["artifacts"]
+        assert artifact["json_body"] == body
+        assert artifact["artifact_id"] == "m1"
+        assert artifact["mesh_url"] == "/api/conversations/c1/artifacts/m1/mesh"
+
+
 async def test_a_resumed_meshs_urls_resolve_against_the_same_catalog(monkeypatch, session_store):
-    """The round trip replace_seeded_artifacts used to protect: the ids resume hands out
-    must be the ones the content and mesh routes find. One real ConversationStateClient
+    """The ids resume hands out must be the ones the content and mesh routes find. One real ConversationStateClient
     over one fakeredis catalog backs both routers."""
     import json as _json
 
