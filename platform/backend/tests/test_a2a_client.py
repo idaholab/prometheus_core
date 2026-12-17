@@ -86,6 +86,7 @@ def test_send_builds_jsonrpc_envelope(monkeypatch):
     assert "plan_rejected" not in inner
     assert "artifacts" not in inner
     assert "workflow_id" not in inner
+    assert "selection_source" not in inner
     assert "uploaded_files" not in inner
 
     headers = captured["headers"]
@@ -95,6 +96,23 @@ def test_send_builds_jsonrpc_envelope(monkeypatch):
 
     # And the canned terminal response is parsed back out.
     assert resp.status == "completed"
+
+
+def test_send_carries_the_workflow_and_how_it_was_chosen(monkeypatch):
+    client = A2AClient("http://agent.local/", "sekret")
+    captured: dict = {}
+
+    async def fake_stream_request(message, headers, *, on_status=None, on_interaction=None):
+        captured["message"] = message
+        return {"result": _canned_status_payload({"status": "completed", "message": "ok"})}
+
+    monkeypatch.setattr(client, "_stream_request", fake_stream_request)
+
+    _run(client.send(query="SS316", conversation_id="c", workflow_id="w", selection_source="composer"))
+
+    inner = json.loads(captured["message"]["params"]["message"]["parts"][0]["text"])
+    assert inner["workflow_id"] == "w"
+    assert inner["selection_source"] == "composer"
 
 
 def test_send_omits_falsy_optionals(monkeypatch):

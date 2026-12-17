@@ -347,6 +347,14 @@ class ChatMessageRequest(BaseModel):
         "needs `workflow_id`, and cannot be sent with `followup_answers` or with `plan_approved` or "
         "`plan_rejected`.",
     )
+    # How the user chose `workflow_id`. `composer`: attached to the message in the chat
+    # composer, so the client-agent's model fills the inputs from `query`.
+    selection_source: Optional[Literal["composer"]] = Field(
+        default=None,
+        description="How the user chose `workflow_id`: `composer` for a workflow attached to the message in "
+        "the chat composer, whose inputs the model fills from `query`; null to start the workflow with "
+        "`workflow_inputs` alone. Ignored without `workflow_id`.",
+    )
     upload_ids: Optional[list[UploadDescriptor]] = None
     # Client-made id for this turn. The POST reply, the turn's ``status`` events, its
     # ``turn_done`` event and ``GET /api/chat/turns/{turn_id}`` all carry it, so the

@@ -804,6 +804,30 @@ def test_post_message_with_workflow_id_and_query_only_sends_no_followup_answers(
     assert len(calls) == 1
     assert calls[0]["followup_answers"] is None
     assert calls[0]["workflow_id"] == "w"
+    assert calls[0]["selection_source"] is None
+
+
+def test_post_message_forwards_a_composer_selection(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={"query": "SS316 at 350", "workflow_id": "w", "selection_source": "composer"},
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["selection_source"] == "composer"
+    assert calls[0]["query"] == "SS316 at 350"
+
+
+def test_post_message_rejects_an_unknown_selection_source(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": "q", "workflow_id": "w", "selection_source": "matcher"})
+
+    assert resp.status_code == 422
 
 
 @pytest.mark.parametrize(

@@ -129,6 +129,7 @@ class A2AClient:
         plan_approved: Optional[bool] = False,
         plan_rejected: Optional[bool] = False,
         workflow_id: Optional[str] = None,
+        selection_source: Optional[str] = None,
         uploaded_files: Optional[List[Dict]] = None,
         on_status: Optional[Callable[[str], Coroutine]] = None,
         user_token: Optional[str] = None,
@@ -153,6 +154,8 @@ class A2AClient:
             payload["plan_rejected"] = True
         if workflow_id:
             payload["workflow_id"] = workflow_id
+        if selection_source:
+            payload["selection_source"] = selection_source
         if uploaded_files:
             payload["uploaded_files"] = uploaded_files
 

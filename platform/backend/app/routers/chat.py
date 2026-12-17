@@ -250,6 +250,7 @@ async def post_message(
             plan_approved=body.plan_approved,
             plan_rejected=body.plan_rejected,
             workflow_id=body.workflow_id,
+            selection_source=body.selection_source,
             uploaded_files=chat_service.upload_descriptors_to_dicts(body.upload_ids),
             auto_approve=settings.auto_approve_steps,
             on_status=on_status,

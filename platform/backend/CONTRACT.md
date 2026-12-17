@@ -105,6 +105,7 @@ Mirrors the args `A2AClient.send()` accepts. `conversation_id` is **not** here.
   "plan_rejected": false,
   "workflow_id": null,
   "workflow_inputs": null,
+  "selection_source": null,
   "upload_ids": [
     { "upload_id": "u-1a2b", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 40213 }
   ]
@@ -142,6 +143,15 @@ A workflow run with its inputs sends `workflow_id` and `workflow_inputs`. The ke
 The backend sends `workflow_inputs` to the client-agent as its `followup_answers`, so the run
 starts with these values. A `workflow_id` counts as content, so `query` can be empty.
 
+A workflow attached to a message in the chat composer sends `selection_source: "composer"` with
+the message as `query`. The backend passes it to the client-agent, whose model fills the
+workflow's inputs from the message, as for a workflow slash command's free-text args:
+
+```json
+{ "query": "Comprehensive analysis of SS316 at 350 °C",
+  "workflow_id": "comprehensive_material_analysis", "selection_source": "composer" }
+```
+
 The client-agent matches each `workflow_inputs` key to a declared input, required or
 optional, by its full path or by its leaf key (`temperature_c` for `context.temperature_c`). A
 nested object, for example `{"context": {"temperature_c": 300}}`, matches like its dotted form. The
@@ -157,7 +167,9 @@ form does not ask for it.
 |---|---|
 | `workflow_id` and every required input | No follow-up form: `plan_ready` when the workflow has `requires_approval`, else the run's result. |
 | `workflow_id` and some required inputs | `needs_info`; `followup_questions` holds only the missing required inputs. |
-| `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
+| `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included, and no `selection_source` | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
+| `workflow_id`, `selection_source: "composer"` and a non-empty `query` | The model calls the workflow with the inputs it reads from `query`. `needs_info` asks for the required inputs it leaves out. With an empty `query`, as the row above. |
+| A `selection_source` other than `"composer"` | `422`, FastAPI's validation error. |
 | A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer, and its `help` starts with the reason (`The value you sent isn't a number.`, or `isn't a whole number.` for an `integer`). An optional input is dropped and not asked for. |
 | `workflow_id`, `workflow_inputs`, and a `query` that is a workflow slash command with free-text args | The slash command's workflow runs, also when it differs from `workflow_id`. The values fill that workflow's call, and the model fills only the inputs that the values leave out. Without `workflow_id`, the backend answers the `422` below. |
 | `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
