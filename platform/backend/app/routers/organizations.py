@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Optional, Sequence
 
 from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field
@@ -54,8 +54,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api_responses import ADMIN_RESPONSES, AUTH_RESPONSES, Responses, error, unprocessable
 from app.api_types import DeepLynxId, Name
 from app.db import get_db_session
-from app.db.models import Organization, OrganizationUser, User as UserRow
+from app.db.models import Organization, OrganizationUser, Role, User as UserRow
 from app.openapi import SESSION_COOKIE, TAG_ORGANIZATIONS
+from app.routers.roles import RoleRef, role_ref
 from app.security import User, current_user, require_admin
 from app.services import rbac
 
@@ -68,6 +69,7 @@ router = APIRouter(
 
 OrgId = Annotated[uuid.UUID, Path(description="The organization's id.")]
 UserId = Annotated[uuid.UUID, Path(description="The member's user id.")]
+RoleId = Annotated[uuid.UUID, Path(description="The role's id.")]
 
 _DEEPLYNX_NOTE = (
     "Stored as given: Prometheus doesn't check that the DeepLynx organization exists, and doesn't keep the two in sync."
@@ -160,6 +162,9 @@ class MemberOut(BaseModel):
     display_name: Optional[str] = Field(default=None, description="The member's display name, if set.")
     email: Optional[str] = Field(default=None, description="The member's email, if set.")
     joined_at: datetime = Field(description="When the user was added to the organization.")
+    roles: list[RoleRef] = Field(
+        default_factory=list, description="The organization roles the member holds, sorted by name."
+    )
 
 
 class MemberList(BaseModel):
@@ -191,13 +196,14 @@ def _org_out(org: Organization) -> OrganizationOut:
     )
 
 
-def _member_out(membership: OrganizationUser, user: UserRow) -> MemberOut:
+def _member_out(membership: OrganizationUser, user: UserRow, roles: Sequence[Role] = ()) -> MemberOut:
     return MemberOut(
         user_id=user.id,
         username=user.username,
         display_name=user.display_name,
         email=user.email,
         joined_at=membership.created_at,
+        roles=[role_ref(role) for role in roles],
     )
 
 
@@ -306,10 +312,14 @@ async def update_organization(
 async def list_organization_members(
     org_id: OrgId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
 ) -> MemberList:
-    """The organization's members, sorted by username. Open to members and platform admins."""
+    """The organization's members, sorted by username, each with the organization roles
+    they hold. Open to members and platform admins."""
     await rbac.visible_organization(db, org_id, user)
     rows = await rbac.list_members(db, org_id)
-    return MemberList(members=[_member_out(membership, member) for membership, member in rows])
+    roles = await rbac.organization_roles_by_member(db, org_id)
+    return MemberList(
+        members=[_member_out(membership, member, roles.get(member.id, [])) for membership, member in rows]
+    )
 
 
 @router.post(
@@ -354,7 +364,7 @@ async def add_organization_member(
         ),
         **error(
             status.HTTP_409_CONFLICT,
-            "The member still belongs to a group or holds an organization role.",
+            "The member still belongs to a group, or holds an organization role or a role in one of its projects.",
             rbac.MEMBER_IN_USE,
         ),
     },
@@ -365,7 +375,58 @@ async def remove_organization_member(
 ) -> None:
     """Remove a user from the organization. Requires the platform `admin` role.
 
-    Refused while the member still belongs to one of the organization's groups or holds
-    an organization role: remove those first.
+    Refused while the member still belongs to one of the organization's groups, or holds
+    an organization role or a role in one of its projects: remove those first.
     """
     await rbac.remove_member(db, org_id, user_id)
+
+
+_GRANT_NOT_FOUND: Responses = error(
+    status.HTTP_404_NOT_FOUND,
+    "The organization or role doesn't exist, or the user isn't a member.",
+    rbac.ORG_NOT_FOUND,
+    rbac.MEMBER_NOT_FOUND,
+    rbac.ROLE_NOT_FOUND,
+)
+
+
+@router.put(
+    "/{org_id}/members/{user_id}/roles/{role_id}",
+    summary="Grant an organization role to a member",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        **ADMIN_RESPONSES,
+        **_GRANT_NOT_FOUND,
+        **unprocessable("The role isn't one of the organization's own roles.", rbac.NOT_AN_ORG_ROLE),
+    },
+    dependencies=[Depends(require_admin)],
+)
+async def grant_organization_role(
+    org_id: OrgId, user_id: UserId, role_id: RoleId, db: AsyncSession = Depends(get_db_session)
+) -> None:
+    """Grant one of the organization's roles to a member. Requires the platform `admin`
+    role.
+
+    Granting a role the member already holds changes nothing, so the request is safe to
+    repeat. A project's role is granted in the project instead, with
+    `PUT /api/projects/{project_id}/members/{user_id}/roles/{role_id}`.
+    """
+    await rbac.grant_organization_role(db, org_id, user_id, role_id)
+
+
+@router.delete(
+    "/{org_id}/members/{user_id}/roles/{role_id}",
+    summary="Revoke an organization role from a member",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={**ADMIN_RESPONSES, **_GRANT_NOT_FOUND},
+    dependencies=[Depends(require_admin)],
+)
+async def revoke_organization_role(
+    org_id: OrgId, user_id: UserId, role_id: RoleId, db: AsyncSession = Depends(get_db_session)
+) -> None:
+    """Revoke an organization role from a member. Requires the platform `admin` role.
+
+    Revoking a role the member doesn't hold changes nothing, so the request is safe to
+    repeat.
+    """
+    await rbac.revoke_organization_role(db, org_id, user_id, role_id)

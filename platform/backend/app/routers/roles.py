@@ -26,9 +26,10 @@ wrappers or types for them. They're added with the role editor that uses them (P
 
 Who can do what, until PPLT-489 adds per-organization admins:
 
-* **Reads** are open to whoever can see the role's organization or project: its
-  members and platform admins. A role the caller can't see answers 404, the same as
-  one that doesn't exist.
+* **Reads** are open to whoever can see the role's organization or project: the
+  organization's members for an organization role, and for a project role whoever can
+  see the project (:func:`app.services.rbac.visible_project`). A role the caller can't
+  see answers 404, the same as one that doesn't exist.
 * **Writes** need the platform ``admin`` role (:func:`app.security.require_admin`).
 
 The rules and queries live in :mod:`app.services.rbac`, and this module follows the
@@ -111,6 +112,19 @@ class RoleOut(BaseModel):
         )
     )
     created_at: datetime = Field(description="When the role was created.")
+
+
+class RoleRef(BaseModel):
+    """A role a member holds, as member lists show it."""
+
+    id: uuid.UUID = Field(description="The role's id.")
+    name: str = Field(description="The role's name.")
+    is_admin: bool = Field(description="Whether this is the organization's Admin role.")
+
+
+def role_ref(role: Role) -> RoleRef:
+    """A :class:`RoleRef` for *role*. The organization and project member lists use it."""
+    return RoleRef(id=role.id, name=role.name, is_admin=rbac.is_admin_role(role))
 
 
 class RoleList(BaseModel):
@@ -232,8 +246,9 @@ async def create_organization_role(
 async def list_project_roles(
     project_id: ProjectId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
 ) -> RoleList:
-    """The project's roles, sorted by name. Open to members of the project's
-    organization and platform admins; a project the caller can't see answers 404."""
+    """The project's roles, sorted by name. Open to whoever can see the project: the users
+    who hold a role in it, its organization's Admins and platform admins. A project the
+    caller can't see answers 404."""
     await rbac.visible_project(db, project_id, user)
     return _role_list(await rbac.list_project_roles(db, project_id))
 

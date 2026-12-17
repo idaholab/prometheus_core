@@ -25,7 +25,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
-from app.db.models import Group, ProjectGroupRole, Role, RolePermission
+from app.db.models import Group, ProjectGroupRole, Role, RolePermission, User
 from app.services import rbac
 from tests.rbac_factories import (
     client_as,
@@ -185,6 +185,9 @@ async def test_members_read_their_organizations_and_projects_roles(monkeypatch, 
     org_role = await make_role(db, org=org)
     project_role = await make_role(db, project=project)
     client = await _member_client(monkeypatch, db, org)
+    # A project's roles are visible to whoever can see the project
+    bob = await db.scalar(select(User).where(User.username == "bob"))
+    await grant_project_role(db, project, bob, project_role)
 
     assert client.get(f"/api/organizations/{org.id}/roles").status_code == 200
     assert client.get(f"/api/projects/{project.id}/roles").status_code == 200
