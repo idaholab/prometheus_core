@@ -114,3 +114,22 @@ test("the input is one full line high once a hidden composer is shown", async ()
 
   await waitFor(() => expect(height()).toBe(52));
 });
+
+// Behavior: the input refits when its width changes, so text that wraps onto more lines in
+// a narrower composer gets the taller height it needs instead of being cut off.
+test("the input grows when a narrower composer wraps its text onto more lines", async () => {
+  const user = userEvent.setup();
+  render(
+    <Provider store={createAppStore()}>
+      <div data-testid="frame" style={{ width: "900px" }}>
+        <Chat scrollContainerRef={createRef<HTMLDivElement>()} />
+      </div>
+    </Provider>,
+  );
+  await user.type(input(), "Compare the thermal and corrosion results for SS316");
+  expect(height()).toBe(52);
+
+  screen.getByTestId("frame").style.width = "320px";
+
+  await waitFor(() => expect(height()).toBeGreaterThan(52));
+});

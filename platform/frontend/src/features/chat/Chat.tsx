@@ -494,16 +494,16 @@ export function Chat({ scrollContainerRef, onBrowseWorkflows }: ChatProps) {
 
   // Fit the input to its text. The padding changes when an attachment or workflow
   // comes or goes, so refit then too, or the old height clips the line.
+  // The input always renders, so the ref is set by the time an effect runs.
   useEffect(() => {
-    if (textareaRef.current) fitTextarea(textareaRef.current);
+    fitTextarea(textareaRef.current!);
   }, [input, hasAttachments]);
 
   // A fit while the input is not laid out (a hidden tree during a route change)
   // measures nothing, so refit once it has a width again, or when the width
   // changes and the text wraps differently.
   useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta || typeof ResizeObserver === "undefined") return;
+    const ta = textareaRef.current!;
     let width = ta.clientWidth;
     const observer = new ResizeObserver(() => {
       if (ta.clientWidth === width) return;
