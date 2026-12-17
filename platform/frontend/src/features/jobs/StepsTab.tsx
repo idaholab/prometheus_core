@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { StepIcon } from "./StepIcon";
+import { StepIcon } from "@/components/ui/StepIcon";
 import type { JobDetail, JobStep } from "./types";
 
 /** Small monospace label over a group, e.g. "STAGE 2 · 3 STEPS IN PARALLEL". */

@@ -11,7 +11,12 @@
 // SPDX-License-Identifier: MIT
 
 import { Ban, CircleCheck, CircleDashed, CirclePause, CircleX, LoaderCircle } from "lucide-react";
-import type { StepState } from "./types";
+
+/**
+ * Where one step of a piece of work is. Stopped is a step that was running or paused
+ * when someone canceled the work.
+ */
+export type StepState = "done" | "running" | "paused" | "failed" | "stopped" | "pending";
 
 /** Each step state's icon and color, the StatusPill tones (Figma J.1, J.4). */
 const ICONS = {
