@@ -139,6 +139,7 @@ TAG_ADMIN_SIGNING_KEYS = "admin-signing-keys"
 TAG_ORGANIZATIONS = "organizations"
 TAG_PROJECTS = "projects"
 TAG_PERMISSIONS = "permissions"
+TAG_ROLES = "roles"
 TAG_AGENT_REGISTRY = "agent-registry"
 TAG_AGENTS = "agents"
 TAG_WORKFLOWS = "workflows"
@@ -236,6 +237,13 @@ TAGS: list[dict[str, Any]] = [
         "description": (
             "The permission catalog: the permissions that roles bundle, and the resources and actions "
             "they're built from. Read-only; any signed-in user can read it."
+        ),
+    },
+    {
+        "name": TAG_ROLES,
+        "description": (
+            "Named sets of permissions, scoped to an organization or a project. Whoever can see the "
+            "organization or project can read its roles; changing one requires the `admin` role."
         ),
     },
     {

@@ -195,7 +195,7 @@ Columns: `id`, `name` (required, unique), `created_at`.
 | `description` | text | |
 | `created_at` | timestamptz | |
 
-**Constraints:** unique `(organization_id, project_id, name)`. See design note 1 on NULL handling.
+**Constraints:** names are unique within a role's scope, through two partial unique indexes: `uq_roles_org_name` on `(organization_id, name) WHERE project_id IS NULL`, and `uq_roles_project_name` on `(project_id, name) WHERE organization_id IS NULL` (migration `f7ffdabd4851`). See design note 1.
 
 ### `role_permissions`
 **Purpose:** Many-to-many join of roles and permissions.
@@ -433,7 +433,7 @@ A **plan** is a proposed sequence of steps. A **workflow** is an execution of a 
 
 ## 7. Design notes and open questions
 
-1. **`roles` uniqueness and NULLs.** In Postgres, NULLs are distinct in unique indexes, so `uq_roles_scope_name` does not prevent duplicates, because one of the two scope columns is always NULL. Use two partial unique indexes: `(organization_id, name) WHERE project_id IS NULL` and `(project_id, name) WHERE organization_id IS NULL`. Also add a `CHECK` that exactly one of the two is set. The same issue applies to `sensitivity_tags`.
+1. **`roles` uniqueness and NULLs.** In Postgres, NULLs are distinct in unique indexes, so the original `uq_roles_scope_name` on `(organization_id, project_id, name)` didn't prevent duplicates, because one of the two scope columns is always NULL. **Done for `roles`** (PPLT-537, migration `f7ffdabd4851`): it's replaced by two partial unique indexes, `(organization_id, name) WHERE project_id IS NULL` and `(project_id, name) WHERE organization_id IS NULL`. Still open: a `CHECK` that exactly one of the two is set (today the routes guarantee it). The same issue applies to `sensitivity_tags`.
 2. **Project roles vs. org membership.** `project_user_roles.user_id` references `users`, not `organization_users`, so a user could hold a project role without being an org member. Decide whether that is intended; if not, reference the org membership key (this needs `organization_id` on the table or a trigger).
 3. **Role scope mismatch.** Nothing stops a project-scoped role from being assigned in a different project, or an org role in another org. Consider a composite FK or validation in the service layer.
 4. **Scope nullability on non-MVP tables.** Several tables (`plans`, `workflows`, `sessions`, `sensitivity_tags`) allow both `organization_id` and `project_id` to be NULL. Add `CHECK` constraints if at least one is required.

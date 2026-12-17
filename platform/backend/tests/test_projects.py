@@ -428,6 +428,7 @@ def test_contract_timestamps_use_the_suffix_the_routes_send():
 
     from app.routers.organizations import MemberOut, OrganizationOut
     from app.routers.projects import ProjectOut
+    from app.routers.roles import RoleOut
 
     utc = datetime(2026, 1, 1, tzinfo=timezone.utc)
     written = {
@@ -438,12 +439,13 @@ def test_contract_timestamps_use_the_suffix_the_routes_send():
             mode="json"
         )["created_at"],
         MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc).model_dump(mode="json")["joined_at"],
+        RoleOut(id=uuid.uuid4(), name="x", is_admin=False, created_at=utc).model_dump(mode="json")["created_at"],
     }
     assert all(value.endswith("Z") for value in written), written
 
     contract = (Path(__file__).resolve().parent.parent / "CONTRACT.md").read_text(encoding="utf-8")
     sections = contract[contract.index("## Organizations") : contract.index("## Workflows")]
     documented = re.findall(r'"(?:created_at|joined_at)": "([^"]+)"', sections)
-    assert len(documented) == 3, documented
+    assert len(documented) == 5, documented
     for value in documented:
         assert value.endswith("Z"), f"{value} doesn't end in Z, as the models write it"

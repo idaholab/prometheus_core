@@ -40,6 +40,7 @@ from app.routers import (
     organizations,
     permissions,
     projects,
+    roles,
     sessions,
     setup,
     uploads,
@@ -173,6 +174,7 @@ app.include_router(admin_oidc.router)
 app.include_router(organizations.router)
 app.include_router(projects.router)
 app.include_router(permissions.router)
+app.include_router(roles.router)
 app.include_router(agent_registry.router)
 app.include_router(workflows.router)
 app.include_router(interactions.agent_router)

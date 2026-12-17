@@ -45,6 +45,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -243,17 +244,36 @@ class Permission(Base):
 
 
 class Role(Base):
-    """A named, grantable bundle of ``Permission``s, scoped to either an
-    ``Organization`` or a ``Project`` (or neither, for a platform-wide role).
+    """A named, grantable bundle of ``Permission``s, scoped to an ``Organization``
+    or to a ``Project``: exactly one of ``organization_id`` and ``project_id`` is
+    set, and the routes (PPLT-537) set it from the URL a role is created at.
 
-    The uniqueness guarantee on ``(organization_id, project_id, name)`` is
-    weaker than it looks: Postgres treats NULLs as distinct, so this alone
-    does not prevent duplicate platform-wide role names (both scope columns
-    NULL). Matches the DBML's own index as specified; not strengthened with
-    partial indexes."""
+    A role's name is unique within its scope. One unique constraint over
+    ``(organization_id, project_id, name)`` can't say that, because one of the
+    scope columns is always NULL and Postgres treats NULLs as distinct (design
+    note 1 in ``docs/design/database_schema.md``). So there are two partial
+    unique indexes instead: org roles by ``(organization_id, name)``, project
+    roles by ``(project_id, name)``."""
 
     __tablename__ = "roles"
-    __table_args__ = (UniqueConstraint("organization_id", "project_id", "name", name="uq_roles_scope_name"),)
+    __table_args__ = (
+        Index(
+            "uq_roles_org_name",
+            "organization_id",
+            "name",
+            unique=True,
+            postgresql_where=text("project_id IS NULL"),
+            sqlite_where=text("project_id IS NULL"),
+        ),
+        Index(
+            "uq_roles_project_name",
+            "project_id",
+            "name",
+            unique=True,
+            postgresql_where=text("organization_id IS NULL"),
+            sqlite_where=text("organization_id IS NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id"), nullable=True, index=True)
