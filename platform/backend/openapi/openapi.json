@@ -4211,7 +4211,7 @@
           "organizations"
         ],
         "summary": "Create an organization",
-        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin\nrole, which grants everything in the organization and its projects; find it in\n`GET /api/organizations/{org_id}/roles` by `is_admin`.",
+        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin\nrole, meant to grant everything in the organization and its projects; find it in\n`GET /api/organizations/{org_id}/roles` by `is_admin`. Access checks don't read the\nAdmin role yet, so every write still needs the platform `admin` role.",
         "operationId": "create_organization",
         "security": [
           {
@@ -6991,7 +6991,7 @@
           "roles"
         ],
         "summary": "List a role's permissions",
-        "description": "The permissions the role grants, each with its resource and action, sorted as\nthe catalog is. The Admin role grants every permission, so it lists the whole\ncatalog. Open to whoever can see the role.",
+        "description": "The permissions the role grants, each with its resource and action, sorted as\nthe catalog is. The Admin role is defined to hold every permission, so it lists the\nwhole catalog. Open to whoever can see the role.",
         "operationId": "list_role_permissions",
         "security": [
           {
@@ -11255,7 +11255,7 @@
           "is_admin": {
             "type": "boolean",
             "title": "Is Admin",
-            "description": "Whether this is the organization's Admin role, which grants everything in the organization and its projects. Every organization has exactly one, created with it. Use this field rather than comparing names."
+            "description": "Whether this is the organization's Admin role, the role meant to grant everything in the organization and its projects. Access checks don't read it yet: every write still needs the platform `admin` role. Every organization has exactly one, created with it. Use this field rather than comparing names."
           },
           "created_at": {
             "type": "string",

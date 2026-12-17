@@ -29,9 +29,9 @@ turns any of them into a ``{"detail": ...}`` response, so routers just call thes
 functions and let the errors propagate.
 
 Visibility rules also live here (:func:`visible_organization`, :func:`visible_project`,
-:func:`member_scope`), not in the routers: platform admins see everything, other users
-see only the organizations they belong to and those organizations' projects, and
-anything hidden is reported as not found.
+:func:`visible_role`, :func:`member_scope`), not in the routers: platform admins see
+everything, other users see only the organizations they belong to and those
+organizations' projects and roles, and anything hidden is reported as not found.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ class RbacError(Exception):
 
 
 class NotFound(RbacError):
-    """The organization, project, user or membership doesn't exist (or isn't visible)."""
+    """The organization, project, role, user or membership doesn't exist (or isn't visible)."""
 
     status_code = 404
 

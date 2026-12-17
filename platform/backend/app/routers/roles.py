@@ -104,9 +104,10 @@ class RoleOut(BaseModel):
     description: Optional[str] = Field(default=None, description="Free-text description.")
     is_admin: bool = Field(
         description=(
-            "Whether this is the organization's Admin role, which grants everything in the organization and "
-            "its projects. Every organization has exactly one, created with it. Use this field rather than "
-            "comparing names."
+            "Whether this is the organization's Admin role, the role meant to grant everything in the "
+            "organization and its projects. Access checks don't read it yet: every write still needs the "
+            "platform `admin` role. Every organization has exactly one, created with it. Use this field rather "
+            "than comparing names."
         )
     )
     created_at: datetime = Field(description="When the role was created.")
@@ -347,8 +348,8 @@ async def list_role_permissions(
     role_id: RoleId, user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)
 ) -> PermissionList:
     """The permissions the role grants, each with its resource and action, sorted as
-    the catalog is. The Admin role grants every permission, so it lists the whole
-    catalog. Open to whoever can see the role."""
+    the catalog is. The Admin role is defined to hold every permission, so it lists the
+    whole catalog. Open to whoever can see the role."""
     await rbac.visible_role(db, role_id, user)
     return permission_list(await rbac.list_role_permissions(db, role_id))
 

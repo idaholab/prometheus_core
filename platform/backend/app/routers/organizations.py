@@ -238,8 +238,9 @@ async def create_organization(
 
     The organization starts with no members; add them with
     `POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin
-    role, which grants everything in the organization and its projects; find it in
-    `GET /api/organizations/{org_id}/roles` by `is_admin`.
+    role, meant to grant everything in the organization and its projects; find it in
+    `GET /api/organizations/{org_id}/roles` by `is_admin`. Access checks don't read the
+    Admin role yet, so every write still needs the platform `admin` role.
     """
     org = await rbac.create_organization(
         db,
