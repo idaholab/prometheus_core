@@ -5,7 +5,7 @@
 | **Status** | Design, not built. Proposed 2026-12-15. |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 11](#11-implementation-plan). |
-| **Related** | [Hierarchical Orchestration](hierarchical-orchestration.md) (the `PrometheusOrchestrator` base class that will own this), [Request-Scoped Agent Objects and Backend Task State](request-scoped-agent.md) (the 256 KB state cap for sub-orchestrator loops), [agent-loop-orchestration.md](../docs/dev-docs/agent-loop-orchestration.md) (today's loop), SDK specs [005](../../../sdk/specs/005-llm-configuration-and-aliases.md), [006](../../../sdk/specs/006-llm-chat-and-embeddings.md) and [014](../../../sdk/specs/014-llm-tool-calling.md) |
+| **Related** | [Hierarchical Orchestration](hierarchical-orchestration.md) (the `OrchestratorBase` base class that will own this), [Request-Scoped Agent Objects and Backend Task State](request-scoped-agent.md) (the 256 KB state cap for sub-orchestrator loops), [agent-loop-orchestration.md](../docs/dev-docs/agent-loop-orchestration.md) (today's loop), SDK specs [005](../../../sdk/specs/005-llm-configuration-and-aliases.md), [006](../../../sdk/specs/006-llm-chat-and-embeddings.md) and [014](../../../sdk/specs/014-llm-tool-calling.md) |
 | **Research** | Hermes and Pi context-compression studies (2026-10, kept outside the repo); their recommendations are folded into sections 5 to 7 |
 
 Every LLM tool-calling loop in the platform grows its message list until the
@@ -14,7 +14,7 @@ proposes **context compaction** as a reusable SDK utility: a stateless
 function that shrinks an OpenAI-style message list to a token budget, first by
 stubbing old tool results and then with one summary call, without ever sending
 the provider an invalid list. The client-agent orchestrator uses it first, and
-`PrometheusOrchestrator` inherits it when the orchestration code moves into the
+`OrchestratorBase` inherits it when the orchestration code moves into the
 SDK. Specialist agents with their own inner loops, such as the gmsh meshing
 agent and the build123d CAD agent, use the same utility through a small loop
 helper.
@@ -69,7 +69,7 @@ that. build123d allows 30 model calls.
 Goals:
 
 - One compaction utility in the SDK that every loop uses: the client-agent
-  today, `PrometheusOrchestrator` and sub-orchestrators after the refactor, and
+  today, `OrchestratorBase` and sub-orchestrators after the refactor, and
   specialist inner loops.
 - Trigger on tokens measured against the real context window, not on message
   counts.
@@ -96,7 +96,7 @@ Non-goals for the first version:
 | # | Decision | Rationale |
 | --- | --- | --- |
 | C-1 | **Compaction is a stateless SDK utility** in `prometheus_api.llm_client`. It works on plain OpenAI-style message lists, takes the LLM client as an argument and never touches storage. | The orchestrator, sub-orchestrators and specialist loops store their transcripts in different places (Valkey, agent-state API, a local list). A pure function fits all of them, and it passes the orchestration package's import guard (no Valkey). |
-| C-2 | **Integrate into the client-agent now**, not after the `PrometheusOrchestrator` refactor. Refactor step 4d moves the integration into the base class along with `llm_view`, `trim_transcript` and `commit_batch`. | The refactor is at step 4a and may take a while. The client-agent part is thin, because the logic lives in the SDK. |
+| C-2 | **Integrate into the client-agent now**, not after the `OrchestratorBase` refactor. Refactor step 4c copies the loop into the base class, and with it `llm_view`, `trim_transcript`, `commit_batch` and the integration; step 5 moves the client-agent onto it. | The refactor is at step 4a and may take a while. The client-agent part is thin, because the logic lives in the SDK. |
 | C-3 | **The orchestrator stores a compaction record**, not a rewritten transcript. Messages get stable ids. The record holds the summary and the ids it covers. It is committed with a compare-and-set in the same transaction that removes the covered messages from storage. `llm_view` places the summary before the uncovered messages. | Rewriting `llm_messages` in a turn's local state conflicts with the per-turn merge in two ways. `_merge_messages` takes other turns' messages from storage, so the next store brings the covered messages back. A summary message tagged with one turn would also be placed by that turn's start time. A record has no position in the transcript, and its commit changes storage directly. |
 | C-4 | **The summariser uses the loop's own model alias** by default (`medium` for the client-agent, `vision` for gmsh, `large` for build123d), overridable per compactor. | Exact engineering values matter more than the cost of one extra call per compaction. |
 | C-5 | **The context window comes from the profile YAML first** (`model_info.max_input_tokens` per alias, LiteLLM's own config format), then `litellm.get_model_info` for the provider model, else unknown. With an unknown window there is no proactive trigger; only overflow recovery runs. | litellm's built-in map is wrong or missing for most of our profiles (section 1), and the deployment decides which model sits behind a flavour. |
@@ -113,7 +113,7 @@ flowchart TB
     CW --> TB --> CP --> CH
   end
   CA["client-agent<br/>agent_loop._advance + conversation_store"]
-  PO["PrometheusOrchestrator<br/>(after refactor 4d)"]
+  PO["OrchestratorBase<br/>(after refactor step 5)"]
   GM["gmsh meshing_loop"]
   BD["build123d DesignSession.run"]
   CP --> CA
@@ -284,7 +284,7 @@ and every image block becomes a text placeholder:
   and the first line of the summary. FAILED and REJECTED stay visible, or the
   model reports success it never had.
 - The caller's `describe_result(message)` callback writes the stub when the
-  results have a known shape. The client-agent's reads the status, artifacts
+  results have a known shape. The client-agent's callback reads the status, artifacts
   and summary that `_compact_result` stored. The default keeps the tool name
   and the first line of the result.
 - Tool-call arguments are never rewritten.
@@ -516,9 +516,10 @@ running turn's local copy can still have them) and places the summary as in
 
 ### 7.5 After the refactor
 
-Refactor step 4d moves `llm_view`, `trim_transcript` and `commit_batch` into
-`orchestration/loop.py`; the compaction calls move with them. The base class
-gains:
+Refactor step 4c copies the loop (`advance` and the functions it calls) into
+`prometheus_api.orchestration`. `llm_view`, `trim_transcript` and
+`commit_batch` are among them, and the compaction calls go with them. Step 5
+moves the client-agent onto the base class, which gains:
 
 - a `compactor` class attribute (default: the loop's own LLM flavour),
 - a `summary_instructions` hook, so a domain sub-orchestrator can add its own
@@ -667,7 +668,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths; the `eligible` callback over `sources`; the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction-lock:{id}`; re-read and merge before compacting; the compare-and-set `_update_conversation` that writes the record, removes covered messages and writes stubs. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off): usage anchor, the trigger in `_advance`, view-only stubbing, overflow retry, status message. | client-agent | 6c | |
-| 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the "Transcript" row of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering). | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
+| 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
 | 10 | **Recall eval.** Optional; see [section 10](#10-testing). | evals | 7 | |
@@ -698,8 +699,8 @@ so it cannot be part of the stacked PRs. The client-agent steps do not wait
 for it. CI tests the agents against the checked-out `sdk/` and brings the
 platform up with `LOCAL_SDK=true`, as for every SDK change since the pinned
 `20261031-b999096` (SDK 0.15.0).
-None of the steps depends on the orchestration refactor; refactor step 4d
-picks the compaction calls up with the transcript code (C-2).
+None of the steps depends on the orchestration refactor; refactor step 4c
+picks the compaction calls up with the loop (C-2).
 
 ## 12. Open questions
 
