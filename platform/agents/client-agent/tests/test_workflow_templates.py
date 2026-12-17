@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -243,6 +244,47 @@ def test_agent_template_example_workflow_compiles() -> None:
 
     assert workflow.id == "plant-analysis.example_workflow"
     assert workflow.step_ids == [step["id"] for step in raw["steps"]]
+
+
+REPO_ROOT = CLIENT_AGENT_DIR.parents[2]
+WORKFLOW_DOC_PAGES = [
+    REPO_ROOT / "platform" / "docs" / "docs" / "workflow-templates.md",
+    REPO_ROOT / "platform" / "docs" / "docs" / "dev-docs" / "adding-agents.md",
+    REPO_ROOT / "agent-template" / "TUTORIAL.md",
+    REPO_ROOT / "hackathon" / "slides" / "slides" / "04-agent-template.md",
+    REPO_ROOT / "hackathon" / ".claude" / "skills" / "how" / "references" / "workflows.md",
+]
+
+
+def _doc_workflow_examples(page: Path) -> List[Dict[str, Any]]:
+    """Return the fenced YAML blocks of a page that are whole workflows (`id` and `steps`).
+
+    A block that is not valid YAML is skipped: the slides hold YAML-styled sketches.
+    """
+    examples: List[Dict[str, Any]] = []
+    for block in re.findall(r"```ya?ml[^\n]*\n(.*?)```", page.read_text(encoding="utf-8"), re.DOTALL):
+        try:
+            raw = yaml.safe_load(block)
+        except yaml.YAMLError:
+            continue
+        if isinstance(raw, dict) and "id" in raw and "steps" in raw:
+            examples.append(raw)
+    return examples
+
+
+@pytest.mark.parametrize("page", WORKFLOW_DOC_PAGES, ids=lambda page: page.name)
+def test_doc_workflow_examples_compile(page: Path) -> None:
+    """Every whole workflow that a docs page teaches compiles, so no page teaches a dropped workflow.
+
+    A fragment (one step, a `params` block) is not compiled. Each page here has at least one
+    whole workflow; the assert fails when an edit turns the last one into a fragment.
+    """
+    examples = _doc_workflow_examples(page)
+    assert examples, page
+
+    for raw in examples:
+        workflow = compile_workflow(raw=raw, source_path=page, capabilities_by_skill={}, strict=False)
+        assert workflow.id == raw["id"], page
 
 
 def test_comprehensive_material_analysis_template_shape() -> None:
