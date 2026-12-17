@@ -73,3 +73,23 @@ export function parseTaskPlan(plan: unknown): TaskPlan | null {
     ),
   };
 }
+
+/**
+ * The tasks so that each comes after the tasks it depends on, otherwise in the plan's
+ * order. A dependency on a task not in the list is ignored; a cycle keeps the rest in
+ * the plan's order.
+ */
+export function dependencyOrder(tasks: Task[]): Task[] {
+  const ids = new Set(tasks.map((task) => task.id));
+  const placed = new Set<string>();
+  const ordered: Task[] = [];
+  let rest = [...tasks];
+  while (rest.length > 0) {
+    const next =
+      rest.find((task) => task.depends_on.every((id) => placed.has(id) || !ids.has(id))) ?? rest[0];
+    ordered.push(next);
+    placed.add(next.id);
+    rest = rest.filter((task) => task !== next);
+  }
+  return ordered;
+}

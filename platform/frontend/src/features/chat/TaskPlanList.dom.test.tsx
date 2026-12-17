@@ -14,7 +14,7 @@
  * client-agent sends (orchestrator/task_plan.py `approval`). */
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { parseTaskPlan } from "./taskPlan";
+import { dependencyOrder, parseTaskPlan, type Task } from "./taskPlan";
 import { TaskPlanList } from "./TaskPlanList";
 
 const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [] };
@@ -84,13 +84,48 @@ describe("parseTaskPlan", () => {
   });
 });
 
+describe("dependencyOrder", () => {
+  const task = (id: string, ...depends_on: string[]): Task => ({
+    id,
+    title: id,
+    status: "pending",
+    depends_on,
+  });
+  const ids = (tasks: Task[]) => dependencyOrder(tasks).map((t) => t.id);
+
+  test("puts each task after the tasks it depends on, otherwise keeps the plan's order", () => {
+    expect(
+      ids([task("report", "mesh", "thermal"), task("mesh"), task("thermal", "mesh"), task("notes")]),
+    ).toEqual(["mesh", "thermal", "report", "notes"]);
+  });
+
+  test("ignores a dependency on a task not in the list and survives a cycle", () => {
+    expect(ids([task("a", "gone"), task("b")])).toEqual(["a", "b"]);
+    expect(ids([task("a", "b"), task("b", "a"), task("c")])).toEqual(["c", "a", "b"]);
+  });
+});
+
 describe("TaskPlanList", () => {
-  test("a proposal lists every task with its position and dependencies", () => {
+  test("a proposal lists every task as not started, without numbers", () => {
     render(<TaskPlanList plan={parseTaskPlan(PROPOSAL)!} />);
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      "Pending: 1.Create the SVG",
-      "Pending: 2.Convert it to PNG (after 1)",
+      "Not started: Create the SVG",
+      "Not started: Convert it to PNG",
+    ]);
+    expect(document.querySelector('[data-state="pending"]')).not.toBeNull();
+  });
+
+  test("a task comes after the tasks it depends on", () => {
+    const plan = parseTaskPlan({
+      ...PROPOSAL,
+      task_plan: { ...PROPOSAL.task_plan, tasks: [...PROPOSAL.task_plan.tasks].reverse() },
+    })!;
+    render(<TaskPlanList plan={plan} />);
+
+    expect(rows().map((row) => row.textContent)).toEqual([
+      "Not started: Create the SVG",
+      "Not started: Convert it to PNG",
     ]);
   });
 
@@ -98,11 +133,11 @@ describe("TaskPlanList", () => {
     render(<TaskPlanList plan={parseTaskPlan(REVISION)!} />);
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      "Done: 1.Create the SVG",
-      "Skipped: 2.Convert it to PNG (after 1)skipped",
-      "In progress: 3.Render a coarse JPEG (after 1)new",
-      "Failed: 4.Check the JPEGwas: Check the PNGrenamed",
-      "Upload the PNGremoved",
+      "Done: Create the SVG",
+      "Skipped: Convert it to PNGskipped",
+      "Running: Render a coarse JPEGnew",
+      "Failed: Check the JPEGwas: Check the PNGrenamed",
+      "Removed: Upload the PNGremoved",
     ]);
   });
 });

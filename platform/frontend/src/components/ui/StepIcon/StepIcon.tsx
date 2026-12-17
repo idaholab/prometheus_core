@@ -39,8 +39,12 @@ const LABELS: Record<StepState, string> = {
   pending: "Not started",
 };
 
-/** A step's state as an 18px icon, with its state spoken for screen readers. */
-export function StepIcon({ state, size = 18 }: { state: StepState; size?: number }) {
+/**
+ * A step's state as an 18px icon, with its state spoken for screen readers. `label`
+ * replaces the spoken word where a screen names the state differently, e.g. a skipped
+ * task drawn as stopped.
+ */
+export function StepIcon({ state, size = 18, label }: { state: StepState; size?: number; label?: string }) {
   const { Icon, className } = ICONS[state];
   return (
     <>
@@ -51,7 +55,7 @@ export function StepIcon({ state, size = 18 }: { state: StepState; size?: number
         className={`shrink-0 ${className}`}
         data-state={state}
       />
-      <span className="sr-only">{LABELS[state]}: </span>
+      <span className="sr-only">{label ?? LABELS[state]}: </span>
     </>
   );
 }
