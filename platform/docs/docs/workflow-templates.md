@@ -503,6 +503,29 @@ ui:
       example: 300
 ```
 
+## Migrating to the step-source rule
+
+Before PPLT-566, a `sequential` workflow could read an earlier step by list order alone. Such a workflow
+no longer compiles, and the registry drops it at the next discovery refresh. The error is in the `errors`
+of `GET /workflows/catalog` on the client-agent and in its log (`Workflow library error:`).
+
+Add the step that is read to `depends_on`:
+
+```yaml
+steps:
+  - id: fetch
+    skill_id: get_data
+  - id: summarize
+    skill_id: summarize_data
+    depends_on: [fetch]  # add this line
+    params:
+      data:
+        from: step.fetch.result
+```
+
+Two more checks drop a workflow that compiled before: a step id that contains `.`, and an
+`outputs.final.from` whose step is not a step of the workflow.
+
 ## Authoring notes
 
 - Keep workflow IDs stable and globally unique. Prefer `provider.workflow_name`.
