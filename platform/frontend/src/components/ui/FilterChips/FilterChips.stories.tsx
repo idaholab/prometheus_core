@@ -46,20 +46,20 @@ export const Default: Story = {};
 /** Another chip pressed: its outline, tint and bolder text move to it. */
 export const Filtered: Story = { args: { selected: "mesh" } };
 
+const SOURCE_TYPES = [
+  { id: "all", label: "All" },
+  { id: "s3", label: "S3 buckets" },
+  { id: "deeplynx", label: "DeepLynx" },
+  { id: "postgres", label: "Postgres" },
+  { id: "sharepoint", label: "SharePoint" },
+  { id: "local", label: "Local uploads" },
+];
+
 /** A row too long for its container wraps onto more lines. */
 export const Wrapping: Story = {
-  args: {
-    label: "Source types",
-    selected: "all",
-    chips: [
-      { id: "all", label: "All" },
-      { id: "s3", label: "S3 buckets" },
-      { id: "deeplynx", label: "DeepLynx" },
-      { id: "postgres", label: "Postgres" },
-      { id: "sharepoint", label: "SharePoint" },
-      { id: "local", label: "Local uploads" },
-    ],
-  },
+  args: { label: "Source types", selected: "all", chips: SOURCE_TYPES },
+  // Its own chips, so Controls offers these ids rather than the meta's artifact types
+  argTypes: { selected: { options: SOURCE_TYPES.map((chip) => chip.id) } },
   decorators: [
     (Story) => (
       <div className="w-72">
