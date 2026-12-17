@@ -48,6 +48,9 @@ CLIENT_AGENT_DIR = Path(__file__).resolve().parents[1]
 AGENTS_DIR = CLIENT_AGENT_DIR.parent
 COMPREHENSIVE_YAML = CLIENT_AGENT_DIR / "workflows" / "comprehensive_material_analysis.yaml"
 PATRIOTIC_YAML = AGENTS_DIR / "debug-agents" / "artifact-debug-agent" / "workflows" / "patriotic_usa_png.yaml"
+TEMPLATE_EXAMPLE_YAML = (
+    CLIENT_AGENT_DIR.parents[2] / "agent-template" / "agent_template" / "workflows" / "example_workflow.yaml.example"
+)
 COMPREHENSIVE_SKILLS = [
     "get_material_data",
     "analyze_radiation_damage",
@@ -212,6 +215,34 @@ def test_shipped_workflows_still_compile() -> None:
         node_ids = {node["node_id"] for node in graph["nodes"]}
         for edge in graph["edges"]:
             assert {edge["from_node"], edge["to_node"]} <= node_ids, (path, edge)
+
+
+def test_agent_template_example_workflow_compiles() -> None:
+    """The example every scaffolded agent starts from compiles once its placeholders are filled.
+
+    test_shipped_workflows_still_compile globs `*.yaml` and `*.yml`, so it never reads this
+    `.example` file. The values are the ones setup_agent.py derives for an agent named
+    "Plant Analysis".
+    """
+    text = TEMPLATE_EXAMPLE_YAML.read_text(encoding="utf-8")
+    for placeholder, value in {
+        "TEMPLATE_SLUG": "plant-analysis",
+        "TEMPLATE_NAME": "Plant Analysis",
+        "TEMPLATE_SKILL_ID": "plant_analysis_analysis",
+    }.items():
+        text = text.replace(placeholder, value)
+    assert "TEMPLATE_" not in text
+    raw = yaml.safe_load(text)
+
+    workflow = compile_workflow(
+        raw=raw,
+        source_path=TEMPLATE_EXAMPLE_YAML,
+        capabilities_by_skill=_capabilities_by_skill(["plant_analysis_analysis"]),
+        strict=True,
+    )
+
+    assert workflow.id == "plant-analysis.example_workflow"
+    assert workflow.step_ids == [step["id"] for step in raw["steps"]]
 
 
 def test_comprehensive_material_analysis_template_shape() -> None:
