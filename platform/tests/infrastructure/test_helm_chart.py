@@ -701,6 +701,76 @@ def test_pods_roll_when_the_common_config_changes(project_root, chart_path):
     assert annotation() != annotation("--set", "commonEnv.CREDENTIAL_BROKER=vault")
 
 
+LLM_CONFIG = """model_list:
+  - model_name: default
+    litellm_params:
+      model: openai/some-model
+      api_key: os.environ/LLM_API_KEY
+      api_base: https://llm-gateway.example.com/v1
+"""
+LLM_CONFIG_PATH = "/etc/prometheus/llm/llm-config.yaml"
+
+
+def _llm_mounts(workload: dict) -> list[dict]:
+    return [m for m in _container(workload).get("volumeMounts", []) if m["name"] == "llm-config"]
+
+
+def test_an_llm_config_file_reaches_every_agent(project_root, chart_path, tmp_path):
+    """config.llm.configFile is the way to give agents a model_list in generated and existing mode.
+
+    The chart puts the file in a ConfigMap, mounts it into the client-agent and each agent
+    (not the backend, which makes no model calls) and points LLM_CONFIG_FILE at it.
+    """
+    config = tmp_path / "llm.yaml"
+    config.write_text(LLM_CONFIG)
+    docs = _render(project_root, chart_path, "--set-file", f"config.llm.configFile={config}")
+    configmaps = _objects(docs, "ConfigMap")
+    assert configmaps["prometheus-llm-config"]["data"] == {"llm-config.yaml": LLM_CONFIG}
+    assert configmaps["prometheus-common"]["data"]["LLM_CONFIG_FILE"] == LLM_CONFIG_PATH
+
+    workloads = _workloads(docs)
+    for name in ["client-agent", *AGENTS]:
+        pod = workloads[name]["spec"]["template"]["spec"]
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        assert volumes["llm-config"] == {"name": "llm-config", "configMap": {"name": "prometheus-llm-config"}}, name
+        assert _llm_mounts(workloads[name]) == [
+            {"name": "llm-config", "mountPath": LLM_CONFIG_PATH.rsplit("/", 1)[0], "readOnly": True}
+        ], name
+    assert _llm_mounts(workloads["backend"]) == []
+
+
+def test_no_llm_config_file_adds_nothing(rendered):
+    assert "prometheus-llm-config" not in _objects(rendered, "ConfigMap")
+    assert _objects(rendered, "ConfigMap")["prometheus-common"]["data"]["LLM_CONFIG_FILE"] == ""
+    for name, workload in _workloads(rendered).items():
+        assert _llm_mounts(workload) == [], name
+
+
+def test_agents_roll_when_the_llm_config_file_changes(project_root, chart_path):
+    def annotation(*args: str) -> str:
+        docs = _render(project_root, chart_path, *args)
+        return _objects(docs, "Deployment")["client-agent"]["spec"]["template"]["metadata"]["annotations"][
+            "checksum/config"
+        ]
+
+    one = annotation("--set-string", "config.llm.configFile=model_list: []")
+    assert one != annotation()
+    assert one != annotation("--set-string", "config.llm.configFile=proxy_url: x")
+
+
+def test_an_llm_config_file_and_an_llm_config_path_are_rejected_together(project_root, chart_path):
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(
+            project_root,
+            chart_path,
+            "--set-string",
+            "config.llm.configFile=model_list: []",
+            "--set",
+            "commonEnv.LLM_CONFIG_FILE=/app/llm.yaml",
+        )
+    assert "config.llm.configFile and commonEnv.LLM_CONFIG_FILE are both set" in error.value.stderr
+
+
 def _pod_annotations(docs: list[dict], name: str) -> dict[str, str]:
     return _workloads(docs)[name]["spec"]["template"]["metadata"].get("annotations") or {}
 

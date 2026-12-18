@@ -74,6 +74,24 @@ config:
   llm:
     # LLM_CONFIG_PROFILE (anthropic, openai, ...)
     profile: ""
+    # A custom LLM config file, for models no built-in profile reaches (a
+    # gateway of your own, say): its YAML, as text. The chart puts it in a
+    # ConfigMap, mounts it into the client-agent and the agents, and points
+    # LLM_CONFIG_FILE at it, which wins over the profile. Set it with
+    # --set-file config.llm.configFile=llm.yaml, or inline:
+    #   configFile: |
+    #     model_list:
+    #       - model_name: default
+    #         litellm_params:
+    #           model: openai/<model>
+    #           api_key: os.environ/LLM_API_KEY
+    #           api_base: https://llm-gateway.example.com/v1
+    # with an entry per flavor the agents ask for (default, small, medium,
+    # large, ...; see the profiles in sdk/prometheus_api/llm_configs/). The key
+    # is LLM_API_KEY from the shared Secret (secrets.values.llmApiKey in
+    # generated mode). A bare proxy_url sends no key. Not with
+    # commonEnv.LLM_CONFIG_FILE, which is for a path already in the images.
+    configFile: ""
   deeplynx:
     orgId: ""
     projectId: ""

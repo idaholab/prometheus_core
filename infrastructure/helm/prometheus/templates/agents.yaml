@@ -72,6 +72,7 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "prometheus.caVolumeMounts" $ | trim | nindent 12 }}
+            {{- include "prometheus.llmVolumeMounts" $ | trim | nindent 12 }}
             {{- range $a.persistence }}
             - name: {{ .name }}
               mountPath: {{ .mountPath }}
@@ -81,6 +82,7 @@ spec:
         - name: tmp
           emptyDir: {}
         {{- include "prometheus.caVolumes" $ | trim | nindent 8 }}
+        {{- include "prometheus.llmVolumes" $ | trim | nindent 8 }}
         {{- range $a.persistence }}
         - name: {{ .name }}
           {{- if .size }}

@@ -211,6 +211,31 @@ emptyDir in every such pod. Takes what "prometheus.security" takes.
 {{- end }}
 {{- end }}
 
+{{/*
+config.llm.configFile, mounted into the client-agent and the agents (the
+backend makes no model calls). LLM_CONFIG_FILE points at it, through the common
+ConfigMap. Each helper renders nothing while config.llm.configFile is empty.
+*/}}
+{{- define "prometheus.llmConfigPath" -}}
+/etc/prometheus/llm/llm-config.yaml
+{{- end }}
+
+{{- define "prometheus.llmVolumeMounts" -}}
+{{- if .Values.config.llm.configFile }}
+- name: llm-config
+  mountPath: /etc/prometheus/llm
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "prometheus.llmVolumes" -}}
+{{- if .Values.config.llm.configFile }}
+- name: llm-config
+  configMap:
+    name: prometheus-llm-config
+{{- end }}
+{{- end }}
+
 {{/* nodeSelector, tolerations and affinity of a component's values */}}
 {{- define "prometheus.scheduling" -}}
 {{- with .nodeSelector }}

@@ -41,7 +41,7 @@ means the agents that call a model (see
 | `LLM_CONFIG_PROFILE` | LLM agents | no | env | none | Always. Compose refuses to start without it (`:?`). |
 | `LLM_API_KEY` | LLM agents | yes | secret | blank | Always in practice: `scripts/init_env.py` stops if the chosen profile's key is blank. |
 | `EMBEDDING_API_KEY` | LLM agents | yes | secret | blank | The `anthropic` and `anl_asksage` profiles, when embeddings are used. |
-| `LLM_CONFIG_FILE` | LLM agents | no | env | blank | Only to override the profile with a custom YAML, which must exist inside every agent container. |
+| `LLM_CONFIG_FILE` | LLM agents | no | env | blank | Only to override the profile with a custom YAML, which must exist inside every agent container. On Kubernetes, `config.llm.configFile` in the Helm chart mounts one and sets this. |
 
 ## Platform secrets
 

@@ -1,4 +1,8 @@
 {{- /* Non-secret settings shared by every agent and the backend (prometheus.commonEnvFrom) */ -}}
+{{- $llmFile := .Values.config.llm.configFile -}}
+{{- if and $llmFile .Values.commonEnv.LLM_CONFIG_FILE }}
+{{- fail "config.llm.configFile and commonEnv.LLM_CONFIG_FILE are both set: set config.llm.configFile for a file the chart mounts, or commonEnv.LLM_CONFIG_FILE for a path already in the images, not both" }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -21,5 +25,22 @@ data:
   DEEPLYNX_DATA_SOURCE_ID: {{ . | quote }}
   {{- end }}
   {{- range $name, $value := .Values.commonEnv }}
+  {{- if not (and $llmFile (eq $name "LLM_CONFIG_FILE")) }}
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
+  {{- end }}
+  {{- if $llmFile }}
+  LLM_CONFIG_FILE: {{ include "prometheus.llmConfigPath" . | quote }}
+  {{- end }}
+{{- /* In this file, so the checksum/config annotation rolls the agents when it changes */}}
+{{- if $llmFile }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-llm-config
+  labels:
+    {{- include "prometheus.labels" (dict "root" . "name" "prometheus-llm-config") | nindent 4 }}
+data:
+  llm-config.yaml: {{ $llmFile | quote }}
+{{- end }}
