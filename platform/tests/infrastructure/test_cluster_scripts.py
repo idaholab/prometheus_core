@@ -78,12 +78,12 @@ FAKE_KUBECTL = (
     # Stays up like a real port-forward, until the script's EXIT trap kills it
     "  *port-forward*) exec sleep 30 ;;\n"
     '  *"get deploy"*) printf "%s" "$DEPLOYED" ;;\n'
-    # sync-env-secrets.sh deletes its env files on exit, so keep a copy of
-    # each, named after the Secret, next to the log
+    # sync-env-secrets.sh deletes its key files on exit, so keep a copy of
+    # each Secret's directory, named after the Secret, next to the log
     '  *"create secret generic"*)\n'
     "    prev=\n"
     "    for a; do\n"
-    '      case "$a" in --from-env-file=*) cp "${a#--from-env-file=}" "$FAKE_LOG.$name" ;; esac\n'
+    '      case "$a" in --from-file=*) cp -R "${a#--from-file=}" "$FAKE_LOG.$name" ;; esac\n'
     '      [ "$prev" = generic ] && name="$a"\n'
     '      prev="$a"\n'
     "    done ;;\n"
@@ -341,34 +341,71 @@ ENV_LINES = {
     "spaces after the value": ("DEEPLYNX_ORG_ID=x   ", "x"),
     "spaces inside the value": ("DEEPLYNX_ORG_ID=a  b", "a  b"),
     "CRLF after quotes": ('DEEPLYNX_ORG_ID="x"\r', "x"),
+    # Inside double quotes Compose expands these escapes, and only these
+    "newline escape in double quotes": ('DEEPLYNX_ORG_ID="a\\nb"', "a\nb"),
+    "tab and carriage return escapes": ('DEEPLYNX_ORG_ID="a\\tb\\rc"', "a\tb\rc"),
+    "escaped backslash before n": ('DEEPLYNX_ORG_ID="a\\\\nb"', "a\\nb"),
+    "escaped double quote": ('DEEPLYNX_ORG_ID="a\\"b"', 'a"b'),
+    "escaped dollar": ('DEEPLYNX_ORG_ID="a\\$b"', "a$b"),
+    "other escape kept": ('DEEPLYNX_ORG_ID="a\\xb\\\'c"', "a\\xb\\'c"),
+    "no escapes in single quotes": ("DEEPLYNX_ORG_ID='a\\nb'", "a\\nb"),
+    "no escapes unquoted": ("DEEPLYNX_ORG_ID=a\\nb", "a\\nb"),
 }
 
 
-def _synced(run_script, env_lines: str) -> dict[str, str]:
-    """Run sync-env-secrets.sh on ``env_lines``; each Secret's env file as kubectl got it."""
+def _synced(run_script, env_lines: str) -> dict[str, dict[str, str]]:
+    """Run sync-env-secrets.sh on ``env_lines``; each Secret's keys and values as kubectl got them."""
     env_file = run_script.log.parent / "test.env"
     env_file.write_text(env_lines)
     result = run_script("sync-env-secrets.sh", str(env_file), "k3d-test", "prometheus")
     assert result.returncode == 0, result.stderr
-    return {name: Path(f"{run_script.log}.{name}").read_text() for name in ("prometheus-env", "prometheus-env-private")}
+    # Bytes, not read_text(), which would turn a \r in a value into \n
+    return {
+        name: {f.name: f.read_bytes().decode() for f in Path(f"{run_script.log}.{name}").iterdir()}
+        for name in ("prometheus-env", "prometheus-env-private")
+    }
 
 
 @pytest.mark.parametrize(("line", "value"), ENV_LINES.values(), ids=ENV_LINES.keys())
 def test_sync_env_secrets_reads_a_line_as_compose_does(run_script, line, value):
     """The shared Secret gets the value Compose reads from the line.
 
-    kubectl's --from-env-file keeps everything after the = as it is, so the
-    script has to do what Compose does first: ``K=x # note`` reached the pods
-    as ``x # note``, and ``export K=x`` didn't reach them at all.
+    kubectl copies each value as it is, so the script has to do what Compose
+    does first: ``K=x # note`` reached the pods as ``x # note``, ``export K=x``
+    didn't reach them at all, and ``K="a\\nb"`` kept its backslash.
     """
-    assert _synced(run_script, line + "\n")["prometheus-env"] == f"DEEPLYNX_ORG_ID={value}\n"
+    assert _synced(run_script, line + "\n")["prometheus-env"] == {"DEEPLYNX_ORG_ID": value}
 
 
 def test_sync_env_secrets_keeps_an_exported_private_key_private(run_script):
     """``export`` and a comment don't change which Secret a private key goes to."""
     secrets = _synced(run_script, "export BACKEND_JWT_SECRET=s3cret # note\nDEEPLYNX_ORG_ID=x\n")
-    assert secrets["prometheus-env-private"] == "BACKEND_JWT_SECRET=s3cret\n"
-    assert secrets["prometheus-env"] == "DEEPLYNX_ORG_ID=x\n"
+    assert secrets["prometheus-env-private"] == {"BACKEND_JWT_SECRET": "s3cret"}
+    assert secrets["prometheus-env"] == {"DEEPLYNX_ORG_ID": "x"}
+
+
+def test_sync_env_secrets_passes_a_keygen_keypair_on_as_pem(run_script):
+    """The .env lines prometheus-identity-keygen prints reach the pods as keys that load.
+
+    keygen writes each PEM on one line, double-quoted, with \\n for each newline.
+    Compose expands those; the script used to only strip the quotes, so the
+    backend got the literal \\n and load_pem_private_key refused the key.
+    """
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_pem_public_key
+    from prometheus_api.agent.identity_keygen import _env_escaped, generate_keypair
+
+    private_pem, public_pem = generate_keypair(key_size=2048)
+    secrets = _synced(
+        run_script,
+        f"USER_IDENTITY_PRIVATE_KEY={_env_escaped(private_pem)}\n"
+        f"USER_IDENTITY_PUBLIC_KEY={_env_escaped(public_pem)}\n",
+    )
+    private = secrets["prometheus-env-private"]["USER_IDENTITY_PRIVATE_KEY"]
+    public = secrets["prometheus-env"]["USER_IDENTITY_PUBLIC_KEY"]
+    # Exactly the PEMs keygen made, final newline included
+    assert (private, public) == (private_pem, public_pem)
+    load_pem_private_key(private.encode(), password=None)
+    load_pem_public_key(public.encode())
 
 
 # Variables Compose gives an agent from .env that the chart sets in the pod
@@ -422,12 +459,9 @@ def test_sync_env_secrets_shares_only_what_compose_gives_the_agents(run_script, 
     given = in_example | agent_env | private | {"ADMIN_DATABASE_URL"}
     secrets = _synced(run_script, "".join(f"{key}=value-of-{key}\n" for key in sorted(given)))
 
-    def keys(env_file: str) -> set[str]:
-        return {line.partition("=")[0] for line in env_file.splitlines()}
-
-    shared = keys(secrets["prometheus-env"])
+    shared = set(secrets["prometheus-env"])
     assert shared == agent_env - CHART_SETS - _chart_env(project_root)
-    assert keys(secrets["prometheus-env-private"]) == private
+    assert set(secrets["prometheus-env-private"]) == private
     leaked = {"DEEPLYNX_DB_PASSWORD", "DEEPLYNX_JWT_SECRET", "DEEPLYNX_ENCRYPTION_KEY", "HTTPS_PROXY", "HTTP_PROXY"}
     assert leaked <= given
     assert not (leaked | {"ADMIN_DATABASE_URL"} | private) & shared
@@ -462,7 +496,8 @@ def test_compose_reads_the_line_as_the_table_says(tmp_path, line, value):
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["services"]["s"]["environment"]["DEEPLYNX_ORG_ID"] == value
+    # config writes a literal $ as $$, so that it reads back the same
+    assert json.loads(result.stdout)["services"]["s"]["environment"]["DEEPLYNX_ORG_ID"].replace("$$", "$") == value
 
 
 FAKE_SCRIPT = """#!/bin/sh
