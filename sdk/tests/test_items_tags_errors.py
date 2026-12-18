@@ -194,3 +194,18 @@ def test_item_list_record_with_null_or_odd_fields_still_parses(extra):
         item = resource._parse_item(record)
         assert item.id == 1
         assert item.name == "n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 100_000 + "]" * 100_000, "[" + "1," * 600_000 + "1]", "{not json"],
+)
+def test_item_decodes_hostile_json_strings_as_empty(text):
+    """Covers REQ-002-19: deeply nested, over-long or malformed JSON strings become empty."""
+    from types import SimpleNamespace
+
+    from prometheus_api.storage_client.models.item import Item
+
+    item = Item.from_generated(SimpleNamespace(id=1, name="n", properties=text, tags=text))
+    assert item.properties == {}
+    assert item.tags == []

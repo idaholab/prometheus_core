@@ -126,10 +126,7 @@ class Item(ItemBase):
 
         properties = value_of(dto, "properties") or {}
         if isinstance(properties, str):
-            try:
-                properties = json.loads(properties)
-            except ValueError:
-                properties = {}
+            properties = _loads_json(properties, {})
         if not isinstance(properties, dict):
             properties = {}
 
@@ -151,6 +148,24 @@ class Item(ItemBase):
             metatype_name=(getattr(dto, "additional_properties", None) or {}).get("className"),
             data_source_id=None if data_source_id is None else int(data_source_id),
         )
+
+
+# Longest JSON string decoded from a server answer; a longer one is treated as malformed.
+MAX_JSON_STRING_CHARS = 1_000_000
+
+
+def _loads_json(text: str, default: Any) -> Any:
+    """Decode a JSON string from the server, returning ``default`` if it is malformed.
+
+    Over-long and deeply nested strings (which raise ``RecursionError``) count as malformed,
+    so a hostile or buggy answer can't crash the caller.
+    """
+    if len(text) > MAX_JSON_STRING_CHARS:
+        return default
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return default
 
 
 def record_from_raw(data: Dict[str, Any]) -> RecordResponseDto:
@@ -175,10 +190,7 @@ def record_from_raw(data: Dict[str, Any]) -> RecordResponseDto:
 def _tags_from_generated(raw: Any) -> List[Tag]:
     """Tags from a generated DTO: a list of tag DTOs (record) or a JSON string (query view)."""
     if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return []
+        raw = _loads_json(raw, [])
     if not isinstance(raw, list):
         return []
     tags = []
