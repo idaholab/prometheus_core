@@ -18,7 +18,7 @@ Provide a single typed contract for connecting to DeepLynx and a consistent sync
 - REQ-001-08: Client resource properties MUST lazily construct stable handlers for `items`, `files`, `relationships`, `search`, `tags`, and `timeseries`.
 - REQ-001-09: Client requests MUST attach bearer authentication headers and merge caller-provided request headers without dropping auth headers.
 - REQ-001-10: Client requests MUST retry timeout and connection failures up to `max_retries`, and MUST map 401, 404, other 4xx, and 5xx responses to `AuthenticationError`, `ItemNotFoundError`, `ValidationError`, and `APIError` respectively. The mapped exception MUST reach the caller as that type, with the server's message and (for `ValidationError`/`APIError`) the response body in `details`; it MUST NOT be re-wrapped in a generic `StorageClientError`.
-- REQ-001-11: API-key authentication MUST exchange `apiKey` and `apiSecret` for a JWT through `/oauth/tokens`, cache it, and refresh managed tokens before expiry or after one managed-token 401. ⚠ untested
+- REQ-001-11: API-key authentication MUST exchange `apiKey` and `apiSecret` for a JWT through `/oauth/tokens`, cache it, and refresh managed tokens before expiry or after one managed-token 401, and the retry after that refresh MUST send the new token.
 - REQ-001-12: If `data_source_id` is not configured, clients MUST fetch and cache the project default data source or raise a `StorageClientError` that instructs users to set `DEEPLYNX_DATA_SOURCE_ID`. ⚠ untested
 
 ## Behavior
@@ -51,5 +51,5 @@ Provide a single typed contract for connecting to DeepLynx and a consistent sync
 - This spec does not require storage clients to be usable outside their context manager protocols.
 
 ## Open questions
-- Token refresh has no direct unit coverage (REQ-001-11); retry behavior and response error mapping are covered by `tests/test_client_errors.py`.
+- Token refresh after a managed-token 401 is covered by `tests/test_client_errors.py` (REQ-001-11); retry behavior and response error mapping are covered by `tests/test_client_errors.py`.
 - `ConnectionConfig` forbids extra fields through Pydantic config, but there is no explicit regression test for unknown fields.

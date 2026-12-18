@@ -180,3 +180,61 @@ def test_sync_request_requires_context_manager():
     client = StorageClient(make_config())
     with pytest.raises(StorageClientError, match="not initialized"):
         client._request("GET", "/records")
+
+
+def managed_config() -> ConnectionConfig:
+    return ConnectionConfig(
+        organization_id=1,
+        project_id=2,
+        api_key="key",
+        api_secret="secret",
+        base_url="http://nexus.test/api/v1",
+        max_retries=2,
+    )
+
+
+def managed_handler(seen):
+    """Serve tokens "old-token" then "new-token"; reject the first token on any other path."""
+    tokens = iter(["old-token", "new-token"])
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        seen.append((request.headers["authorization"], request.headers.get("x-trace")))
+        if request.headers["authorization"] == "Bearer old-token":
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 1})
+
+    return handler
+
+
+def test_sync_request_retries_a_401_with_the_refreshed_token():
+    """Covers REQ-001-11: after one managed-token 401 the retry carries the new token."""
+    seen = []
+    config = managed_config()
+    client = StorageClient(config)
+    client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(managed_handler(seen))
+    )
+    client._auth_handler = AuthHandler(config, client._http_client)
+
+    response = client._request("GET", "/records/1", headers={"X-Trace": "abc"})
+
+    assert response.json() == {"id": 1}
+    assert seen == [("Bearer old-token", "abc"), ("Bearer new-token", "abc")]
+
+
+async def test_async_request_retries_a_401_with_the_refreshed_token():
+    """Covers REQ-001-11: the async client also retries with the refreshed token."""
+    seen = []
+    config = managed_config()
+    client = AsyncStorageClient(config)
+    client._http_client = httpx.AsyncClient(
+        base_url=config.base_url, transport=httpx.MockTransport(managed_handler(seen))
+    )
+    client._auth_handler = AsyncAuthHandler(config, client._http_client)
+
+    response = await client._request("GET", "/records/1", headers={"X-Trace": "abc"})
+
+    assert response.json() == {"id": 1}
+    assert seen == [("Bearer old-token", "abc"), ("Bearer new-token", "abc")]

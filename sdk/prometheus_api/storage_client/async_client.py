@@ -148,15 +148,17 @@ class AsyncStorageClient:
         if not self._http_client or not self._auth_handler:
             raise StorageClientError("Client not initialized. Use async context manager.")
 
-        # Get authentication headers
-        headers = await self._auth_handler.get_headers()
-        if "headers" in kwargs:
-            headers.update(kwargs["headers"])
-        kwargs["headers"] = headers
+        caller_headers = kwargs.pop("headers", None)
 
         # Make request with retry logic
         last_error = None
         for attempt in range(self.config.max_retries + 1):
+            # Build the auth headers on every attempt, so a retry after a token refresh
+            # sends the new token instead of the one the server just rejected.
+            headers = await self._auth_handler.get_headers()
+            if caller_headers:
+                headers.update(caller_headers)
+            kwargs["headers"] = headers
             try:
                 response = await self._http_client.request(method, path, **kwargs)
                 self._handle_response(response)
