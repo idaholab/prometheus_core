@@ -2352,6 +2352,19 @@ def test_task_plan_off_leaves_the_tools_and_prompt_alone(harness, monkeypatch) -
     assert "TASK PLAN" not in system_prompt(llm.requests[0])
 
 
+def test_with_the_task_plan_off_a_plan_call_is_an_unknown_tool(harness, monkeypatch) -> None:
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+
+    def sees_unknown_tool(request):
+        assert last_result(request) == {"status": "failed", "error": "Unknown tool 'propose_plan'."}
+        return reply("Hello!")
+
+    harness.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), sees_unknown_tool])
+
+    assert send(query="Make a PNG").status == "answer"
+    assert harness.invocations == []
+
+
 def test_proposed_plan_waits_for_approval_then_steers_every_step(planning) -> None:
     def sees_approved_plan(request):
         assert last_result(request)["status"] == "approved"
