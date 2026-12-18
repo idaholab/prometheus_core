@@ -1400,9 +1400,20 @@ def _apply_progress(call: Dict[str, Any], state: Dict[str, Any]) -> None:
 
 
 def _hold_for_plan(calls: List[Dict[str, Any]]) -> None:
-    """A plan proposal runs alone: nothing else in its message runs before it is approved."""
-    proposal = next((c for c in calls if c["kind"] == "plan" and c["target"] == PROPOSE_PLAN_TOOL), None)
+    """A plan proposal runs alone, and a message changes the plan at most once.
+
+    Nothing else in a proposal's message runs before it is approved. Of several
+    update_plan calls only the first counts, so the card shows the change that applies.
+    """
+    plan_calls = [call for call in calls if call["kind"] == "plan"]
+    proposal = next((call for call in plan_calls if call["target"] == PROPOSE_PLAN_TOOL), None)
     if proposal is None:
+        for extra in plan_calls[1:]:
+            if extra["status"] != "done":
+                _finish(
+                    extra,
+                    {"status": "not_executed", "message": "Send one update_plan per message, with the whole list."},
+                )
         return
     for call in calls:
         if call is not proposal and call["status"] != "done":
