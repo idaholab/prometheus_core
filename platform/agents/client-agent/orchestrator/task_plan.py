@@ -137,7 +137,9 @@ def update(approved: Mapping[str, Any], raw_tasks: Any) -> Dict[str, Any]:
     """The whole-list update applied over the approved plan (same goal and version).
 
     A task already in the plan keeps its title, status and dependencies unless the update
-    gives new ones. A new task needs a title and starts pending.
+    gives new ones. A new task needs a title and has not run yet: it may be pending, or
+    in_progress when a call in the same message starts it (that call waits for the user's
+    approval too); any other status the update gives it becomes pending.
     """
     existing = {task["id"]: task for task in approved.get("tasks") or []}
     tasks: List[Dict[str, Any]] = []
@@ -150,6 +152,8 @@ def update(approved: Mapping[str, Any], raw_tasks: Any) -> Dict[str, Any]:
         status = _text(item.get("status")) or (before["status"] if before else "pending")
         if status not in STATUSES:
             raise PlanError(f"Task {task_id} has unknown status '{status}'; use one of {', '.join(STATUSES)}.")
+        if before is None and status not in OPEN_STATUSES:
+            status = "pending"
         depends_on = _depends_on(item, before["depends_on"] if before else [])
         tasks.append({"id": task_id, "title": title, "status": status, "depends_on": depends_on})
     _check_dependencies(tasks)

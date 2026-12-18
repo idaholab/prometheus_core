@@ -95,6 +95,22 @@ def test_update_keeps_what_it_leaves_out() -> None:
 
 
 @pytest.mark.parametrize(
+    ("status", "kept"),
+    [
+        ("pending", "pending"),
+        ("in_progress", "in_progress"),
+        ("completed", "pending"),
+        ("failed", "pending"),
+        ("skipped", "pending"),
+    ],
+)
+def test_a_new_task_has_not_run_yet(status: str, kept: str) -> None:
+    updated = task_plan.update(approved(), [{"id": "1"}, {"id": "2"}, {"id": "3", "title": "c", "status": status}])
+
+    assert updated["tasks"][2]["status"] == kept
+
+
+@pytest.mark.parametrize(
     ("tasks", "error"),
     [
         ([{"id": "1", "status": "done"}], "unknown status 'done'"),
