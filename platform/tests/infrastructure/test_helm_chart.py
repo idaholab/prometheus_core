@@ -352,8 +352,18 @@ def test_env_mode_creates_no_secret_and_pods_read_the_synced_ones(rendered):
     assert _secret_refs(rendered) == SECRETS
 
 
+# The least generated mode renders with: the DeepLynx settings every agent needs
+GENERATED_VALUES = [
+    "secrets.mode=generated",
+    "secrets.values.deeplynxJwtToken=token",
+    "config.deeplynx.orgId=org",
+    "config.deeplynx.projectId=project",
+]
+GENERATED = tuple(a for value in GENERATED_VALUES for a in ("--set", value))
+
+
 def test_generated_mode_makes_the_secrets_pods_read(project_root, chart_path):
-    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated")
+    docs = _render(project_root, chart_path, *GENERATED)
     secrets = _objects(docs, "Secret")
     assert set(secrets) == SECRETS == _secret_refs(docs)
     shared, private = secrets["prometheus-env"]["data"], secrets["prometheus-env-private"]["data"]
@@ -365,7 +375,7 @@ def test_generated_mode_makes_the_secrets_pods_read(project_root, chart_path):
 
 def test_generated_mode_leaves_optional_keys_out_until_set(project_root, chart_path):
     """An optional key that is set appears in the pod, and one that is not stays unset, as in Compose."""
-    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated", "--set", "secrets.values.llmApiKey=k")
+    docs = _render(project_root, chart_path, *GENERATED, "--set", "secrets.values.llmApiKey=k")
     shared = _objects(docs, "Secret")["prometheus-env"]["data"]
     assert "LLM_API_KEY" in shared
     assert not {"DEEPLYNX_KEY", "EMBEDDING_API_KEY", "USER_IDENTITY_PRIVATE_KEY"} & set(shared)
@@ -374,19 +384,75 @@ def test_generated_mode_leaves_optional_keys_out_until_set(project_root, chart_p
 def test_generated_admin_db_encryption_key_is_a_fernet_key(project_root, chart_path):
     import base64
 
-    docs = _render(project_root, chart_path, "--set", "secrets.mode=generated")
+    docs = _render(project_root, chart_path, *GENERATED)
     key = base64.b64decode(_objects(docs, "Secret")["prometheus-env-private"]["data"]["ADMIN_DB_ENCRYPTION_KEY"])
     assert len(base64.urlsafe_b64decode(key)) == 32
 
 
 def test_generated_secrets_are_kept_on_uninstall_unless_asked_not_to(project_root, chart_path):
     """Postgres keeps its first password in its volume, which outlives the release."""
-    kept = _objects(_render(project_root, chart_path, "--set", "secrets.mode=generated"), "Secret")
+    kept = _objects(_render(project_root, chart_path, *GENERATED), "Secret")
     assert all(s["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep" for s in kept.values())
-    gone = _render(
-        project_root, chart_path, "--set", "secrets.mode=generated", "--set", "secrets.keepOnUninstall=false"
-    )
+    gone = _render(project_root, chart_path, *GENERATED, "--set", "secrets.keepOnUninstall=false")
     assert all("annotations" not in s["metadata"] for s in _objects(gone, "Secret").values())
+
+
+DEEPLYNX_CREDENTIALS = "set secrets.values.deeplynxJwtToken, or secrets.values.deeplynxKey and deeplynxSecret"
+
+
+@pytest.mark.parametrize(
+    "values, problems",
+    [
+        ([], [DEEPLYNX_CREDENTIALS, "set config.deeplynx.orgId", "set config.deeplynx.projectId"]),
+        (
+            ["secrets.values.deeplynxKey=k", "config.deeplynx.orgId=org", "config.deeplynx.projectId=project"],
+            [DEEPLYNX_CREDENTIALS],
+        ),
+        (
+            ["secrets.values.deeplynxSecret=s", "config.deeplynx.orgId=org", "config.deeplynx.projectId=project"],
+            [DEEPLYNX_CREDENTIALS],
+        ),
+        (
+            [
+                "secrets.values.deeplynxJwtToken=t",
+                "secrets.values.deeplynxKey=k",
+                "secrets.values.deeplynxSecret=s",
+                "config.deeplynx.orgId=org",
+                "config.deeplynx.projectId=project",
+            ],
+            ["set secrets.values.deeplynxJwtToken or secrets.values.deeplynxKey and deeplynxSecret, not both"],
+        ),
+        (["secrets.values.deeplynxJwtToken=t", "config.deeplynx.projectId=project"], ["set config.deeplynx.orgId"]),
+        (["secrets.values.deeplynxJwtToken=t", "config.deeplynx.orgId=org"], ["set config.deeplynx.projectId"]),
+    ],
+)
+def test_generated_mode_needs_the_deeplynx_settings_agents_start_with(project_root, chart_path, values, problems):
+    """Every agent exits at startup without them, so helm install fails instead, naming what's missing.
+
+    The same rule as PrometheusAgent._validate_deeplynx_configuration: a JWT or a key and
+    secret, not both, and an org and project.
+    """
+    args = [a for value in ["secrets.mode=generated", *values] for a in ("--set", value)]
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, *args)
+    message = error.value.stderr.split("DeepLynx settings: ", 1)[1].splitlines()[0]
+    assert message == "; ".join(problems)
+
+
+@pytest.mark.parametrize(
+    "credentials",
+    [["secrets.values.deeplynxJwtToken=t"], ["secrets.values.deeplynxKey=k", "secrets.values.deeplynxSecret=s"]],
+)
+def test_generated_mode_takes_either_deeplynx_credential(project_root, chart_path, credentials):
+    values = ["secrets.mode=generated", *credentials, "config.deeplynx.orgId=org", "config.deeplynx.projectId=project"]
+    docs = _render(project_root, chart_path, *(a for value in values for a in ("--set", value)))
+    assert "DEEPLYNX_ORG_ID" in _objects(docs, "ConfigMap")["prometheus-common"]["data"]
+
+
+def test_generated_mode_without_agents_needs_no_deeplynx_settings(project_root, chart_path):
+    cmd = ["helm", "template", "prometheus", str(chart_path), "--set", f"global.image.tag={TAG}"]
+    cmd += ["--set", "secrets.mode=generated", "--set", "clientAgent.enabled=false"]
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
 
 
 def test_existing_mode_reads_the_named_secrets_and_creates_none(project_root, chart_path):
@@ -415,7 +481,7 @@ def test_existing_mode_without_names_is_rejected(project_root, chart_path):
     "args",
     [
         ["secrets.mode=existing", "secrets.existing.shared=ext", "secrets.existing.private=ext"],
-        ["secrets.mode=generated", "secrets.shared=prometheus-env", "secrets.private=prometheus-env"],
+        [*GENERATED_VALUES, "secrets.shared=prometheus-env", "secrets.private=prometheus-env"],
     ],
 )
 def test_one_secret_for_shared_and_private_is_rejected(project_root, chart_path, args):
@@ -797,8 +863,7 @@ def test_generated_mode_rolls_the_pods_when_a_supplied_secret_changes(project_ro
         docs = _render(
             project_root,
             chart_path,
-            "--set",
-            "secrets.mode=generated",
+            *GENERATED,
             "--set",
             f"secrets.values.redisPassword={password}",
         )

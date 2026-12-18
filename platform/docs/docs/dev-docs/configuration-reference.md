@@ -255,7 +255,7 @@ breaks when one is lost is in `encryption-and-keys.md`.
 | Mode | Source | Use it for | Notes |
 |---|---|---|---|
 | `env` (default) | `platform/.env`, copied by `sync-env-secrets.sh` | Local k3d | One set of credentials for Compose and the cluster. Values never pass through Helm. The chart creates nothing. |
-| `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). Back up the encryption key; see below. |
+| `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). Back up the encryption key; see below. With any agent enabled, the render fails without the DeepLynx settings every agent checks at startup: `secrets.values.deeplynxJwtToken` or `deeplynxKey` and `deeplynxSecret` (not both), and `config.deeplynx.orgId` and `projectId`. |
 | `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`, as two different Secrets: the render fails if they're the same, because every agent loads the shared one whole. The chart can't see their contents, so after changing them run `kubectl rollout restart deploy,statefulset -n <namespace>`. |
 
 `make cluster-deploy` and `make cluster-dev` run `env` mode only: they copy `.env` into the two

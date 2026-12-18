@@ -431,7 +431,10 @@ jobs:
           check -f "$CHART/values-dev.yaml" "${agents[@]}" -f "$CHART/values-debug.yaml" \
             --set agents.osti-research-agent.enabled=true
           # The other secrets modes, non-root pods and in-cluster datastores swapped for external ones
-          check -f "$CHART/values-dev.yaml" --set secrets.mode=generated
+          # Generated mode needs the DeepLynx settings every agent starts with
+          check -f "$CHART/values-dev.yaml" --set secrets.mode=generated \
+            --set secrets.values.deeplynxJwtToken=lint --set config.deeplynx.orgId=lint \
+            --set config.deeplynx.projectId=lint
           check -f "$CHART/values-dev.yaml" --set secrets.mode=existing \
             --set secrets.existing.shared=ext-shared --set secrets.existing.private=ext-private
           check -f "$CHART/values-dev.yaml" --set podSecurity.enabled=true
