@@ -49,7 +49,8 @@ echo "LOCAL_SDK=true" >> .env
 ```
 
 In `.env`, set `LLM_CONFIG_PROFILE` and `LLM_API_KEY`. The comments in `.env.example` list the
-providers.
+providers. If you leave them blank, `make up` asks for them in a terminal: a menu of profiles, then
+that profile's key.
 
 In a terminal, `make up` asks two questions, and Enter answers yes:
 
@@ -71,6 +72,16 @@ make up
 
 The first run builds every image and takes 5 to 15 minutes. Open http://localhost:5150 and create
 your login.
+
+`make up` returns once every service is healthy and every agent has registered with the backend.
+The last line it prints is:
+
+```
+The platform is up.
+```
+
+To watch the build and the services' logs instead, run `make up-fg`. It stays in the foreground
+until you press Ctrl+C, and doesn't wait for the agents to register.
 
 ## Advanced: run on a local Kubernetes cluster
 
@@ -153,10 +164,19 @@ inside Docker Compose.
 With Docker Compose:
 
 ```bash
-make up      # start the stack
-make logs    # follow the logs
-make down    # stop the stack
+make up       # build and start the stack, and wait until it's up
+make restart  # restart the services without rebuilding the images
+make ps       # show each service and whether it's healthy
+make logs     # follow the logs (SERVICE=<name> for one service)
+make down     # stop the stack
 ```
+
+After editing `.env`, run `make up` so the services pick up the change. `make restart` is quicker
+when you changed only settings and no code, and it also waits until the stack is up.
+
+Every start and restart first clears the agent registrations, so agents you removed don't linger.
+Conversations and artifacts are kept. An agent you run yourself outside the stack registers only
+when it starts, so restart it after `make up` or `make restart`.
 
 `make down` and the start targets remove the dev frontend container and its `node_modules` volume,
 so packages you `npm install` inside it don't survive. Add them to `package.json` instead; `make up`
