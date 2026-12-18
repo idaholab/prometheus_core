@@ -30,16 +30,18 @@ functions and let the errors propagate.
 
 Visibility rules also live here (:func:`visible_organization`, :func:`visible_project`,
 :func:`visible_role`, :func:`member_scope`), not in the routers: platform admins see
-everything, other users see only the organizations they belong to and those
-organizations' projects and roles, and anything hidden is reported as not found.
+everything. Other users see only the organizations they belong to and those
+organizations' own roles, and only the projects (and project roles) where they hold a
+role or hold the organization's Admin role. Anything hidden is reported as not found.
 """
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from typing import Any, Callable, Optional, Sequence
 
-from sqlalchemy import Select, delete, exists, select
+from sqlalchemy import ColumnElement, Select, delete, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -97,7 +99,7 @@ MEMBER_NOT_FOUND = "User is not a member of this organization"
 ALREADY_MEMBER = "User is already a member of this organization"
 DEEPLYNX_ORG_TAKEN = "Another organization already uses this DeepLynx organization id"
 UNKNOWN_PROVIDER = "oidc_provider_id does not name an OIDC provider"
-MEMBER_IN_USE = "Remove the member's group memberships and organization roles first"
+MEMBER_IN_USE = "Remove the member's group memberships, organization roles and project roles first"
 REQUIRED_NOT_CLEARABLE = "name and oidc_provider_id can't be cleared"
 PROJECT_NOT_FOUND = "Project not found"
 PROJECT_NAME_TAKEN = "Another project in this organization already has this name"
@@ -109,6 +111,10 @@ ROLE_NAME_NOT_CLEARABLE = "name can't be cleared"
 ROLE_IN_USE = "Revoke the role's grants first"
 ROLE_PERMISSIONS_CHANGED = "The role's permissions changed during this request; send it again"
 UNKNOWN_PERMISSION = "permission_ids names a permission that isn't in the catalog"
+NOT_AN_ORG_ROLE = "The role isn't one of this organization's own roles"
+NOT_A_PROJECT_ROLE = "The role belongs neither to this project nor to its organization"
+ADMIN_NOT_A_PROJECT_GRANT = "The Admin role is granted on the organization, not in a project"
+NOT_AN_ORG_MEMBER = "The user isn't a member of the project's organization"
 ADMIN_NAME_RESERVED = "Admin is a reserved role name"
 ADMIN_ROLE_NOT_RENAMABLE = "The Admin role can't be renamed"
 ADMIN_ROLE_NOT_DELETABLE = "The Admin role can't be deleted"
@@ -120,6 +126,15 @@ organization and its projects (enforced by PPLT-489). The role is recognized by 
 name until a flag replaces it, so the name is reserved: see :func:`is_admin_name`."""
 
 ADMIN_ROLE_DESCRIPTION = "Every permission in this organization and all of its projects."
+
+_ADMIN_NAME_SPELLINGS = frozenset(
+    "".join(letters) for letters in itertools.product(*((c.lower(), c.upper()) for c in ADMIN_ROLE_NAME))
+)
+"""Every ASCII upper- and lowercase spelling of the Admin name ("admin", "ADMIN",
+"aDmIn" and so on: 32 in all). Both Admin checks compare against this list rather than
+lowercasing, because lowercasing depends on the database's locale: Postgres can lower
+the Turkish "İ" to a plain "i" where Python doesn't, so the two checks would disagree on
+a name like "ADMİN"."""
 
 # Organization fields whose columns are NOT NULL, so a partial update can't clear them
 _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
@@ -141,6 +156,13 @@ _ROLE_CONFLICTS = {
     ("uq_roles_org_name", "roles.organization_id, roles.name"): ROLE_NAME_TAKEN,
     ("uq_roles_project_name", "roles.project_id, roles.name"): ROLE_NAME_TAKEN,
 }
+# The grant tables' primary keys are unnamed in the models, so they have Postgres's
+# default names. A concurrent grant of the same role to the same user hits them.
+_ORG_GRANT_PK = (
+    "organization_user_roles_pkey",
+    "organization_user_roles.role_id, organization_user_roles.organization_users_organization_id",
+)
+_PROJECT_GRANT_PK = ("project_user_roles_pkey", "project_user_roles.project_id, project_user_roles.user_id")
 _ROLE_PERMISSION_UNIQUE = (
     "uq_role_permissions_role_permission",
     "role_permissions.role_id, role_permissions.permission_id",
@@ -380,7 +402,8 @@ async def add_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) ->
 
 
 async def _member_in_use(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    """True while a group membership or an org role still references the membership.
+    """True while a group membership, an org role or a role in one of the organization's
+    projects still depends on the membership.
 
     No ``ON DELETE`` rules are set on the composite foreign keys
     (``docs/design/database_schema.md``, design note 5), so removing the membership
@@ -394,12 +417,39 @@ async def _member_in_use(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID
         OrganizationUserRole.organization_users_organization_id == org_id,
         OrganizationUserRole.organization_users_user_id == user_id,
     )
-    return bool(await db.scalar(select(in_group | has_role)))
+    # Project roles reference users, not the membership (design note 2), so nothing in
+    # the database stops removing a member who still holds one. Refused here, so a
+    # removed member can't keep access to the organization's projects.
+    has_project_role = exists().where(
+        ProjectUserRole.user_id == user_id,
+        ProjectUserRole.project_id.in_(select(Project.id).where(Project.organization_id == org_id)),
+    )
+    return bool(await db.scalar(select(in_group | has_role | has_project_role)))
+
+
+async def _lock_membership(
+    db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, *, shared: bool
+) -> Optional[OrganizationUser]:
+    """The membership, with its row locked until the transaction ends: shared for a
+    grant, which needs the membership to stay, and exclusive for its removal.
+
+    A grant and a removal of the same membership then run one after the other. The
+    removal's in-use check can't pass while a grant it hasn't seen is being written,
+    and a grant can't land for a member who was removed meanwhile. SQLite has no row
+    locks and ignores this.
+    """
+    stmt = (
+        select(OrganizationUser)
+        .where(OrganizationUser.organization_id == org_id, OrganizationUser.user_id == user_id)
+        .with_for_update(read=shared)
+        .execution_options(populate_existing=True)
+    )
+    return await db.scalar(stmt)
 
 
 async def remove_member(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) -> None:
     await get_organization(db, org_id)
-    membership = await db.get(OrganizationUser, (user_id, org_id))
+    membership = await _lock_membership(db, org_id, user_id, shared=False)
     if membership is None:
         raise NotFound(MEMBER_NOT_FOUND)
     if await _member_in_use(db, org_id, user_id):
@@ -431,28 +481,71 @@ async def get_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
     return project
 
 
-async def visible_project(db: AsyncSession, project_id: uuid.UUID, caller: Caller) -> Project:
-    """The project, if *caller* is a platform admin or a member of the project's
-    organization.
+def _is_admin_role_clause() -> ColumnElement[bool]:
+    """SQL for :func:`is_admin_role`: an organization's own role with the reserved name,
+    ignoring case and surrounding spaces, by the same rule as :func:`is_admin_name`."""
+    return (
+        Role.organization_id.is_not(None)
+        & Role.project_id.is_(None)
+        & func.trim(Role.name).in_(sorted(_ADMIN_NAME_SPELLINGS))
+    )
 
-    The organization comes from the project's own row, not from the request, so a
-    project is reachable by its id alone and can't be read through another
-    organization's path. Until role grants exist (PPLT-538), membership of the
-    organization is what makes its projects visible. Raises :class:`NotFound` with the
-    same message whether the project doesn't exist or the caller can't see it.
+
+async def holds_org_admin(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Whether *user_id* holds the organization's Admin role there."""
+    stmt = select(
+        exists()
+        .where(
+            OrganizationUserRole.organization_users_organization_id == org_id,
+            OrganizationUserRole.organization_users_user_id == user_id,
+            OrganizationUserRole.role_id == Role.id,
+            Role.organization_id == org_id,
+        )
+        .where(_is_admin_role_clause())
+    )
+    return bool(await db.scalar(stmt))
+
+
+async def _holds_project_role(db: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    stmt = select(exists().where(ProjectUserRole.project_id == project_id, ProjectUserRole.user_id == user_id))
+    return bool(await db.scalar(stmt))
+
+
+async def visible_project(db: AsyncSession, project_id: uuid.UUID, caller: Caller) -> Project:
+    """The project, if *caller* is a platform admin, holds the Admin role of the
+    project's organization, or holds a role in the project.
+
+    Only roles granted to the user directly count. Roles held through a group
+    (``project_group_roles``) don't yet: nothing can create groups or group grants, and
+    the group grants work (PPLT-692) adds them here, in :func:`list_projects` and in
+    :func:`list_project_members`.
+
+    Belonging to the organization isn't enough: a project's work is for the people
+    granted a role in it. The organization comes from the project's own row, not from
+    the request, so a project is reachable by its id alone and can't be read through
+    another organization's path. Raises :class:`NotFound` with the same message whether
+    the project doesn't exist or the caller can't see it.
     """
     project = await get_project(db, project_id)
     scope = await member_scope(db, caller)
-    if scope is not ALL and not await is_member(db, project.organization_id, scope):
-        raise NotFound(PROJECT_NOT_FOUND)
-    return project
+    if scope is ALL:
+        return project
+    if await _holds_project_role(db, project_id, scope) or await holds_org_admin(db, project.organization_id, scope):
+        return project
+    raise NotFound(PROJECT_NOT_FOUND)
 
 
-async def list_projects(db: AsyncSession, org_id: uuid.UUID) -> Sequence[Project]:
-    """The organization's projects, sorted by name. The caller's access to the
-    organization is checked by the router, with :func:`visible_organization`."""
+async def list_projects(db: AsyncSession, org_id: uuid.UUID, *, member_id: Optional[uuid.UUID]) -> Sequence[Project]:
+    """The organization's projects that *member_id* can see, sorted by name: all of
+    them for a platform admin (:data:`ALL`) or a holder of the organization's Admin
+    role, otherwise those where the user holds a role. The caller's access to the
+    organization itself is checked by the router, with :func:`visible_organization`."""
     await get_organization(db, org_id)
     stmt = select(Project).where(Project.organization_id == org_id).order_by(Project.name, Project.id)
+    if member_id is not ALL and not await holds_org_admin(db, org_id, member_id):
+        stmt = stmt.where(
+            Project.id.in_(select(ProjectUserRole.project_id).where(ProjectUserRole.user_id == member_id))
+        )
     return (await db.scalars(stmt)).all()
 
 
@@ -598,8 +691,15 @@ async def _lock_role(db: AsyncSession, role_id: uuid.UUID) -> Role:
 
 def is_admin_name(name: str) -> bool:
     """Whether *name* is the reserved Admin name, ignoring case and surrounding spaces,
-    so "admin" and " ADMIN " can't be created beside it."""
-    return name.strip().casefold() == ADMIN_ROLE_NAME.casefold()
+    so "admin" and " ADMIN " can't be created beside it.
+
+    The rule is exactly the SQL one in :func:`_is_admin_role_clause`: only spaces are
+    trimmed, and the rest must be one of the ASCII spellings in
+    :data:`_ADMIN_NAME_SPELLINGS`, so the two checks agree on every database and
+    locale. Names from the API have all surrounding whitespace stripped already
+    (``app.api_types.Name``).
+    """
+    return name.strip(" ") in _ADMIN_NAME_SPELLINGS
 
 
 def is_admin_role(role: Role) -> bool:
@@ -799,3 +899,149 @@ async def set_role_permissions(
             raise Conflict(ROLE_PERMISSIONS_CHANGED) from None
         raise
     return await list_role_permissions(db, role_id)
+
+
+# --------------------------------------------------------------------------- #
+# Role grants
+# --------------------------------------------------------------------------- #
+#
+# A grant's path is its table's key, so a grant has no id of its own. PUT and DELETE
+# are idempotent: granting a role the user holds, or revoking one they don't, changes
+# nothing. A role works where it's granted: an organization grant covers the
+# organization's own actions, and a project grant covers that project. A role defined
+# on the organization can be granted in any of its projects; the Admin role can't,
+# because it already covers every project.
+
+
+async def _role_for_grant(db: AsyncSession, role_id: uuid.UUID) -> Role:
+    """The role, with a shared lock on its row until the transaction ends, so it can't
+    be deleted (:func:`delete_role` takes an exclusive lock) while a grant of it is
+    written."""
+    stmt = select(Role).where(Role.id == role_id).with_for_update(read=True).execution_options(populate_existing=True)
+    role = await db.scalar(stmt)
+    if role is None:
+        raise NotFound(ROLE_NOT_FOUND)
+    return role
+
+
+async def _insert_grant(db: AsyncSession, row: OrganizationUserRole | ProjectUserRole, pk: tuple[str, str]) -> None:
+    """Insert *row* inside a SAVEPOINT. A concurrent request that granted the same role
+    first breaks the primary key; the grant then exists, which is what was asked, so
+    that's success rather than a conflict."""
+    try:
+        async with db.begin_nested():
+            db.add(row)
+            await db.flush()
+    except IntegrityError as exc:
+        if not _violates(exc, *pk):
+            raise
+
+
+async def grant_organization_role(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, role_id: uuid.UUID) -> None:
+    """Grant *role_id* to the member *user_id* in the organization. The role must be one
+    of the organization's own roles."""
+    await get_organization(db, org_id)
+    if await _lock_membership(db, org_id, user_id, shared=True) is None:
+        raise NotFound(MEMBER_NOT_FOUND)
+    role = await _role_for_grant(db, role_id)
+    if role.organization_id != org_id or role.project_id is not None:
+        raise Invalid(NOT_AN_ORG_ROLE)
+    key = (role_id, org_id, user_id)
+    if await db.get(OrganizationUserRole, key) is not None:
+        return
+    await _insert_grant(
+        db,
+        OrganizationUserRole(
+            role_id=role_id, organization_users_organization_id=org_id, organization_users_user_id=user_id
+        ),
+        _ORG_GRANT_PK,
+    )
+
+
+async def revoke_organization_role(db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID, role_id: uuid.UUID) -> None:
+    """Revoke *role_id* from the member *user_id* in the organization. Revoking a role
+    the member doesn't hold changes nothing."""
+    await get_organization(db, org_id)
+    if not await is_member(db, org_id, user_id):
+        raise NotFound(MEMBER_NOT_FOUND)
+    await get_role(db, role_id)
+    await db.execute(
+        delete(OrganizationUserRole).where(
+            OrganizationUserRole.role_id == role_id,
+            OrganizationUserRole.organization_users_organization_id == org_id,
+            OrganizationUserRole.organization_users_user_id == user_id,
+        )
+    )
+
+
+async def grant_project_role(db: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID, role_id: uuid.UUID) -> None:
+    """Grant *role_id* to *user_id* in the project. The user must be a member of the
+    project's organization, and the role must be the project's own or one of its
+    organization's roles other than Admin."""
+    project = await get_project(db, project_id)
+    if await db.get(User, user_id) is None:
+        raise NotFound(USER_NOT_FOUND)
+    if await _lock_membership(db, project.organization_id, user_id, shared=True) is None:
+        raise Invalid(NOT_AN_ORG_MEMBER)
+    role = await _role_for_grant(db, role_id)
+    if is_admin_role(role):
+        raise Invalid(ADMIN_NOT_A_PROJECT_GRANT)
+    own_role = role.project_id == project_id
+    org_role = role.organization_id == project.organization_id and role.project_id is None
+    if not (own_role or org_role):
+        raise Invalid(NOT_A_PROJECT_ROLE)
+    if await db.get(ProjectUserRole, (project_id, user_id, role_id)) is not None:
+        return
+    await _insert_grant(db, ProjectUserRole(project_id=project_id, user_id=user_id, role_id=role_id), _PROJECT_GRANT_PK)
+
+
+async def revoke_project_role(db: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID, role_id: uuid.UUID) -> None:
+    """Revoke *role_id* from *user_id* in the project. Revoking a role the user doesn't
+    hold there changes nothing."""
+    await get_project(db, project_id)
+    if await db.get(User, user_id) is None:
+        raise NotFound(USER_NOT_FOUND)
+    await get_role(db, role_id)
+    await db.execute(
+        delete(ProjectUserRole).where(
+            ProjectUserRole.project_id == project_id,
+            ProjectUserRole.user_id == user_id,
+            ProjectUserRole.role_id == role_id,
+        )
+    )
+
+
+async def organization_roles_by_member(db: AsyncSession, org_id: uuid.UUID) -> dict[uuid.UUID, list[Role]]:
+    """Each member's roles in the organization, sorted by name, keyed by user id. One
+    query for the whole organization."""
+    stmt = (
+        select(OrganizationUserRole.organization_users_user_id, Role)
+        .join(Role, Role.id == OrganizationUserRole.role_id)
+        .where(OrganizationUserRole.organization_users_organization_id == org_id)
+        .order_by(Role.name, Role.id)
+    )
+    by_member: dict[uuid.UUID, list[Role]] = {}
+    for user_id, role in (await db.execute(stmt)).all():
+        by_member.setdefault(user_id, []).append(role)
+    return by_member
+
+
+async def list_project_members(db: AsyncSession, project_id: uuid.UUID) -> list[tuple[User, list[Role]]]:
+    """The users holding a role in the project, sorted by username, each with their roles
+    there sorted by name. One query. The caller's access to the project is checked by
+    the router."""
+    await get_project(db, project_id)
+    stmt = (
+        select(User, Role)
+        .join(ProjectUserRole, ProjectUserRole.user_id == User.id)
+        .join(Role, Role.id == ProjectUserRole.role_id)
+        .where(ProjectUserRole.project_id == project_id)
+        .order_by(User.username, User.id, Role.name, Role.id)
+    )
+    members: list[tuple[User, list[Role]]] = []
+    for user, role in (await db.execute(stmt)).all():
+        if members and members[-1][0].id == user.id:
+            members[-1][1].append(role)
+        else:
+            members.append((user, [role]))
+    return members

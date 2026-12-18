@@ -1053,7 +1053,10 @@ is cleared. Don't send `null` for fields you aren't changing. `description`, `me
 
 ### `GET /api/organizations/{org_id}/members` → `MemberList`
 
-The organization's members, sorted by username. Open to members and platform admins.
+The organization's members, sorted by username, each with the organization roles they
+hold (`roles`, sorted by name, with `is_admin` marking the Admin role). Roles granted in
+the organization's projects aren't listed here; each project lists its own members. Open
+to members and platform admins.
 
 ```json
 {
@@ -1063,7 +1066,8 @@ The organization's members, sorted by username. Open to members and platform adm
       "username": "alice",
       "display_name": "Alice",
       "email": "alice@example.com",
-      "joined_at": "2026-12-04T17:05:42.118930Z"
+      "joined_at": "2026-12-04T17:05:42.118930Z",
+      "roles": [{ "id": "1c7a5e93-4b2d-4f8e-a6c0-9d3b2e1f7a54", "name": "Admin", "is_admin": true }]
     }
   ]
 }
@@ -1073,7 +1077,7 @@ The organization's members, sorted by username. Open to members and platform adm
 
 Adds an existing user to the organization. Requires the `admin` role. Membership grants
 no permissions by itself; roles do, once granted. A deactivated user can be added, and
-still sees nothing until reactivated.
+still sees nothing until reactivated. The new member's `roles` is empty.
 
 ```json
 { "user_id": "9a2c4e6f-1b3d-4f5a-8c7e-0d2b4f6a8c1e" }
@@ -1087,13 +1091,28 @@ still sees nothing until reactivated.
 ### `DELETE /api/organizations/{org_id}/members/{user_id}` → `204 No Content`
 
 Removes a user from the organization. Requires the `admin` role. Refused while the member
-still belongs to one of the organization's groups or holds an organization role, including
-one granted by a concurrent request.
+still belongs to one of the organization's groups, or holds an organization role or a
+role in one of its projects, including one granted by a concurrent request. Without that,
+a removed member would keep their project roles.
 
 | Status | `detail` |
 |---|---|
 | `404` | `Organization not found`, `User is not a member of this organization` |
-| `409` | `Remove the member's group memberships and organization roles first` |
+| `409` | `Remove the member's group memberships, organization roles and project roles first` |
+
+### `PUT /api/organizations/{org_id}/members/{user_id}/roles/{role_id}` → `204 No Content`
+
+Grants one of the organization's own roles to a member, the Admin role included. Requires
+the `admin` role. Granting a role the member already holds changes nothing, so the
+request is safe to repeat. `DELETE` on the same path revokes it, and revoking a role the
+member doesn't hold also answers `204`. A grant's path is its key, so it has no id of its
+own. A role defined on the organization is granted in one of its projects with the
+[project grant route](#projects) instead.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found`, `User is not a member of this organization`, `Role not found` |
+| `422` | `The role isn't one of this organization's own roles` (`PUT` only), or a validation error |
 
 **Related admin deletes.** Organizations reference users and OIDC providers, so
 `DELETE /api/admin/users/{id}` answers `409` while the user is an organization member or
@@ -1115,13 +1134,19 @@ project's organization is stored on its row, so the server checks that organizat
 itself rather than trusting one sent in the path.
 
 **Authentication, roles and errors** are as for [organizations](#organizations): the
-session cookie, reads for members and platform admins, and writes for the `admin` role.
-`POST` raises no `422` of its own, so its `422` is always FastAPI's validation error;
+session cookie, reads for whoever can see the project (see "Who sees a project"), and
+writes for the `admin` role. `POST` raises no `422` of its own, so its `422` is always FastAPI's validation error;
 `PATCH` can answer either shape.
 
-**Who sees a project.** Until project role grants exist (PPLT-538), a project is visible
-to every active member of its organization and to platform admins. A project the caller
-can't see answers `404` with `Project not found`, the same as one that doesn't exist.
+**Who sees a project.** A project is visible to the users who hold a role in it, to the
+holders of its organization's Admin role and to platform admins. Belonging to the
+organization isn't enough, and an ordinary organization role doesn't reach into its
+projects. Only roles granted to the user directly count for now: roles held through a
+group will count once group grants exist (PPLT-692). A project the caller can't see
+answers `404` with `Project not found`, the same as one that doesn't exist.
+
+**Members.** A project has no member table: its members are the users who hold a role in
+it. A user whose last role there is revoked is no longer a member.
 
 **Fixed organization.** A project's organization is set at creation and can't change:
 the update has no `organization_id` field, and one sent in the body is ignored.
@@ -1135,8 +1160,9 @@ DeepLynx, an integer from `1` to `2^63 - 1`, stored as given, as for
 
 ### `GET /api/organizations/{org_id}/projects` → `ProjectList`
 
-The organization's projects, sorted by name. Open to the organization's members and
-platform admins; an organization the caller can't see answers `404`.
+The organization's projects the caller can see, sorted by name: the ones where they hold
+a role, or all of them for a holder of the organization's Admin role or a platform admin.
+An organization the caller can't see answers `404`.
 
 ```json
 {
@@ -1170,7 +1196,7 @@ characters, trimmed) is required.
 
 ### `GET /api/projects/{project_id}` → `ProjectOut`
 
-One project, for members of its organization and platform admins. `404` otherwise.
+One project, for whoever can see it (see "Who sees a project"). `404` otherwise.
 
 ### `PATCH /api/projects/{project_id}` → `ProjectOut`
 
@@ -1188,6 +1214,39 @@ own DeepLynx id, isn't a conflict.
 | `404` | `Project not found` |
 | `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
 | `422` | `name can't be cleared`, or a validation error |
+
+### `GET /api/projects/{project_id}/members` → `ProjectMemberList`
+
+The users who hold a role in the project, sorted by username, each with their roles there
+sorted by name. Open to whoever can see the project.
+
+```json
+{
+  "members": [
+    {
+      "user_id": "9a2c4e6f-1b3d-4f5a-8c7e-0d2b4f6a8c1e",
+      "username": "carol",
+      "display_name": "Carol",
+      "email": "carol@example.com",
+      "roles": [{ "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36", "name": "SME Reviewer", "is_admin": false }]
+    }
+  ]
+}
+```
+
+### `PUT /api/projects/{project_id}/members/{user_id}/roles/{role_id}` → `204 No Content`
+
+Grants a role to a user in the project. Requires the `admin` role. The user must be a
+member of the project's organization. The role can be the project's own or one of its
+organization's roles, except the Admin role, which already covers every project.
+Granting a role the user already holds there changes nothing, so the request is safe to
+repeat. `DELETE` on the same path revokes it, and revoking a role the user doesn't hold
+there also answers `204`.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Project not found`, `User not found`, `Role not found` |
+| `422` | `The user isn't a member of the project's organization`, `The role belongs neither to this project nor to its organization`, `The Admin role is granted on the organization, not in a project` (`PUT` only), or a validation error |
 
 ## Permissions
 
@@ -1269,7 +1328,8 @@ Named sets of permissions (`app/routers/roles.py`, with the rules and queries in
 `app/services/rbac.py`). As for organizations, these models are defined in the router,
 not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
 definition. The frontend doesn't call these routes yet; the role editor that will call
-them is tracked as PPLT-39. Granting a role to a user is PPLT-538.
+them is tracked as PPLT-39. Roles are granted to users with the grant routes under
+[organizations](#organizations) and [projects](#projects).
 
 **Scope.** A role belongs to one organization or one project: exactly one of
 `organization_id` and `project_id` is set. The scope is the URL the role is created at,
@@ -1282,8 +1342,9 @@ role is reached by its id alone, `/api/roles/{role_id}`, as a project is: the se
 checks the role's scope from its own row rather than trusting one sent in the path.
 
 **Authentication, roles and errors** are as for [organizations](#organizations): the
-session cookie, reads for whoever can see the role's organization or project (its
-members and platform admins), and writes for the `admin` role. A role the caller can't
+session cookie, reads for whoever can see the role's organization or project (the
+organization's members and platform admins for an organization role; see "Who sees a
+project" for a project role), and writes for the `admin` role. A role the caller can't
 see answers `404` with `Role not found`, the same as one that doesn't exist.
 
 **Unique names.** A role's `name` is unique within its organization or project, so two
@@ -1296,8 +1357,9 @@ same on every deployment.
 
 **The Admin role.** Every organization has exactly one Admin role, created with it. It
 is meant to grant everything in the organization and all of its projects, but not
-sensitivity tag eligibility. No access check reads it yet (PPLT-489 adds the
-enforcement), so every write still needs the platform `admin` role. An Admin still needs
+sensitivity tag eligibility. Today it lets its holders see every project in the
+organization, but every write still needs the platform `admin` role (PPLT-489 adds the
+write checks). An Admin still needs
 a tag grant to use a tagged agent (PPLT-705). It's recognized by its name for now, so
 the name is protected:
 

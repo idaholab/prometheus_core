@@ -23,7 +23,17 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.rbac_factories import client_as, make_member, make_org, make_project, make_provider, make_user
+from tests.rbac_factories import (
+    client_as,
+    grant_org_role,
+    grant_project_role,
+    make_member,
+    make_org,
+    make_project,
+    make_provider,
+    make_role,
+    make_user,
+)
 
 
 async def _org(db, name: str = "Reactor Design"):
@@ -211,17 +221,52 @@ async def test_a_project_cannot_move_to_another_org(monkeypatch, wire_db_session
 # --------------------------------------------------------------------------- #
 
 
-async def test_a_member_sees_their_orgs_projects(monkeypatch, wire_db_session):
+async def test_a_member_sees_only_the_projects_they_hold_a_role_in(monkeypatch, wire_db_session):
+    """Belonging to the organization isn't enough to see its projects."""
     db = wire_db_session
     org = await _org(db)
-    await make_project(db, org, name="B")
-    await make_project(db, org, name="A")
+    b = await make_project(db, org, name="B")
+    a = await make_project(db, org, name="A")
+    await make_project(db, org, name="C")
     bob = await make_user(db, "bob")
     await make_member(db, org, bob)
+    role = await make_role(db, org=org, name="Design Engineer")
     client = client_as(monkeypatch, username="bob", role="user")
 
+    assert client.get(f"/api/organizations/{org.id}/projects").json()["projects"] == []
+    assert client.get(f"/api/projects/{a.id}").status_code == 404
+
+    await grant_project_role(db, b, bob, role)
+    await grant_project_role(db, a, bob, role)
     listed = client.get(f"/api/organizations/{org.id}/projects").json()["projects"]
     assert [p["name"] for p in listed] == ["A", "B"]
+    assert client.get(f"/api/projects/{a.id}").status_code == 200
+
+
+async def test_the_orgs_admin_sees_every_project(monkeypatch, wire_db_session):
+    db = wire_db_session
+    org = await _org(db)
+    project = await make_project(db, org)
+    alice = await make_user(db, "alice")
+    await make_member(db, org, alice)
+    await grant_org_role(db, org, alice, await make_role(db, org=org, name="Admin"))
+    client = client_as(monkeypatch, username="alice", role="user")
+
+    assert [p["name"] for p in client.get(f"/api/organizations/{org.id}/projects").json()["projects"]] == [project.name]
+    assert client.get(f"/api/projects/{project.id}").status_code == 200
+
+
+async def test_an_ordinary_org_role_doesnt_reach_into_projects(monkeypatch, wire_db_session):
+    db = wire_db_session
+    org = await _org(db)
+    project = await make_project(db, org)
+    bob = await make_user(db, "bob")
+    await make_member(db, org, bob)
+    await grant_org_role(db, org, bob, await make_role(db, org=org, name="Project Creator"))
+    client = client_as(monkeypatch, username="bob", role="user")
+
+    assert client.get(f"/api/organizations/{org.id}/projects").json()["projects"] == []
+    assert client.get(f"/api/projects/{project.id}").status_code == 404
 
 
 async def test_a_non_member_gets_404_not_403(monkeypatch, wire_db_session):
@@ -256,6 +301,7 @@ async def test_a_deactivated_member_loses_access(monkeypatch, wire_db_session):
     project = await make_project(db, org)
     bob = await make_user(db, "bob")
     await make_member(db, org, bob)
+    await grant_project_role(db, project, bob, await make_role(db, project=project))
     client = client_as(monkeypatch, username="bob", role="user")
     assert client.get(f"/api/projects/{project.id}").status_code == 200
 
@@ -438,7 +484,7 @@ def test_contract_timestamps_use_the_suffix_the_routes_send():
         OrganizationOut(id=uuid.uuid4(), name="x", oidc_provider_id=uuid.uuid4(), created_at=utc).model_dump(
             mode="json"
         )["created_at"],
-        MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc).model_dump(mode="json")["joined_at"],
+        MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc, roles=[]).model_dump(mode="json")["joined_at"],
         RoleOut(id=uuid.uuid4(), name="x", is_admin=False, created_at=utc).model_dump(mode="json")["created_at"],
     }
     assert all(value.endswith("Z") for value in written), written

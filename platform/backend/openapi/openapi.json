@@ -4211,7 +4211,7 @@
           "organizations"
         ],
         "summary": "Create an organization",
-        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin\nrole, meant to grant everything in the organization and its projects; find it in\n`GET /api/organizations/{org_id}/roles` by `is_admin`. Access checks don't read the\nAdmin role yet, so every write still needs the platform `admin` role.",
+        "description": "Create an organization. Requires the platform `admin` role.\n\nThe organization starts with no members; add them with\n`POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin\nrole, meant to grant everything in the organization and its projects; find it in\n`GET /api/organizations/{org_id}/roles` by `is_admin`. Its holders can see every\nproject in the organization, but every write still needs the platform `admin` role.",
         "operationId": "create_organization",
         "security": [
           {
@@ -4658,7 +4658,7 @@
           "organizations"
         ],
         "summary": "List an organization's members",
-        "description": "The organization's members, sorted by username. Open to members and platform admins.",
+        "description": "The organization's members, sorted by username, each with the organization roles\nthey hold. Open to members and platform admins.",
         "operationId": "list_organization_members",
         "security": [
           {
@@ -4942,7 +4942,7 @@
           "organizations"
         ],
         "summary": "Remove a member from an organization",
-        "description": "Remove a user from the organization. Requires the platform `admin` role.\n\nRefused while the member still belongs to one of the organization's groups or holds\nan organization role: remove those first.",
+        "description": "Remove a user from the organization. Requires the platform `admin` role.\n\nRefused while the member still belongs to one of the organization's groups, or holds\nan organization role or a role in one of its projects: remove those first.",
         "operationId": "remove_organization_member",
         "security": [
           {
@@ -5070,14 +5070,355 @@
             }
           },
           "409": {
-            "description": "The member still belongs to a group or holds an organization role.",
+            "description": "The member still belongs to a group, or holds an organization role or a role in one of its projects.",
             "content": {
               "application/json": {
                 "examples": {
                   "example_1": {
-                    "summary": "Remove the member's group memberships and organization roles first",
+                    "summary": "Remove the member's group memberships, organization roles and project roles first",
                     "value": {
-                      "detail": "Remove the member's group memberships and organization roles first"
+                      "detail": "Remove the member's group memberships, organization roles and project roles first"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{org_id}/members/{user_id}/roles/{role_id}": {
+      "put": {
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Grant an organization role to a member",
+        "description": "Grant one of the organization's roles to a member. Requires the platform `admin`\nrole.\n\nGranting a role the member already holds changes nothing, so the request is safe to\nrepeat. A project's role is granted in the project instead, with\n`PUT /api/projects/{project_id}/members/{user_id}/roles/{role_id}`.",
+        "operationId": "grant_organization_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The organization's id.",
+              "title": "Org Id"
+            },
+            "description": "The organization's id."
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The member's user id.",
+              "title": "User Id"
+            },
+            "description": "The member's user id."
+          },
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization or role doesn't exist, or the user isn't a member.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Organization not found",
+                    "value": {
+                      "detail": "Organization not found"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "User is not a member of this organization",
+                    "value": {
+                      "detail": "User is not a member of this organization"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The role isn't one of the organization's own roles. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "The role isn't one of this organization's own roles",
+                    "value": {
+                      "detail": "The role isn't one of this organization's own roles"
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Revoke an organization role from a member",
+        "description": "Revoke an organization role from a member. Requires the platform `admin` role.\n\nRevoking a role the member doesn't hold changes nothing, so the request is safe to\nrepeat.",
+        "operationId": "revoke_organization_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The organization's id.",
+              "title": "Org Id"
+            },
+            "description": "The organization's id."
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The member's user id.",
+              "title": "User Id"
+            },
+            "description": "The member's user id."
+          },
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization or role doesn't exist, or the user isn't a member.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Organization not found",
+                    "value": {
+                      "detail": "Organization not found"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "User is not a member of this organization",
+                    "value": {
+                      "detail": "User is not a member of this organization"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
                     }
                   }
                 },
@@ -5106,7 +5447,7 @@
           "projects"
         ],
         "summary": "List an organization's projects",
-        "description": "The organization's projects, sorted by name. Open to the organization's members and\nplatform admins; an organization the caller can't see answers 404.",
+        "description": "The organization's projects the caller can see, sorted by name: the ones where they\nhold a role, or all of them for a holder of the organization's Admin role or a\nplatform admin. An organization the caller can't see answers 404.",
         "operationId": "list_projects",
         "security": [
           {
@@ -5390,7 +5731,7 @@
           "projects"
         ],
         "summary": "Get a project",
-        "description": "One project, for members of its organization and platform admins.",
+        "description": "One project, for the users who hold a role in it, holders of its organization's\nAdmin role and platform admins.",
         "operationId": "get_project",
         "security": [
           {
@@ -5676,6 +6017,476 @@
                       "$ref": "#/components/schemas/HTTPValidationError"
                     }
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/members": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List a project's members",
+        "description": "The users who hold a role in the project, sorted by username, each with their roles\nthere. Open to whoever can see the project.",
+        "operationId": "list_project_members",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The project's id.",
+              "title": "Project Id"
+            },
+            "description": "The project's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMemberList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or the caller can't see it.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Project not found",
+                    "value": {
+                      "detail": "Project not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/members/{user_id}/roles/{role_id}": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Grant a role to a user in a project",
+        "description": "Grant a role to a user in the project. Requires the platform `admin` role.\n\nThe user must be a member of the project's organization. The role can be one of the\nproject's own roles or one of its organization's roles, except the Admin role, which\nalready covers every project. Granting a role the user already holds there changes\nnothing, so the request is safe to repeat.",
+        "operationId": "grant_project_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The project's id.",
+              "title": "Project Id"
+            },
+            "description": "The project's id."
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The user's id.",
+              "title": "User Id"
+            },
+            "description": "The user's id."
+          },
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project, user or role doesn't exist.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Project not found",
+                    "value": {
+                      "detail": "Project not found"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "User not found",
+                    "value": {
+                      "detail": "User not found"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The user isn't a member of the project's organization, the role belongs to another project or organization, or the role is the organization's Admin role. A malformed request body or parameter gets FastAPI's validation error instead, whose `detail` is a list of field errors.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "The user isn't a member of the project's organization",
+                    "value": {
+                      "detail": "The user isn't a member of the project's organization"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "The role belongs neither to this project nor to its organization",
+                    "value": {
+                      "detail": "The role belongs neither to this project nor to its organization"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "The Admin role is granted on the organization, not in a project",
+                    "value": {
+                      "detail": "The Admin role is granted on the organization, not in a project"
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Revoke a role from a user in a project",
+        "description": "Revoke a role from a user in the project. Requires the platform `admin` role.\n\nRevoking a role the user doesn't hold there changes nothing, so the request is safe\nto repeat. A user whose last role in the project is revoked is no longer one of its\nmembers.",
+        "operationId": "revoke_project_role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The project's id.",
+              "title": "Project Id"
+            },
+            "description": "The project's id."
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The user's id.",
+              "title": "User Id"
+            },
+            "description": "The user's id."
+          },
+          {
+            "name": "role_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The role's id.",
+              "title": "Role Id"
+            },
+            "description": "The role's id."
+          },
+          {
+            "name": "prometheus_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token that login sets. Browsers send it automatically.",
+              "title": "Prometheus Session"
+            },
+            "description": "The session token that login sets. Browsers send it automatically."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No valid session: the session cookie is missing, invalid or expired, or the session was logged out.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Not authenticated",
+                    "value": {
+                      "detail": "Not authenticated"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "Invalid or expired session",
+                    "value": {
+                      "detail": "Invalid or expired session"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Session has been logged out",
+                    "value": {
+                      "detail": "Session has been logged out"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The signed-in user does not have the `admin` role.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Admin role required",
+                    "value": {
+                      "detail": "Admin role required"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project, user or role doesn't exist.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "example_1": {
+                    "summary": "Project not found",
+                    "value": {
+                      "detail": "Project not found"
+                    }
+                  },
+                  "example_2": {
+                    "summary": "User not found",
+                    "value": {
+                      "detail": "User not found"
+                    }
+                  },
+                  "example_3": {
+                    "summary": "Role not found",
+                    "value": {
+                      "detail": "Role not found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6243,7 +7054,7 @@
           "roles"
         ],
         "summary": "List a project's roles",
-        "description": "The project's roles, sorted by name. Open to members of the project's\norganization and platform admins; a project the caller can't see answers 404.",
+        "description": "The project's roles, sorted by name. Open to whoever can see the project: the users\nwho hold a role in it, its organization's Admins and platform admins. A project the\ncaller can't see answers 404.",
         "operationId": "list_project_roles",
         "security": [
           {
@@ -10387,13 +11198,22 @@
             "format": "date-time",
             "title": "Joined At",
             "description": "When the user was added to the organization."
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRef"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The organization roles the member holds, sorted by name."
           }
         },
         "type": "object",
         "required": [
           "user_id",
           "username",
-          "joined_at"
+          "joined_at",
+          "roles"
         ],
         "title": "MemberOut",
         "description": "A user's membership in an organization."
@@ -10960,6 +11780,79 @@
         "title": "ProjectList",
         "description": "An organization's projects."
       },
+      "ProjectMemberList": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectMemberOut"
+            },
+            "type": "array",
+            "title": "Members",
+            "description": "Sorted by username."
+          }
+        },
+        "type": "object",
+        "required": [
+          "members"
+        ],
+        "title": "ProjectMemberList",
+        "description": "The project's members."
+      },
+      "ProjectMemberOut": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id",
+            "description": "The user's id."
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "The user's username."
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name",
+            "description": "The user's display name, if set."
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "The user's email, if set."
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRef"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The roles the user holds in the project, sorted by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "roles"
+        ],
+        "title": "ProjectMemberOut",
+        "description": "A user holding at least one role in the project."
+      },
       "ProjectOut": {
         "properties": {
           "id": {
@@ -11268,7 +12161,7 @@
           "is_admin": {
             "type": "boolean",
             "title": "Is Admin",
-            "description": "Whether this is the organization's Admin role, the role meant to grant everything in the organization and its projects. Access checks don't read it yet: every write still needs the platform `admin` role. Every organization has exactly one, created with it. Use this field rather than comparing names."
+            "description": "Whether this is the organization's Admin role, the role meant to grant everything in the organization and its projects. Its holders can see every project in the organization, but every write still needs the platform `admin` role. Every organization has exactly one, created with it. Use this field rather than comparing names."
           },
           "created_at": {
             "type": "string",
@@ -11313,6 +12206,34 @@
             ]
           }
         ]
+      },
+      "RoleRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The role's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The role's name."
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "description": "Whether this is the organization's Admin role."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_admin"
+        ],
+        "title": "RoleRef",
+        "description": "A role a member holds, as member lists show it."
       },
       "RoleUpdate": {
         "properties": {
@@ -12458,7 +13379,7 @@
     },
     {
       "name": "projects",
-      "description": "Workspaces inside an organization. Members of the organization and platform admins can read a project; changing one requires the `admin` role."
+      "description": "Workspaces inside an organization, their members and their role grants. A project can be read by the users who hold a role in it, its organization's Admins and platform admins; changing one requires the `admin` role."
     },
     {
       "name": "permissions",

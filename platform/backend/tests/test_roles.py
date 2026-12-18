@@ -25,7 +25,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
-from app.db.models import Group, ProjectGroupRole, Role, RolePermission
+from app.db.models import Group, ProjectGroupRole, Role, RolePermission, User
 from app.services import rbac
 from tests.rbac_factories import (
     client_as,
@@ -185,6 +185,9 @@ async def test_members_read_their_organizations_and_projects_roles(monkeypatch, 
     org_role = await make_role(db, org=org)
     project_role = await make_role(db, project=project)
     client = await _member_client(monkeypatch, db, org)
+    # A project's roles are visible to whoever can see the project
+    bob = await db.scalar(select(User).where(User.username == "bob"))
+    await grant_project_role(db, project, bob, project_role)
 
     assert client.get(f"/api/organizations/{org.id}/roles").status_code == 200
     assert client.get(f"/api/projects/{project.id}/roles").status_code == 200
@@ -604,3 +607,21 @@ def test_replacing_or_deleting_locks_the_role_row():
 
     sql = str(rbac.lock_role_statement(uuid.uuid4()).compile(dialect=postgresql.dialect()))
     assert sql.rstrip().endswith("FOR UPDATE")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Admin", "admin", "ADMIN", "  Admin  ", "\tAdmin", "Admin\n", "Admins", "Ad min", "ADMİN", "Administrator"],
+)
+async def test_the_python_and_sql_admin_checks_agree(wire_db_session, name):
+    """is_admin_role decides the Admin role in Python, and holds_org_admin in SQL, for
+    project visibility. Rows written outside the API can hold any name, so the two must
+    agree on every one."""
+    db = wire_db_session
+    org = await _org(db)
+    role = await make_role(db, org=org, name=name)
+
+    in_sql = await db.scalar(
+        select(func.count()).select_from(Role).where(Role.id == role.id, rbac._is_admin_role_clause())
+    )
+    assert bool(in_sql) == rbac.is_admin_role(role), repr(name)

@@ -228,8 +228,9 @@ TAGS: list[dict[str, Any]] = [
     {
         "name": TAG_PROJECTS,
         "description": (
-            "Workspaces inside an organization. Members of the organization and platform admins can "
-            "read a project; changing one requires the `admin` role."
+            "Workspaces inside an organization, their members and their role grants. A project can be read "
+            "by the users who hold a role in it, its organization's Admins and platform admins; changing "
+            "one requires the `admin` role."
         ),
     },
     {
