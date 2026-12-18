@@ -163,6 +163,11 @@ feeds the task list in the plan card (step 5). The backend's
 - **A revision the user asked for still asks.** "Also make it blue" in a follow-up turn
   adds a task, which is a structural change. This is deliberate in the first iteration;
   see open question Q-1.
+- **Approving a plan approves its tasks, not each call.** The user sees task titles, not
+  skill arguments. A skill without `requires_approval` then runs with the arguments the
+  model picks, as it does without a plan, and a call held back with a change of plan runs
+  with arguments the card didn't show. Plan approval is not consent to each action; a
+  skill that needs that keeps `requires_approval` (D-5).
 - **The plan relies on the model to report deviations.** D-4 makes the *judgement*
   deterministic, but a model that never calls `update_plan` and just calls other skills
   is not caught. A guard that bounces calls not covered by an open task was considered
