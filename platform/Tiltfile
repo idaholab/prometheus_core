@@ -41,7 +41,10 @@ agent_build_args['PROMETHEUS_API_BASE_IMAGE_HASH'] = os.getenv('PROMETHEUS_API_B
 
 # .env is the one source of secrets, as for Compose. The chart never holds them.
 watch_file('.env')
+# --check first: it stops with what to set when .env's DeepLynx credentials are
+# incomplete, which no agent starts without
 secrets_cmd = (
+    '../infrastructure/scripts/sync-env-secrets.sh --check .env && ' +
     'kubectl --context %s create namespace %s --dry-run=client -o yaml | kubectl --context %s apply -f - && '
     % (CONTEXT, NAMESPACE, CONTEXT))
 if extra_ca_cert:

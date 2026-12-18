@@ -16,12 +16,24 @@
 #
 # Re-running updates both Secrets in place; values never pass through Helm.
 #
+# With --check it changes nothing and runs no kubectl: it reads the file the
+# same way and exits 1, saying what to set, if the DeepLynx credentials every
+# agent refuses to start without are incomplete. The cluster never runs
+# DeepLynx, so nothing fills them in as `make up` does with LOCAL_DEEPLYNX=true.
+# make cluster-dev and cluster-deploy run it before their slow steps.
+#
 # Usage: sync-env-secrets.sh <env-file> <kube-context> <namespace>
+#        sync-env-secrets.sh --check <env-file>
 set -euo pipefail
 
+check=false
+if [ "${1:-}" = --check ]; then
+  check=true
+  shift
+fi
 env_file="$1"
-context="$2"
-namespace="$3"
+context="${2:-}"
+namespace="${3:-}"
 
 # Space-separated, for the " $key " matches below; a \ at the end of a line
 # inside the quotes joins it to the next
@@ -105,6 +117,32 @@ while IFS= read -r line || [ -n "$line" ]; do
     printf '%s' "$value" > "$shared/$key"
   fi
 done < "$env_file"
+
+# The rule the SDK applies at startup (_validate_deeplynx_configuration):
+# a JWT, or a key and a secret, but not both, plus an org and a project.
+# A value of only spaces counts as blank, as the SDK strips it
+if [ "$check" = true ]; then
+  have() { [ -f "$shared/$1" ] && grep -q '[^[:space:]]' "$shared/$1"; }
+  problems=""
+  if have DEEPLYNX_JWT_TOKEN && { have DEEPLYNX_KEY || have DEEPLYNX_SECRET; }; then
+    problems="Set DEEPLYNX_JWT_TOKEN or DEEPLYNX_KEY and DEEPLYNX_SECRET, not both."
+  elif ! have DEEPLYNX_JWT_TOKEN && ! { have DEEPLYNX_KEY && have DEEPLYNX_SECRET; }; then
+    problems="Set DEEPLYNX_JWT_TOKEN, or both DEEPLYNX_KEY and DEEPLYNX_SECRET."
+  fi
+  for key in DEEPLYNX_ORG_ID DEEPLYNX_PROJECT_ID; do
+    have "$key" || problems="$problems${problems:+$'\n'}Set $key."
+  done
+  if [ -n "$problems" ]; then
+    {
+      printf '[ERROR] %s has incomplete DeepLynx settings, and no agent starts without them:\n' "$env_file"
+      printf '%s\n' "$problems" | sed 's/^/          /'
+      printf "        The cluster doesn't run DeepLynx. Point DEEPLYNX_BASE_URL and these at a\n"
+      printf '        DeepLynx its pods can reach; see "DeepLynx" in platform/README.md.\n'
+    } >&2
+    exit 1
+  fi
+  exit 0
+fi
 
 apply() {
   kubectl --context "$context" -n "$namespace" create secret generic "$1" \

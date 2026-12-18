@@ -583,7 +583,7 @@ regenerate: clean-generated generate
 ##@ Local Kubernetes cluster (k3d)
 ##@
 
-.PHONY: cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
+.PHONY: cluster-deeplynx-check cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
 
 # Images cluster-deploy pulls: $(PROMETHEUS_IMAGE_REGISTRY)/prometheus_<name>-devel:$(PROMETHEUS_IMAGE_TAG),
 # as published by .github/workflows/publish.yml. latest until publish-images has pushed
@@ -618,8 +618,14 @@ cluster-up: ##@ Create (or start) the local k3d cluster with its image registry 
 	@HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
 		$(INFRA_SCRIPTS)/cluster-up.sh
 
+# The agents won't start without DeepLynx credentials, and the cluster doesn't
+# run DeepLynx, so nothing fills them in. Stop before the base image build and
+# helm's 10-minute --wait, which is where a blank one showed up before
+cluster-deeplynx-check: init-env
+	@$(INFRA_SCRIPTS)/sync-env-secrets.sh --check .env
+
 cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
-cluster-dev: init-env $(BASE_IMAGE_DEP)
+cluster-dev: init-env cluster-deeplynx-check $(BASE_IMAGE_DEP)
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster-dev
 	@k3d cluster get prometheus >/dev/null 2>&1 || { echo "[ERROR] No k3d cluster. Run make cluster-up first." >&2; exit 1; }
 	@# Silent (@) because the proxy URL can hold a password, as in cluster-up
@@ -638,7 +644,7 @@ cluster-push: ##@ Push the images make build made to the k3d registry (then clus
 	@$(INFRA_SCRIPTS)/cluster-push-images.sh $(COMPOSE_PROJECT_NAME) $(or $(PUSH_TAG),local)
 
 cluster-deploy: ##@ Deploy the stack to the k3d cluster from the published images (PROMETHEUS_IMAGE_TAG=...)
-cluster-deploy: init-env
+cluster-deploy: init-env cluster-deeplynx-check
 	@# The sync below makes the Secrets, so the chart must not: in generated
 	@# mode helm would refuse to take over the Secrets the sync made
 	$(if $(findstring secrets.mode,$(HELM_ARGS)),$(error cluster-deploy copies .env into the Secrets (env mode) and can't take secrets.mode in HELM_ARGS. For generated or existing, run helm upgrade --install yourself; see "Secrets modes" in docs/docs/dev-docs/configuration-reference.md))

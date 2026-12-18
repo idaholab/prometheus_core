@@ -96,6 +96,11 @@ Required by standard agent execution. Pick one authentication method: the JWT,
 or both key and secret. See `../sdk/docs/ENV_SETUP.md`. All seven reach the backend
 and every agent except the end-to-end test stub.
 
+DeepLynx is always a separate service: the chart never deploys it, so on a
+cluster these point at an existing DeepLynx the pods can reach. `make
+cluster-dev` and `make cluster-deploy` stop first if `.env`'s authentication,
+organization or project is missing (`sync-env-secrets.sh --check`).
+
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|
 | `DEEPLYNX_BASE_URL` | backend, agents | no | env | `https://deeplynx.inl.gov/api/v1` | Never; override for another DeepLynx. |

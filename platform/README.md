@@ -58,7 +58,8 @@ Run DeepLynx locally (LOCAL_DEEPLYNX)? [Y/n] (Enter = yes):
 
 Each answer, yes or no, is saved as a line in `.env`, and a question is asked until `.env` has its
 line, so with `LOCAL_SDK=true` already in `.env` only the DeepLynx question is asked. Without a
-terminal (CI) nothing is asked, and both stay `false`.
+terminal (CI) nothing is asked, and both stay `false`. The DeepLynx answer only counts for Docker
+Compose: the Kubernetes cluster never starts DeepLynx (see [DeepLynx](#deeplynx)).
 
 On Kubernetes behind a TLS-inspecting proxy, also set `EXTRA_CA_CERT` in `.env` to your proxy's CA
 certificate file. On the INL network, use `EXTRA_CA_CERT=../common/certs/INL.pem`.
@@ -84,6 +85,10 @@ make cluster-dev   # build the images, deploy, and reload on every code change
 edit backend, agent or frontend code, the change is copied into the running pod and the service
 reloads. Once the pods are ready, open http://localhost:8080 and create your login. Tilt's dashboard,
 with every service's status and logs, is at http://localhost:10350.
+
+The cluster doesn't run DeepLynx, so before `make cluster-dev` point `.env` at one its pods can
+reach, as described in [DeepLynx](#deeplynx). `make cluster-dev` and `make cluster-deploy` stop
+and say what to set if the credentials are incomplete.
 
 ## Setup details
 
@@ -123,6 +128,12 @@ with the platform, answer yes to the DeepLynx question that `make up` asks, or s
 (see [Local DeepLynx install](docs/docs/local-deeplynx.md)). To use an
 existing DeepLynx, set `DEEPLYNX_JWT_TOKEN` or both `DEEPLYNX_KEY` and `DEEPLYNX_SECRET`, together
 with `DEEPLYNX_ORG_ID` and `DEEPLYNX_PROJECT_ID`.
+
+On Kubernetes DeepLynx is always an existing service: the cluster never runs it, and
+`LOCAL_DEEPLYNX` has no effect there. Set the credentials above, and set `DEEPLYNX_BASE_URL` to an
+address the pods can reach, such as a hosted DeepLynx or one running on your machine. The
+`http://deeplynx-server:5000` address that `make up` writes for a local DeepLynx only resolves
+inside Docker Compose.
 
 ### Everyday commands
 

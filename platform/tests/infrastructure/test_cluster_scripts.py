@@ -15,7 +15,8 @@
 cluster-up.sh, cluster-check.sh, check-sse-stream.sh and sync-env-secrets.sh
 run directly, and cluster-up.sh once more through ``make cluster-up``. ``make cluster-deploy``
 runs too, for the envChecksum it gives helm, which the Tiltfile computes the
-same way.
+same way, and both it and ``make cluster-dev`` for the DeepLynx check they run
+first.
 
 Each test runs under every bash on the machine: the one on PATH and /bin/bash.
 On macOS /bin/bash is 3.2, the bash that ``#!/usr/bin/env bash`` finds on a Mac
@@ -467,6 +468,52 @@ def test_sync_env_secrets_shares_only_what_compose_gives_the_agents(run_script, 
     assert not (leaked | {"ADMIN_DATABASE_URL"} | private) & shared
 
 
+DEEPLYNX_IDS = "DEEPLYNX_ORG_ID=1\nDEEPLYNX_PROJECT_ID=2\n"
+NEED_A_CREDENTIAL = "Set DEEPLYNX_JWT_TOKEN, or both DEEPLYNX_KEY and DEEPLYNX_SECRET."
+
+# An .env, and the lines --check asks for; none when it passes
+DEEPLYNX_CHECKS = {
+    "key and secret": ("DEEPLYNX_KEY=k\nDEEPLYNX_SECRET=s\n" + DEEPLYNX_IDS, []),
+    "jwt": ('DEEPLYNX_JWT_TOKEN="t" # note\n' + DEEPLYNX_IDS, []),
+    "nothing set": ("LOCAL_SDK=true\n", [NEED_A_CREDENTIAL, "Set DEEPLYNX_ORG_ID.", "Set DEEPLYNX_PROJECT_ID."]),
+    "key with no secret": ("DEEPLYNX_KEY=k\n" + DEEPLYNX_IDS, [NEED_A_CREDENTIAL]),
+    "jwt and a secret": (
+        "DEEPLYNX_JWT_TOKEN=t\nDEEPLYNX_SECRET=s\n" + DEEPLYNX_IDS,
+        ["Set DEEPLYNX_JWT_TOKEN or DEEPLYNX_KEY and DEEPLYNX_SECRET, not both."],
+    ),
+    # The SDK strips the value, so spaces are as good as blank
+    "jwt of only spaces": ('DEEPLYNX_JWT_TOKEN="  "\n' + DEEPLYNX_IDS, [NEED_A_CREDENTIAL]),
+    "no project": ("DEEPLYNX_JWT_TOKEN=t\nDEEPLYNX_ORG_ID=1\n", ["Set DEEPLYNX_PROJECT_ID."]),
+    "an exported org": ("DEEPLYNX_JWT_TOKEN=t\nexport DEEPLYNX_ORG_ID=1\nDEEPLYNX_PROJECT_ID=2\n", []),
+}
+
+
+@pytest.mark.parametrize(("env_lines", "asks"), DEEPLYNX_CHECKS.values(), ids=DEEPLYNX_CHECKS.keys())
+def test_sync_env_secrets_check_asks_for_the_deeplynx_settings(run_script, env_lines, asks):
+    """--check passes only the DeepLynx settings the SDK accepts, says what to set otherwise, and runs no kubectl.
+
+    The cluster never starts DeepLynx, so a fresh .env reached the pods with
+    blank credentials, every agent refused to start, and cluster-deploy sat in
+    helm's 10-minute --wait.
+    """
+    env_file = run_script.log.parent / "test.env"
+    env_file.write_text(env_lines)
+    result = run_script("sync-env-secrets.sh", "--check", str(env_file))
+    assert result.returncode == (1 if asks else 0), result.stderr
+    asked = [line.strip() for line in result.stderr.splitlines() if line.strip().startswith("Set ")]
+    assert asked == asks
+    if asks:
+        assert "The cluster doesn't run DeepLynx" in result.stderr
+    assert _calls(run_script.log, "kubectl") == []
+
+
+def test_sync_env_secrets_check_fails_a_fresh_env(run_script, project_root):
+    """A .env copied from .env.example, which leaves the credentials blank, fails the check."""
+    result = run_script("sync-env-secrets.sh", "--check", str(Path(project_root) / ".env.example"))
+    assert result.returncode == 1
+    assert NEED_A_CREDENTIAL in result.stderr
+
+
 def _has_compose() -> bool:
     """Whether ``docker compose`` runs here; ``config`` needs no daemon."""
     if shutil.which("docker") is None:
@@ -500,6 +547,9 @@ def test_compose_reads_the_line_as_the_table_says(tmp_path, line, value):
     assert json.loads(result.stdout)["services"]["s"]["environment"]["DEEPLYNX_ORG_ID"].replace("$$", "$") == value
 
 
+# Logs its arguments and exits with $SYNC_EXIT, so a test can fail the DeepLynx check
+FAKE_SYNC = "#!/bin/sh\n" + LOG_CALL + 'exit "${SYNC_EXIT:-0}"\n'
+
 FAKE_SCRIPT = """#!/bin/sh
 # One argument per proxy variable; their values hold no spaces
 printf '%s\\n' -- "$(basename "$0")" $(env | grep -i '^[a-z_]*_proxy=' | sort) >> "$FAKE_LOG"
@@ -512,7 +562,8 @@ def make_cluster_up(project_root, tmp_path):
 
     The Makefile is copied next to an .env holding ``env_file``. The fake
     check-local-prereqs.sh, cluster-up.sh and tilt log the proxy variables
-    they were given; k3d finds a cluster. ``run(env_file, target, **env)``
+    they were given; k3d finds a cluster. The fake sync-env-secrets.sh logs
+    its arguments and exits with $SYNC_EXIT (0 by default). ``run(env_file, target, **env)``
     returns the finished make (target defaults to cluster-up); ``run.log`` is
     the log.
     """
@@ -526,6 +577,8 @@ def make_cluster_up(project_root, tmp_path):
     for name in ("check-local-prereqs.sh", "cluster-up.sh"):
         (scripts / name).write_text(FAKE_SCRIPT)
         (scripts / name).chmod(0o755)
+    (scripts / "sync-env-secrets.sh").write_text(FAKE_SYNC)
+    (scripts / "sync-env-secrets.sh").chmod(0o755)
     # cluster-dev runs the .env rule, which runs init_env.py
     (platform / "scripts").mkdir()
     (platform / "scripts" / "init_env.py").write_text("")
@@ -589,6 +642,35 @@ def test_make_cluster_dev_passes_the_proxy_without_printing_it(make_cluster_up):
     assert "pw@" not in result.stdout + result.stderr
 
 
+def _tools_in_order(log: Path) -> list[str]:
+    """The fakes that ran, by name, oldest first."""
+    return [c.split("\n")[0] for c in log.read_text().split("--\n") if c] if log.exists() else []
+
+
+@pytest.mark.parametrize("check_passes", [True, False])
+def test_make_cluster_dev_checks_deeplynx_before_the_base_image(make_cluster_up, tmp_path, check_passes):
+    """cluster-dev runs the DeepLynx check first, and a failing one stops it before the SDK build and Tilt.
+
+    With blank credentials it built the SDK base image, minutes of work, and
+    then started Tilt, where every agent pod crash-looped.
+    """
+    sdk = tmp_path / "sdk"
+    sdk.mkdir()
+    (sdk / "Makefile").write_text("build-local:\n\t@printf '%s\\n' -- sdk-build-local >> \"$$FAKE_LOG\"\n")
+    result = make_cluster_up("LOCAL_SDK=true\n", "cluster-dev", SYNC_EXIT="0" if check_passes else "1")
+    assert (result.returncode == 0) == check_passes, result.stderr
+    assert _calls(make_cluster_up.log, "sync-env-secrets.sh") == [["--check", ".env"]]
+    ran = [t for t in _tools_in_order(make_cluster_up.log) if t in ("sync-env-secrets.sh", "sdk-build-local", "tilt")]
+    assert ran == (["sync-env-secrets.sh", "sdk-build-local", "tilt"] if check_passes else ["sync-env-secrets.sh"])
+
+
+def test_tilt_checks_deeplynx_before_it_syncs_the_secrets(project_root):
+    """Tilt's secrets step runs the check first, so an .env edited while Tilt runs is checked too."""
+    tiltfile = (Path(project_root) / "Tiltfile").read_text()
+    check = tiltfile.index("sync-env-secrets.sh --check .env && ")
+    assert check < tiltfile.index("sync-env-secrets.sh .env %s %s")
+
+
 def test_tilt_keeps_the_proxy_out_of_the_build_command(project_root):
     """The backend's docker build names the proxy variables and takes their values from the environment.
 
@@ -618,10 +700,11 @@ def make_cluster_deploy(project_root, tmp_path):
     """A function that runs ``make cluster-deploy CHECK=false`` in a copy of platform/, with fakes.
 
     The Makefile is copied next to an .env holding ENV_FILE and a no-op
-    scripts/init_env.py. The cluster scripts it calls are no-ops, helm and
-    kubectl only log their calls, and sha256sum is missing.
-    ``run(python3_hash=True)`` returns the finished make; with False, python3
-    fails for ``-c``, as the hash runs it. ``run.log`` is the calls log.
+    scripts/init_env.py. check-local-prereqs.sh is a no-op, sync-env-secrets.sh
+    is FAKE_SYNC, helm and kubectl only log their calls, and sha256sum is
+    missing. ``run(*make_args, python3_hash=True, **env)`` returns the finished
+    make; with python3_hash=False, python3 fails for ``-c``, as the hash runs
+    it. ``run.log`` is the calls log.
     """
     if shutil.which("make") is None:
         pytest.skip("needs make")
@@ -632,9 +715,10 @@ def make_cluster_deploy(project_root, tmp_path):
     (platform / ".env").write_text(ENV_FILE)
     scripts = tmp_path / "infrastructure" / "scripts"
     scripts.mkdir(parents=True)
-    for name in ("check-local-prereqs.sh", "sync-env-secrets.sh"):
-        (scripts / name).write_text("#!/bin/sh\n")
-        (scripts / name).chmod(0o755)
+    (scripts / "check-local-prereqs.sh").write_text("#!/bin/sh\n")
+    (scripts / "check-local-prereqs.sh").chmod(0o755)
+    (scripts / "sync-env-secrets.sh").write_text(FAKE_SYNC)
+    (scripts / "sync-env-secrets.sh").chmod(0o755)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fakes = {"helm": "#!/bin/sh\n" + LOG_CALL, "kubectl": "#!/bin/sh\n" + LOG_CALL, "sha256sum": FAKE_MISSING}
@@ -643,7 +727,7 @@ def make_cluster_deploy(project_root, tmp_path):
         (bin_dir / name).chmod(0o755)
     log = tmp_path / "calls.log"
 
-    def run(*make_args: str, python3_hash: bool = True) -> subprocess.CompletedProcess[str]:
+    def run(*make_args: str, python3_hash: bool = True, **env: str) -> subprocess.CompletedProcess[str]:
         fail_hash = "" if python3_hash else '[ "$1" = -c ] && exit 1\n'
         python3 = bin_dir / "python3"
         python3.write_text(f'#!/bin/sh\n{fail_hash}exec "{sys.executable}" "$@"\n')
@@ -652,7 +736,7 @@ def make_cluster_deploy(project_root, tmp_path):
         return subprocess.run(
             ["make", "cluster-deploy", "CHECK=false", *make_args],
             cwd=platform,
-            env={**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log)},
+            env={**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log), **env},
             capture_output=True,
             text=True,
             timeout=60,
@@ -696,6 +780,18 @@ def test_make_cluster_deploy_refuses_another_secrets_mode(make_cluster_deploy, m
     assert _calls(make_cluster_deploy.log, "kubectl") == []
     assert _calls(make_cluster_deploy.log, "helm") == []
 
+
+def test_make_cluster_deploy_stops_when_the_deeplynx_check_fails(make_cluster_deploy):
+    """A failing DeepLynx check stops cluster-deploy before it touches the cluster.
+
+    It used to make the namespace and the Secrets and then wait 10 minutes for
+    agents that refused to start without DeepLynx credentials.
+    """
+    result = make_cluster_deploy(SYNC_EXIT="1")
+    assert result.returncode != 0
+    assert _calls(make_cluster_deploy.log, "sync-env-secrets.sh") == [["--check", ".env"]]
+    assert _calls(make_cluster_deploy.log, "kubectl") == []
+    assert _calls(make_cluster_deploy.log, "helm") == []
 
 
 def test_tilt_hashes_env_with_the_makefile_command(project_root):
