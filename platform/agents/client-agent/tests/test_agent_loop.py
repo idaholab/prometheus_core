@@ -2567,6 +2567,34 @@ def test_progress_waits_for_its_batch_and_a_rejected_batch_drops_it(planning) ->
     assert planning.invocations == []
 
 
+def test_only_the_first_plan_update_in_a_message_counts(planning) -> None:
+    first = {"tasks": [{"id": "1"}, {"id": "2"}, {"id": "3", "title": "Render a JPEG"}], "reason": "Add a JPEG."}
+    second = {"tasks": [{"id": "1"}], "reason": "Drop the PNG."}
+
+    def sees_second_held(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert results[-2]["status"] == "approved"
+        assert results[-1] == {
+            "status": "not_executed",
+            "message": "Send one update_plan per message, with the whole list.",
+        }
+        return reply("Done.")
+
+    approved_plan(
+        planning, reply(calls=[tool_call("update_plan", first, "u1"), tool_call("update_plan", second, "u2")])
+    )
+
+    assert planning.response.plan["intent"] == "Add a JPEG."
+    planning.script([sees_second_held])
+    send(plan_approved=True)
+
+    assert [task["title"] for task in planning.store[CONV]["task_plan"]["tasks"]] == [
+        "Create the SVG",
+        "Convert it to PNG",
+        "Render a JPEG",
+    ]
+
+
 def test_a_change_of_plan_waits_for_approval_with_its_first_call(planning) -> None:
     revision = {
         "tasks": [
