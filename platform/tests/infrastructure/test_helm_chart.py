@@ -157,6 +157,21 @@ def test_debug_and_optional_agents_ship_disabled(name):
     assert values["agents"][name]["enabled"] is False
 
 
+def test_values_debug_turns_on_every_debug_agent(chart_path):
+    """values-debug.yaml, the cluster's DEBUG_AGENTS=true, names each agent under debug-agents/ and no other.
+
+    It lists them by hand, so a new debug agent missing from it was built by Tilt
+    but never deployed.
+    """
+    debug = {name for name, directory in AGENTS.items() if directory.parent.name == "debug-agents"}
+    listed = yaml.safe_load((chart_path / "values-debug.yaml").read_text())["agents"]
+    assert set(listed) == debug, (
+        f"values-debug.yaml should turn on exactly the agents under agents/debug-agents/: "
+        f"missing {sorted(debug - set(listed))}, extra {sorted(set(listed) - debug)}"
+    )
+    assert all(agent == {"enabled": True} for agent in listed.values())
+
+
 def test_pinned_third_party_images(rendered, compose_data):
     workloads = _workloads(rendered)
     for name in ("admin-db", "redis"):

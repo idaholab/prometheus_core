@@ -693,3 +693,34 @@ def test_tilt_hashes_env_with_the_makefile_command(project_root):
     assert makefile and tiltfile
     assert tiltfile.group(1) == makefile.group(1)
     assert "sha256sum" not in (Path(project_root) / "Tiltfile").read_text()
+
+
+def test_cluster_push_covers_every_agent(project_root):
+    """cluster-push-images.sh pushes every agent that has a helm-values.yaml, under the chart's image.
+
+    The script lists its images by hand, and an agent missing from the list was
+    never pushed, with no message: cluster-deploy then waited 10 minutes on an
+    image that wasn't there. Each agent's line is its compose service and its
+    chart name, which the chart turns into prometheus_<name>-devel.
+    """
+    script = (Path(project_root).parent / "infrastructure" / "scripts" / "cluster-push-images.sh").read_text()
+    block = re.search(r"^images=\((.*?)^\)", script, re.MULTILINE | re.DOTALL)
+    assert block, "no images=( ... ) list in cluster-push-images.sh"
+    pushed = dict(re.findall(r'^\s*"(\S+) (\S+)"\s*$', block.group(1), re.MULTILINE))
+
+    expected = {"backend": "backend", "frontend-prod": "frontend", "client-agent": "client-agent"}
+    for values_file in sorted((Path(project_root) / "agents").glob("**/helm-values.yaml")):
+        compose_file = values_file.parent / "docker-compose.yml"
+        services = yaml.safe_load(compose_file.read_text())["services"] if compose_file.is_file() else {}
+        for name, agent in yaml.safe_load(values_file.read_text())["agents"].items():
+            where = values_file.relative_to(project_root)
+            assert name in services, f"{where}: {name} is not a service in {compose_file.name}"
+            assert agent["image"]["repository"] == f"prometheus_{name}-devel", (
+                f"{where}: cluster-push-images.sh pushes {name} as prometheus_{name}-devel"
+            )
+            expected[name] = name
+
+    missing = {s: n for s, n in expected.items() if pushed.get(s) != n}
+    assert not missing, f'Add "<service> <name>" lines to cluster-push-images.sh for: {missing}'
+    extra = set(pushed) - set(expected)
+    assert not extra, f"cluster-push-images.sh pushes images the chart doesn't deploy: {sorted(extra)}"

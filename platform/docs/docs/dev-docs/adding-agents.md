@@ -210,6 +210,39 @@ Once the container starts, it registers with the backend (`POST /v1/agents`). Th
 The agent selects semantic model flavors such as `medium` in code; its selected
 YAML maps those flavors to provider model IDs.
 
+### 6. Run it on Kubernetes
+
+An agent without a `helm-values.yaml` runs under Compose only; that is not an error. To
+deploy it with the Helm chart too (`make cluster-dev`, `make cluster-deploy`), add
+`agents/my-analysis-agent/helm-values.yaml`:
+
+```yaml
+# Helm values for this agent; see agents in infrastructure/helm/prometheus/values.yaml
+agents:
+  my-analysis-agent:
+    enabled: true
+    image:
+      repository: prometheus_my-analysis-agent-devel
+```
+
+The name under `agents:` must be the agent's service name in its `docker-compose.yml`, and the
+image `prometheus_<name>-devel`. Under `agents/debug-agents/` or `agents/optional/`, set
+`enabled: false`, as the agent runs only with `DEBUG_AGENTS=true` or `OPTIONAL_AGENTS=true`.
+
+Some lists still name each agent by hand:
+
+- `infrastructure/scripts/cluster-push-images.sh`: add a `"<service> <name>"` line to `images`,
+  here `"my-analysis-agent my-analysis-agent"`, so `make cluster-push` pushes the image.
+- `infrastructure/helm/prometheus/values-debug.yaml`, for a debug agent: add it with
+  `enabled: true`, so `DEBUG_AGENTS=true` turns it on in the cluster.
+- `.github/workflows/publish.yml`, for an agent with `enabled: true`: add a job like
+  `synthesis-agent`'s, so `make cluster-deploy` can pull it from `ghcr.io`. Debug and optional
+  agents aren't published yet.
+
+`make test-static` fails when the first two miss an agent, or when the name or image doesn't
+follow the rule above; the `values-debug.yaml` check runs only where `helm` is installed, as in
+CI. Nothing checks `publish.yml` yet.
+
 ## Asking the user mid-run
 
 Three ways to involve the user, depending on when the agent knows it needs them:
