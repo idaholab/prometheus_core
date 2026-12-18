@@ -131,7 +131,7 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|
 | `ORCHESTRATOR_COMPACTION` | client-agent | no | tuning | `false` | Never. `true` lets the orchestrator loop condense a long conversation's transcript instead of only dropping its oldest turns. |
-| `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` | client-agent | no | tuning | blank: 70 % of the model's context window | Never. A number of tokens compacts earlier than that share. It only ever lowers the trigger, and it has no effect while `ORCHESTRATOR_COMPACTION` is off. |
+| `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` | client-agent | no | tuning | blank: 70 % of the model's context window, or 400,000 tokens where that is lower | Never. A number of tokens is the trigger in place of the 400,000. It never goes above the 70 %, and it has no effect while `ORCHESTRATOR_COMPACTION` is off. |
 
 ## Development frontend
 

@@ -263,10 +263,11 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
 * Context compaction, off by default (`ORCHESTRATOR_COMPACTION=true` turns it on). Before
   each call the loop estimates the request against the model's context window
   (`_ContextKeeper`):
-    * above 70 % it compacts the conversation's closed turns (`compact_transcript`, §3.4a)
-      and reports "Condensing earlier turns.". `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
-      sets that point as a number of tokens instead, where it is lower. A deployment
-      uses it to compact long before a large window is full;
+    * above 70 %, or above 400,000 tokens where that is lower, it compacts the
+      conversation's closed turns (`compact_transcript`, §3.4a) and reports "Condensing
+      earlier turns.". `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` is a number of tokens
+      that takes the place of the 400,000; it never goes above the 70 %. A deployment
+      uses it to compact earlier, or later on a very large window;
     * still above 90 %, it stubs old tool results in the request only, which may include
       the task in progress;
     * when the provider refuses a request for its size, it summarises, stubs and sends

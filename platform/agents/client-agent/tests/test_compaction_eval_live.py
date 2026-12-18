@@ -315,7 +315,7 @@ def test_the_report_names_the_trigger_of_the_on_arm():
     share = run_live.markdown([_row("one", "on-no-trim", threshold_tokens=None)])
     off_only = run_live.markdown([_row("one", "off", prompt_tokens=[])])
 
-    assert "The arms that compact do so above its share of the context window.\n" in share
+    assert "The arms that compact do so above the loop's default trigger.\n" in share
     assert "| one | on-no-trim | 4 of 4 |" in share
     assert "that compact" not in off_only and "left their script" not in off_only
     assert "| one | off | 4 of 4 | 0 | 0 | 0 | 0 | 1 of 2 | 1 of 1 | 1 |" in off_only
@@ -378,7 +378,7 @@ def test_without_the_setting_the_command_leaves_the_trigger_to_the_window(comman
     assert command("--arms", "on") == 0
 
     assert [(row["threshold_tokens"], row["summaries"]) for row in _lines(command.out / "rows.jsonl")] == [(None, 0)]
-    assert "compact do so above its share of the context window" in capsys.readouterr().out
+    assert "compact do so above the loop's default trigger" in capsys.readouterr().out
 
 
 def test_the_command_never_writes_over_an_earlier_run(command, capsys):

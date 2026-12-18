@@ -68,9 +68,11 @@ def compaction_threshold_tokens() -> Optional[int]:
     """The request size, in tokens, above which the loop compacts
     (``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS``), or ``None`` when it is not set.
 
-    Not set, the loop compacts at its share of the model's context window. A number
-    only ever lowers that: a deployment sets it to compact long before a large window
-    is full. Read when a turn builds its budget, and once at startup.
+    Not set, the loop compacts at its share of the model's context window, and at the
+    SDK's ``DEFAULT_THRESHOLD_TOKENS`` where that share is more. A number takes the
+    place of that default and never goes above the share: a deployment sets it to
+    compact earlier, or later on a very large window. Read when a turn builds its
+    budget, and once at startup.
     """
     value = os.getenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "").strip()
     if not value:

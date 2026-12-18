@@ -95,7 +95,7 @@ def test_client_agent_context_compaction_is_off_unless_env_turns_it_on(compose_d
 
 def test_client_agent_compaction_threshold_is_the_windows_share_unless_env_sets_tokens(compose_data, env_example_path):
     client_env = compose_data["services"]["client-agent"]["environment"]
-    # Empty means "not set": no number of tokens is built into the stack.
+    # Empty means "not set": the stack names no number of tokens, and the loop uses its default.
     assert client_env["ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS"] == "${ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS:-}"
     assert "\n#ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=\n" in env_example_path.read_text()
 

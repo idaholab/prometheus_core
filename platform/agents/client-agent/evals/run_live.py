@@ -18,9 +18,9 @@ through the loop as the service runs it, once for each arm:
 
 - ``off``: no compaction. The loop trims its transcript at its limit, as it does today.
 - ``on``: the loop compacts, above ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`` when the
-  environment sets it and at its share of the model's context window when it does not.
-  No number of tokens is built in. The loop still trims at its limit: this is what
-  ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
+  environment sets it and at the loop's default trigger when it does not (its share of
+  the model's context window, capped for a very large one). The loop still trims at
+  its limit: this is what ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
 - ``on-no-trim``: the same without the trim. The trim drops whole turns with no
   summary, at a number of messages that stubbing does not lower, so under ``on`` it
   can take a turn before a compaction gets to summarise it.
@@ -111,7 +111,7 @@ async def run_arm(
 
     *llm* is an open ``AsyncLLMClient``: it is the loop's model, it writes the
     summaries and it answers the questions. *threshold_tokens* is the trigger of the
-    arms that compact; ``None`` leaves it at the window's share.
+    arms that compact; ``None`` leaves it at the loop's default.
     """
     live = Live(compaction=arm != "off", threshold_tokens=threshold_tokens, trim=arm != "on-no-trim")
     recorder = RecordingClient(llm, name=script.name)
@@ -234,7 +234,7 @@ def markdown(rows: Sequence[Dict[str, Any]]) -> str:
     lines = [_line(name, group) for (name, _), group in groups.items()]
     lines += [_line("**All**", group) for group in arms.values()]
     thresholds = {row["threshold_tokens"] for row in rows if row["arm"] != "off"}
-    trigger = ", ".join(f"{tokens:,} tokens" if tokens else "its share of the context window" for tokens in thresholds)
+    trigger = ", ".join(f"{tokens:,} tokens" if tokens else "the loop's default trigger" for tokens in thresholds)
     text = ["# Live compaction run", ""]
     text += [f"The arms that compact do so above {trigger}.", ""] if thresholds else []
     text += ["| " + " | ".join(_HEADERS) + " |", "|" + " --- |" * len(_HEADERS)]

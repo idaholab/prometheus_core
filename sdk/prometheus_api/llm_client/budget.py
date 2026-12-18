@@ -43,6 +43,9 @@ PinnedPredicate = Callable[[int, Message], bool]
 # What one image costs, whatever its size. Pixels never go to the tokenizer.
 IMAGE_TOKENS = 1_600
 THRESHOLD_FRACTION = 0.70
+# The most a window's share comes to as a trigger: a very large window is compacted
+# long before it is full. A budget's ``threshold_tokens`` takes its place.
+DEFAULT_THRESHOLD_TOKENS = 400_000
 HARD_LIMIT_FRACTION = 0.90
 TAIL_FRACTION = 0.05
 MIN_TAIL_TOKENS = 8_000
@@ -159,9 +162,12 @@ class ContextBudget:
     ``threshold_tokens`` such a budget never triggers a compaction, and the loop relies
     on recovering from the provider's context-overflow error.
 
-    ``threshold_tokens`` is a trigger in tokens, for a loop that should compact before
-    its window is nearly full. It is a setting of the loop or its deployment, and it
-    only ever lowers the threshold that the window gives.
+    A loop compacts at ``threshold_fraction`` of what is usable of its window, and at
+    ``DEFAULT_THRESHOLD_TOKENS`` where that share is more.
+
+    ``threshold_tokens`` is a trigger in tokens that the loop or its deployment sets. It
+    takes the place of ``DEFAULT_THRESHOLD_TOKENS``, and it never raises the threshold
+    above the window's share.
     """
 
     window: int | None
@@ -226,13 +232,14 @@ class ContextBudget:
     def threshold(self) -> int | None:
         """Compact before a call whose prompt is estimated above this.
 
-        The window's share (``threshold_fraction`` of what is usable), or
-        ``threshold_tokens`` where that is lower or the window is unknown.
+        The window's share (``threshold_fraction`` of what is usable), or the trigger
+        in tokens where that is lower: ``threshold_tokens``, and without it
+        ``DEFAULT_THRESHOLD_TOKENS``. With an unknown window it is ``threshold_tokens``.
         """
         of_window = None if self.usable is None else int(self.usable * self.threshold_fraction)
-        if self.threshold_tokens is None:
-            return of_window
-        return self.threshold_tokens if of_window is None else min(of_window, self.threshold_tokens)
+        if of_window is None:
+            return self.threshold_tokens
+        return min(of_window, self.threshold_tokens or DEFAULT_THRESHOLD_TOKENS)
 
     @property
     def hard_limit(self) -> int | None:

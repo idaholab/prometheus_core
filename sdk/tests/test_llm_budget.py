@@ -33,7 +33,7 @@ from prometheus_api.llm_client import (
     message_groups,
     select_tail,
 )
-from prometheus_api.llm_client.budget import IMAGE_TOKENS
+from prometheus_api.llm_client.budget import DEFAULT_THRESHOLD_TOKENS, IMAGE_TOKENS
 
 TOOL = ToolDefinition(name="run_thermal", description="Run the thermal analysis.")
 IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 4000}}
@@ -250,9 +250,11 @@ def test_an_unknown_window_never_triggers():
 @pytest.mark.parametrize(
     ("window", "tokens", "threshold"),
     [
-        # The window's share is 697,132 and 137,132: the setting only ever lowers it.
+        # The window's share is 697,132 and 137,132: the setting never goes above it.
         (1_000_000, 400_000, 400_000),
         (1_000_000, 32_000, 32_000),
+        # It takes the place of the default 400,000, so it may be more than that.
+        (1_000_000, 600_000, 600_000),
         (1_000_000, 800_000, 697_132),
         (200_000, 137_131, 137_131),
         (200_000, 137_132, 137_132),
@@ -261,7 +263,7 @@ def test_an_unknown_window_never_triggers():
         (None, 32_000, 32_000),
     ],
 )
-def test_a_threshold_in_tokens_lowers_the_windows_share(window, tokens, threshold):
+def test_a_threshold_in_tokens_stays_within_the_windows_share(window, tokens, threshold):
     budget = ContextBudget(window=window, reserve_output=4_096, threshold_tokens=tokens)
 
     assert budget.threshold == threshold
@@ -269,6 +271,29 @@ def test_a_threshold_in_tokens_lowers_the_windows_share(window, tokens, threshol
     assert budget.floor_fits(threshold - 1) and not budget.floor_fits(threshold)
     # What the provider accepts is the window's alone.
     assert budget.hard_limit == ContextBudget(window=window, reserve_output=4_096).hard_limit
+
+
+@pytest.mark.parametrize(
+    ("window", "threshold"),
+    [
+        # 70 % of the window less the 4,096 answer tokens, or 400,000, whichever is lower.
+        (200_000, 137_132),
+        (575_524, 399_999),
+        (575_525, 400_000),
+        (575_526, 400_000),
+        (1_000_000, 400_000),
+        (2_000_000, 400_000),
+    ],
+)
+def test_the_default_threshold_is_the_windows_share_or_400_000_tokens(window, threshold):
+    """BEH-015-15."""
+    budget = ContextBudget(window=window, reserve_output=4_096)
+
+    assert DEFAULT_THRESHOLD_TOKENS == 400_000
+    assert budget.threshold == threshold
+    assert budget.over_threshold(threshold + 1) and not budget.over_threshold(threshold)
+    # What the provider accepts is the window's alone.
+    assert budget.hard_limit == int((window - 4_096) * 0.9)
 
 
 @pytest.mark.parametrize(

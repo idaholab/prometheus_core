@@ -142,7 +142,7 @@ Two layers, both in the SDK:
 from prometheus_api.llm_client import ContextBudget, Compactor
 
 budget = await ContextBudget.afor_alias(llm, "vision", reserve_output=4096)  # for_alias: sync client
-# budget.window, budget.threshold (70 %), budget.hard_limit (90 %), budget.tail_tokens
+# budget.window, budget.threshold (70 %, at most 400,000), budget.hard_limit (90 %), budget.tail_tokens
 
 compactor = Compactor(
     llm,
@@ -226,20 +226,27 @@ With `usable = window − reserve_output`:
 
 | Threshold | Default | Effect |
 | --- | --- | --- |
-| `threshold` | 70 % of `usable`, or `threshold_tokens` where that is lower | Compact before the next call. |
-| `threshold_tokens` | not set | A trigger in tokens, set by the loop or its deployment. It only ever lowers `threshold`, and it is the whole `threshold` when the window is unknown. |
+| `threshold` | 70 % of `usable`, or the trigger in tokens where that is lower: `threshold_tokens`, and 400,000 without one | Compact before the next call. |
+| `threshold_tokens` | not set | A trigger in tokens, set by the loop or its deployment. It takes the place of the 400,000, never raises `threshold` above the window's share, and is the whole `threshold` when the window is unknown. |
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
 | overflow | provider says no | `LLMContextWindowError`: summarise even when the estimate is under `threshold` (or stub, if this call already tried a summary), retry once, then fail. |
 | `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | The most a compaction keeps verbatim at the newest end. |
 | `tail_for(kept)` | `min(tail_tokens, (threshold − kept) / 2)`, never below 0 | The tail of a list in which `kept` tokens stay through a compaction ([section 6.1](#61-what-may-be-touched)). |
 | `summary_tokens` | `clamp(2.5 % × window, 1.5K, 3K)`, at most an eighth of `threshold` | The length the summariser is asked to stay within. |
 
-- **No number of tokens is built in.** The share of the window is the only
-  default. A deployment that wants to compact earlier sets the trigger in
-  tokens: the client-agent reads `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
-  ([section 7.3](#73-who-compacts-and-when)), and an agent loop passes
-  `threshold_tokens` to its budget. `hard_limit` stays the window's: it is
-  about what the provider accepts, not about when to tidy up.
+- **The default is the window's share, capped at 400,000 tokens.** The cap
+  is the SDK's `DEFAULT_THRESHOLD_TOKENS` (Q-7, decided 2026-12-18). It
+  applies to windows above 575,524 tokens: a 200,000-token model compacts at
+  137,132, a 1,000,000-token model at 400,000 and not at 697,132.
+  - No small number of tokens is built in. A deployment that wants to
+    compact earlier sets the trigger in tokens: the client-agent reads
+    `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
+    ([section 7.3](#73-who-compacts-and-when)), and an agent loop passes
+    `threshold_tokens` to its budget.
+  - A trigger that is set takes the place of the 400,000, so it may also be
+    later than that. It is never above the window's share.
+  - `hard_limit` stays the window's: it is about what the provider accepts,
+    not about when to tidy up.
   - The number is compared with the budget's estimate. That is the
     provider's count once a call of the turn has reported its usage, and
     the local count before that ([section 5.2](#52-token-estimate)).
@@ -248,8 +255,8 @@ With `usable = window − reserve_output`:
   - `tail_tokens` and `summary_tokens` keep their caps of half and an
     eighth of `threshold`, so a low trigger gets a short tail and a short
     summary, as a small window does.
-  - Whether the default share is right for the largest windows is open
-    (Q-7).
+  - Nothing measured supports the 400,000: no benchmark run reaches that
+    size (Q-7).
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
   measured once. If the floor alone is above `threshold`, compaction is turned
   off for that budget and a warning is logged, so it does not re-fire on
@@ -965,7 +972,7 @@ picks the compaction calls up with the loop (C-2).
 - **Q-7 The default trigger on the largest windows. Decided 2026-12-18.**
   The default trigger is 70 % of the usable window or 400,000 tokens,
   whichever is lower: 137,132 tokens for a 200,000-token model and 400,000
-  for a 1,000,000-token one. Step 6f builds it.
+  for a 1,000,000-token one (step 6f, `DEFAULT_THRESHOLD_TOKENS`).
   - The 400,000 is the approver's direction, not a measurement. From a 32K
     window up the benchmark measured no loss beyond what a stub loses
     ([results](context-compaction-eval.md#97-what-the-run-shows)), and
@@ -973,9 +980,11 @@ picks the compaction calls up with the loop (C-2).
     conversations end at 94,000 to 167,000 provider tokens. So nothing
     measured says what a later trigger costs in tokens and latency or what
     an earlier one loses.
-  - Proposed with step 6f, not confirmed: a `threshold_tokens` that a loop
+  - Built with step 6f and not confirmed: a `threshold_tokens` that a loop
     or a deployment sets takes the place of the 400,000, and still never
-    raises the trigger above the window's share.
+    raises the trigger above the window's share. The other reading, in
+    which the 400,000 also caps what a deployment sets, is a one-line
+    change.
 - **Q-8 Two units behind one trigger. Decided 2026-12-18:** the first
   option below; steps 6h and 6i build it. The trigger is compared with the
   provider's count after a call of the same turn and with the local count
