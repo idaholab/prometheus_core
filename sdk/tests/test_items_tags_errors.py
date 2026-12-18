@@ -174,3 +174,23 @@ async def test_tag_create_answer_that_is_not_a_tag_raises_storage_client_error()
         sync.tags.get_or_create("debug")
     with pytest.raises(StorageClientError, match="tag create"):
         await asynchronous.tags.get_or_create("debug")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"description": None, "lastUpdatedAt": None},
+        {"tags": None, "labels": None},
+        {"lastUpdatedAt": "not a date"},
+    ],
+)
+def test_item_list_record_with_null_or_odd_fields_still_parses(extra):
+    """Covers REQ-002-18: one record with null fields or a bad timestamp parses, not fails the page."""
+    from prometheus_api.storage_client.async_resources.items import AsyncItemsResource
+    from prometheus_api.storage_client.resources.items import ItemsResource
+
+    record = {"id": 1, "name": "n", "properties": "{}", **extra}
+    for resource in (object.__new__(ItemsResource), object.__new__(AsyncItemsResource)):
+        item = resource._parse_item(record)
+        assert item.id == 1
+        assert item.name == "n"

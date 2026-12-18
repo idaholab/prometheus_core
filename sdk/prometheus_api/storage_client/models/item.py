@@ -18,6 +18,7 @@ from datetime import datetime
 from deeplynx_nexus_client.models import (
     CreateRecordRequestDto,
     JsonObject,
+    RecordResponseDto,
     UpdateRecordRequestDto,
 )
 from pydantic import BaseModel, Field
@@ -150,6 +151,25 @@ class Item(ItemBase):
             metatype_name=(getattr(dto, "additional_properties", None) or {}).get("className"),
             data_source_id=None if data_source_id is None else int(data_source_id),
         )
+
+
+def record_from_raw(data: Dict[str, Any]) -> RecordResponseDto:
+    """Parse one raw record dict into a generated ``RecordResponseDto``, tolerating odd values.
+
+    The generated parser fails on a null ``tags``, ``labels``, ``description`` or
+    ``lastUpdatedAt`` (it iterates, takes ``len`` of, or ``isoparse``s them), and on an
+    unparseable ``lastUpdatedAt``. Null values are dropped (treated as absent) and an
+    unparseable ``lastUpdatedAt`` is dropped, as the hand-written parser did, so one odd record
+    does not fail a whole page.
+    """
+    record = {k: v for k, v in data.items() if v is not None}
+    try:
+        return RecordResponseDto.from_dict(record)
+    except (TypeError, ValueError, OverflowError):
+        if "lastUpdatedAt" not in record:
+            raise
+        del record["lastUpdatedAt"]
+        return RecordResponseDto.from_dict(record)
 
 
 def _tags_from_generated(raw: Any) -> List[Tag]:

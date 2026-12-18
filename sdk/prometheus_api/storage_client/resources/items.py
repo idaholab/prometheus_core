@@ -20,8 +20,7 @@ from deeplynx_nexus_client.api.record import api_delete_a_record
 from deeplynx_nexus_client.api.record import api_get_a_record
 from deeplynx_nexus_client.api.record import api_unattach_a_tag
 from deeplynx_nexus_client.api.record import api_update_a_record
-from deeplynx_nexus_client.models import RecordResponseDto
-from ..models.item import Item, ItemCreate, ItemUpdate
+from ..models.item import Item, ItemCreate, ItemUpdate, record_from_raw
 from ..models.pagination import Page
 from ..exceptions import StorageClientError
 from ..paging import check_list_filters, check_page_size, parse_paginated
@@ -311,8 +310,6 @@ class ItemsResource(BaseResource):
     def _parse_item(self, data: Dict[str, Any]) -> Item:
         """Parse one record from a raw response through the generated ``RecordResponseDto``.
 
-        The generated parser iterates ``tags`` and ``labels`` without a null check, so a null
-        list is dropped first and treated as empty.
+        Null values and an unparseable ``lastUpdatedAt`` are tolerated (see ``record_from_raw``).
         """
-        record = {k: v for k, v in data.items() if not (k in ("tags", "labels") and v is None)}
-        return Item.from_generated(RecordResponseDto.from_dict(record))
+        return Item.from_generated(record_from_raw(data))
