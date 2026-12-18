@@ -74,6 +74,19 @@ def test_propose_rejects_malformed_plans(goal: str, tasks: Any, error: str) -> N
         task_plan.propose(goal, tasks)
 
 
+def test_a_dependency_named_twice_counts_once() -> None:
+    plan = task_plan.propose(
+        "g",
+        [
+            {"id": "1", "title": "a"},
+            {"id": "2", "title": "b"},
+            {"id": "3", "title": "c", "depends_on": ["2", 1, "2", "1"]},
+        ],
+    )
+
+    assert plan["tasks"][2]["depends_on"] == ["2", "1"]
+
+
 def test_approve_bumps_the_version_of_the_previous_plan() -> None:
     first = approved()
     second = task_plan.approve(task_plan.propose("other", TASKS), first)

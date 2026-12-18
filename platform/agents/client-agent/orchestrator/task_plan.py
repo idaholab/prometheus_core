@@ -89,7 +89,8 @@ def _depends_on(item: Mapping[str, Any], default: List[str]) -> List[str]:
         return list(default)
     if not isinstance(raw, list):
         raise PlanError(f"depends_on of task {_text(item.get('id'))} must be a list of task ids.")
-    return [_text(dep) for dep in raw if _text(dep)]
+    # A dependency named twice counts once, in the order given.
+    return list(dict.fromkeys(_text(dep) for dep in raw if _text(dep)))
 
 
 def _check_dependencies(tasks: List[Dict[str, Any]]) -> None:
