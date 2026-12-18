@@ -39,6 +39,7 @@ services:
       USER_IDENTITY_ISS: ${USER_IDENTITY_ISS:-prometheus-platform}
       USER_IDENTITY_AUD: ${USER_IDENTITY_AUD:-prometheus-agents}
       USER_IDENTITY_REQUIRED: ${USER_IDENTITY_REQUIRED:-true}
+      CREDENTIAL_BROKER: ${CREDENTIAL_BROKER:-env}
       DEEPLYNX_BASE_URL: ${DEEPLYNX_BASE_URL:-https://deeplynx.inl.gov/api/v1}
       DEEPLYNX_KEY: ${DEEPLYNX_KEY:-}
       DEEPLYNX_SECRET: ${DEEPLYNX_SECRET:-}

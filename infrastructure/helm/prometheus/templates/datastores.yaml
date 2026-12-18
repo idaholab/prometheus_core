@@ -1,0 +1,196 @@
+{{- /*
+In-chart datastores for dev: Postgres for the backend's admin plane (users, OIDC config, signing keys) and
+Valkey, which also holds the agent registrations. Single replica, a PVC each.
+Under podSecurity they run as their images' own users (adminDb.security and
+redis.security), with emptyDirs for what they write outside their volumes.
+*/ -}}
+{{- define "prometheus.postgres" -}}
+{{- $root := .root -}}
+{{- $ctx := dict "root" $root "name" .name -}}
+{{- $sec := dict "root" $root "component" .config -}}
+{{- $pg := $root.Values.postgres -}}
+{{- $major := $pg.majorVersion | default (regexFind "^[0-9]+" ($pg.image.tag | toString)) -}}
+{{- if not $major -}}
+{{- fail (printf "can't tell the Postgres major version from postgres.image.tag %q, which PGDATA is named after: set postgres.majorVersion" ($pg.image.tag | toString)) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: {{ .name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "prometheus.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "prometheus.labels" $ctx | nindent 8 }}
+      {{- include "prometheus.podAnnotations" (dict "root" $root "component" .config) | trim | nindent 6 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "prometheus.podSecurity" $sec | trim | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ include "prometheus.image" (dict "root" $root "image" $root.Values.postgres.image) }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: {{ .user }}
+            - name: POSTGRES_DB
+              value: {{ .db }}
+            {{- include "prometheus.privateEnv" (dict "root" $root "key" .passwordKey) | trim | nindent 12 }}
+            - name: POSTGRES_PASSWORD
+              value: $({{ .passwordKey }})
+            # The volume is /var/lib/postgresql, as in docker-compose.yml, and the data a
+            # versioned directory in it: 18's own default, set for every major. Before 18
+            # the image puts PGDATA at /var/lib/postgresql/data and declares a VOLUME
+            # there, which the runtime backs with an ephemeral directory over the PVC's,
+            # so the data would not survive the pod. One directory per major also lets
+            # pg_upgrade --link run beside the old one, and keeps lost+found out of initdb's way.
+            - name: PGDATA
+              value: /var/lib/postgresql/{{ $major }}/docker
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            # The server's socket and lock file, and temp files: writable with a
+            # read-only root filesystem
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+          {{- include "prometheus.containerSecurity" $sec | trim | nindent 10 }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .user | quote }}, "-d", {{ .db | quote }}]
+            periodSeconds: 10
+          {{- with .config.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .config.storage }}
+        {{- with .config.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "prometheus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+{{- end }}
+
+{{- if .Values.adminDb.enabled }}
+{{ include "prometheus.postgres" (dict "root" . "name" "admin-db" "user" "admin" "db" "prometheus" "passwordKey" "ADMIN_DB_PASSWORD" "config" .Values.adminDb) }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+{{- $ctx := dict "root" . "name" "redis" }}
+{{- $sec := dict "root" . "component" .Values.redis }}
+---
+# Valkey. Named redis so REDIS_URL keeps its Compose default
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "prometheus.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "prometheus.labels" $ctx | nindent 8 }}
+      {{- /* Valkey takes REDIS_PASSWORD at start, so it restarts with the apps
+      when the password changes. Not on a common-config change, which it doesn't
+      read. Postgres gets neither: it sets its password only on first start */}}
+      {{- include "prometheus.podAnnotations" (dict "root" . "component" .Values.redis "own" (include "prometheus.secretAnnotations" .)) | trim | nindent 6 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "prometheus.podSecurity" $sec | trim | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ include "prometheus.image" (dict "root" . "image" .Values.redis.image) }}
+          command: ["valkey-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "prometheus.sharedSecret" . }}
+                  key: REDIS_PASSWORD
+            - name: REDISCLI_AUTH
+              value: $(REDIS_PASSWORD)
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          {{- include "prometheus.containerSecurity" $sec | trim | nindent 10 }}
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 10
+          {{- with .Values.redis.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}
+        {{- with .Values.redis.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "prometheus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+{{- end }}

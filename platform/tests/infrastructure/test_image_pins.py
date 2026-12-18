@@ -100,6 +100,63 @@ def test_compose_allows_pins_and_variables(pins):
     assert pins.check_compose(text) == []
 
 
+def test_values_flags_unpinned_images(pins):
+    """A one-string image, and a map with its own registry or tag, need a digest."""
+    text = "\n".join(
+        [
+            "waitImage: busybox:1.37.0",
+            "postgres:",
+            "  image:",
+            "    registry: docker.io/library",
+            "    repository: postgres",
+            "    tag: 18.7-alpine",
+            "",
+            "    # a comment inside the map",
+            f"    digest: sha256:{'0' * 63}",
+            "redis:",
+            "  image:",
+            "    repository: valkey/valkey-bundle",
+            '    tag: "9.2.0"',
+            "  storage: 1Gi",
+            "  digest: sha256:" + "0" * 64,
+        ]
+    )
+    assert pins.check_values(text) == [
+        (1, "busybox:1.37.0"),
+        (3, "docker.io/library/postgres:18.7-alpine"),
+        (11, "valkey/valkey-bundle:9.2.0"),
+    ]
+
+
+def test_values_allows_pins_first_party_images_and_the_defaults(pins):
+    """Digests pass, and so do maps with only a repository and the global.image defaults."""
+    text = "\n".join(
+        [
+            "global:",
+            "  image:",
+            "    registry: ghcr.io/idaholab/prometheus_core",
+            '    tag: ""',
+            "    pullPolicy: IfNotPresent",
+            f"waitImage: busybox:1.37.0{DIGEST}  # pinned",
+            "postgres:",
+            "  image:",
+            "    registry: docker.io/library",
+            "    repository: postgres",
+            "    tag: 18.7-alpine",
+            "    digest: sha256:" + "0" * 64,
+            "backend:",
+            "  image:",
+            "    repository: prometheus_backend-devel",
+            "agents:",
+            "  synthesis-agent:",
+            "    image:",
+            "      repository: prometheus_synthesis-agent-devel",
+            '      tag: ""',
+        ]
+    )
+    assert pins.check_values(text) == []
+
+
 def test_repository_images_are_pinned(pins):
     """Every image in the repository's tracked files is pinned."""
     assert pins.main([]) == 0

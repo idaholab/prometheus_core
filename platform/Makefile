@@ -18,7 +18,8 @@
 # .env, or need one that a running stack was started with: they only read it if
 # it is there.
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
-	check-prerequisites base-image cluster-up cluster-down cluster-reset \
+	check-prerequisites base-image cluster-up cluster-stop cluster-down cluster-reset \
+	cluster-push cluster-status cluster-logs \
 	react-dev react-build react-check react-test-e2e react-storybook react-test-storybook \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
 	check test-system test-integration test-infra
@@ -596,18 +597,119 @@ regenerate: clean-generated generate
 ##@ Local Kubernetes cluster (k3d)
 ##@
 
-.PHONY: cluster-up cluster-down cluster-reset
+.PHONY: cluster-deeplynx-check cluster-dev-preflight cluster-up cluster-dev cluster-stop cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
+
+# Images cluster-deploy pulls: $(PROMETHEUS_IMAGE_REGISTRY)/prometheus_<name>-devel:$(PROMETHEUS_IMAGE_TAG),
+# as published by .github/workflows/publish.yml. latest until publish-images has pushed
+# the client-agent and synthesis-agent images, then a pinned <date>-<sha> tag again,
+# bumped deliberately. With latest the pods pull on every start, so they don't keep
+# whichever latest a node pulled first
+PROMETHEUS_IMAGE_REGISTRY ?= ghcr.io/idaholab/prometheus_core
+PROMETHEUS_IMAGE_TAG      ?= latest
+CLUSTER_NAMESPACE         ?= prometheus
+HELM_CHART                := ../infrastructure/helm/prometheus
+# Every agent's helm-values.yaml, plus values-debug.yaml with DEBUG_AGENTS=true
+# and the optional agents with OPTIONAL_AGENTS=true (they ship disabled)
+HELM_AGENT_VALUES         := $(foreach f,$(sort $(shell find agents -name helm-values.yaml 2>/dev/null)),-f $(f))
+HELM_AGENT_VALUES         += $(if $(filter true,$(DEBUG_AGENTS)),-f $(HELM_CHART)/values-debug.yaml)
+HELM_AGENT_VALUES         += $(if $(filter true,$(OPTIONAL_AGENTS)),$(foreach f,$(sort $(shell find agents/optional -name helm-values.yaml 2>/dev/null)),--set agents.$(notdir $(patsubst %/,%,$(dir $(f)))).enabled=true))
+# Extra helm upgrade flags, e.g. HELM_ARGS="--set global.image.registry=k3d-prometheus-registry.localhost:5001"
+HELM_ARGS                 ?=
+KUBE_CONTEXT              := k3d-prometheus
+# Set EXTRA_CA_CERT=/path/to/ca.pem behind a TLS-inspecting proxy, so the backend
+# and the agents trust it for outbound HTTPS. Unset by default.
+EXTRA_CA_CERT             ?=
+KUBECTL                   := kubectl --context $(KUBE_CONTEXT) -n $(CLUSTER_NAMESPACE)
+# The first 16 hex digits of .env's SHA-256, the envChecksum that restarts the pods
+# when .env changes. The Tiltfile runs the same command. python3, which init-env
+# already needs, rather than sha256sum, which macOS before 15 and minimal Linux lack
+ENV_CHECKSUM              := python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()[:16])' .env
 
 cluster-up: ##@ Create (or start) the local k3d cluster with its image registry on localhost:5001
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
-	@$(INFRA_SCRIPTS)/cluster-up.sh
+	@# Make doesn't export what it reads from .env, so the proxy is passed on by hand.
+	@# The line is silent (@) because the proxy URL can hold a password
+	@HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
+		$(INFRA_SCRIPTS)/cluster-up.sh
+
+# The agents won't start without DeepLynx credentials, and the cluster doesn't
+# run DeepLynx, so nothing fills them in. Stop before the base image build and
+# helm's 10-minute --wait, which is where a blank one showed up before
+cluster-deeplynx-check: init-env
+	@$(INFRA_SCRIPTS)/sync-env-secrets.sh --check .env
+
+# Before the base image build, which takes minutes: a missing tool or cluster
+# should stop cluster-dev at once
+cluster-dev-preflight: init-env
+	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster-dev
+	@k3d cluster get prometheus >/dev/null 2>&1 || { echo "[ERROR] No k3d cluster. Run make cluster-up first." >&2; exit 1; }
+
+cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
+cluster-dev: init-env cluster-dev-preflight cluster-deeplynx-check $(BASE_IMAGE_DEP)
+	@# Silent (@) because the proxy URL can hold a password, as in cluster-up
+	@DEBUG_AGENTS=$(DEBUG_AGENTS) OPTIONAL_AGENTS=$(OPTIONAL_AGENTS) EXTRA_CA_CERT=$(EXTRA_CA_CERT) \
+		HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
+		tilt up --context $(KUBE_CONTEXT)
+
+cluster-stop: ##@ Stop the local k3d cluster and keep its data (make cluster-up starts it again)
+	k3d cluster stop prometheus
 
 cluster-down: ##@ Delete the local k3d cluster and its registry (pushed images are lost)
 	k3d cluster delete prometheus
 
-cluster-reset: ##@ Delete and recreate the local k3d cluster
+cluster-reset: ##@ Delete and recreate the local k3d cluster, for a clean start
 	@$(MAKE) --no-print-directory cluster-down
 	@$(MAKE) --no-print-directory cluster-up
+
+cluster-push: ##@ Push the images make build made to the k3d registry (then cluster-deploy PROMETHEUS_IMAGE_REGISTRY=k3d-prometheus-registry.localhost:5001 PROMETHEUS_IMAGE_TAG=local)
+	@$(INFRA_SCRIPTS)/cluster-push-images.sh $(COMPOSE_PROJECT_NAME) $(or $(PUSH_TAG),local)
+
+cluster-deploy: ##@ Deploy the stack to the k3d cluster from the published images (PROMETHEUS_IMAGE_TAG=...)
+cluster-deploy: init-env cluster-deeplynx-check
+	@# The sync below makes the Secrets, so the chart must not: in generated
+	@# mode helm would refuse to take over the Secrets the sync made
+	$(if $(findstring secrets.mode,$(HELM_ARGS)),$(error cluster-deploy copies .env into the Secrets (env mode) and can't take secrets.mode in HELM_ARGS. For generated or existing, run helm upgrade --install yourself; see "Secrets modes" in docs/docs/dev-docs/configuration-reference.md))
+	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
+	kubectl --context $(KUBE_CONTEXT) create namespace $(CLUSTER_NAMESPACE) --dry-run=client -o yaml \
+		| kubectl --context $(KUBE_CONTEXT) apply -f -
+	@# .env stays the one source of secrets, for Compose and the cluster alike
+	$(INFRA_SCRIPTS)/sync-env-secrets.sh .env $(KUBE_CONTEXT) $(CLUSTER_NAMESPACE)
+ifneq ($(EXTRA_CA_CERT),)
+	$(KUBECTL) create configmap prometheus-extra-ca --from-file=ca.crt=$(EXTRA_CA_CERT) --dry-run=client -o yaml \
+		| $(KUBECTL) apply -f -
+endif
+	@# Hashed first, so a failure stops here instead of deploying with no envChecksum
+	checksum=$$($(ENV_CHECKSUM)) && \
+	helm upgrade --install prometheus $(HELM_CHART) \
+		--kube-context $(KUBE_CONTEXT) --namespace $(CLUSTER_NAMESPACE) \
+		-f $(HELM_CHART)/values-dev.yaml $(HELM_AGENT_VALUES) \
+		--set global.image.registry=$(PROMETHEUS_IMAGE_REGISTRY) \
+		--set global.image.tag=$(PROMETHEUS_IMAGE_TAG) \
+		$(if $(filter latest,$(PROMETHEUS_IMAGE_TAG)),--set global.image.pullPolicy=Always) \
+		$(if $(EXTRA_CA_CERT),--set extraCaCert.configMap=prometheus-extra-ca) \
+		--set-string envChecksum=$$checksum \
+		--wait --timeout 10m $(HELM_ARGS)
+ifeq ($(CHECK),true)
+	@# Like make up: return only once the ingress answers and every agent is registered
+	$(INFRA_SCRIPTS)/cluster-check.sh $(KUBE_CONTEXT) $(CLUSTER_NAMESPACE) $(CHECK_TIMEOUT) \
+		agents/client-agent $$(find agents -name helm-values.yaml -exec dirname {} \; | sort)
+endif
+
+cluster-status: ##@ Show the stack's pods, services and ingress in the k3d cluster
+	$(KUBECTL) get pods,svc,ingress,pvc
+
+# SERVICE, as for make logs; SVC too, its first name. redis and admin-db are
+# StatefulSets, so the name is looked up among both kinds
+cluster-logs: ##@ Follow one service's logs in the k3d cluster (SERVICE=backend; SVC= also works)
+	@name='$(or $(SERVICE),$(SVC),backend)'; \
+	workloads=$$($(KUBECTL) get deployments,statefulsets -o name) || exit 1; \
+	workload=$$(printf '%s\n' "$$workloads" | awk -F/ -v n="$$name" '$$2 == n'); \
+	if [ -z "$$workload" ]; then \
+		echo "[ERROR] No service $$name in the cluster. Its services:" >&2; \
+		printf '%s\n' "$$workloads" | sed 's|.*/|  |' >&2; \
+		exit 1; \
+	fi; \
+	$(KUBECTL) logs -f "$$workload" --all-containers
 
 ##@
 ##@ Frontend (React)

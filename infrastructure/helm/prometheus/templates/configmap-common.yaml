@@ -1,0 +1,46 @@
+{{- /* Non-secret settings shared by every agent and the backend (prometheus.commonEnvFrom) */ -}}
+{{- $llmFile := .Values.config.llm.configFile -}}
+{{- if and $llmFile .Values.commonEnv.LLM_CONFIG_FILE }}
+{{- fail "config.llm.configFile and commonEnv.LLM_CONFIG_FILE are both set: set config.llm.configFile for a file the chart mounts, or commonEnv.LLM_CONFIG_FILE for a path already in the images, not both" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-common
+  labels:
+    {{- include "prometheus.labels" (dict "root" . "name" "prometheus-common") | nindent 4 }}
+data:
+  {{- /* LLM_CONFIG_PROFILE only when set: an agent with it blank refuses to start with a clear message */}}
+  {{- with .Values.config.llm.profile }}
+  LLM_CONFIG_PROFILE: {{ . | quote }}
+  {{- end }}
+  {{- /* In env mode these come from .env, through the shared Secret, which wins over this ConfigMap */}}
+  {{- with .Values.config.deeplynx.orgId }}
+  DEEPLYNX_ORG_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.deeplynx.projectId }}
+  DEEPLYNX_PROJECT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.deeplynx.dataSourceId }}
+  DEEPLYNX_DATA_SOURCE_ID: {{ . | quote }}
+  {{- end }}
+  {{- range $name, $value := .Values.commonEnv }}
+  {{- if not (and $llmFile (eq $name "LLM_CONFIG_FILE")) }}
+  {{ $name }}: {{ $value | toString | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if $llmFile }}
+  LLM_CONFIG_FILE: {{ include "prometheus.llmConfigPath" . | quote }}
+  {{- end }}
+{{- /* In this file, so the checksum/config annotation rolls the agents when it changes */}}
+{{- if $llmFile }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-llm-config
+  labels:
+    {{- include "prometheus.labels" (dict "root" . "name" "prometheus-llm-config") | nindent 4 }}
+data:
+  llm-config.yaml: {{ $llmFile | quote }}
+{{- end }}

@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -155,6 +156,22 @@ def test_http_check_passes_on_2xx_and_raises_otherwise(server):
     assert cp.http_check(f"http://127.0.0.1:{server.port}/ok")() is None
     with pytest.raises(urllib.error.HTTPError):
         cp.http_check(f"http://127.0.0.1:{server.port}/missing")()
+
+
+def test_get_ignores_proxy_settings(server, monkeypatch):
+    """A proxy in the environment doesn't catch the localhost checks.
+
+    urllib sends localhost through http_proxy unless no_proxy lists it, so with
+    a proxy that refuses every connection, urlopen would fail. urlopen's opener
+    is built on first use and kept, so it's reset here to pick the proxy up.
+    """
+    for name in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    server.routes["/healthz"] = (200, b"ok")
+    assert cp.get(f"http://localhost:{server.port}/healthz") == b"ok"
 
 
 def test_main_passes_when_everything_is_up(server, tmp_path, monkeypatch, capsys):

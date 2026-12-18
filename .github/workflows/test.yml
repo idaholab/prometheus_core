@@ -278,6 +278,18 @@ jobs:
           done
           echo "Expected 404 from Traefik on localhost:8080, last got '$code'" >&2
           exit 1
+      - name: Check the ports are loopback only
+        # The registry takes pushes with no auth and the ingress serves first-admin bootstrap,
+        # so neither may answer on an address other machines can reach
+        run: |
+          ip="$(hostname -I | awk '{print $1}')"
+          [ -n "$ip" ] || { echo "No non-loopback address found" >&2; exit 1; }
+          for url in "http://$ip:8080/" "http://$ip:5001/v2/"; do
+            if curl -s -o /dev/null --max-time 5 "$url"; then
+              echo "$url answered; the k3d ports must listen on 127.0.0.1 only" >&2
+              exit 1
+            fi
+          done
       - name: Run cluster-up again
         # A running cluster is left alone
         run: make cluster-up | tee "$RUNNER_TEMP/up.log" && grep -q 'already running' "$RUNNER_TEMP/up.log"
@@ -381,6 +393,151 @@ jobs:
           name: k3d-diagnostics
           path: ${{ runner.temp }}/diag/
           retention-days: 14
+
+  helm-lint:
+    name: "helm: lint"
+    needs: gitleaks
+    runs-on: ubuntu-26.04
+    env:
+      CHART: infrastructure/helm/prometheus
+      # The k3d cluster's version (infrastructure/local/k3d-config.yaml)
+      KUBERNETES_VERSION: 1.37.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm and kubeconform
+        uses: ./.github/actions/setup-kube-tools
+      - name: Lint and validate each values file
+        # values.schema.json catches unknown or mistyped values; kubeconform
+        # checks the rendered manifests against the cluster's Kubernetes API
+        run: |
+          agents=()
+          for f in $(find platform/agents -name helm-values.yaml | sort); do agents+=(-f "$f"); done
+          # The chart requires an image tag; any value does for linting
+          config=(--set global.image.tag=lint)
+          check() {
+            echo "::group::$*"
+            helm lint --strict "$CHART" "${config[@]}" "$@"
+            helm template prometheus "$CHART" "${config[@]}" "$@" \
+              | kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION"
+            echo "::endgroup::"
+          }
+          check
+          check -f "$CHART/values-dev.yaml"
+          check -f "$CHART/values-eks.yaml"
+          check -f "$CHART/values-dev.yaml" "${agents[@]}"
+          check -f "$CHART/values-dev.yaml" "${agents[@]}" -f "$CHART/values-debug.yaml" \
+            --set agents.osti-research-agent.enabled=true
+          # The other secrets modes, non-root pods and in-cluster datastores swapped for external ones
+          # Generated mode needs the DeepLynx settings every agent starts with
+          check -f "$CHART/values-dev.yaml" --set secrets.mode=generated \
+            --set secrets.values.deeplynxJwtToken=lint --set config.deeplynx.orgId=lint \
+            --set config.deeplynx.projectId=lint
+          check -f "$CHART/values-dev.yaml" --set secrets.mode=existing \
+            --set secrets.existing.shared=ext-shared --set secrets.existing.private=ext-private
+          check -f "$CHART/values-dev.yaml" --set podSecurity.enabled=true
+          # The NetworkPolicies, egress included, and an LLM config file mounted into the agents
+          check -f "$CHART/values-dev.yaml" "${agents[@]}" --set networkPolicy.enabled=true \
+            --set networkPolicy.egress.enabled=true --set-string 'config.llm.configFile=model_list: []'
+          check -f "$CHART/values-dev.yaml" --set adminDb.enabled=false --set redis.enabled=false \
+            --set externalDatabase.host=db.example.com --set externalRedis.url=rediss://cache.example.com:6379
+          # A host behind a load balancer that ends TLS: no tls entries, so publicUrl is required
+          check --set ingress.host=prometheus.example.com --set backend.publicUrl=https://prometheus.example.com
+          # The extra CA bundle (make cluster-deploy with EXTRA_CA_CERT) on every pod that takes
+          # it, with its init container under the read-only, non-root pod settings
+          check -f "$CHART/values-dev.yaml" "${agents[@]}" \
+            --set extraCaCert.configMap=prometheus-extra-ca --set podSecurity.enabled=true
+          # The backend's HPA, which needs a CPU request, and both forms of its PDB
+          check -f "$CHART/values-dev.yaml" --set backend.autoscaling.enabled=true \
+            --set backend.resources.requests.cpu=250m --set backend.podDisruptionBudget.enabled=true
+          check -f "$CHART/values-dev.yaml" --set backend.podDisruptionBudget.enabled=true \
+            --set backend.podDisruptionBudget.minAvailable=1
+
+  helm-smoke:
+    name: "helm: k3d smoke test"
+    needs: gitleaks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: platform
+    env:
+      LOCAL_SDK: "true"
+      PROFILE: prod
+      # init_env.py takes the LLM profile and key from the environment. Nothing
+      # calls an LLM or DeepLynx at startup, so placeholders are enough, but the
+      # agents refuse to start without DeepLynx credentials.
+      LLM_CONFIG_PROFILE: anthropic
+      LLM_API_KEY: sk-ant-test-not-real
+      DEEPLYNX_KEY: ci-test-key
+      DEEPLYNX_SECRET: ci-test-secret
+      DEEPLYNX_ORG_ID: "1"
+      DEEPLYNX_PROJECT_ID: "1"
+      REGISTRY: k3d-prometheus-registry.localhost:5001
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm, kubectl and k3d
+        uses: ./.github/actions/setup-kube-tools
+        with:
+          cluster-tools: "true"
+      - name: Create .env
+        # Once .env exists, make loads it over the environment, and init_env.py
+        # leaves its blank DEEPLYNX_* lines empty, so set them here
+        run: |
+          make init-env
+          sed -i.bak \
+            -e "s|^DEEPLYNX_KEY=.*|DEEPLYNX_KEY=$DEEPLYNX_KEY|" \
+            -e "s|^DEEPLYNX_SECRET=.*|DEEPLYNX_SECRET=$DEEPLYNX_SECRET|" \
+            -e "s|^DEEPLYNX_ORG_ID=.*|DEEPLYNX_ORG_ID=$DEEPLYNX_ORG_ID|" \
+            -e "s|^DEEPLYNX_PROJECT_ID=.*|DEEPLYNX_PROJECT_ID=$DEEPLYNX_PROJECT_ID|" \
+            .env
+          rm .env.bak
+      - name: Build images
+        # The same images make up runs
+        run: make build
+      - name: Create the cluster
+        run: make cluster-up
+      - name: Push images to the cluster registry
+        run: make cluster-push PUSH_TAG=ci
+      - name: Install the chart
+        # values-dev.yaml with every agent's helm-values.yaml; --wait means all pods Ready
+        run: |
+          make cluster-deploy PROMETHEUS_IMAGE_REGISTRY="$REGISTRY" PROMETHEUS_IMAGE_TAG=ci
+      - name: Check through the ingress
+        run: |
+          # nginx's own health endpoint, then a backend route the ingress
+          # sends straight to the backend
+          curl -sSf --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8080/healthz
+          curl -sSf --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8080/api/setup/status
+      - name: Check that /api/events streams unbuffered
+        # Signs in as a new first admin, so it has to run on this fresh cluster,
+        # and opens the SSE stream through the ingress
+        run: ../infrastructure/scripts/check-sse-stream.sh http://localhost:8080
+      - name: Check backend health and readiness
+        # /healthz and /readyz aren't exposed outside the cluster
+        run: |
+          kubectl --context k3d-prometheus -n prometheus port-forward svc/backend 8600:8000 &
+          trap 'kill %1' EXIT
+          curl -sSf --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8600/healthz
+          curl -sSf --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8600/readyz
+      - name: Show status
+        if: ${{ failure() }}
+        run: |
+          make cluster-status
+          kubectl --context k3d-prometheus -n prometheus describe pods
+      - name: Show logs
+        if: ${{ failure() }}
+        run: |
+          for d in $(kubectl --context k3d-prometheus -n prometheus get deploy,statefulset -o name); do
+            echo "::group::$d"
+            kubectl --context k3d-prometheus -n prometheus logs "$d" --all-containers --tail 200 || true
+            echo "::endgroup::"
+          done
 
   hackathon-slides:
     name: "hackathon: slides"
@@ -1068,12 +1225,46 @@ jobs:
         with:
           version: "0.11.25"
           python-version: "3.12"
+      - name: Install helm
+        # test_helm_chart.py renders the chart, and the run stops without helm
+        uses: ./.github/actions/setup-kube-tools
       - name: Sync environment
         run: uv sync --frozen
       - name: Test
         # Integration tests need the running platform. python -m puts the
         # current directory on sys.path, which the tests need to import system/
         run: uv run --frozen --no-sync python -m pytest --color=yes -m "not integration"
+
+  cluster-scripts-macos:
+    name: "macOS: cluster scripts"
+    needs: gitleaks
+    # macOS ships bash 3.2 as /bin/bash, the bash `#!/usr/bin/env bash` finds on a Mac without
+    # Homebrew's. bash -n and shellcheck pass for bash 4 code that then fails to run there, so
+    # this runs the scripts behind make cluster-up and cluster-deploy, with fake k3d and kubectl
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform/tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check /bin/bash is 3.2
+        # The tests run under /bin/bash and the bash on PATH; without 3.2 this job checks nothing new
+        run: /bin/bash -c '[ "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" = 3.2 ]' || { /bin/bash --version; exit 1; }
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.25"
+          python-version: "3.12"
+      - name: Sync environment
+        run: uv sync --frozen
+      - name: Test
+        run: >-
+          uv run --frozen --no-sync python -m pytest --color=yes
+          infrastructure/test_cluster_scripts.py infrastructure/test_check_local_prereqs.py
 
   platform-compose:
     name: "platform: compose"

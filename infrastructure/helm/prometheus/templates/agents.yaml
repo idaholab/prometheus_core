@@ -1,0 +1,128 @@
+{{- /*
+One Deployment and Service per enabled entry of .Values.agents. Each agent
+directory ships its entry in a helm-values.yaml under platform/agents/.
+*/ -}}
+{{- /* The chart's own workloads and Services; an agent of one of these names
+would collide with it, and its pods would sit behind that Service */ -}}
+{{- $reserved := list "backend" "frontend" "client-agent" "admin-db" "redis" -}}
+{{- range $name, $a := .Values.agents }}
+{{- if has $name $reserved }}
+{{- fail (printf "agents.%s: %q is a name the chart already uses (%s)" $name $name (join ", " $reserved)) }}
+{{- end }}
+{{- if $a.enabled }}
+{{- include "prometheus.requires" (dict "root" $ "name" $name "needs" (list "backend")) }}
+{{- $ctx := dict "root" $ "name" $name "component" "agent" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  {{- /* hasKey, not default: default would turn replicas: 0 into 1 */}}
+  replicas: {{ ternary $a.replicas 1 (hasKey $a "replicas") }}
+  selector:
+    matchLabels:
+      {{- include "prometheus.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "prometheus.labels" $ctx | nindent 8 }}
+      {{- include "prometheus.podAnnotations" (dict "root" $ "component" $a "own" (include "prometheus.rollAnnotations" $)) | trim | nindent 6 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "prometheus.pullSecrets" $ | trim | nindent 6 }}
+      {{- include "prometheus.podSecurity" (dict "root" $ "component" $a) | trim | nindent 6 }}
+      initContainers:
+        {{- include "prometheus.waitForBackend" $ | trim | nindent 8 }}
+        {{- include "prometheus.caInit" (dict "root" $ "image" (include "prometheus.image" (dict "root" $ "image" $a.image))) | trim | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "prometheus.image" (dict "root" $ "image" $a.image) }}
+          imagePullPolicy: {{ $.Values.global.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            {{- include "prometheus.commonEnvFrom" $ | trim | nindent 12 }}
+            {{- with $a.envFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "prometheus.commonEnv" $ | trim | nindent 12 }}
+            - name: AGENT_PORT
+              value: "8000"
+            # The pod hostname isn't resolvable; register the Service name instead
+            - name: EXTERNAL_AGENT_URL
+              value: http://{{ $name }}:8000
+            {{- include "prometheus.homeEnv" (dict "root" $ "component" $a) | trim | nindent 12 }}
+            {{- include "prometheus.caEnv" $ | trim | nindent 12 }}
+            {{- with $a.env }}
+            {{- include "prometheus.plainEnv" . | trim | nindent 12 }}
+            {{- end }}
+          {{- include "prometheus.probes" (dict "path" "/healthz" "port" "http" "overrides" $a.probes) | trim | nindent 10 }}
+          {{- include "prometheus.containerSecurity" (dict "root" $ "component" $a) | trim | nindent 10 }}
+          {{- with $a.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "prometheus.caVolumeMounts" $ | trim | nindent 12 }}
+            {{- include "prometheus.llmVolumeMounts" $ | trim | nindent 12 }}
+            {{- range $a.persistence }}
+            - name: {{ .name }}
+              mountPath: {{ .mountPath }}
+            {{- end }}
+      {{- include "prometheus.scheduling" $a | trim | nindent 6 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- include "prometheus.caVolumes" $ | trim | nindent 8 }}
+        {{- include "prometheus.llmVolumes" $ | trim | nindent 8 }}
+        {{- range $a.persistence }}
+        - name: {{ .name }}
+          {{- if .size }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-{{ .name }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "prometheus.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- range $a.persistence }}
+{{- if .size }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-{{ .name }}
+  labels:
+    {{- include "prometheus.labels" $ctx | nindent 4 }}
+  annotations:
+    # Model caches are slow to refill; keep them across helm uninstall
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .size }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,136 @@
+{{- /*
+NetworkPolicies, with networkPolicy.enabled (see values.yaml). One per component,
+plus one for the client-agent and every agent together (selected by
+app.kubernetes.io/component: agent).
+
+Ingress names the pods' own ports, which follow the frontend from 8080 to 5150
+in dev mode. Egress gives numbers: not every network plugin resolves a named
+port on the destination pods.
+
+An ingress rule with no `from` admits everyone, so a component with no peers
+gets `ingress: []`, which admits no one, and never an empty rule.
+*/ -}}
+{{- /* The labels of a component's pods; "agents" is the client-agent and every agent */ -}}
+{{- define "prometheus.peerLabels" -}}
+{{- if eq .name "agents" -}}
+app.kubernetes.io/component: agent
+{{- else -}}
+app.kubernetes.io/name: {{ .name }}
+{{- end }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+{{- end }}
+
+{{- define "prometheus.peer" -}}
+- podSelector:
+    matchLabels:
+      {{- include "prometheus.peerLabels" . | nindent 6 }}
+{{- end }}
+
+{{- /* Takes root, name (the policy's and its pods'), ingress (a list of
+{from, port}, a from being a list of peer names, and ingressFrom for the
+user's peers) and egress (a list of {to, port}, plus extra: true for
+networkPolicy.egress.extra) */ -}}
+{{- define "prometheus.networkPolicy" -}}
+{{- $root := .root -}}
+{{- $np := $root.Values.networkPolicy -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "prometheus.labels" (dict "root" $root "name" .name) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "prometheus.peerLabels" (dict "root" $root "name" .name) | nindent 6 }}
+  policyTypes:
+    - Ingress
+    {{- if $np.egress.enabled }}
+    - Egress
+    {{- end }}
+  {{- $rules := list }}
+  {{- range .ingress }}
+  {{- $from := list }}
+  {{- range .from }}
+  {{- if eq . "ingressFrom" }}
+  {{- $from = concat $from $np.ingressFrom }}
+  {{- else }}
+  {{- $from = concat $from (include "prometheus.peer" (dict "root" $root "name" .) | fromYamlArray) }}
+  {{- end }}
+  {{- end }}
+  {{- if $from }}
+  {{- $rules = append $rules (dict "from" $from "ports" (list (dict "port" .port "protocol" "TCP"))) }}
+  {{- end }}
+  {{- end }}
+  {{- if $rules }}
+  ingress:
+    {{- toYaml $rules | nindent 4 }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+  {{- if $np.egress.enabled }}
+  egress:
+    - to:
+        {{- toYaml $np.egress.dns | nindent 8 }}
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- range .egress }}
+    {{- if .to }}
+    - to:
+        {{- include "prometheus.peer" (dict "root" $root "name" .to) | nindent 8 }}
+      ports:
+        - port: {{ .port }}
+          protocol: TCP
+    {{- end }}
+    {{- end }}
+    {{- if .extra }}
+    {{- with $np.egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- if .Values.networkPolicy.enabled }}
+{{- $v := .Values }}
+{{- $agents := $v.clientAgent.enabled }}
+{{- range $v.agents }}{{ if .enabled }}{{ $agents = true }}{{ end }}{{ end }}
+{{- /* The egress of a pod to each in-release service it calls, when that service is in the release */ -}}
+{{- $toBackend := ternary (list (dict "to" "backend" "port" 8000)) list $v.backend.enabled }}
+{{- $toRedis := ternary (list (dict "to" "redis" "port" 6379)) list $v.redis.enabled }}
+{{- $toAgents := ternary (list (dict "to" "agents" "port" 8000)) list $agents }}
+{{- $toDb := ternary (list (dict "to" "admin-db" "port" 5432)) list $v.adminDb.enabled }}
+{{- if $v.backend.enabled }}
+---
+{{ include "prometheus.networkPolicy" (dict "root" . "name" "backend" "extra" true
+      "ingress" (list (dict "from" (list "frontend" "agents" "ingressFrom") "port" "http"))
+      "egress" (concat $toDb $toRedis $toAgents)) }}
+{{- end }}
+{{- if $v.frontend.enabled }}
+---
+{{ include "prometheus.networkPolicy" (dict "root" . "name" "frontend"
+      "ingress" (list (dict "from" (list "ingressFrom") "port" "http"))
+      "egress" $toBackend) }}
+{{- end }}
+{{- if $agents }}
+---
+{{ include "prometheus.networkPolicy" (dict "root" . "name" "agents" "extra" true
+      "ingress" (list (dict "from" (list "backend" "agents") "port" "http"))
+      "egress" (concat $toBackend $toRedis $toAgents)) }}
+{{- end }}
+{{- if $v.adminDb.enabled }}
+---
+{{ include "prometheus.networkPolicy" (dict "root" . "name" "admin-db"
+      "ingress" (list (dict "from" (list "backend") "port" "postgres"))
+      "egress" list) }}
+{{- end }}
+{{- if $v.redis.enabled }}
+---
+{{ include "prometheus.networkPolicy" (dict "root" . "name" "redis"
+      "ingress" (list (dict "from" (list "backend" "agents") "port" "redis"))
+      "egress" list) }}
+{{- end }}
+{{- end }}
