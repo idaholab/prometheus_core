@@ -15,7 +15,7 @@
 import { describe, expect, test } from "vitest";
 import { dependencyOrder, parseTaskPlan, type Task } from "./taskPlan";
 
-const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [] };
+const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [], restored: [] };
 
 describe("parseTaskPlan", () => {
   test("reads a task plan and ignores other plans", () => {

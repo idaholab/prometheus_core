@@ -29,7 +29,7 @@ const STATE: Record<TaskStatus, { state: StepState; label?: string }> = {
 };
 
 export function TaskPlanList({ plan }: { plan: TaskPlan }) {
-  const { added, removed, skipped, retitled } = plan.changes;
+  const { added, removed, skipped, retitled, restored } = plan.changes;
   return (
     <ul aria-label="Task plan" className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
       {dependencyOrder(plan.tasks).map((task) => {
@@ -45,6 +45,7 @@ export function TaskPlanList({ plan }: { plan: TaskPlan }) {
             </span>
             {added.includes(task.id) && <Tag label="new" />}
             {skipped.includes(task.id) && <Tag label="skipped" />}
+            {restored.includes(task.id) && <Tag label="restored" />}
             {previous && <Tag label="renamed" />}
           </li>
         );

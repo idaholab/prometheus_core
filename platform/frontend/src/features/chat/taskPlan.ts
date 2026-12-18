@@ -27,7 +27,8 @@ export interface Task {
 export interface TaskPlan {
   goal: string;
   tasks: Task[];
-  changes: { added: string[]; removed: string[]; skipped: string[]; retitled: string[] };
+  /** Task ids by change; `restored` tasks were skipped in the approved plan. */
+  changes: { added: string[]; removed: string[]; skipped: string[]; retitled: string[]; restored: string[] };
   /** The approved titles of removed and retitled tasks. */
   previous_titles: Record<string, string>;
 }
@@ -67,6 +68,7 @@ export function parseTaskPlan(plan: unknown): TaskPlan | null {
       removed: strings(changes.removed),
       skipped: strings(changes.skipped),
       retitled: strings(changes.retitled),
+      restored: strings(changes.restored),
     },
     previous_titles: Object.fromEntries(
       Object.entries(previous).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
