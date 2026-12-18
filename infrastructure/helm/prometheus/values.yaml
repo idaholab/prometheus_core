@@ -159,8 +159,11 @@ backend:
   image:
     repository: prometheus_backend-devel
   replicas: 1
-  # OIDC redirect base: the origin the browser uses. Empty derives it from
-  # ingress.host (https:// when ingress.tls is set).
+  # The origin the browser uses: the OIDC redirect base, and https:// keeps the
+  # session cookie Secure. Empty is https://<ingress.host> with ingress.tls
+  # set, or http://localhost:8080 with no host. A host with no tls needs this
+  # set (https:// when TLS ends at a load balancer in front, such as an ALB);
+  # the render fails without it.
   publicUrl: ""
   workers: 1
   identityTtl: 7200
@@ -264,5 +267,7 @@ ingress:
   # Empty matches any host
   host: ""
   annotations: {}
-  # Standard Ingress tls entries, e.g. [{hosts: [prometheus.example.com], secretName: prometheus-tls}]
+  # Standard Ingress tls entries, e.g. [{hosts: [prometheus.example.com], secretName: prometheus-tls}].
+  # With TLS ending before the ingress instead, leave this empty and set
+  # backend.publicUrl to the https:// URL
   tls: []

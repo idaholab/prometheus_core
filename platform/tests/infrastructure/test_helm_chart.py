@@ -413,6 +413,41 @@ def test_a_disabled_datastore_needs_its_connection_details(project_root, chart_p
     assert message in error.value.stderr
 
 
+def _public_url(docs: list[dict]) -> str:
+    env = {e["name"]: e.get("value") for e in _container(_objects(docs, "Deployment")["backend"])["env"]}
+    return env["BACKEND_PUBLIC_URL"]
+
+
+# values-dev.yaml sets backend.publicUrl for k3d; these clear it
+NO_PUBLIC_URL = ("--set", "backend.publicUrl=", "--set", "ingress.host=prometheus.example.com")
+
+
+def test_an_ingress_host_with_tls_is_served_on_https(project_root, chart_path):
+    tls = "ingress.tls[0].hosts[0]=prometheus.example.com,ingress.tls[0].secretName=prometheus-tls"
+    docs = _render(project_root, chart_path, *NO_PUBLIC_URL, "--set", tls)
+    assert _public_url(docs) == "https://prometheus.example.com"
+
+
+def test_an_ingress_host_without_tls_needs_a_public_url(project_root, chart_path):
+    """A host with no tls fails the render instead of becoming http://<host>.
+
+    With TLS ending at a load balancer in front of the ingress, as with an
+    ALB, tls is empty. The chart rendered http://, which took Secure off the
+    session cookie and sent OIDC providers an http redirect_uri.
+    """
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, *NO_PUBLIC_URL)
+    assert "Set backend.publicUrl: https://prometheus.example.com" in error.value.stderr
+
+
+def test_a_public_url_wins_over_the_ingress_host(project_root, chart_path):
+    """TLS at an ALB: no tls entries, and the https:// URL set by hand."""
+    docs = _render(
+        project_root, chart_path, *NO_PUBLIC_URL, "--set", "backend.publicUrl=https://prometheus.example.com"
+    )
+    assert _public_url(docs) == "https://prometheus.example.com"
+
+
 def test_pod_security_runs_non_root_where_the_image_supports_it(project_root, chart_path):
     """Backend and frontend images set a non-root USER; the client-agent and agents don't yet."""
     docs = _render(project_root, chart_path, "--set", "podSecurity.enabled=true")

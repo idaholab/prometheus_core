@@ -436,6 +436,8 @@ jobs:
           check -f "$CHART/values-dev.yaml" --set podSecurity.enabled=true
           check -f "$CHART/values-dev.yaml" --set adminDb.enabled=false --set redis.enabled=false \
             --set externalDatabase.host=db.example.com --set externalRedis.url=rediss://cache.example.com:6379
+          # A host behind a load balancer that ends TLS: no tls entries, so publicUrl is required
+          check --set ingress.host=prometheus.example.com --set backend.publicUrl=https://prometheus.example.com
 
   helm-smoke:
     name: "helm: k3d smoke test"

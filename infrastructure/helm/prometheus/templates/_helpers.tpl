@@ -260,14 +260,23 @@ background.
 {{- end }}
 
 {{/*
-BACKEND_PUBLIC_URL: backend.publicUrl, else derived from the ingress host
-(https:// when ingress.tls is set), else http://localhost:8080 (k3d).
+BACKEND_PUBLIC_URL: backend.publicUrl, else https://<ingress.host> when
+ingress.tls is set, else http://localhost:8080 (k3d). The backend takes the
+session cookie's Secure flag and the OIDC redirect_uri from its scheme.
+
+A host with no tls and no publicUrl fails the render rather than guessing
+http://: TLS that ends in front of the ingress (an ALB, say) leaves tls empty,
+and http:// there would drop Secure from the cookie and send OIDC providers an
+http redirect_uri.
 */}}
 {{- define "prometheus.backendPublicUrl" -}}
 {{- if .Values.backend.publicUrl -}}
 {{ .Values.backend.publicUrl }}
 {{- else if .Values.ingress.host -}}
-{{ ternary "https" "http" (gt (len .Values.ingress.tls) 0) }}://{{ .Values.ingress.host }}
+{{- if not .Values.ingress.tls -}}
+{{- fail (printf "ingress.host is set with no ingress.tls, so the chart can't tell which scheme browsers use. Set backend.publicUrl: https://%s when TLS ends in front of the ingress (a load balancer such as an ALB), which keeps the session cookie Secure and OIDC redirects on https; http://%s only for an install with no TLS anywhere." .Values.ingress.host .Values.ingress.host) -}}
+{{- end -}}
+https://{{ .Values.ingress.host }}
 {{- else -}}
 http://localhost:8080
 {{- end -}}
