@@ -398,8 +398,7 @@ def test_sync_env_secrets_passes_a_keygen_keypair_on_as_pem(run_script):
     private_pem, public_pem = generate_keypair(key_size=2048)
     secrets = _synced(
         run_script,
-        f"USER_IDENTITY_PRIVATE_KEY={_env_escaped(private_pem)}\n"
-        f"USER_IDENTITY_PUBLIC_KEY={_env_escaped(public_pem)}\n",
+        f"USER_IDENTITY_PRIVATE_KEY={_env_escaped(private_pem)}\nUSER_IDENTITY_PUBLIC_KEY={_env_escaped(public_pem)}\n",
     )
     private = secrets["prometheus-env-private"]["USER_IDENTITY_PRIVATE_KEY"]
     public = secrets["prometheus-env"]["USER_IDENTITY_PUBLIC_KEY"]
@@ -835,7 +834,9 @@ def test_make_cluster_deploy_stops_when_the_deeplynx_check_fails(make_cluster_de
 
 
 # What `kubectl get deployments,statefulsets -o name` lists: the datastores are StatefulSets
-CLUSTER_WORKLOADS = "deployment.apps/backend\ndeployment.apps/client-agent\nstatefulset.apps/admin-db\nstatefulset.apps/redis\n"
+CLUSTER_WORKLOADS = (
+    "deployment.apps/backend\ndeployment.apps/client-agent\nstatefulset.apps/admin-db\nstatefulset.apps/redis\n"
+)
 
 
 @pytest.mark.parametrize(
