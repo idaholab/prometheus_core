@@ -12,7 +12,7 @@
 
 """Asynchronous storage client."""
 
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 import httpx
 from deeplynx_nexus_client.api.project_data_source import api_get_default_data_source_for_project
 from .nexus_routing import generated_client
@@ -63,6 +63,7 @@ class AsyncStorageClient:
         """
         self.config = config
         self._http_client: Optional[httpx.AsyncClient] = None
+        self._generated_client: Optional[Any] = None  # Routed Nexus client, see nexus_routing
         self._auth_handler: Optional[AsyncAuthHandler] = None
         self._default_data_source_id: Optional[int] = None  # Cached default data source
 
