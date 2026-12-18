@@ -929,3 +929,79 @@ def test_cluster_push_covers_every_agent(project_root):
     assert not missing, f'Add "<service> <name>" lines to cluster-push-images.sh for: {missing}'
     extra = set(pushed) - set(expected)
     assert not extra, f"cluster-push-images.sh pushes images the chart doesn't deploy: {sorted(extra)}"
+
+
+# The chart's images that publish-images doesn't push yet: the debug and optional
+# agents, which make cluster-deploy can't pull (configuration-reference.md says so).
+# Publishing one means moving it off this list.
+UNPUBLISHED_IMAGES = {
+    "prometheus_artifact-debug-agent-devel",
+    "prometheus_code-render-debug-agent-devel",
+    "prometheus_corrosion-agent-devel",
+    "prometheus_data-agent-devel",
+    "prometheus_radiation-agent-devel",
+    "prometheus_thermal-agent-devel",
+    "prometheus_thread-pattern-agent-devel",
+    "prometheus_osti-research-agent-devel",
+}
+
+
+def _chart_images(project_root: Path) -> dict[str, bool]:
+    """Each first-party image the chart deploys, mapped to whether it's on by default.
+
+    values.yaml names the backend, client-agent and frontend images, and each agent's
+    helm-values.yaml its own.
+    """
+    values = yaml.safe_load(
+        (Path(project_root).parent / "infrastructure" / "helm" / "prometheus" / "values.yaml").read_text()
+    )
+    components = [c for c in values.values() if isinstance(c, dict) and "image" in c]
+    for values_file in sorted((Path(project_root) / "agents").glob("**/helm-values.yaml")):
+        components += yaml.safe_load(values_file.read_text())["agents"].values()
+    return {
+        c["image"]["repository"]: c.get("enabled", True)
+        for c in components
+        if c["image"].get("repository", "").startswith("prometheus_")
+    }
+
+
+def _published_images(project_root: Path) -> set[str]:
+    """The images publish.yml pushes: prometheus_<name><suffix> for each build-image.yml job."""
+    workflow_file = Path(project_root).parent / ".github" / "workflows" / "publish.yml"
+    workflow = yaml.safe_load(workflow_file.read_text())
+    suffix = re.search(r'echo "suffix=(\S+)"', workflow_file.read_text())
+    assert suffix, "publish.yml's meta job no longer sets suffix= the way this test reads it"
+    return {
+        f"prometheus_{job['with']['name']}{suffix.group(1)}"
+        for job in workflow["jobs"].values()
+        if job.get("uses", "").endswith("/build-image.yml")
+    }
+
+
+def test_every_chart_image_is_published_or_known_not_to_be(project_root):
+    """publish-images pushes every image the chart turns on by default, and every other one it can.
+
+    helm-smoke deploys images it built itself, so nothing else in CI sees an image the
+    chart deploys that publish-images never pushes: make cluster-deploy then waits 10
+    minutes on ImagePullBackOff. An image may go unpublished only if it's off by default
+    and on UNPUBLISHED_IMAGES, so a new agent, on or off, needs a publish job or a
+    deliberate entry there.
+    """
+    images = _chart_images(project_root)
+    published = _published_images(project_root)
+
+    assert "prometheus_backend-devel" in images and "prometheus_synthesis-agent-devel" in images
+    on_but_unpublished = sorted(i for i, enabled in images.items() if enabled and i not in published)
+    assert not on_but_unpublished, (
+        f"Add a job to .github/workflows/publish.yml for these images, which the chart turns on by default: "
+        f"{on_but_unpublished}"
+    )
+    unlisted = sorted(set(images) - published - UNPUBLISHED_IMAGES)
+    assert not unlisted, (
+        f"Add a job to .github/workflows/publish.yml, or add to UNPUBLISHED_IMAGES (and keep the image "
+        f"off by default): {unlisted}"
+    )
+    stale = sorted(UNPUBLISHED_IMAGES & published)
+    assert not stale, f"publish.yml now pushes these, so take them off UNPUBLISHED_IMAGES: {stale}"
+    gone = sorted(UNPUBLISHED_IMAGES - set(images))
+    assert not gone, f"The chart no longer deploys these, so take them off UNPUBLISHED_IMAGES: {gone}"

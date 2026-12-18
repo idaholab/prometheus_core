@@ -237,11 +237,12 @@ Some lists still name each agent by hand:
   `enabled: true`, so `DEBUG_AGENTS=true` turns it on in the cluster.
 - `.github/workflows/publish.yml`, for an agent with `enabled: true`: add a job like
   `synthesis-agent`'s, so `make cluster-deploy` can pull it from `ghcr.io`. Debug and optional
-  agents aren't published yet.
+  agents aren't published yet: add the image to `UNPUBLISHED_IMAGES` in
+  `tests/infrastructure/test_cluster_scripts.py` instead.
 
-`make test-static` fails when the first two miss an agent, or when the name or image doesn't
+`make test-static` fails when any of these misses an agent, or when the name or image doesn't
 follow the rule above; the `values-debug.yaml` check runs only where `helm` is installed, as in
-CI. Nothing checks `publish.yml` yet.
+CI.
 
 ## Asking the user mid-run
 
