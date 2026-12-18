@@ -446,3 +446,26 @@ def test_yes_needs_the_agent_name():
     """--yes without an agent name is a usage error, since there is no default name."""
     with pytest.raises(SystemExit):
         setup_agent.parse_args(["--yes"])
+
+
+def test_env_only_offers_the_platform_project_and_keeps_an_uncommented_value(tmp_path, monkeypatch):
+    platform_env = tmp_path / "platform.env"
+    platform_env.write_text("AGENT_SECRET=mine\n", encoding="utf-8")
+    monkeypatch.setattr(setup_agent, "PLATFORM_ENV_PATH", platform_env)
+    agent_dir = _agent_dir(tmp_path)
+
+    setup_agent.main(["--env-only", str(agent_dir)])
+    env_path = agent_dir / ".env"
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    assert "#PROMETHEUS_PLATFORM_PROJECT=prometheus_platform" in lines
+
+    # The developer uncomments it; the next sync keeps their value, once.
+    uncommented = [
+        "PROMETHEUS_PLATFORM_PROJECT=dev" if line == "#PROMETHEUS_PLATFORM_PROJECT=prometheus_platform" else line
+        for line in lines
+    ]
+    env_path.write_text("\n".join(uncommented) + "\n", encoding="utf-8")
+    setup_agent.main(["--env-only", str(agent_dir)])
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    assert lines.count("PROMETHEUS_PLATFORM_PROJECT=dev") == 1
+    assert lines.count("#PROMETHEUS_PLATFORM_PROJECT=prometheus_platform") == 1

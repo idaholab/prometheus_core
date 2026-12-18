@@ -12,6 +12,7 @@
 
 """Integration tests for the FastAPI backend container."""
 
+import os
 import subprocess
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -59,6 +60,17 @@ def _env(env_test_file) -> dict[str, str]:
     return values
 
 
+def _cookie_name(env: dict[str, str]) -> str:
+    """The stack's session cookie name, as the Makefile sets it: BACKEND_COOKIE_NAME
+    if given, else prometheus_session_<project> for a project other than
+    prometheus_platform, else prometheus_session."""
+    explicit = env.get("BACKEND_COOKIE_NAME") or os.environ.get("BACKEND_COOKIE_NAME")
+    if explicit:
+        return explicit
+    project = env.get("COMPOSE_PROJECT_NAME") or os.environ.get("COMPOSE_PROJECT_NAME") or "prometheus_platform"
+    return "prometheus_session" if project == "prometheus_platform" else f"prometheus_session_{project}"
+
+
 def _session_cookie(env_test_file) -> tuple[str, str]:
     """A short-lived session cookie for a test user, signed with the stack's
     BACKEND_JWT_SECRET as the backend signs its own (app/security.py issue_token).
@@ -81,7 +93,7 @@ def _session_cookie(env_test_file) -> tuple[str, str]:
         "iat": now,
         "exp": now + timedelta(minutes=5),
     }
-    return env.get("BACKEND_COOKIE_NAME") or "prometheus_session", jwt.encode(claims, secret, algorithm="HS256")
+    return _cookie_name(env), jwt.encode(claims, secret, algorithm="HS256")
 
 
 def test_agent_status_lists_every_registered_agent_as_reachable(backend_base_url, env_test_file):

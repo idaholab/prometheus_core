@@ -10,9 +10,27 @@ define read_dotenv
 $(strip $(shell if [ -f .env ]; then sed -n 's/^[[:space:]]*$(1)[[:space:]]*=[[:space:]]*//p' .env | tail -n 1; fi))
 endef
 
+# Like read_dotenv, but returns the value the way Docker Compose reads it: a
+# trailing " # comment" and one pair of surrounding quotes are removed. Make,
+# the recipe and Compose then all see the same value.
+define read_dotenv_value
+$(strip $(shell if [ -f .env ]; then sed -n 's/^[[:space:]]*$(1)[[:space:]]*=[[:space:]]*//p' .env | tail -n 1 | sed -e 's/[[:space:]][[:space:]]*\#.*$$//' -e 's/[[:space:]]*$$//' -e 's/^"\(.*\)"$$/\1/' -e "s/^'\(.*\)'$$/\1/"; fi))
+endef
+
 EXTERNAL_AGENT_HOST ?= $(call read_dotenv,EXTERNAL_AGENT_HOST)
 EXTERNAL_AGENT_PORT ?= $(call read_dotenv,EXTERNAL_AGENT_PORT)
 export EXTERNAL_AGENT_HOST EXTERNAL_AGENT_PORT
+
+# Compose project of the platform whose Docker network internal mode joins. The
+# platform names that network <COMPOSE_PROJECT_NAME>_agent-network, so set
+# PROMETHEUS_PLATFORM_PROJECT (in .env or on the command line) to the project
+# name of a platform started under another COMPOSE_PROJECT_NAME. Must match
+# docker-compose.net_internal.yml.
+PROMETHEUS_PLATFORM_PROJECT ?= $(call read_dotenv_value,PROMETHEUS_PLATFORM_PROJECT)
+ifeq ($(strip $(PROMETHEUS_PLATFORM_PROJECT)),)
+PROMETHEUS_PLATFORM_PROJECT := prometheus_platform
+endif
+export PROMETHEUS_PLATFORM_PROJECT
 
 # Set LOCAL_SDK=true (in .env or on the command line) to build FROM the
 # prometheus_api base image the platform built locally (`make base-image` in
@@ -41,7 +59,7 @@ endif
 
 COMPOSE_FILES := $(strip -f $(COMPOSE_BASE) $(COMPOSE_NET))
 
-.PHONY: help validate-network check-base-image up up-fg down logs
+.PHONY: help validate-mode validate-network check-base-image up up-fg down logs
 
 help: ##@ (Default) Print listing of key targets with their descriptions
 	@printf "\nUsage: make <command>\n"
@@ -59,16 +77,34 @@ help: ##@ (Default) Print listing of key targets with their descriptions
 ##@ Compose
 ##@
 
-validate-network:
+validate-mode:
 ifeq ($(NETWORK_MODE),invalid)
 	$(error EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT must be set together, or neither set)
-else ifeq ($(NETWORK_MODE),internal)
-	@if [ -z "$$(docker network ls -q -f name=^prometheus_platform_agent-network$$)" ]; then \
-		echo "\nThe Prometheus Platform must be launched first when internal network mode is selected."; \
-		echo "For standalone agent testing/debugging launch with:"; \
-		echo "EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make $(MAKECMDGOALS)\n"; \
+endif
+
+# Only the goals that start the agent need the platform's network to exist;
+# down and logs work on an agent whose platform has already stopped.
+validate-network: validate-mode
+ifeq ($(NETWORK_MODE),internal)
+	@p="$$PROMETHEUS_PLATFORM_PROJECT"; \
+	if ! printf '%s\n' "$$p" | grep -Eq '^[a-z0-9][a-z0-9_-]*$$'; then \
+		echo "PROMETHEUS_PLATFORM_PROJECT must be a Docker Compose project name ([a-z0-9][a-z0-9_-]*), got: $$p"; \
 		exit 1; \
-	fi
+	fi; \
+	nets=$$(docker network ls --format '{{.Name}}') || { echo "Could not list Docker networks (is the Docker daemon running and reachable?)"; exit 1; }; \
+	if ! printf '%s\n' "$$nets" | grep -Fxq -- "$${p}_agent-network"; then \
+		printf '\nThe Prometheus Platform must be launched first when internal network mode is selected.\n'; \
+		printf "(Looking for the Docker network '%s_agent-network'; set PROMETHEUS_PLATFORM_PROJECT to use another platform.)\n" "$$p"; \
+		others=$$(printf '%s\n' "$$nets" | sed -n 's/_agent-network$$//p' | sort); \
+		if [ -n "$$others" ]; then \
+			echo "Platforms running now (set PROMETHEUS_PLATFORM_PROJECT to one of these):"; \
+			printf '%s\n' "$$others" | sed 's/^/  /'; \
+		fi; \
+		echo "For standalone agent testing/debugging launch with:"; \
+		printf 'EXTERNAL_AGENT_HOST=localhost EXTERNAL_AGENT_PORT=8000 make %s\n\n' "$(MAKECMDGOALS)"; \
+		exit 1; \
+	fi; \
+	printf "Joining the Docker network '%s_agent-network' (platform project '%s').\n" "$$p" "$$p"
 endif
 
 check-base-image:
@@ -90,9 +126,9 @@ up-fg: validate-network check-base-image
 	$(COMPOSE) $(COMPOSE_FILES) up --build
 
 down: ##@ Stop and remove the agent
-down: validate-network
+down: validate-mode
 	$(COMPOSE) $(COMPOSE_FILES) down
 
 logs: ##@ Tail agent logs (SERVICE=name for one service)
-logs: validate-network
+logs: validate-mode
 	$(COMPOSE) $(COMPOSE_FILES) logs -f $(SERVICE)

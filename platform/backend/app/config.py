@@ -11,6 +11,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -147,6 +148,30 @@ def _cookie_secure(data: dict) -> bool:
     return not bool(data.get("debug", False))
 
 
+DEFAULT_COOKIE_NAME = "prometheus_session"
+_COOKIE_TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+")
+
+
+def _cookie_name(data: dict) -> str:
+    """The session cookie's name: ``BACKEND_COOKIE_NAME``, else ``cookie-name``, else the default.
+
+    Browsers share cookies across ports on one host, so two platforms on
+    ``localhost`` need different names or each sign-in replaces the other's.
+    ``docker-compose.yml`` passes ``BACKEND_COOKIE_NAME`` through empty when it is
+    unset, so an empty or blank value counts as unset: ``config.yml`` stays the one
+    place with the default.
+    """
+    name = (os.environ.get("BACKEND_COOKIE_NAME") or "").strip() or data.get("cookie-name", DEFAULT_COOKIE_NAME)
+    # An RFC 6265 cookie-name is a token. Anything else (a space, ";", "=", a
+    # quote) is dropped or mangled by browsers, so every API call would 401
+    # with nothing pointing at the name. Fail at startup instead.
+    if not isinstance(name, str) or not _COOKIE_TOKEN.fullmatch(name):
+        raise ValueError(
+            f"cookie-name / BACKEND_COOKIE_NAME must be a valid cookie token (letters, digits, and ! # $ % & ' * + - . ^ _ ` | ~), got {name!r}"
+        )
+    return name
+
+
 class Settings(BaseSettings):
     data: dict[str, Any] = read_config(CONFIG_PATH)
 
@@ -219,7 +244,7 @@ class Settings(BaseSettings):
 
     # Auth / session
     jwt_secret: str = _jwt_secret(data)
-    cookie_name: str = os.environ.get("BACKEND_COOKIE_NAME", data.get("cookie-name", "prometheus_session"))
+    cookie_name: str = _cookie_name(data)
     # See _cookie_secure: gated on the browser-facing scheme, not on `debug`.
     cookie_secure: bool = _cookie_secure(data)
     token_ttl_seconds: int = _positive_int(

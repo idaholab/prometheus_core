@@ -1353,6 +1353,11 @@ jobs:
       # The dev frontend, the default of make up. platform: up frontend prod
       # covers the nginx image
       PROFILE: dev
+      # Not the default name, so this job also covers a stack that sets its own
+      # session cookie: the backend must name its cookie this, and the
+      # integration tests mint theirs with it (BACKEND_COOKIE_NAME is passed
+      # through compose and read by app/config.py)
+      BACKEND_COOKIE_NAME: ci_session
       # make up runs init_env.py, which creates .env from .env.example,
       # generates every secret, and takes the profile and its key from the
       # environment. Nothing calls an LLM or DeepLynx at startup, so

@@ -212,8 +212,8 @@ class Harness:
         if r.status_code != 200:
             self.results.record("auth/login", FAIL, f"HTTP {r.status_code}: {r.text[:120]}")
             return False
-        if not self.client.cookies.get("prometheus_session"):
-            self.results.record("auth/login", FAIL, "no session cookie set")
+        if not self.client.cookies.get(self.args.cookie_name):
+            self.results.record("auth/login", FAIL, f"no session cookie '{self.args.cookie_name}' set")
             return False
         self.results.record("auth/login", PASS, f"user={r.json().get('user', {}).get('identifier', '?')}")
         return True
@@ -550,6 +550,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--base-url", default=_env("SMOKE_BASE_URL", "http://localhost:8600"))
     p.add_argument("--username", default=_env("SMOKE_USERNAME", "prometheus"))
     p.add_argument("--password", default=_env("SMOKE_PASSWORD", "prometheus"))
+    p.add_argument(
+        "--cookie-name",
+        default=_env("SMOKE_COOKIE_NAME", "") or os.environ.get("BACKEND_COOKIE_NAME") or "prometheus_session",
+        help="session cookie name of the stack under test (BACKEND_COOKIE_NAME there; default prometheus_session)",
+    )
     p.add_argument("--redis-url", default=_env("SMOKE_REDIS_URL", "redis://localhost:6379"))
     p.add_argument(
         "--synthetic-background",

@@ -210,6 +210,59 @@ def test_cookie_secure_explicit_override_wins(monkeypatch, raw, expected):
     assert _cookie_secure({"debug": expected}) is expected
 
 
+def test_cookie_name_defaults_to_config_yml_when_the_env_is_unset_or_blank(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.delenv("BACKEND_COOKIE_NAME", raising=False)
+    assert _cookie_name({"cookie-name": "from_yml"}) == "from_yml"
+    assert _cookie_name({}) == "prometheus_session"
+    # docker-compose.yml passes the variable through empty when it is unset.
+    for blank in ("", "   "):
+        monkeypatch.setenv("BACKEND_COOKIE_NAME", blank)
+        assert _cookie_name({"cookie-name": "from_yml"}) == "from_yml"
+
+
+def test_cookie_name_env_wins_over_config_yml(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", " prometheus_session_dev ")
+    assert _cookie_name({"cookie-name": "from_yml"}) == "prometheus_session_dev"
+
+
+@pytest.mark.parametrize("bad", ["a b", "a;b", "a=b", 'a"b', "a,b", "a\tb", "naïve", "a/b", "a(b)"])
+def test_cookie_name_rejects_what_browsers_would_drop(monkeypatch, bad):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", bad)
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({})
+
+
+def test_cookie_name_rejects_a_bad_config_yml_value(monkeypatch):
+    from app.config import _cookie_name
+
+    monkeypatch.delenv("BACKEND_COOKIE_NAME", raising=False)
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({"cookie-name": "bad name"})
+    with pytest.raises(ValueError, match="valid cookie token"):
+        _cookie_name({"cookie-name": 12345})
+
+
+@pytest.mark.parametrize("good", ["prometheus_session", "prometheus_session_dev", "ci-session.1", "__Host-sid"])
+def test_cookie_name_accepts_tokens(monkeypatch, good):
+    from app.config import _cookie_name
+
+    monkeypatch.setenv("BACKEND_COOKIE_NAME", good)
+    assert _cookie_name({}) == good
+
+
+def test_config_yml_default_matches_the_code_default():
+    from pathlib import Path
+
+    packaged = Path(config_mod.__file__).parent / "config.yml"
+    assert config_mod.read_config(str(packaged))["cookie-name"] == config_mod.DEFAULT_COOKIE_NAME
+
+
 def test_cookie_secure_ignores_an_empty_override(monkeypatch):
     from app.config import _cookie_secure
 

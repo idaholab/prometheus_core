@@ -209,6 +209,37 @@ make clear-admin-users
 
 The `make clear-admin-users` command deletes all local user accounts. Refresh the application afterward; you will be prompted to create a new username and password. If you use `make up-fg` instead of `make up`, leave it running and run `make clear-admin-users` from a second terminal in the project directory.
 
+### Run a second platform
+
+Two platforms can run on one machine, for example a stable one and one you are changing, or
+checkouts of two branches. Start the second from its own checkout with its own `.env`, and set:
+
+| Setting | Why |
+|---------|-----|
+| `COMPOSE_PROJECT_NAME` | A name other than `prometheus_platform` (for example `prometheus_dev`). It keeps the containers, networks and volumes of the two apart, and it gives the stack its own session cookie, `prometheus_session_<project>` (see below). |
+| `BACKEND_PORT`, `FRONTEND_DEV_PORT`, `FRONTEND_PROD_PORT` (with `PROFILE=prod`) | Host ports the first stack already holds: `8600`, `5150`, `8080`. |
+| `REDIS_LOCAL_PORT`, `ADMIN_DB_LOCAL_PORT` | `6379` and `5432`. `ADMIN_DB_LOCAL_PORT` is published on `127.0.0.1` only, but it is still a host port that two stacks can't share. |
+| `CLIENT_AGENT_PORT` | `8001`, only with `PROMETHEUS_SYSTEM_TESTING=true`. |
+| `BACKEND_PUBLIC_URL` | The address of this stack's UI, for example `http://localhost:5250`. OIDC providers redirect to it, and it decides whether the cookie is marked `Secure`. Register that address with each OIDC provider. |
+
+DeepLynx publishes fixed ports (`5000` for the API, `3000` for the UI, which only works with the
+API on `5000`), so run one DeepLynx. Set `LOCAL_DEEPLYNX=true` on one stack, and on the others
+`LOCAL_DEEPLYNX=false`, with `DEEPLYNX_BASE_URL=http://prometheus.host.internal:5000/api/v1/` and
+that DeepLynx's key, secret, organization and project IDs. `DEEPLYNX_INSIGHT=true` also publishes
+fixed ports (`5672`, `15672` and `15692`, for its message queue), so leave it on for one stack only.
+
+**Session cookies.** Browsers share cookies across ports on one host, so two platforms on
+`localhost` with the same cookie name sign each other out. A platform started under another
+`COMPOSE_PROJECT_NAME` therefore names its cookie `prometheus_session_<project>` on its own, and the
+OIDC login cookie follows it (`<name>_oidc_flow`). Set `BACKEND_COOKIE_NAME` to choose another name;
+a value you set always wins. The default platform keeps `prometheus_session`.
+
+If you set `BACKEND_COOKIE_NAME` before, it takes effect now, and you sign in again once after the
+next `make up`. Before, compose ignored it.
+
+Agents join the second platform by setting `PROMETHEUS_PLATFORM_PROJECT` to its project name; see
+the [agent template](../agent-template/README.md#run-it).
+
 ## Local frontend development (hot reload)
 
 The React frontend supports hot reload against an already-running Compose stack:

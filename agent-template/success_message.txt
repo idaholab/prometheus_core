@@ -31,5 +31,7 @@ Run with Docker (integration testing / deployment):
 
 By default, make joins the platform Docker network. To expose the agent port,
 set both EXTERNAL_AGENT_HOST and EXTERNAL_AGENT_PORT before running make.
+To join a platform started under another COMPOSE_PROJECT_NAME, set
+PROMETHEUS_PLATFORM_PROJECT to that project name in .env.
 See the full walkthrough:
 https://github.com/idaholab/prometheus_core/blob/devel/agent-template/TUTORIAL.md

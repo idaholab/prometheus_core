@@ -186,7 +186,8 @@ separate repository that pins `prometheus_core` as a git submodule. See
 
 - **C11:** agent folders use platformctl; their `make` targets keep working.
 - An agent folder with a non-default platform `COMPOSE_PROJECT_NAME` now
-  joins the right network (today it fails). Not breaking, but a change.
+  joins the right network (the template takes `PROMETHEUS_PLATFORM_PROJECT`
+  by hand until the tool sets it). Not breaking, but a change.
 - In a new agent folder, the stub's `./platformctl up` starts the agent,
   not the platform (`--platform` for that). The platform's own
   `./platformctl up`, run from anywhere, still acts on the platform.

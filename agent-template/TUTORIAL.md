@@ -719,7 +719,7 @@ The Makefile includes `docker-compose.net_internal.yml`:
 networks:
   agent-network:
     external: true
-    name: prometheus_platform_agent-network
+    name: ${PROMETHEUS_PLATFORM_PROJECT:-prometheus_platform}_agent-network
 ```
 
 `external: true` means "this network was created by someone else; don't try to
@@ -727,7 +727,9 @@ create it yourself." The `name` must match what the platform actually created.
 
 > **Note:** The network name is `<COMPOSE_PROJECT_NAME>_agent-network`. The
 > platform defaults to `prometheus_platform` (the directory name), giving
-> `prometheus_platform_agent-network`.
+> `prometheus_platform_agent-network`. To join a platform started under another
+> `COMPOSE_PROJECT_NAME`, set `PROMETHEUS_PLATFORM_PROJECT` to that project name
+> in your agent's `.env`.
 
 Start your agent after the platform is running:
 

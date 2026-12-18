@@ -31,7 +31,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
-from app import oidc
+from app import oidc, security
 
 
 @pytest.fixture(scope="module")
@@ -166,7 +166,21 @@ async def test_login_redirects_with_state_and_nonce_and_sets_flow_cookie(monkeyp
     assert query["client_id"][0] == "test-client-id"
     assert query["response_type"][0] == "code"
     assert "state" in query and "nonce" in query
-    assert resp.cookies.get("oidc_flow")
+    assert resp.cookies.get(f"{security.settings.cookie_name}_oidc_flow")
+
+
+async def test_flow_cookie_follows_the_session_cookie_name(monkeypatch, wire_db_session):
+    """Two stacks on one host keep separate login attempts: the flow cookie is named per stack."""
+    provider_id = await _register_provider(wire_db_session)
+    client = _client(monkeypatch)
+    monkeypatch.setattr(security.settings, "cookie_name", "prometheus_session_dev", raising=False)
+
+    resp = client.get(f"/api/auth/login/{provider_id}", follow_redirects=False)
+
+    assert security.oidc_flow_cookie_name() == "prometheus_session_dev_oidc_flow"
+    assert resp.cookies.get("prometheus_session_dev_oidc_flow")
+    assert not resp.cookies.get("oidc_flow")
+    assert not resp.cookies.get("prometheus_session_oidc_flow")
 
 
 async def test_login_404s_for_a_disabled_provider(monkeypatch, wire_db_session):
@@ -243,9 +257,8 @@ async def test_full_login_round_trip_creates_user_and_session(monkeypatch, wire_
     assert resp.headers["location"] == "/"
     assert resp.cookies.get("prometheus_session")
     # The flow cookie is cleared once the handshake completes.
-    assert "oidc_flow=" not in resp.headers.get("set-cookie", "") or 'oidc_flow=""' in resp.headers.get(
-        "set-cookie", ""
-    )
+    flow = f"{security.settings.cookie_name}_oidc_flow"
+    assert f"{flow}=" not in resp.headers.get("set-cookie", "") or f'{flow}=""' in resp.headers.get("set-cookie", "")
 
     me = client.get("/api/auth/me")
     assert me.status_code == 200

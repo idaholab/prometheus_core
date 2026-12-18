@@ -148,11 +148,11 @@ Two contracts sit back to back. The **React frontend ↔ backend** wire contract
 | React frontend (prod) | `frontend-prod` | 8080 (`FRONTEND_PROD_PORT`) | nginx-served build; compose profile `prod` |
 | Backend (FastAPI) | `backend` | 8600 (`BACKEND_PORT`) | JSON/SSE contract + agent registry/A2A gateway; container port 8000 |
 | Client agent | `client-agent` | 8001 (`CLIENT_AGENT_PORT`) | Container port 8000 |
-| Admin Postgres | `admin-db` | (internal) | Backend admin plane (users, OIDC config, signing keys) |
+| Admin Postgres | `admin-db` | 5432 (`ADMIN_DB_LOCAL_PORT`) | Published on `127.0.0.1` only. Backend admin plane (users, OIDC config, signing keys) |
 | Valkey | `redis` | 6379 (`REDIS_LOCAL_PORT`) | Auth via `REDIS_PASSWORD` |
 | Specialist agents | per-agent services | 8002–8009 typically | Each on container port 8000 |
 
-All services share the `agent-network` bridge. No service sets `container_name`, so stacks from different checkouts can run side by side (with a distinct `COMPOSE_PROJECT_NAME` and host ports); use `docker compose exec <service>` rather than `docker exec <name>`.
+All services share the `agent-network` bridge. No service sets `container_name`, so stacks from different checkouts can run side by side (with a distinct `COMPOSE_PROJECT_NAME` and host ports); use `docker compose exec <service>` rather than `docker exec <name>`. A second stack also needs its own `BACKEND_PORT`, `FRONTEND_DEV_PORT` / `FRONTEND_PROD_PORT`, `REDIS_LOCAL_PORT` and `ADMIN_DB_LOCAL_PORT`, and one DeepLynx (its ports are fixed), and the Makefile gives a non-default project its own session cookie, `prometheus_session_<project>` (browsers share cookies across ports). See "Run a second platform" in `README.md`.
 
 ## Conventions worth knowing
 
