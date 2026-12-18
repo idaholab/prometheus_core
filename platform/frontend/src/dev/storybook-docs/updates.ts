@@ -44,6 +44,13 @@ export interface Update extends UpdateNote {
 
 export const UPDATES: UpdateNote[] = [
   {
+    title: "StepIcon",
+    ticket: "PPLT-377",
+    summary:
+      "StepIcon, the Jobs Console's icon for a step's state, moved from the jobs feature to UI: a dashed circle for not started, a loader for running that spins unless the user asks for reduced motion, and icons for done, paused, failed and stopped, each with its state spoken for screen readers. It draws each state with its own shape, so color is never the only signal.",
+    action: "Use StepIcon for step or task progress instead of drawing your own circles.",
+  },
+  {
     title: "MenuButton",
     ticket: "PPLT-502",
     summary:
