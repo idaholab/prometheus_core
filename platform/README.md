@@ -44,15 +44,16 @@ Run these commands from `platform/`, the folder this README is in.
 ### 1. Configure the environment
 
 ```bash
-cp .env.example .env
-echo "LOCAL_SDK=true" >> .env
+make init-env
 ```
 
-In `.env`, set `LLM_CONFIG_PROFILE` and `LLM_API_KEY`. The comments in `.env.example` list the
-providers. If you leave them blank, `make up` asks for them in a terminal: a menu of profiles, then
-that profile's key.
+This creates `.env` from `.env.example`, readable only by you, and fills in its secrets. An `.env`
+that already exists is kept: only its blank secrets are filled in, so running it again is safe.
+Don't copy `.env.example` over an existing `.env`. That replaces `ADMIN_DB_ENCRYPTION_KEY` and the
+database passwords, and the encrypted data in the admin database can no longer be read (see
+[Secrets](#secrets)).
 
-In a terminal, `make up` asks two questions, and Enter answers yes:
+In a terminal, `make init-env` asks two questions, and Enter answers yes:
 
 ```
 Build the SDK base image locally (LOCAL_SDK)? [Y/n] (Enter = yes):
@@ -60,9 +61,12 @@ Run DeepLynx locally (LOCAL_DEEPLYNX)? [Y/n] (Enter = yes):
 ```
 
 Each answer, yes or no, is saved as a line in `.env`, and a question is asked until `.env` has its
-line, so with `LOCAL_SDK=true` already in `.env` only the DeepLynx question is asked. Without a
-terminal (CI) nothing is asked, and both stay `false`. The DeepLynx answer only counts for Docker
-Compose: the Kubernetes cluster never starts DeepLynx (see [DeepLynx](#deeplynx)).
+line. Without a terminal (CI) nothing is asked, and both stay `false`. The DeepLynx answer only
+counts for Docker Compose: the Kubernetes cluster never starts DeepLynx (see [DeepLynx](#deeplynx)).
+
+Next it asks for `LLM_CONFIG_PROFILE`, from a menu of profiles, and for that profile's key, unless
+`.env` already has them. Without a terminal, set them in `.env` yourself and run `make init-env`
+again. The comments in `.env.example` list the providers.
 
 ### 2. Start the platform
 
@@ -134,8 +138,9 @@ volumes, because Postgres keeps its first password in its volume. See
 Every agent is built on a shared image that contains the Prometheus SDK. There are two ways to
 get it:
 
-- **Build it yourself.** This is what `LOCAL_SDK=true` in the Quickstart does. It builds the image
-  from the `sdk/` folder in this repo and needs no account.
+- **Build it yourself.** This is what answering yes to the base image question in the Quickstart
+  does, and it sets `LOCAL_SDK=true` in `.env`. It builds the image from the `sdk/` folder in this
+  repo and needs no account.
   The SDK, backend and frontend images reuse the build cache that CI publishes, which needs
   Docker's containerd image store (the default in recent Docker Desktop). Set
   `USE_BUILD_CACHE=false` to build without it, for example when offline.
