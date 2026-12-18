@@ -97,8 +97,12 @@ commonEnv:
   # 0 = no expiry; the SDK's own default is 7 days.
   ARTIFACT_REGISTRY_TTL_SECONDS: "0"
 
-# Non-root, read-only root filesystem (prometheus.podSecurity). Off until the
-# images run as UID 10001 (P1-11); today they run as root.
+# Non-root, read-only root filesystem, RuntimeDefault seccomp and no
+# capabilities in every pod (prometheus.podSecurity): what a namespace enforcing
+# restricted Pod Security admits. Pods run as runAsUser unless their `security`
+# says otherwise, also from images with no USER of their own (the SDK base
+# image, so the client-agent and the agents), which then get HOME=/tmp. Off by
+# default.
 podSecurity:
   enabled: false
   runAsUser: 10001
@@ -231,11 +235,8 @@ clientAgent:
   replicas: 1
   resources: {}
   terminationGracePeriodSeconds: 30
-  # The SDK base image has no USER, so this runs as root until it does. Remove
-  # this override then and the pod runs non-root like the others.
-  security:
-    runAsNonRoot: false
-    readOnlyRootFilesystem: false
+  # Per-key overrides of podSecurity, as for the backend
+  security: {}
   probes: {}
   nodeSelector: {}
   tolerations: []
@@ -265,7 +266,9 @@ frontend:
 #   enabled:       render it
 #   image:         {registry, repository, tag}; registry and tag default to global.image
 #   replicas, resources, nodeSelector, tolerations, affinity
-#   security, probes: per-key overrides of podSecurity and of the probe fields
+#   security, probes: per-key overrides of podSecurity and of the probe fields.
+#                  An agent that has to run as root under podSecurity sets
+#                  security: {runAsNonRoot: false, readOnlyRootFilesystem: false}
 #   env:           extra variables, as a map
 #   envFrom:       extra envFrom sources, as in a pod spec
 #   persistence:   list of {name, mountPath, size}; a PVC when size is set,

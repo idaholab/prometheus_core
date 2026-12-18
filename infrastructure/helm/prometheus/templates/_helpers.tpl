@@ -194,6 +194,23 @@ securityContext:
 {{- end }}
 {{- end }}
 
+{{/*
+HOME for an image with no USER of its own (the SDK base image), when
+podSecurity runs it as a UID with no home directory. HOME would be /, which is
+read-only, and anything writing under ~ (caches) would fail. /tmp is an
+emptyDir in every such pod. Takes what "prometheus.security" takes.
+*/}}
+{{- define "prometheus.homeEnv" -}}
+{{- $root := ternary .root . (hasKey . "root") -}}
+{{- if $root.Values.podSecurity.enabled }}
+{{- $s := include "prometheus.security" . | fromYaml }}
+{{- if $s.runAsNonRoot }}
+- name: HOME
+  value: /tmp
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{/* nodeSelector, tolerations and affinity of a component's values */}}
 {{- define "prometheus.scheduling" -}}
 {{- with .nodeSelector }}

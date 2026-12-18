@@ -491,21 +491,43 @@ def test_a_public_url_wins_over_the_ingress_host(project_root, chart_path):
     assert _public_url(docs) == "https://prometheus.example.com"
 
 
-def test_pod_security_runs_non_root_where_the_image_supports_it(project_root, chart_path):
-    """Backend and frontend images set a non-root USER; the client-agent and agents don't yet."""
+# Agents that set security.runAsNonRoot: false in their helm-values.yaml, and why
+ROOT_AGENTS = {"osti-research-agent": "its cache volumes are under /root"}
+
+
+def _home(workload: dict) -> str | None:
+    return next((e["value"] for e in _container(workload).get("env", []) if e["name"] == "HOME"), None)
+
+
+def test_pod_security_runs_every_deployment_non_root(project_root, chart_path):
+    """podSecurity alone makes every Deployment admissible under restricted Pod Security.
+
+    The chart sets the UID, so it doesn't matter that the SDK base image (client-agent and
+    agents) has no USER. Those get HOME=/tmp, as the UID has no home directory and / is
+    read-only. Only the agents in ROOT_AGENTS opt out.
+    """
+    assert set(ROOT_AGENTS) <= set(AGENTS)
     docs = _render(project_root, chart_path, "--set", "podSecurity.enabled=true")
     deployments = _objects(docs, "Deployment")
-
-    def pod(name: str) -> dict:
-        return deployments[name]["spec"]["template"]["spec"]["securityContext"]
-
-    assert pod("backend")["runAsNonRoot"] is True and pod("backend")["runAsUser"] == 10001
-    assert pod("frontend")["runAsNonRoot"] is True and pod("frontend")["runAsUser"] == 101
+    uids = {"frontend": 101}
+    for name, deployment in deployments.items():
+        pod = deployment["spec"]["template"]["spec"]["securityContext"]
+        container = _container(deployment)["securityContext"]
+        if name in ROOT_AGENTS:
+            assert "runAsNonRoot" not in pod, name
+            assert container["readOnlyRootFilesystem"] is False, name
+            assert _home(deployment) is None, name
+            continue
+        assert pod["runAsNonRoot"] is True and pod["runAsUser"] == uids.get(name, 10001), name
+        assert container["readOnlyRootFilesystem"] is True, name
     for name in ["client-agent", *AGENTS]:
-        assert "runAsNonRoot" not in pod(name), f"{name} should run as its image's user until the image sets one"
-        assert _container(deployments[name])["securityContext"]["readOnlyRootFilesystem"] is False
-    assert _container(deployments["backend"])["securityContext"]["readOnlyRootFilesystem"] is True
-    assert _container(deployments["frontend"])["securityContext"]["readOnlyRootFilesystem"] is True
+        if name not in ROOT_AGENTS:
+            assert _home(deployments[name]) == "/tmp", name
+
+
+def test_agents_keep_their_images_home_without_pod_security(rendered):
+    for name in ["client-agent", *AGENTS]:
+        assert _home(_objects(rendered, "Deployment")[name]) is None, name
 
 
 def test_every_read_only_container_has_a_writable_tmp(project_root, chart_path):
@@ -627,15 +649,22 @@ def test_a_component_can_override_security_and_probes(project_root, chart_path):
         "--set",
         "podSecurity.enabled=true",
         "--set",
-        "clientAgent.security.runAsNonRoot=true",
-        "--set",
         "clientAgent.security.runAsUser=12345",
+        "--set",
+        "agents.synthesis-agent.security.runAsNonRoot=false",
+        "--set",
+        "agents.synthesis-agent.security.readOnlyRootFilesystem=false",
         "--set",
         "backend.probes.readiness.periodSeconds=3",
     )
     deployments = _objects(docs, "Deployment")
     pod = deployments["client-agent"]["spec"]["template"]["spec"]["securityContext"]
     assert pod["runAsNonRoot"] is True and pod["runAsUser"] == 12345 and pod["fsGroup"] == 12345
+    # An agent can opt out of non-root, and then keeps its image's user and HOME
+    opted_out = deployments["synthesis-agent"]
+    assert "runAsNonRoot" not in opted_out["spec"]["template"]["spec"]["securityContext"]
+    assert _container(opted_out)["securityContext"]["readOnlyRootFilesystem"] is False
+    assert _home(opted_out) is None
     assert _container(deployments["backend"])["readinessProbe"]["periodSeconds"] == 3
 
 

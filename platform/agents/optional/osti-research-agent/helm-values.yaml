@@ -5,6 +5,11 @@ agents:
     enabled: false
     image:
       repository: prometheus_osti-research-agent-devel
+    # Root under podSecurity: its caches are under /root, which another UID
+    # can't enter, so non-root it would miss the volumes below
+    security:
+      runAsNonRoot: false
+      readOnlyRootFilesystem: false
     resources:
       requests:
         memory: 2Gi

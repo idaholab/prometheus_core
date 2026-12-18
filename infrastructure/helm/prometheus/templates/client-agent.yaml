@@ -50,6 +50,7 @@ spec:
             # The pod hostname isn't resolvable; register the Service name instead
             - name: EXTERNAL_AGENT_URL
               value: http://client-agent:8000
+            {{- include "prometheus.homeEnv" (dict "root" . "component" $c) | trim | nindent 12 }}
             {{- include "prometheus.caEnv" . | trim | nindent 12 }}
           volumeMounts:
             # Local staged uploads live under the temp directory
