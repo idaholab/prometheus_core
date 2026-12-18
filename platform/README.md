@@ -228,8 +228,9 @@ make test-system
 
 ### Services and ports
 
-These are the Docker Compose ports. On Kubernetes, `make cluster-dev` serves the app and the API
-through one address, http://localhost:8080, and nothing else is published.
+These are the Docker Compose ports. The local Kubernetes cluster has its own, all on 127.0.0.1:
+8080 for the app and the API, 5001 for its image registry, and 10350 for Tilt's dashboard while
+`make cluster-dev` runs.
 
 | Service           | URL / Port                                               | Role                                                                                            |
 | ----------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
