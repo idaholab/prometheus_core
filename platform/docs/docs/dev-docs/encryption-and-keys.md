@@ -144,6 +144,9 @@ forget because local-password login works fine without it. `make up`/`make
 restart` generate one into `.env` automatically if it's blank (see
 `scripts/init_env.py`) — see it once, in `.env`, and
 back that file up; there's no recovery path for encrypted rows without it.
+On Kubernetes with the chart's `secrets.mode=generated`, the chart generates
+it instead, and its only copy is the `prometheus-env-private` Secret: back it
+up from there (`configuration-reference.md`, "Secrets modes").
 
 ## Cross-references
 

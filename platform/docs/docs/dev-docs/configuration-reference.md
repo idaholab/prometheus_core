@@ -230,8 +230,29 @@ breaks when one is lost is in `encryption-and-keys.md`.
 | Mode | Source | Use it for | Notes |
 |---|---|---|---|
 | `env` (default) | `platform/.env`, copied by `sync-env-secrets.sh` | Local k3d | One set of credentials for Compose and the cluster. Values never pass through Helm. The chart creates nothing. |
-| `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). |
-| `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`. |
+| `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). Back up the encryption key; see below. |
+| `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`, as two different Secrets: the render fails if they're the same, because every agent loads the shared one whole. |
+
+In `generated` mode, set the `secrets.values.*` you supply in a values file kept out of git
+(`helm upgrade -f secrets.yaml`), not with `--set` or `HELM_ARGS="--set …"`: a `--set` value
+ends up in shell history and CI logs. Either way Helm keeps the values, and the Secrets it
+rendered, in its release record (`helm get values`, `helm get manifest`), which is itself a
+Secret in the namespace, so anyone who can read Secrets there can read them. For credentials
+that something else manages, use `existing`.
+
+In `generated` mode the only copy of `ADMIN_DB_ENCRYPTION_KEY` is the `prometheus-env-private`
+Secret in the cluster; the database volume doesn't keep a copy. If the Secret is lost while the
+database survives, such as when a deleted Secret is regenerated or a backup of the volume is
+restored into a new cluster, every encrypted row in admin-db is unreadable. Save it somewhere
+safe after the first install:
+
+```bash
+kubectl -n prometheus get secret prometheus-env-private \
+  -o jsonpath='{.data.ADMIN_DB_ENCRYPTION_KEY}' | base64 -d
+```
+
+and give it back as `secrets.values.adminDbEncryptionKey` when you reinstall. What it protects
+is in `encryption-and-keys.md`, under "What breaks if a secret is lost or rotated".
 
 Switching an existing cluster from one mode to another: Helm refuses to adopt Secrets it did not
 create, so delete `prometheus-env` and `prometheus-env-private` first (`kubectl delete secret`).

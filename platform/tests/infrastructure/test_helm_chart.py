@@ -381,6 +381,20 @@ def test_existing_mode_without_names_is_rejected(project_root, chart_path):
     assert "/secrets/existing/shared" in error.value.stderr and "/secrets/existing/private" in error.value.stderr
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["secrets.mode=existing", "secrets.existing.shared=ext", "secrets.existing.private=ext"],
+        ["secrets.mode=generated", "secrets.shared=prometheus-env", "secrets.private=prometheus-env"],
+    ],
+)
+def test_one_secret_for_shared_and_private_is_rejected(project_root, chart_path, args):
+    """Every agent loads the shared Secret whole, so the private keys would reach them."""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, *(a for arg in args for a in ("--set", arg)))
+    assert "the shared and private Secrets are both" in error.value.stderr
+
+
 def test_external_datastores_replace_the_in_chart_ones(project_root, chart_path):
     docs = _render(
         project_root,

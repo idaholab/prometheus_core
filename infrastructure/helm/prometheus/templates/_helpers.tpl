@@ -85,7 +85,12 @@ only the backend may see. The names are the same in every mode.
 {{- if and (eq $s.mode "existing") (not $s.existing.private) -}}
 {{- fail "secrets.existing.private must name a Secret when secrets.mode is existing" -}}
 {{- end -}}
-{{- ternary $s.existing.private $s.private (eq $s.mode "existing") -}}
+{{- $name := ternary $s.existing.private $s.private (eq $s.mode "existing") -}}
+{{- /* Every agent loads the shared Secret whole, so one Secret for both would hand them the private keys */ -}}
+{{- if eq $name (include "prometheus.sharedSecret" .) -}}
+{{- fail (printf "the shared and private Secrets are both %q: every agent loads the shared one whole, so the backend-only keys would reach them. Name two different Secrets." $name) -}}
+{{- end -}}
+{{- $name -}}
 {{- end }}
 
 {{- define "prometheus.commonEnv" -}}

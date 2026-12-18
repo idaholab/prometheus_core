@@ -50,7 +50,9 @@ secrets:
   # a Helm ownership error until you do.
   keepOnUninstall: true
   # generated mode: values for keys you don't want generated. A key left blank
-  # is generated (the first five) or left out (the rest).
+  # is generated (the first five) or left out (the rest). Set them with -f and
+  # a file kept out of git, not --set, which leaves them in shell history.
+  # Back up a generated adminDbEncryptionKey: the Secret is its only copy.
   values:
     agentSecret: ""
     redisPassword: ""
