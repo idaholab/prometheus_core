@@ -177,7 +177,19 @@ def test_structural_changes_are_detected() -> None:
 
     assert changes == Changes(added=("5",), removed=("3",), skipped=("2",), retitled=("1",))
     assert changes.structural
-    assert changes.as_dict() == {"added": ["5"], "removed": ["3"], "skipped": ["2"], "retitled": ["1"]}
+    assert changes.as_dict() == {"added": ["5"], "removed": ["3"], "skipped": ["2"], "retitled": ["1"], "restored": []}
+
+
+def test_bringing_back_a_skipped_task_is_structural() -> None:
+    plan = approved()
+    plan["tasks"][1]["status"] = "skipped"
+    updated = task_plan.update(plan, [{"id": "1"}, {"id": "2", "status": "pending"}])
+
+    changes = task_plan.diff(plan, updated)
+
+    assert changes == Changes(restored=("2",)) and changes.structural
+    payload = task_plan.approval(updated, previous=plan, changes=changes)
+    assert payload["steps"] == ["Create the SVG", "Convert to PNG (after 1; restored)"]
 
 
 def test_has_open_tasks() -> None:
@@ -230,7 +242,13 @@ def test_approval_of_a_revision_marks_every_change() -> None:
 
     assert payload["intent"] == "The fine mesh failed."
     assert payload["steps"] == ["a (completed)", "b, coarser (was: b)", "d (after 1; new)", "c (removed)"]
-    assert payload["task_plan"]["changes"] == {"added": ["4"], "removed": ["3"], "skipped": [], "retitled": ["2"]}
+    assert payload["task_plan"]["changes"] == {
+        "added": ["4"],
+        "removed": ["3"],
+        "skipped": [],
+        "retitled": ["2"],
+        "restored": [],
+    }
 
 
 def test_approval_marks_a_new_skip() -> None:

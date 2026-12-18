@@ -18,8 +18,9 @@ A plan is a plain dict, stored as ``state["task_plan"]``::
      "tasks": [{"id": str, "title": str, "status": str, "depends_on": [str, ...]}]}
 
 The model proposes a plan, then keeps it current with whole-list updates. :func:`diff`
-decides whether an update is a structural change (a task added, removed, newly skipped or
-retitled), which the user must approve, or only progress, which applies at once.
+decides whether an update is a structural change (a task added, removed, newly skipped,
+brought back from skipped, or retitled), which the user must approve, or only progress,
+which applies at once.
 Design: ``docs/design/orchestrator-task-plan.md``.
 """
 
@@ -45,10 +46,11 @@ class Changes:
     removed: Tuple[str, ...] = ()
     skipped: Tuple[str, ...] = ()
     retitled: Tuple[str, ...] = ()
+    restored: Tuple[str, ...] = ()  # skipped before, not any more
 
     @property
     def structural(self) -> bool:
-        return bool(self.added or self.removed or self.skipped or self.retitled)
+        return bool(self.added or self.removed or self.skipped or self.retitled or self.restored)
 
     def as_dict(self) -> Dict[str, List[str]]:
         return {
@@ -56,6 +58,7 @@ class Changes:
             "removed": list(self.removed),
             "skipped": list(self.skipped),
             "retitled": list(self.retitled),
+            "restored": list(self.restored),
         }
 
 
@@ -178,6 +181,11 @@ def diff(approved: Mapping[str, Any], updated: Mapping[str, Any]) -> Changes:
             for task_id, task in after.items()
             if task_id in before and not _same_title(task["title"], before[task_id]["title"])
         ),
+        restored=tuple(
+            task_id
+            for task_id, task in after.items()
+            if task_id in before and before[task_id]["status"] == "skipped" and task["status"] != "skipped"
+        ),
     )
 
 
@@ -234,6 +242,8 @@ def approval(
             marks.append("new")
         elif task["id"] in changes.skipped:
             marks.append("skipped")
+        elif task["id"] in changes.restored:
+            marks.append("restored")
         elif changes.structural and task["status"] not in OPEN_STATUSES:
             marks.append(task["status"])
         if task["id"] in changes.retitled:
