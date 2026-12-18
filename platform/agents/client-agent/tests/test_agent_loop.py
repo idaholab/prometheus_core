@@ -2545,6 +2545,28 @@ def test_progress_updates_ride_with_skill_calls_and_never_pause(planning, monkey
     assert "Plan: 1 of 2 tasks done." in lines and "Plan: 2 of 2 tasks done." in lines
 
 
+def test_progress_waits_for_its_batch_and_a_rejected_batch_drops_it(planning) -> None:
+    planning.results.update(review_document=lambda params: {"result": {"answer": "Reviewed."}})
+    approved_plan(
+        planning,
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["completed", "in_progress"]), "u1"),
+                tool_call("review_document", {"title": "PNG"}, "r1"),
+            ]
+        ),
+    )
+
+    # The skill's own card shows only the skill; the progress has not applied yet
+    assert [step["name"] for step in planning.response.plan["steps"]] == ["Review Document"]
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+
+    send(plan_rejected=True)
+
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+    assert planning.invocations == []
+
+
 def test_a_change_of_plan_waits_for_approval_with_its_first_call(planning) -> None:
     revision = {
         "tasks": [
