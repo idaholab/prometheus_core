@@ -269,6 +269,8 @@ contract (`backend/CONTRACT.md`) and its TypeScript mirror. No frontend code rea
 * **Approval scope changes.** Approval covers the *next batch* of calls, not the whole
   future plan, because later steps are decided after earlier results arrive. That is the
   honest version: the old up-front plan could not bind later inputs either.
+  A task-level plan for multi-step requests, approved up front and re-approved on
+  deviation, is designed in [Orchestrator Task Plan](../../design/orchestrator-task-plan.md).
 * **Auditability.** Not provided yet. The Valkey transcript is trimmed, expiring operational
   context, not an audit record; approvals and calls will be recorded in a durable store.
 * **Agent cards matter more.** Skill descriptions are now the model's only routing
