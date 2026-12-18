@@ -156,7 +156,8 @@ the other storage client resources onto it. Importing the storage client
 without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
 suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
 collection error. To fix it, re-run your install step. The package is on PyPI as `deeplynx-nexus-client` (version
-`0.8.0.1` or later) and is now one of this package's dependencies, so `pip install prometheus_api`
+`0.8.0.1` or later) and is now one of this package's dependencies, so reinstalling the SDK at the new base-image hash
+(the `uv pip install "git+...@<hash>#subdirectory=sdk"` step in the agent template's README, "Run locally")
 brings it in. An install that skips dependencies must name it: `pip install "deeplynx-nexus-client>=0.8.0.1"`. This affects every
 agent image, test environment and script that imports `prometheus_api` (including `prometheus_api.agent`, which uses the storage client).
 
