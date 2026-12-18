@@ -713,11 +713,19 @@ def test_a_live_conversation_runs_with_its_own_settings_whatever_the_environment
     _converse(Live(compaction=True, threshold_tokens=50_000), script, [look])
     _converse(Live(compaction=False, threshold_tokens=50_000), script, [look])
     _converse(Live(compaction=True), script, [look])
+    _converse(Live(compaction=True, threshold_tokens=50_000, trim=False), script, [look])
     _record(script, [look])
 
-    # Live, the loop trims at its own limit; a recording never trims and never compacts.
+    # Live, the loop trims at its own limit unless it is told not to; a recording never
+    # trims and never compacts.
     limit = agent_loop.MAX_TRANSCRIPT_MESSAGES
-    assert seen == [(True, 50_000, limit), (False, 50_000, limit), (True, None, limit), (False, None, sys.maxsize)]
+    assert seen == [
+        (True, 50_000, limit),
+        (False, 50_000, limit),
+        (True, None, limit),
+        (True, 50_000, sys.maxsize),
+        (False, None, sys.maxsize),
+    ]
     assert (runtime.compaction_enabled(), runtime.compaction_threshold_tokens()) == (False, 999)
 
 

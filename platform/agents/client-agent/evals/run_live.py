@@ -19,7 +19,11 @@ through the loop as the service runs it, once for each arm:
 - ``off``: no compaction. The loop trims its transcript at its limit, as it does today.
 - ``on``: the loop compacts, above ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`` when the
   environment sets it and at its share of the model's context window when it does not.
-  No number of tokens is built in.
+  No number of tokens is built in. The loop still trims at its limit: this is what
+  ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
+- ``on-no-trim``: the same without the trim. The trim drops whole turns with no
+  summary, at a number of messages that stubbing does not lower, so under ``on`` it
+  can take a turn before a compaction gets to summarise it.
 
 The model answers each turn from what its arm left it, so a conversation can go another
 way than its script. One that does stops at that turn, and its row says so.
@@ -27,13 +31,15 @@ way than its script. One that does stops at that turn, and its row says so.
 After the last turn the loop's model is asked the script's probes and makes one call
 for each follow-up. It is given the conversation as the last turn left it: the system
 prompt of the last call and the stored transcript, trimmed as the next request would
-trim it, with its summary. A compaction that the next call would make first is not
+trim it (where the arm trims), with its summary. A compaction that the next call would make first is not
 made. The answers are graded against this conversation's own messages, which are kept
 in full beside it. A probe or a follow-up about something this conversation did not
 get to is not asked, and the row lists it (``unbound``).
 
-Sizes are the provider's token counts. The skills are the simulated ones, and nothing
-outside the process is reached but the model.
+A request's size is the provider's token count (``prompt_tokens``). ``context_tokens``,
+the size of what the questions are asked from, is the local estimate at four characters
+per token. The skills are the simulated ones, and nothing outside the process is
+reached but the model.
 
 Run it from this agent's directory, with the model profile in the environment::
 
@@ -70,7 +76,7 @@ from orchestrator import agent_loop, runtime
 from .record import LOOP_ALIAS, Live, Memory, Script, ScriptError, TurnError, converse
 from .run_compaction import question
 
-ARMS = ("off", "on")
+ARMS = ("off", "on", "on-no-trim")
 REPEATS = 1
 
 
@@ -105,9 +111,9 @@ async def run_arm(
 
     *llm* is an open ``AsyncLLMClient``: it is the loop's model, it writes the
     summaries and it answers the questions. *threshold_tokens* is the trigger of the
-    ``on`` arm; ``None`` leaves it at the window's share.
+    arms that compact; ``None`` leaves it at the window's share.
     """
-    live = Live(compaction=arm == "on", threshold_tokens=threshold_tokens)
+    live = Live(compaction=arm != "off", threshold_tokens=threshold_tokens, trim=arm != "on-no-trim")
     recorder = RecordingClient(llm, name=script.name)
     memory = Memory()
     stopped: Optional[TurnError] = None
@@ -133,6 +139,9 @@ async def run_arm(
         "summaries": len(summaries),
         "summary_tokens": sum(_tokens(call) + _tokens(call, "completion_tokens") for call in summaries),
         "generation": int((memory.document.get("compaction") or {}).get("generation") or 0),
+        # What the conversation wrote, and what is left of it in storage.
+        "messages": len(memory.messages),
+        "stored_messages": len(memory.document.get("llm_messages") or []),
         "seconds": round(sum(call.seconds for call in calls), 1),
         "failed_calls": [call.error for call in calls if call.error],
         "probes": [],
@@ -148,7 +157,7 @@ async def run_arm(
     facts, follow_ups, row["unbound"] = _bound(script, transcript)
     # The next request trims before its first call, with the user's message in the list.
     stored = [*memory.document["llm_messages"], {"role": "user"}]
-    kept = agent_loop.trim_transcript(stored)[:-1]
+    kept = (agent_loop.trim_transcript(stored) if live.trim else stored)[:-1]
     context = [system, *agent_loop.llm_view(kept, memory.document.get("compaction"))[0]]
     answers, grades = await question(llm, facts, follow_ups, context, loop[-1].tools)
     row["probes"] = [
@@ -224,10 +233,10 @@ def markdown(rows: Sequence[Dict[str, Any]]) -> str:
         arms.setdefault(row["arm"], []).append(row)
     lines = [_line(name, group) for (name, _), group in groups.items()]
     lines += [_line("**All**", group) for group in arms.values()]
-    thresholds = {row["threshold_tokens"] for row in arms.get("on", [])}
+    thresholds = {row["threshold_tokens"] for row in rows if row["arm"] != "off"}
     trigger = ", ".join(f"{tokens:,} tokens" if tokens else "its share of the context window" for tokens in thresholds)
     text = ["# Live compaction run", ""]
-    text += [f"The `on` arm compacts above {trigger}.", ""] if thresholds else []
+    text += [f"The arms that compact do so above {trigger}.", ""] if thresholds else []
     text += ["| " + " | ".join(_HEADERS) + " |", "|" + " --- |" * len(_HEADERS)]
     text += ["| " + " | ".join(line) + " |" for line in lines]
     stopped = [row for row in rows if row["stopped"]]
