@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
+from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Callable, Optional, Sequence
 
 from sqlalchemy import ColumnElement, Select, delete, exists, func, select
@@ -1045,3 +1046,115 @@ async def list_project_members(db: AsyncSession, project_id: uuid.UUID) -> list[
         else:
             members.append((user, [role]))
     return members
+
+
+# --------------------------------------------------------------------------- #
+# The caller's memberships and grants (GET /api/auth/me)
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class GrantedRole:
+    """A role the user holds, with the permissions it grants, as (resource, action)
+    names in the catalog's order. The Admin role lists the whole catalog."""
+
+    role: Role
+    permissions: list[tuple[str, str]]
+
+
+@dataclass
+class ProjectMembership:
+    project: Project
+    roles: list[GrantedRole]
+
+
+@dataclass
+class OrganizationMembership:
+    organization: Organization
+    is_admin: bool
+    roles: list[GrantedRole] = dataclass_field(default_factory=list)
+    projects: list[ProjectMembership] = dataclass_field(default_factory=list)
+
+
+async def memberships(db: AsyncSession, username: str) -> list[OrganizationMembership]:
+    """The organizations *username* belongs to, each with the roles they hold there and
+    the projects where they hold a role, sorted by name throughout.
+
+    Only grants made to the user directly count; roles held through a group are added
+    with group grants (PPLT-692). A user with no active ``users`` row (deleted or
+    deactivated since sign-in) gets an empty list, as everywhere else in this module.
+    A project grant in an organization the user no longer belongs to can't arise
+    through the routes (:func:`remove_member` refuses), and is left out.
+
+    A fixed number of queries, however many organizations, projects and roles the user
+    has: memberships, organization grants, project grants, the roles' permissions, and
+    the catalog when the user holds an Admin role.
+    """
+    user_id = await user_id_for_username(db, username)
+    if user_id is None:
+        return []
+
+    org_rows = await db.scalars(
+        select(Organization)
+        .join(OrganizationUser, OrganizationUser.organization_id == Organization.id)
+        .where(OrganizationUser.user_id == user_id)
+        .order_by(Organization.name, Organization.id)
+    )
+    by_org = {org.id: OrganizationMembership(organization=org, is_admin=False) for org in org_rows.all()}
+    if not by_org:
+        return []
+
+    org_grants = (
+        await db.execute(
+            select(OrganizationUserRole.organization_users_organization_id, Role)
+            .join(Role, Role.id == OrganizationUserRole.role_id)
+            .where(OrganizationUserRole.organization_users_user_id == user_id)
+            .order_by(Role.name, Role.id)
+        )
+    ).all()
+    project_grants = (
+        await db.execute(
+            select(Project, Role)
+            .join(ProjectUserRole, ProjectUserRole.project_id == Project.id)
+            .join(Role, Role.id == ProjectUserRole.role_id)
+            .where(ProjectUserRole.user_id == user_id)
+            .order_by(Project.name, Project.id, Role.name, Role.id)
+        )
+    ).all()
+
+    roles = [role for _, role in org_grants] + [role for _, role in project_grants]
+    ordinary_ids = {role.id for role in roles if not is_admin_role(role)}
+    permissions: dict[uuid.UUID, list[tuple[str, str]]] = {role_id: [] for role_id in ordinary_ids}
+    if ordinary_ids:
+        rows = await db.execute(
+            select(RolePermission.role_id, Resource.name, Action.name)
+            .join(Permission, Permission.id == RolePermission.permission_id)
+            .join(Resource, Resource.id == Permission.resource_id)
+            .join(Action, Action.id == Permission.action_id)
+            .where(RolePermission.role_id.in_(ordinary_ids))
+            .order_by(Resource.name, Action.name)
+        )
+        for role_id, resource, action in rows.all():
+            permissions[role_id].append((resource, action))
+    if any(is_admin_role(role) for role in roles):
+        catalog = [(resource.name, action.name) for _, resource, action in await list_permissions(db)]
+    else:
+        catalog = []
+
+    def granted(role: Role) -> GrantedRole:
+        return GrantedRole(role=role, permissions=catalog if is_admin_role(role) else permissions[role.id])
+
+    for org_id, role in org_grants:
+        # An org grant's foreign key is the membership itself, so its organization is
+        # always one of the user's
+        membership = by_org[org_id]
+        membership.roles.append(granted(role))
+        membership.is_admin = membership.is_admin or is_admin_role(role)
+    for project, role in project_grants:
+        in_org = by_org.get(project.organization_id)
+        if in_org is None:
+            continue
+        if not in_org.projects or in_org.projects[-1].project.id != project.id:
+            in_org.projects.append(ProjectMembership(project=project, roles=[]))
+        in_org.projects[-1].roles.append(granted(role))
+    return list(by_org.values())

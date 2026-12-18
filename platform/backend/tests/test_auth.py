@@ -39,7 +39,7 @@ def _authed(monkeypatch, *, sid: str) -> tuple[TestClient, object]:
 # --------------------------------------------------------------------------- #
 
 
-def test_logout_revokes_token_even_if_replayed(monkeypatch):
+async def test_logout_revokes_token_even_if_replayed(monkeypatch, wire_db_session):
     client, settings = _authed(monkeypatch, sid="sid-logout-unique")
     token = client.cookies.get(settings.cookie_name)
     assert client.get("/api/auth/me").status_code == 200
