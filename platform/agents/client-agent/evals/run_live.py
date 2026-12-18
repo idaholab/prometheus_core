@@ -19,20 +19,17 @@ through the loop as the service runs it, once for each arm:
 - ``off``: no compaction. The loop trims its transcript at its limit, as it does today.
 - ``on``: the loop compacts, above ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`` when the
   environment sets it and at the loop's default trigger when it does not (its share of
-  the model's context window, capped for a very large one). The loop still trims at
-  its limit: this is what ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
-- ``on-no-trim``: the same without the trim. The trim drops whole turns with no
-  summary, at a number of messages that stubbing does not lower, so under ``on`` it
-  can take a turn before a compaction gets to summarise it.
+  the model's context window, capped for a very large one). It does not trim: this is
+  what ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
 
 The model answers each turn from what its arm left it, so a conversation can go another
 way than its script. One that does stops at that turn, and its row says so.
 
 After the last turn the loop's model is asked the script's probes and makes one call
 for each follow-up. It is given the conversation as the last turn left it: the system
-prompt of the last call and the stored transcript, trimmed as the next request would
-trim it (where the arm trims), with its summary. A compaction that the next call would make first is not
-made. The answers are graded against this conversation's own messages, which are kept
+prompt of the last call and the stored transcript, with its summary under ``on`` and
+trimmed as the next request would trim it under ``off``. A compaction that the next
+call would make first is not made. The answers are graded against this conversation's own messages, which are kept
 in full beside it. A probe or a follow-up about something this conversation did not
 get to is not asked, and the row lists it (``unbound``).
 
@@ -76,7 +73,7 @@ from orchestrator import agent_loop, runtime
 from .record import LOOP_ALIAS, Live, Memory, Script, ScriptError, TurnError, converse
 from .run_compaction import question
 
-ARMS = ("off", "on", "on-no-trim")
+ARMS = ("off", "on")
 REPEATS = 1
 
 
@@ -113,7 +110,7 @@ async def run_arm(
     summaries and it answers the questions. *threshold_tokens* is the trigger of the
     arms that compact; ``None`` leaves it at the loop's default.
     """
-    live = Live(compaction=arm != "off", threshold_tokens=threshold_tokens, trim=arm != "on-no-trim")
+    live = Live(compaction=arm != "off", threshold_tokens=threshold_tokens)
     recorder = RecordingClient(llm, name=script.name)
     memory = Memory()
     stopped: Optional[TurnError] = None
@@ -155,9 +152,10 @@ async def run_arm(
     system = loop[-1].messages[0]
     transcript = [system, *agent_loop.llm_view(list(memory.messages.values()))[0]]
     facts, follow_ups, row["unbound"] = _bound(script, transcript)
-    # The next request trims before its first call, with the user's message in the list.
+    # Without compaction the next request trims before its first call, with the user's
+    # message in the list.
     stored = [*memory.document["llm_messages"], {"role": "user"}]
-    kept = (agent_loop.trim_transcript(stored) if live.trim else stored)[:-1]
+    kept = (stored if live.compaction else agent_loop.trim_transcript(stored))[:-1]
     context = [system, *agent_loop.llm_view(kept, memory.document.get("compaction"))[0]]
     answers, grades = await question(llm, facts, follow_ups, context, loop[-1].tools)
     row["probes"] = [

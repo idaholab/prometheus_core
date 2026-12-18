@@ -453,8 +453,10 @@ else keeps its order:
   `turn_started_at` are, and only on messages that carry this turn's
   `turn_id`. A blanket `setdefault` over all local messages would give older
   messages ids that exist only in this turn's copy and never match storage.
-- Messages stored before this change have no id. They are never covered and
-  age out through `trim_transcript`; no migration (breaking changes are fine).
+- Messages stored before this change have no id. They are never covered. With
+  the flag off they age out through `trim_transcript`; with it on they stay
+  for as long as the conversation is stored
+  ([section 7.4](#74-what-stays)). No migration (breaking changes are fine).
 - `llm_view(messages, record)` strips the bookkeeping tags as it does today.
   It also returns a parallel `sources` list holding each view message's
   `msg_id` and `turn_id`, so `compact()` can name what it covered.
@@ -538,7 +540,7 @@ would let an older turn write its old record over a newer one.
   record already covers everything the lower one did.
 - The merge also drops any message in the winning record's `covered_ids`. A
   turn's own local copy can still hold one ([section 8.3](#83-concurrent-turns)).
-- Then `trim_transcript` runs as before.
+- Then, with the flag off, `trim_transcript` runs as before.
 
 `llm_view(messages, record)` drops messages in `record["covered_ids"]` (a
 running turn's local copy can still have them) and places the summary as in
@@ -659,8 +661,9 @@ running turn's local copy can still have them) and places the summary as in
   the turn's next `store_conversation` carries the same generation.
 - **Failure.** On `CompactionFailed`, a summariser error or a lost
   compare-and-set, the turn logs a warning, stubs in the view only and
-  continues. Its state and the stored document stay as they were.
-  `trim_transcript` remains the backstop on stored size.
+  continues. Its state and the stored document stay as they were. With the
+  flag on nothing else shortens the stored transcript
+  ([section 7.4](#74-what-stays)).
 - **Overflow recovery.** `compact_transcript(..., force_summary=True)`
   summarises even when stubs alone would fit the budget. Step 6d uses it
   when the provider refuses a request that the budget allowed.
@@ -706,8 +709,8 @@ running turn's local copy can still have them) and places the summary as in
 ### 7.4 What stays
 
 - **`trim_transcript` does not run while the flag is on.** Decided
-  2026-12-18; step 6g builds it. With the flag off it runs as it does
-  today, at 80 messages.
+  2026-12-18 (step 6g, `bounded_transcript`). With the flag off it runs as
+  it does today, at 80 messages.
   - With the limit in place, 21 of 30 live conversations never wrote a
     summary and kept no more than without compaction: stubs hold the
     tokens near the trigger while the message count reaches the limit

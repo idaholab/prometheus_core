@@ -139,31 +139,23 @@ def test_without_compaction_the_loop_trims_as_it_does_today(monkeypatch):
     assert row["prompt_tokens"] != sorted(row["prompt_tokens"])
 
 
-def test_without_the_trim_a_compaction_keeps_what_the_trim_drops(monkeypatch, live):
+def test_with_compaction_nothing_is_trimmed(monkeypatch, live):
     monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 8)
     lost = {"life-SS316"}  # in a result's table of values only, which a stub does not keep
 
-    trimmed = _arm("on", threshold_tokens=live.threshold)
-    whole = _arm("on-no-trim", threshold_tokens=live.threshold)
+    row = _arm("on", threshold_tokens=live.threshold)
 
-    # The trim took the first three runs before any summary could hold them.
-    assert {name for name, verdict in _verdicts(trimmed).items() if verdict != "correct"} == {
-        *lost,
-        "peak-SS316",
-        "peak-SS304",
-        "peak-A709",
-    }
-    # Without it every run reaches a summary.
-    assert {name for name, verdict in _verdicts(whole).items() if verdict != "correct"} == lost
-    assert (whole["arm"], whole["threshold_tokens"]) == ("on-no-trim", live.threshold)
-    assert whole["summaries"] > trimmed["summaries"] >= 1
-    assert whole["follow_ups"] == trimmed["follow_ups"] == {"hotter": "correct", "plot": "correct"}
+    # Every run reaches a summary: no turn leaves the list at the limit of 8 messages,
+    # where ``off`` keeps two facts (the test above).
+    assert {name for name, verdict in _verdicts(row).items() if verdict != "correct"} == lost
+    assert row["summaries"] == live.on["summaries"] >= 1
+    assert row["follow_ups"] == {"hotter": "correct", "plot": "correct"}
 
 
-def test_the_next_request_is_trimmed_only_where_the_arm_trims(monkeypatch):
+def test_the_next_request_is_trimmed_only_without_compaction(monkeypatch):
     monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 8)
     # An unknown window and no setting: nothing is compacted, so only the trim differs.
-    trimmed, whole = _arm("on"), _arm("on-no-trim")
+    trimmed, whole = _arm("off"), _arm("on")
 
     assert (trimmed["summaries"], whole["summaries"]) == (0, 0)
     assert (trimmed["stored_messages"], trimmed["context_messages"]) == (8, 5)
@@ -241,10 +233,10 @@ def test_every_arm_of_every_script_runs_each_repeat(live):
 
     assert seen == rows
     assert [(row["repeat"], row["conversation"], row["arm"]) for row in rows] == [
-        (repeat, name, arm) for repeat in (0, 1) for name in ("one", "two") for arm in ("off", "on", "on-no-trim")
+        (repeat, name, arm) for repeat in (0, 1) for name in ("one", "two") for arm in ("off", "on")
     ]
-    assert [row["threshold_tokens"] for row in rows] == [None, live.threshold, live.threshold] * 4
-    assert rows[4]["summaries"] == rows[5]["summaries"] == live.on["summaries"]
+    assert [row["threshold_tokens"] for row in rows] == [None, live.threshold] * 4
+    assert rows[3]["summaries"] == rows[7]["summaries"] == live.on["summaries"]
 
 
 def test_the_defaults_are_every_arm_once_at_the_windows_share():
@@ -255,9 +247,8 @@ def test_the_defaults_are_every_arm_once_at_the_windows_share():
     assert [(row["repeat"], row["arm"], row["threshold_tokens"]) for row in rows] == [
         (0, "off", None),
         (0, "on", None),
-        (0, "on-no-trim", None),
     ]
-    assert (run_live.ARMS, run_live.REPEATS) == (("off", "on", "on-no-trim"), 1)
+    assert (run_live.ARMS, run_live.REPEATS) == (("off", "on"), 1)
 
 
 # --- the report ------------------------------------------------------------------------
@@ -312,11 +303,11 @@ def test_the_report_has_a_line_for_each_conversation_and_arm_and_one_for_each_ar
 
 
 def test_the_report_names_the_trigger_of_the_on_arm():
-    share = run_live.markdown([_row("one", "on-no-trim", threshold_tokens=None)])
+    share = run_live.markdown([_row("one", "on", threshold_tokens=None)])
     off_only = run_live.markdown([_row("one", "off", prompt_tokens=[])])
 
     assert "The arms that compact do so above the loop's default trigger.\n" in share
-    assert "| one | on-no-trim | 4 of 4 |" in share
+    assert "| one | on | 4 of 4 |" in share
     assert "that compact" not in off_only and "left their script" not in off_only
     assert "| one | off | 4 of 4 | 0 | 0 | 0 | 0 | 1 of 2 | 1 of 1 | 1 |" in off_only
 
@@ -352,7 +343,6 @@ def test_the_command_runs_both_arms_with_the_deployments_trigger(command, live, 
     assert [(row["arm"], row["threshold_tokens"], row["summaries"]) for row in rows] == [
         ("off", None, 0),
         ("on", live.threshold, live.on["summaries"]),
-        ("on-no-trim", live.threshold, live.on["summaries"]),
     ]
     captured = capsys.readouterr()
     assert captured.out == (command.out / "report.md").read_text(encoding="utf-8") == run_live.markdown(rows)
@@ -360,7 +350,6 @@ def test_the_command_runs_both_arms_with_the_deployments_trigger(command, live, 
     assert captured.err.splitlines() == [
         "screening, repeat 0, off: 8 of 8 turns, 0 summaries",
         f"screening, repeat 0, on: 8 of 8 turns, {live.on['summaries']} summaries",
-        f"screening, repeat 0, on-no-trim: 8 of 8 turns, {live.on['summaries']} summaries",
     ]
     # One client for the whole run, closed when it is over.
     assert (command.model.opened, command.model.closed) == (1, 1)

@@ -116,8 +116,9 @@ the orchestrator that takes `ORCHESTRATOR_COMPACTION` and
 ([design section 5.3](context-compaction.md#53-thresholds)). The model keeps
 its real window, so only the trigger differs from a deployment. The first
 live runs use 32,000 tokens. That is a setting of the run, not a value in the
-code. A third arm, `on-no-trim`, compacts and leaves out the loop's 80-message
-trim, so nothing leaves the list but through a compaction.
+code. The runs of 2026-12-17 had a third arm, `on-no-trim`, which compacted
+and left out the loop's 80-message trim. Since design step 6g the loop does not
+trim while the flag is on, so the runner's `on` arm is what `on-no-trim` was.
 
 Model answers vary between runs, so every number is a mean with its range.
 Pass thresholds are set after the pilot, once that spread is known.
@@ -260,7 +261,7 @@ tests and recordings.
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
 | 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures; SDK 0.20.0), catalog workflows in the recorder, the other 8 scripts and recordings, then the results ([section 9](#9-full-run-results-2026-12-17)) and the answer to Q-2 ([section 9.8](#98-q-2-is-a-summary-on-small-as-good)). | sdk, client-agent, docs | 10h |
-| 10j | **Orchestrator, live.** Flag off against on. In several PRs: the trigger as a setting in tokens (`ContextBudget.threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); the live runner (arms `off`, `on`, `on-no-trim`); the run at 32,000 tokens and its results ([section 10](#10-live-run-results-2026-12-17)). | sdk, client-agent, docs | 10i, design step 6d |
+| 10j | **Orchestrator, live.** Flag off against on. In several PRs: the trigger as a setting in tokens (`ContextBudget.threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); the live runner (arms `off` and `on`; a third, `on-no-trim`, until design step 6g made it what `on` does); the run at 32,000 tokens and its results ([section 10](#10-live-run-results-2026-12-17)). | sdk, client-agent, docs | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
 | 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |
 | 10m | **build123d, live.** Its geometric checks, off against on. | cad-agent repository | design step 9 |
@@ -628,6 +629,10 @@ arm: 90 conversations and 7,142 loop calls on `claude-sonnet-5-5` through the
 | `off` | off | on: today's behaviour |
 | `on` | on | on: what the flag alone gives a deployment |
 | `on-no-trim` | on | off: nothing leaves the list but through a compaction |
+
+Since design step 6g the flag turns the trim off, so `on` as it is run today
+is the `on-no-trim` arm of these tables. The `on` arm of these tables no
+longer exists in the code.
 
 - The trigger was `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=32000`, a setting
   of the run. With it the budget keeps a tail of at most 10,000 tokens and

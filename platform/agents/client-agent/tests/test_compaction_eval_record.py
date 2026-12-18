@@ -713,17 +713,15 @@ def test_a_live_conversation_runs_with_its_own_settings_whatever_the_environment
     _converse(Live(compaction=True, threshold_tokens=50_000), script, [look])
     _converse(Live(compaction=False, threshold_tokens=50_000), script, [look])
     _converse(Live(compaction=True), script, [look])
-    _converse(Live(compaction=True, threshold_tokens=50_000, trim=False), script, [look])
     _record(script, [look])
 
-    # Live, the loop trims at its own limit unless it is told not to; a recording never
-    # trims and never compacts.
+    # Live, the loop keeps its own limit, which counts only without compaction; a
+    # recording never trims and never compacts.
     limit = agent_loop.MAX_TRANSCRIPT_MESSAGES
     assert seen == [
         (True, 50_000, limit),
         (False, 50_000, limit),
         (True, None, limit),
-        (True, 50_000, sys.maxsize),
         (False, None, sys.maxsize),
     ]
     assert (runtime.compaction_enabled(), runtime.compaction_threshold_tokens()) == (False, 999)
@@ -745,20 +743,27 @@ def test_a_live_conversation_compacts_above_its_threshold_and_its_store_keeps_it
     assert _whole(on) == _whole(off) == recorded[1:]
 
 
-def test_a_live_conversation_trims_at_the_loops_limit(monkeypatch):
+def test_a_live_conversation_trims_at_the_loops_limit_only_without_compaction(monkeypatch):
     monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 4)
     turns = [f"Question {number}." for number in range(1, 6)]
-    steps = [reply(f"Answer {number}.") for number in range(1, 6)]
+    script = _script(turns=turns, probes=[], follow_ups=[])
 
-    memory = _converse(Live(compaction=False), _script(turns=turns, probes=[], follow_ups=[]), steps)
+    def steps() -> List[Any]:
+        return [reply(f"Answer {number}.") for number in range(1, 6)]
 
-    assert [message["content"] for message in memory.document["llm_messages"]] == [
+    trimmed = _converse(Live(compaction=False), script, steps())
+    whole = _converse(Live(compaction=True), script, steps())
+
+    assert [message["content"] for message in trimmed.document["llm_messages"]] == [
         "Question 4.",
         "Answer 4.",
         "Question 5.",
         "Answer 5.",
     ]
-    assert len(memory.messages) == 10
+    # An unknown window and no threshold: nothing is compacted, and nothing is dropped.
+    assert len(whole.document["llm_messages"]) == 10 and whole.document["compaction"] is None
+    # The store keeps the whole conversation either way.
+    assert len(trimmed.messages) == len(whole.messages) == 10
 
 
 def test_the_store_keeps_every_message_as_it_was_first_stored():

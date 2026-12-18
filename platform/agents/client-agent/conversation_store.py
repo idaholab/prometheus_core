@@ -208,7 +208,7 @@ def merge_conversation(
     side owns the other fields, and the messages it covers are dropped: a turn's
     own copy can still hold some.
     """
-    from orchestrator.agent_loop import trim_transcript
+    from orchestrator.agent_loop import bounded_transcript
 
     if not stored:
         merged = dict(local)
@@ -257,7 +257,7 @@ def merge_conversation(
         merged["compaction"] = record
     messages = _merge_messages(_messages(stored), _messages(local), turn_id=turn_id, started_at=started_at)
     # Other turns' messages come back from storage, so bound the merged transcript too.
-    merged["llm_messages"] = trim_transcript(compacted_messages(messages, record))
+    merged["llm_messages"] = bounded_transcript(compacted_messages(messages, record))
     return merged
 
 

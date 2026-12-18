@@ -427,7 +427,7 @@ def begin_user_turn(
     content = str(query or "").strip() + upload_note(state, uploaded_artifact_ids, received_files)
     messages = state.setdefault("llm_messages", [])
     messages.append({"role": "user", "content": content or "(empty message)"})
-    state["llm_messages"] = trim_transcript(messages)
+    state["llm_messages"] = bounded_transcript(messages)
     # A new task: the turns of the previous one are closed.
     state["task_turn_ids"] = []
     join_task(state)
@@ -456,6 +456,16 @@ def join_task(state: Dict[str, Any]) -> None:
     turn_ids = state.setdefault("task_turn_ids", [])
     if turn_id and turn_id not in turn_ids:
         turn_ids.append(turn_id)
+
+
+def bounded_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """*messages* as the loop keeps them: trimmed, unless compaction is what bounds them.
+
+    With ``runtime.compaction_enabled()`` nothing is dropped here. The trim counts
+    messages and drops whole turns without a summary. A compaction lowers tokens, not
+    the number of messages, so the trim would take a turn before any summary held it.
+    """
+    return messages if runtime.compaction_enabled() else trim_transcript(messages)
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1014,7 +1024,7 @@ def _restrict_to_schema(value: Any, schema: Any) -> Any:
 def recent_skill_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> List[str]:
     """The newest successful inputs of each skill across the whole conversation.
 
-    The transcript is trimmed (``trim_transcript``), so a follow-up such as "redo
+    The transcript is trimmed or compacted (``bounded_transcript``), so a follow-up such as "redo
     it with 6 holes" can refer to a call the model no longer sees. The history
     keeps every turn's ``tool_inputs``; the newest entry per skill wins. Entries
     are cut to the skill's current input schema, and skills no longer in the
@@ -1893,7 +1903,7 @@ async def _advance(
                 message=f"Stopped after {MAX_LLM_TURNS} orchestration steps without reaching an answer.",
             )
         turns += 1
-        state["llm_messages"] = trim_transcript(state["llm_messages"])
+        state["llm_messages"] = bounded_transcript(state["llm_messages"])
         system = {"role": "system", "content": _system_prompt(state, catalog)}
         tools = [spec.definition() for spec in catalog.values()]
         if llm is None:

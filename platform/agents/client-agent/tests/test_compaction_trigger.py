@@ -33,13 +33,14 @@ from prometheus_api.llm_client import (
     ContextBudget,
     LLMContextWindowError,
     LLMProviderError,
+    UsageAnchor,
     parse_finish_reason,
     parse_tool_calls,
 )
 from test_agent_loop import CAPABILITIES, assert_transcript_valid, reply, tool_call
 from test_compaction_commit import CONV, KEY, SUMMARY, _begin, _call, _stub
 
-from conversation_store import store_conversation
+from conversation_store import merge_conversation, store_conversation
 from orchestrator import agent_loop, chat_flow, runtime, task_tracking
 from orchestrator.models import ConversationRequest
 
@@ -658,19 +659,71 @@ async def test_a_request_over_the_hard_limit_with_nothing_to_stub_still_anchors_
     assert (usage.prompt_tokens, usage.message_count) == (6_500, 2) and counted == llm.requests[0]
 
 
+def test_a_count_for_messages_that_no_longer_start_the_view_is_not_used():
+    keeper = agent_loop._ContextKeeper(None)
+    system = {"role": "system", "content": "system"}
+    first, second, third = ({"role": "user", "content": f"question {number}"} for number in (1, 2, 3))
+    usage = UsageAnchor(prompt_tokens=14_500, message_count=3)
+    keeper.anchor = (usage, [system, first, second])
+
+    # The system prompt is not compared: it gains a line for each new artifact.
+    assert keeper._usage_anchor([{"role": "system", "content": "longer"}, first, second, third]) is usage
+    # Another turn's message merged in before the newest, or a compaction took one out.
+    assert keeper._usage_anchor([system, first, third, second]) is None
+    assert keeper._usage_anchor([system, second, third]) is None
+
+
+# --- the message limit -----------------------------------------------------------
+
+
 @pytest.mark.asyncio
-async def test_a_count_for_messages_that_were_trimmed_since_is_not_used(loop):
-    for index in range(39):
+async def test_with_the_flag_on_no_turn_is_dropped_at_the_message_limit(loop, monkeypatch):
+    for index in range(45):
         _old_turn(f"{index:02d}", tool=False)
-    # The count is over the threshold by itself, for a request of 79 messages.
-    llm = loop.script([(_thermal_call(100), {"prompt_tokens": 14_500}), reply("Done.")], window=LARGE)
+    # 90 stored messages and an unknown window: nothing to compact, and nothing trimmed.
+    llm = loop.script([(_thermal_call(100), None), reply("Done.")], window=None)
 
     await loop.send("Run SS316 at 100 C")
 
-    # The call and its result made 81 messages, so the oldest turn was dropped.
-    assert [len(request) for request in llm.requests] == [80, 80]
-    assert llm.requests[1][1]["content"] == "question 01"
+    assert [len(request) for request in llm.requests] == [92, 94]
+    assert llm.requests[1][1]["content"] == "question 00"
+    stored = _stored(loop)["llm_messages"]
+    assert len(stored) == 94 > agent_loop.MAX_TRANSCRIPT_MESSAGES and stored[0]["content"] == "question 00"
     assert loop.valkey.lock_calls == []
+
+
+@pytest.mark.asyncio
+async def test_with_the_flag_off_the_oldest_turns_are_dropped_at_the_message_limit(loop, monkeypatch):
+    for index in range(45):
+        _old_turn(f"{index:02d}", tool=False)
+    monkeypatch.delenv("ORCHESTRATOR_COMPACTION")
+    llm = loop.script([(_thermal_call(100), None), reply("Done.")], window=None)
+
+    await loop.send("Run SS316 at 100 C")
+
+    # 80 messages and the system prompt; the call and its result push one more turn out.
+    assert [len(request) for request in llm.requests] == [80, 80]
+    assert llm.requests[0][1]["content"] == "question 06"
+    assert llm.requests[1][1]["content"] == "question 07"
+    assert len(_stored(loop)["llm_messages"]) <= agent_loop.MAX_TRANSCRIPT_MESSAGES
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_stores_merge_is_bounded_only_with_the_flag_off(monkeypatch, enabled):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION", "true" if enabled else "false")
+    earlier = [
+        {"role": role, "content": f"{role} {index}", "turn_id": f"T{index}", "stored_at": float(index)}
+        for index in range(60)
+        for role in ("user", "assistant")
+    ]
+    local = {"conversation_history": [], "llm_messages": [{"role": "user", "content": "new", "turn_id": "N"}]}
+
+    merged = merge_conversation(
+        {"conversation_history": [], "llm_messages": earlier}, local, turn_id="N", started_at=100.0
+    )
+
+    assert len(merged["llm_messages"]) == (121 if enabled else 79)
+    assert merged["llm_messages"][-1]["content"] == "new"
 
 
 # --- a refused request -----------------------------------------------------------

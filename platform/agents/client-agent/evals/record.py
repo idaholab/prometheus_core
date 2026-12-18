@@ -221,13 +221,11 @@ class Live:
     The loop compacts when *compaction* says so, above *threshold_tokens* where the
     model's context window allows more: the two settings of a deployment
     (``ORCHESTRATOR_COMPACTION`` and ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS``).
-    It trims its transcript at its own limit unless *trim* is off. The trim drops
-    whole turns without a summary, so it hides what a compaction would have kept.
+    Without compaction it trims its transcript at its own limit, as a deployment does.
     """
 
     compaction: bool
     threshold_tokens: Optional[int] = None
-    trim: bool = True
 
 
 class Memory:
@@ -313,7 +311,7 @@ def _harness(
     - The conversation is stored in *memory* and status updates go nowhere: no Valkey.
     - Every model call goes to *llm*, the one recorded client of the conversation.
     - Compaction is off and no message is trimmed, so each call sends the whole list.
-      With *live* the loop compacts and trims as *live* says.
+      With *live* the loop compacts as *live* says, and trims where it does not compact.
     """
     memory = Memory() if memory is None else memory
     replaced = [
@@ -328,7 +326,7 @@ def _harness(
         # The registry that ``get_workflow_registry`` returns, whichever module asks.
         (workflow_registry, "_workflow_registry", library),
     ]
-    if live is None or not live.trim:
+    if live is None:
         replaced.append((agent_loop, "MAX_TRANSCRIPT_MESSAGES", sys.maxsize))
     with contextlib.ExitStack() as stack:
         # No turn is left behind for whatever runs next in this context.
