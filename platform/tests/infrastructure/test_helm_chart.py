@@ -695,3 +695,36 @@ def test_an_agent_cant_take_a_name_the_chart_uses(project_root, chart_path, name
             f"agents.{name}.image.repository=prometheus_x-devel",
         )
     assert f'agents.{name}: "{name}" is a name the chart already uses' in err.value.stderr
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ("backnd.enabled=true", "at '': additional properties 'backnd' not allowed"),
+        ("backend.replics=2", "at '/backend': additional properties 'replics' not allowed"),
+        (
+            "agents.synthesis-agent.enabld=true",
+            "at '/agents/synthesis-agent': additional properties 'enabld' not allowed",
+        ),
+        # Removed with the S3 staged-upload option; an old values file that sets it must fail
+        (
+            "clientAgent.stagedUploads.backend=s3",
+            "at '/clientAgent': additional properties 'stagedUploads' not allowed",
+        ),
+        ("secrets.mode=vault", "at '/secrets/mode': value must be one of 'env', 'generated', 'existing'"),
+        ("backend.replicas=-1", "at '/backend/replicas': minimum: got -1, want 0"),
+        # helm reports this one at a wrong path, so only the pattern is checked
+        ("agents.My_Agent.enabled=false", "'My_Agent' does not match pattern"),
+    ],
+)
+def test_the_schema_rejects_values_the_chart_doesnt_take(project_root, chart_path, value, message):
+    """values.schema.json turns away a typo or an unsupported value before any template runs.
+
+    additionalProperties: false in every block is what makes a typo fail instead of being
+    ignored, so a block that loses it starts taking typos with no error.
+    """
+    assert "synthesis-agent" in AGENTS
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _render(project_root, chart_path, "--set", value)
+    assert "values don't meet the specifications of the schema" in err.value.stderr
+    assert message in err.value.stderr
