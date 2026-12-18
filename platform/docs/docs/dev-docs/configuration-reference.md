@@ -154,6 +154,10 @@ Compose only. A cluster exposes services through Services and an Ingress.
 | `CLIENT_AGENT_PORT` | client-agent | no | host | `8001` | Never. Published only when `PROMETHEUS_SYSTEM_TESTING=true`. |
 | `ARTIFACT_DEBUG_PORT` | artifact-debug-agent | no | host | `8008` | Never. |
 | `CODE_RENDER_DEBUG_PORT` | code-render-debug-agent | no | host | `8010` | Never. |
+| `E2E_ADMIN_DB_LOCAL_PORT` | `make up-e2e` | no | host | `5442` | Never. Moves the end-to-end stack's admin-db port off a port your machine uses. The dev stack's `ADMIN_DB_LOCAL_PORT` doesn't reach that stack. |
+| `E2E_REDIS_LOCAL_PORT` | `make up-e2e` | no | host | `6390` | Never. Moves the end-to-end stack's Valkey port off a port your machine uses. The dev stack's `REDIS_LOCAL_PORT` doesn't reach that stack. |
+| `E2E_BACKEND_PORT` | `make up-e2e` | no | host | `8610` | Never. Moves the end-to-end stack's backend port off a port your machine uses. The dev stack's `BACKEND_PORT` doesn't reach that stack. |
+| `E2E_FRONTEND_PROD_PORT` | `make up-e2e` | no | host | `8090` | Never. Moves the end-to-end stack's frontend port off a port your machine uses. The dev stack's `FRONTEND_PROD_PORT` doesn't reach that stack. The tests then also need `E2E_BASE_URL` (`playwright.full.config.ts`). |
 
 ## Build and make options
 
