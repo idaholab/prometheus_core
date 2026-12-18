@@ -33,11 +33,13 @@ graph TD
 - `make` and `openssl`. On RHEL-based distros: `sudo dnf groupinstall "Development Tools"` and
   `sudo dnf install openssl`.
 - Python 3, used by the setup scripts.
-- For Kubernetes only: [k3d](https://k3d.io/stable/#installation),
-  [kubectl](https://kubernetes.io/docs/tasks/tools/), [Helm](https://helm.sh/docs/intro/install/)
-  and [Tilt](https://docs.tilt.dev/install.html).
+- Only for the [local Kubernetes cluster](#advanced-run-on-a-local-kubernetes-cluster):
+  [k3d](https://k3d.io/stable/#installation), [kubectl](https://kubernetes.io/docs/tasks/tools/),
+  [Helm](https://helm.sh/docs/intro/install/) and [Tilt](https://docs.tilt.dev/install.html).
 
 ## Quickstart
+
+Run these commands from `platform/`, the folder this README is in.
 
 ### 1. Configure the environment
 
@@ -61,10 +63,7 @@ line, so with `LOCAL_SDK=true` already in `.env` only the DeepLynx question is a
 terminal (CI) nothing is asked, and both stay `false`. The DeepLynx answer only counts for Docker
 Compose: the Kubernetes cluster never starts DeepLynx (see [DeepLynx](#deeplynx)).
 
-On Kubernetes behind a TLS-inspecting proxy, also set `EXTRA_CA_CERT` in `.env` to your proxy's CA
-certificate file. On the INL network, use `EXTRA_CA_CERT=../common/certs/INL.pem`.
-
-### 2a. Run with Docker Compose
+### 2. Start the platform
 
 ```bash
 make up
@@ -73,22 +72,36 @@ make up
 The first run builds every image and takes 5 to 15 minutes. Open http://localhost:5150 and create
 your login.
 
-### 2b. Run on a local Kubernetes cluster
+## Advanced: run on a local Kubernetes cluster
+
+Most people don't need this: `make up` above is the everyday way to run and develop the platform.
+The local cluster is for working on the Helm chart, or for checking a change in a setup shaped like
+a Kubernetes deployment such as EKS. It uses three extra tools (see [Prerequisites](#prerequisites)):
+
+- **k3d** runs a small Kubernetes cluster inside Docker on your machine.
+- **Helm** installs the platform into the cluster from the chart in
+  [`infrastructure/helm/prometheus/`](../infrastructure/helm/prometheus/).
+- **Tilt** builds the images, deploys them, and copies your code changes into the running pods.
+
+Do step 1 of the Quickstart first, then:
 
 ```bash
 make cluster-up    # create the k3d cluster; safe to run again
 make cluster-dev   # build the images, deploy, and reload on every code change
 ```
 
-`make cluster-dev` installs the stack with the Helm chart in
-[`infrastructure/helm/prometheus/`](../infrastructure/helm/prometheus/) and keeps running. When you
-edit backend, agent or frontend code, the change is copied into the running pod and the service
-reloads. Once the pods are ready, open http://localhost:8080 and create your login. Tilt's dashboard,
-with every service's status and logs, is at http://localhost:10350.
+`make cluster-dev` keeps running. When you edit backend, agent or frontend code, the change is copied
+into the running pod and the service reloads. Once the pods are ready, open http://localhost:8080 and
+create your login. Tilt's dashboard, with every service's status and logs, is at
+http://localhost:10350.
 
 The cluster doesn't run DeepLynx, so before `make cluster-dev` point `.env` at one its pods can
 reach, as described in [DeepLynx](#deeplynx). `make cluster-dev` and `make cluster-deploy` stop
 and say what to set if the credentials are incomplete.
+
+Behind a TLS-inspecting proxy, also set `EXTRA_CA_CERT` in `.env` to your proxy's CA certificate
+file, so the pods trust it for outbound HTTPS. On the INL network, use
+`EXTRA_CA_CERT=../common/certs/INL.pem`.
 
 ## Setup details
 
