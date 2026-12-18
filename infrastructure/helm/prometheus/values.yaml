@@ -10,8 +10,9 @@
 
 global:
   # First-party images are {registry}/{repository}:{tag}. A component's own
-  # image.registry and image.tag win; the tag falls back to global.image.tag,
-  # then to the chart's appVersion.
+  # image.registry and image.tag win; the tag falls back to global.image.tag.
+  # A first-party image with no tag fails the render: set global.image.tag
+  # (make cluster-deploy sets it from PROMETHEUS_IMAGE_TAG).
   image:
     registry: ghcr.io/idaholab/prometheus_core
     tag: ""

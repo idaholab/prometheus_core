@@ -36,6 +36,9 @@ PLATFORM = Path(__file__).resolve().parent.parent.parent
 
 INFRASTRUCTURE = {"admin-db", "redis", "backend", "client-agent", "frontend"}
 
+# The chart has no default image tag, so every render sets one, as make cluster-deploy does
+TAG = "20261021-abc1234"
+
 
 def _discover_agents() -> dict[str, Path]:
     """Each agent a helm-values.yaml defines, by name, mapped to that file's directory."""
@@ -76,6 +79,7 @@ def chart_path(project_root: Path) -> Path:
 def _render(project_root: Path, chart: Path, *args: str) -> list[dict]:
     agent_values = sorted((project_root / "agents").glob("**/helm-values.yaml"))
     cmd = ["helm", "template", "prometheus", str(chart), "-f", str(chart / "values-dev.yaml")]
+    cmd += ["--set", f"global.image.tag={TAG}"]
     for path in agent_values:
         cmd += ["-f", str(path)]
     cmd += ["-f", str(chart / "values-debug.yaml")]
@@ -164,7 +168,7 @@ def test_pinned_third_party_images(rendered, compose_data):
 
 
 def test_first_party_images_share_one_tag(project_root, chart_path):
-    docs = _render(project_root, chart_path, "--set", "global.image.tag=20261021-abc1234")
+    docs = _render(project_root, chart_path, "--set", "global.image.tag=20261217-def5678")
     first_party = {
         name: _container(w)["image"]
         for name, w in _workloads(docs).items()
@@ -172,7 +176,20 @@ def test_first_party_images_share_one_tag(project_root, chart_path):
     }
     for name, image in first_party.items():
         assert image.startswith("ghcr.io/idaholab/prometheus_core/prometheus_"), f"{name}: {image}"
-        assert image.endswith("-devel:20261021-abc1234"), f"{name}: {image}"
+        assert image.endswith("-devel:20261217-def5678"), f"{name}: {image}"
+
+
+def test_no_image_tag_fails_the_render(project_root, chart_path):
+    """With no tag the chart can't know which published images exist, so it refuses to guess."""
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _render(project_root, chart_path, "--set", "global.image.tag=")
+    assert "No tag for image prometheus_" in err.value.stderr and "global.image.tag" in err.value.stderr
+
+
+def test_a_component_tag_is_enough_for_that_component(project_root, chart_path):
+    """A component's own image.tag wins over global.image.tag and needs no global one."""
+    docs = _render(project_root, chart_path, "--set", "backend.image.tag=20261217-def5678")
+    assert _container(_objects(docs, "Deployment")["backend"])["image"].endswith(":20261217-def5678")
 
 
 @pytest.mark.parametrize("agent", sorted(COMPOSE_AGENTS))
@@ -546,7 +563,7 @@ def test_scheduling_and_storage_class_options_reach_the_pods(project_root, chart
 def test_an_image_digest_is_appended_and_validated(project_root, chart_path):
     digest = "sha256:" + "a" * 64
     docs = _render(project_root, chart_path, "--set", f"backend.image.digest={digest}")
-    assert _container(_objects(docs, "Deployment")["backend"])["image"].endswith(f":devel@{digest}")
+    assert _container(_objects(docs, "Deployment")["backend"])["image"].endswith(f":{TAG}@{digest}")
     with pytest.raises(subprocess.CalledProcessError):
         _render(project_root, chart_path, "--set", "backend.image.digest=latest")
 

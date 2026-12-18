@@ -7,7 +7,7 @@ and "name" (the component, which is also its Deployment and Service name).
 {{- define "prometheus.labels" -}}
 {{ include "prometheus.selectorLabels" . }}
 app.kubernetes.io/part-of: prometheus
-app.kubernetes.io/version: {{ .root.Values.global.image.tag | default .root.Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ .root.Values.global.image.tag | quote }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version }}
 {{- end }}
@@ -22,12 +22,17 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 Image reference {registry}/{repository}:{tag}[@digest]. Takes a dict with root
 and image ({registry, repository, tag, digest}). A digest pins the image the way
 Compose does; the tag stays for humans. registry and tag fall back to
-global.image, and the tag then to the chart's appVersion.
+global.image. There is no default tag: the chart can't know which published
+images exist, so a first-party image with no tag fails the render rather than
+deploying one nobody can pull.
 */}}
 {{- define "prometheus.image" -}}
 {{- $global := .root.Values.global.image -}}
 {{- $registry := .image.registry | default $global.registry -}}
-{{- $tag := .image.tag | default $global.tag | default .root.Chart.AppVersion -}}
+{{- $tag := .image.tag | default $global.tag -}}
+{{- if not $tag -}}
+{{- fail (printf "No tag for image %s: set global.image.tag, to a <date>-<sha> tag that publish-images pushed (or latest), or to the tag you pushed the images under" .image.repository) -}}
+{{- end -}}
 {{- $ref := ternary (printf "%s/%s:%s" $registry .image.repository $tag) (printf "%s:%s" .image.repository $tag) (ne $registry "") -}}
 {{- if .image.digest -}}
 {{ printf "%s@%s" $ref .image.digest }}

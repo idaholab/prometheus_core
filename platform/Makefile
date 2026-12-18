@@ -586,9 +586,12 @@ regenerate: clean-generated generate
 .PHONY: cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
 
 # Images cluster-deploy pulls: $(PROMETHEUS_IMAGE_REGISTRY)/prometheus_<name>-devel:$(PROMETHEUS_IMAGE_TAG),
-# as published by .github/workflows/publish.yml. Bump the tag deliberately.
+# as published by .github/workflows/publish.yml. latest until publish-images has pushed
+# the client-agent and synthesis-agent images, then a pinned <date>-<sha> tag again,
+# bumped deliberately. With latest the pods pull on every start, so they don't keep
+# whichever latest a node pulled first
 PROMETHEUS_IMAGE_REGISTRY ?= ghcr.io/idaholab/prometheus_core
-PROMETHEUS_IMAGE_TAG      ?= 20261021-4b6eda2
+PROMETHEUS_IMAGE_TAG      ?= latest
 CLUSTER_NAMESPACE         ?= prometheus
 HELM_CHART                := ../infrastructure/helm/prometheus
 # Every agent's helm-values.yaml, plus values-debug.yaml with DEBUG_AGENTS=true
@@ -652,6 +655,7 @@ endif
 		-f $(HELM_CHART)/values-dev.yaml $(HELM_AGENT_VALUES) \
 		--set global.image.registry=$(PROMETHEUS_IMAGE_REGISTRY) \
 		--set global.image.tag=$(PROMETHEUS_IMAGE_TAG) \
+		$(if $(filter latest,$(PROMETHEUS_IMAGE_TAG)),--set global.image.pullPolicy=Always) \
 		$(if $(EXTRA_CA_CERT),--set extraCaCert.configMap=prometheus-extra-ca) \
 		--set-string envChecksum=$$checksum \
 		--wait --timeout 10m $(HELM_ARGS)

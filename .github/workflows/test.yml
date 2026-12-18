@@ -415,7 +415,8 @@ jobs:
         run: |
           agents=()
           for f in $(find platform/agents -name helm-values.yaml | sort); do agents+=(-f "$f"); done
-          config=()
+          # The chart requires an image tag; any value does for linting
+          config=(--set global.image.tag=lint)
           check() {
             echo "::group::$*"
             helm lint --strict "$CHART" "${config[@]}" "$@"

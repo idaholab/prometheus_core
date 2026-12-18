@@ -208,13 +208,25 @@ on a shared cluster.
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|
 | `PROMETHEUS_IMAGE_REGISTRY` | `make cluster-deploy` | no | host | `ghcr.io/idaholab/prometheus_core` | Never. Use `k3d-prometheus-registry.localhost:5001` to run images from `make cluster-push`. |
-| `PROMETHEUS_IMAGE_TAG` | `make cluster-deploy` | no | host | pinned in the Makefile | Never. `local` (or `PUSH_TAG`) with locally pushed images. |
+| `PROMETHEUS_IMAGE_TAG` | `make cluster-deploy` | no | host | `latest`, pulled on every pod start | Never. A `<date>-<sha>` tag from publish-images for a fixed version; `local` (or `PUSH_TAG`) with locally pushed images. |
 | `PUSH_TAG` | `make cluster-push` | no | host | `local` | Never. The tag the pushed images get. |
 | `CLUSTER_NAMESPACE` | cluster targets | no | host | `prometheus` | Never. One release per namespace. |
 | `HELM_ARGS` | `make cluster-deploy` | no | host | blank | Never. Extra `helm upgrade` flags, such as `--set secrets.mode=generated`. |
 | `EXTRA_CA_CERT` | cluster targets, Tilt | no | host | blank | Behind a TLS-inspecting proxy: the proxy's CA certificate file. |
 | `SKIP_PREREQUISITES` | cluster and Compose targets | no | host | blank | Never. `1` skips the tool check. |
 | `SVC` | `make cluster-logs` | no | host | `backend` | Never. The service whose logs to follow. |
+
+The chart has no default image tag, so a plain `helm install` must set `global.image.tag`;
+without it the render fails rather than deploying images that can't be pulled.
+`make cluster-deploy` sets it from `PROMETHEUS_IMAGE_TAG`, and `make cluster-dev` builds every
+image itself.
+
+publish-images pushes only the backend, frontend, client-agent and synthesis-agent images
+(and the SDK base image). The debug agents (`DEBUG_AGENTS=true`) and the optional agents
+(`OPTIONAL_AGENTS=true`) aren't published yet, so `make cluster-deploy` with either flag
+can't pull them from `ghcr.io`. Run those with `make cluster-dev`, or build and push them
+yourself with `make build` and `make cluster-push`, then
+`make cluster-deploy PROMETHEUS_IMAGE_REGISTRY=k3d-prometheus-registry.localhost:5001 PROMETHEUS_IMAGE_TAG=local`.
 
 ### Secrets modes
 

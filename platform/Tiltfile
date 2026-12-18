@@ -90,6 +90,8 @@ values_files = []
 set_args = [
     # Pods use the bare image names below, and Tilt rewrites them to the registry
     'global.image.registry=',
+    # The chart requires a tag. Tilt matches the images by name, whatever the tag
+    'global.image.tag=tilt',
     # Vite dev server instead of nginx
     'frontend.dev=true',
     # Restart pods when .env changes. The prefix keeps helm from reading it as a number.
