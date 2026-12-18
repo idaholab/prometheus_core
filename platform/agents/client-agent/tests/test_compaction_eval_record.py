@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import sys
 import json
+from dataclasses import replace
 from typing import Any, Callable, Dict, List, Optional
 
 import httpx
@@ -25,12 +27,12 @@ import yaml
 
 import runtime_stub  # noqa: F401  (installs prometheus_api.agent stubs)
 
-from prometheus_api.llm_client import ChatResponse, parse_finish_reason, parse_tool_calls
-from prometheus_api.llm_client.compaction_eval import ProbeError, RecordedCall, Recording
+from prometheus_api.llm_client import ChatResponse, ContextBudget, parse_finish_reason, parse_tool_calls
+from prometheus_api.llm_client.compaction_eval import ProbeError, RecordedCall, Recording, RecordingClient
 
 import conversation_store
 from evals import record
-from evals.record import Script, ScriptError, Turn
+from evals.record import Live, Memory, Script, ScriptError, Turn, TurnError
 from evals.skills import ENVIRONMENTS, SKILLS, SimulatedSkills
 from orchestrator import agent_loop, runtime, task_tracking
 from test_agent_loop import reply, tool_call
@@ -231,6 +233,31 @@ class Model:
             tool_calls=parse_tool_calls(raw),
             finish_reason=parse_finish_reason(raw),
         )
+
+
+class Deployed:
+    """Mixed into a test model: what a deployment's client adds to it. A context window
+    (``None`` when unknown), and what each request took, at four characters per token."""
+
+    window: Optional[int] = None
+
+    async def context_window(self, alias: str) -> Optional[int]:
+        return self.window
+
+    async def resolve_model(self, alias: str) -> str:
+        return ""
+
+    async def chat(
+        self, messages: Any, model: Any = None, trace_tags: Any = None, *, tools: Any = None, **kwargs: Any
+    ) -> ChatResponse:
+        response = await super().chat(messages, model, trace_tags, tools=tools, **kwargs)  # type: ignore[misc]
+        sent = [{"role": "user", "content": messages}] if isinstance(messages, str) else messages
+        prompt_tokens = ContextBudget(window=None).estimate(sent, tools=tools)
+        return replace(response, usage={"prompt_tokens": prompt_tokens, "completion_tokens": 5})
+
+
+class DeployedModel(Deployed, Model):
+    """``Model`` for a conversation that runs live."""
 
 
 def _script(**changes: Any) -> Script:
@@ -579,6 +606,7 @@ REPLACED = [
     (runtime, "create_llm"),
     (runtime, "store_status_update"),
     (runtime, "compaction_enabled"),
+    (runtime, "compaction_threshold_tokens"),
     (runtime, "ENABLE_WORKFLOW_LIBRARY"),
     (workflow_registry, "_workflow_registry"),
 ]
@@ -601,7 +629,7 @@ def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch, 
 
     _record(_script(turns=["Hello."], probes=[], follow_ups=[]), [look])
 
-    assert len(during) == len(before) == 9
+    assert len(during) == len(before) == 10
     assert all(inside is not original for inside, original in zip(during, before))
     assert all(after is original for after, original in zip(_surroundings(), before))
     # Without ``workflows`` the library is off, and no registry is there to ask.
@@ -621,10 +649,12 @@ def test_the_loops_surroundings_are_put_back_when_a_recording_stops():
 def test_a_turn_that_ends_another_way_stops_the_recording():
     steps = [reply(calls=[tool_call("analyze_thermal", THERMAL, "c1")]), reply("The peak is 898.9 K."), reply("No.")]
 
-    with pytest.raises(ScriptError) as error:
+    with pytest.raises(TurnError) as error:
         _record(steps=steps)
 
     assert str(error.value) == "pilot, turn 2: ended with answer, not plan_ready: No."
+    # A script error that says where the conversation left its script.
+    assert isinstance(error.value, ScriptError) and error.value.turn == 2
 
 
 def test_a_turn_that_fails_stops_the_recording():
@@ -649,6 +679,99 @@ def test_a_turn_may_end_with_any_status_it_expects():
 
     assert paused.loop_calls()[0].tool_calls[0]["name"] == "analyze_corrosion"
     assert answered.loop_calls()[0].text == "Which environment?"
+
+
+# --- a live conversation -------------------------------------------------------------
+
+
+def _converse(live: Live, script: Optional[Script] = None, steps: Optional[List[Any]] = None) -> Memory:
+    """*script*'s conversation, run as the service runs it; what its store holds."""
+    model, memory = DeployedModel(_steps() if steps is None else steps), Memory()
+    # The client's ``medium`` and ``small`` are the recording client's, as in a recording.
+    asyncio.run(record.converse(script or _script(), RecordingClient(model), memory=memory, live=live))
+    assert model.steps == [], f"{len(model.steps)} model step(s) never ran"
+    return memory
+
+
+def _whole(memory: Memory) -> List[Dict[str, Any]]:
+    """Every message the conversation ever stored, as the loop would send them."""
+    return agent_loop.llm_view(list(memory.messages.values()))[0]
+
+
+def test_a_live_conversation_runs_with_its_own_settings_whatever_the_environment_says(monkeypatch):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION", "false")
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "999")
+    seen: List[Any] = []
+    script = _script(turns=["Hello."], probes=[], follow_ups=[])
+
+    def look(messages: Any) -> Any:
+        seen.append(
+            (runtime.compaction_enabled(), runtime.compaction_threshold_tokens(), agent_loop.MAX_TRANSCRIPT_MESSAGES)
+        )
+        return reply("Done.")
+
+    _converse(Live(compaction=True, threshold_tokens=50_000), script, [look])
+    _converse(Live(compaction=False, threshold_tokens=50_000), script, [look])
+    _converse(Live(compaction=True), script, [look])
+    _record(script, [look])
+
+    # Live, the loop trims at its own limit; a recording never trims and never compacts.
+    limit = agent_loop.MAX_TRANSCRIPT_MESSAGES
+    assert seen == [(True, 50_000, limit), (False, 50_000, limit), (True, None, limit), (False, None, sys.maxsize)]
+    assert (runtime.compaction_enabled(), runtime.compaction_threshold_tokens()) == (False, 999)
+
+
+def test_a_live_conversation_compacts_above_its_threshold_and_its_store_keeps_it_whole():
+    recorded = _record().transcript()
+    floor = ContextBudget(window=None).estimate(recorded[:1], tools=_record().loop_calls()[0].tools)
+
+    off = _converse(Live(compaction=False))
+    # 600 tokens above the system prompt and the tools. The transcript passes that at
+    # its fifth request and ends at 961.
+    on = _converse(Live(compaction=True, threshold_tokens=floor + 600))
+
+    assert off.document["compaction"] is None and len(off.document["llm_messages"]) == 17
+    assert on.document["compaction"]["generation"] >= 1
+    assert json.dumps(on.document["llm_messages"]) != json.dumps(off.document["llm_messages"])
+    # The store still has every message as it was first stored: the conversation in full.
+    assert _whole(on) == _whole(off) == recorded[1:]
+
+
+def test_a_live_conversation_trims_at_the_loops_limit(monkeypatch):
+    monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 4)
+    turns = [f"Question {number}." for number in range(1, 6)]
+    steps = [reply(f"Answer {number}.") for number in range(1, 6)]
+
+    memory = _converse(Live(compaction=False), _script(turns=turns, probes=[], follow_ups=[]), steps)
+
+    assert [message["content"] for message in memory.document["llm_messages"]] == [
+        "Question 4.",
+        "Answer 4.",
+        "Question 5.",
+        "Answer 5.",
+    ]
+    assert len(memory.messages) == 10
+
+
+def test_the_store_keeps_every_message_as_it_was_first_stored():
+    memory = Memory()
+    first = {"llm_messages": [{"msg_id": "m1", "role": "tool", "content": "the whole result"}]}
+    later = {"llm_messages": [{"msg_id": "m1", "role": "tool", "content": "[stub]"}, {"msg_id": "m2", "role": "user"}]}
+
+    memory.set("conversation:c", json.dumps(first))
+    memory.set("conversation:c", json.dumps(later))
+    memory.set("conversation:c", json.dumps({"llm_messages": later["llm_messages"][1:], "compaction": {}}))
+
+    assert [message.get("content") for message in memory.messages.values()] == ["the whole result", None]
+    assert memory.document == {"llm_messages": [{"msg_id": "m2", "role": "user"}], "compaction": {}}
+    assert json.loads(memory.get("conversation:c")) == memory.document
+
+
+def test_the_stores_compaction_lock_is_always_free():
+    lock = Memory().lock("compaction-lock:c", timeout=120, thread_local=False)
+
+    assert lock.acquire(blocking=False) is True
+    assert lock.release() is None
 
 
 # --- workflow templates --------------------------------------------------------------

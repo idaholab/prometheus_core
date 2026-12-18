@@ -114,6 +114,14 @@ class ScriptError(ValueError):
     """A script is malformed, or a conversation did not go the way its script says."""
 
 
+class TurnError(ScriptError):
+    """Turn number ``turn`` of a conversation ended with a status its script does not expect."""
+
+    def __init__(self, message: str, turn: int):
+        super().__init__(message)
+        self.turn = turn
+
+
 @dataclass(frozen=True)
 class Turn:
     """One request of the user: a message, an approval, a rejection or a form's values."""
@@ -206,18 +214,52 @@ class Script:
         return cls.from_dict(path.stem, yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
-class _Memory:
-    """Stands in for the Valkey client of ``conversation_store``, and for the pipeline
-    of its transactions. One conversation runs one turn at a time, so no ``WATCH`` fails."""
+@dataclass(frozen=True)
+class Live:
+    """A conversation run as the service runs it, for ``evals/run_live.py``.
+
+    The loop trims its transcript at its own limit. It compacts when *compaction*
+    says so, above *threshold_tokens* where the model's context window allows more:
+    the two settings of a deployment (``ORCHESTRATOR_COMPACTION`` and
+    ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS``).
+    """
+
+    compaction: bool
+    threshold_tokens: Optional[int] = None
+
+
+class Memory:
+    """Stands in for the Valkey client of ``conversation_store``, for the pipeline of
+    its transactions and for its compaction lock. One conversation runs one turn at a
+    time, so no ``WATCH`` fails and the lock is always free.
+
+    ``messages`` keeps every LLM message that was ever stored, by its id, as it was
+    first stored: a conversation in full, whatever a compaction or a trim took out
+    later. ``document`` is what was stored last.
+    """
 
     def __init__(self) -> None:
         self.values: Dict[str, str] = {}
+        self.messages: Dict[str, Dict[str, Any]] = {}
+        self.document: Dict[str, Any] = {}
 
     def get(self, key: str) -> Optional[str]:
         return self.values.get(key)
 
     def set(self, key: str, value: str) -> None:
         self.values[key] = value
+        self.document = json.loads(value)
+        for message in self.document.get("llm_messages") or []:
+            self.messages.setdefault(message["msg_id"], message)
+
+    def lock(self, name: str, **kwargs: Any) -> "Memory":
+        return self
+
+    def acquire(self, blocking: bool = True) -> bool:
+        return True
+
+    def release(self) -> None:
+        """Nothing is held."""
 
     def multi(self) -> None:
         """Nothing to queue: ``set`` writes at once."""
@@ -253,29 +295,39 @@ async def _library(skills: SimulatedSkills) -> WorkflowRegistry:
 
 
 @contextlib.contextmanager
-def _harness(skills: SimulatedSkills, llm: Any, library: Optional[WorkflowRegistry] = None) -> Iterator[None]:
-    """The loop's surroundings while one conversation is recorded; put back afterwards.
+def _harness(
+    skills: SimulatedSkills,
+    llm: Any,
+    library: Optional[WorkflowRegistry] = None,
+    *,
+    memory: Optional[Memory] = None,
+    live: Optional[Live] = None,
+) -> Iterator[None]:
+    """The loop's surroundings while one conversation runs; put back afterwards.
 
     - The skills are *skills*: no specialist agent and no gateway.
     - The workflow library is *library*, whose steps run through *skills* as well.
       Without one the library is off.
-    - The conversation is stored in memory and status updates go nowhere: no Valkey.
+    - The conversation is stored in *memory* and status updates go nowhere: no Valkey.
     - Every model call goes to *llm*, the one recorded client of the conversation.
     - Compaction is off and no message is trimmed, so each call sends the whole list.
+      With *live* the loop trims as the service does and compacts as *live* says.
     """
-    memory = _Memory()
-    replaced = (
+    memory = Memory() if memory is None else memory
+    replaced = [
         (agent_loop, "get_capability_cache", lambda: skills),
         (agent_loop, "invoke_skill", skills.invoke),
-        (agent_loop, "MAX_TRANSCRIPT_MESSAGES", sys.maxsize),
         (conversation_store, "_get_conversation_store_client", lambda: memory),
         (runtime, "create_llm", lambda: _opened(llm)),
         (runtime, "store_status_update", lambda *args, **kwargs: None),
-        (runtime, "compaction_enabled", lambda: False),
+        (runtime, "compaction_enabled", lambda: live is not None and live.compaction),
+        (runtime, "compaction_threshold_tokens", lambda: live.threshold_tokens if live else None),
         (runtime, "ENABLE_WORKFLOW_LIBRARY", library is not None),
         # The registry that ``get_workflow_registry`` returns, whichever module asks.
         (workflow_registry, "_workflow_registry", library),
-    )
+    ]
+    if live is None:
+        replaced.append((agent_loop, "MAX_TRANSCRIPT_MESSAGES", sys.maxsize))
     with contextlib.ExitStack() as stack:
         # No turn is left behind for whatever runs next in this context.
         stack.callback(task_tracking.begin_turn, "", "")
@@ -285,27 +337,38 @@ def _harness(skills: SimulatedSkills, llm: Any, library: Optional[WorkflowRegist
         yield
 
 
-async def record(script: Script, llm: Any) -> Recording:
-    """The chat calls of *script*'s conversation, run through the orchestrator loop on *llm*.
+async def converse(script: Script, llm: Any, *, memory: Optional[Memory] = None, live: Optional[Live] = None) -> None:
+    """Send *script*'s turns through the orchestrator loop on *llm*, one after the other.
 
-    *llm* is an open ``AsyncLLMClient``. Raises ``ScriptError`` at the first turn that
-    ends with a status its script does not expect, and before the first turn when the
-    script asks for workflow templates that cannot be offered (``_library``).
+    *llm* is an open ``AsyncLLMClient``, or a ``RecordingClient`` around one. Raises
+    ``TurnError`` at the first turn that ends with a status its script does not
+    expect, and ``ScriptError`` before the first turn when the script asks for
+    workflow templates that cannot be offered (``_library``). *memory* is where the conversation is stored,
+    for a caller that reads it afterwards, and *live* runs the loop as the service does.
     """
-    recorder = RecordingClient(llm, name=script.name, metadata={"script": script.digest})
     conversation_id = f"eval-{script.name}"
     skills = SimulatedSkills(script.rows)
     library = await _library(skills) if script.workflows else None
-    with _harness(skills, recorder, library):
+    with _harness(skills, llm, library, memory=memory, live=live):
         for number, turn in enumerate(script.turns, start=1):
             # As the service does around chat(): a turn's messages carry its id.
             task_tracking.begin_turn(conversation_id, turn.say)
             response = await chat_flow.chat(turn.request(conversation_id))
             if response.status not in turn.expect:
-                raise ScriptError(
+                raise TurnError(
                     f"{script.name}, turn {number}: ended with {response.status}, "
-                    f"not {' or '.join(turn.expect)}: {response.message}"
+                    f"not {' or '.join(turn.expect)}: {response.message}",
+                    number,
                 )
+
+
+async def record(script: Script, llm: Any) -> Recording:
+    """The chat calls of *script*'s conversation, run through the orchestrator loop on *llm*.
+
+    Compaction is off and nothing is trimmed (``converse`` without ``live``).
+    """
+    recorder = RecordingClient(llm, name=script.name, metadata={"script": script.digest})
+    await converse(script, recorder)
     return recorder.recording
 
 
