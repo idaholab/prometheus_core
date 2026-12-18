@@ -1,0 +1,176 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Tests for the item and tag paths that talk to several routes or reject odd answers (no network).
+
+The fake serves a scripted list of responses in order, so each test names exactly which routes a
+call makes and what the server answers to each.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from prometheus_api.storage_client.async_resources.items import AsyncItemsResource
+from prometheus_api.storage_client.async_resources.tags import AsyncTagsResource
+from prometheus_api.storage_client.exceptions import StorageClientError
+from prometheus_api.storage_client.models.item import ItemCreate
+from prometheus_api.storage_client.resources.items import ItemsResource
+from prometheus_api.storage_client.resources.tags import TagsResource
+
+
+def ok(payload) -> httpx.Response:
+    return httpx.Response(
+        200, content=json.dumps(payload).encode(), headers={"content-type": "application/json"}
+    )
+
+
+def record(**overrides):
+    payload = {"id": 123, "name": "Sample", "description": "d", "tags": [], "dataSourceId": 7}
+    payload.update(overrides)
+    return payload
+
+
+class ScriptedClient:
+    """Answers each request with the next scripted response and records the calls."""
+
+    def __init__(self, responses):
+        self.config = SimpleNamespace(
+            organization_id=1, project_id=2, base_url="http://nexus.test/api/v1"
+        )
+        self.calls = []
+        self._responses = list(responses)
+        self.tags = TagsResource(self)
+        self.items = ItemsResource(self)
+
+    def _get_data_source_id(self):
+        return 7
+
+    def _request(self, method, path, **kwargs):
+        self.calls.append((method, path))
+        return self._responses.pop(0)
+
+
+class AsyncScriptedClient(ScriptedClient):
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.tags = AsyncTagsResource(self)
+        self.items = AsyncItemsResource(self)
+
+    async def _get_data_source_id(self):
+        return 7
+
+    async def _request(self, method, path, **kwargs):
+        return super()._request(method, path, **kwargs)
+
+
+CREATE_WITH_TAG = [
+    ok(record(id=5)),  # create the record
+    ok([]),  # list project tags: "debug" is new
+    ok({"id": 11, "name": "debug"}),  # create the tag
+    ok(record(id=5)),  # attach the tag
+    ok(record(id=5, tags=[{"id": 11, "name": "debug"}])),  # add_tags reads the record back
+    ok(record(id=5, tags=[{"id": 11, "name": "debug"}])),  # create reads it back again
+]
+TAG_CALLS = [
+    ("POST", "/organizations/1/projects/2/records"),
+    ("GET", "/projects/2/tags"),
+    ("POST", "/projects/2/tags"),
+]
+
+
+async def test_create_with_tags_attaches_them_and_returns_the_tagged_record():
+    """Covers REQ-002-18: create with tags creates, tags the record, and returns the tagged record."""
+    sync = ScriptedClient(CREATE_WITH_TAG)
+    asynchronous = AsyncScriptedClient(CREATE_WITH_TAG)
+    item = ItemCreate(name="Sample", description="d", tags=["debug"])
+
+    sync_item = sync.items.create(item)
+    async_item = await asynchronous.items.create(item)
+
+    assert [t.name for t in sync_item.tags] == [t.name for t in async_item.tags] == ["debug"]
+    assert sync.calls == asynchronous.calls
+    assert sync.calls[:3] == TAG_CALLS
+    assert sync.calls[3][0] == "POST" and "/records/5/" in sync.calls[3][1]
+    assert sync.calls[4:] == [("GET", "/organizations/1/projects/2/records/5")] * 2
+
+
+async def test_remove_tags_detaches_each_tag_then_reads_the_record_back():
+    """Covers REQ-002-18: remove_tags resolves tag IDs, detaches each, and re-reads the record."""
+
+    def script():
+        return [
+            ok([{"id": 11, "name": "debug"}]),  # list project tags
+            ok(record()),  # detach
+            ok(record()),  # read the record back
+        ]
+
+    sync, asynchronous = ScriptedClient(script()), AsyncScriptedClient(script())
+
+    sync_item = sync.items.remove_tags(123, ["debug"])
+    async_item = await asynchronous.items.remove_tags(123, ["debug"])
+
+    assert sync_item.id == async_item.id == 123
+    assert sync.calls == asynchronous.calls
+    assert [c[0] for c in sync.calls] == ["GET", "DELETE", "GET"]
+    assert "/records/123/" in sync.calls[1][1]
+
+
+async def test_bulk_create_rejects_an_answer_that_is_not_a_list():
+    """Covers REQ-002-19: a bulk create answer the client cannot parse as a list is an error."""
+    sync = ScriptedClient([httpx.Response(204)])
+    asynchronous = AsyncScriptedClient([httpx.Response(204)])
+    items = [ItemCreate(name="A", description="d")]
+
+    with pytest.raises(StorageClientError, match="bulk create"):
+        sync.items.bulk_create(items)
+    with pytest.raises(StorageClientError, match="bulk create"):
+        await asynchronous.items.bulk_create(items)
+
+
+async def test_item_answer_that_is_not_a_record_raises_storage_client_error():
+    """Covers REQ-002-19: an empty answer to create is an error, not a half-built item."""
+    sync = ScriptedClient([httpx.Response(204)])
+    asynchronous = AsyncScriptedClient([httpx.Response(204)])
+    item = ItemCreate(name="A", description="d")
+
+    with pytest.raises(StorageClientError, match="create item"):
+        sync.items.create(item)
+    with pytest.raises(StorageClientError, match="create item"):
+        await asynchronous.items.create(item)
+
+
+async def test_tag_list_answer_that_is_not_a_list_raises_storage_client_error():
+    """Covers REQ-002-18: a tag list the client cannot parse as a list is an error."""
+    sync = ScriptedClient([httpx.Response(204)])
+    asynchronous = AsyncScriptedClient([httpx.Response(204)])
+
+    with pytest.raises(StorageClientError, match="tag list"):
+        sync.tags.list()
+    with pytest.raises(StorageClientError, match="tag list"):
+        await asynchronous.tags.list()
+
+
+async def test_tag_create_answer_that_is_not_a_tag_raises_storage_client_error():
+    """Covers REQ-002-18: an empty answer to a tag create raises StorageClientError."""
+    script = [ok([]), httpx.Response(204)]
+    sync = ScriptedClient(list(script))
+    asynchronous = AsyncScriptedClient(list(script))
+
+    with pytest.raises(StorageClientError, match="tag create"):
+        sync.tags.get_or_create("debug")
+    with pytest.raises(StorageClientError, match="tag create"):
+        await asynchronous.tags.get_or_create("debug")
