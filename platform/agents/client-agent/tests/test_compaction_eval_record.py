@@ -743,7 +743,7 @@ def test_a_live_conversation_compacts_above_its_threshold_and_its_store_keeps_it
     assert _whole(on) == _whole(off) == recorded[1:]
 
 
-def test_a_live_conversation_trims_at_the_loops_limit_only_without_compaction(monkeypatch):
+def test_a_live_conversation_trims_at_the_loops_limit_where_compaction_does_not_bound_it(monkeypatch):
     monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 4)
     turns = [f"Question {number}." for number in range(1, 6)]
     script = _script(turns=turns, probes=[], follow_ups=[])
@@ -752,7 +752,9 @@ def test_a_live_conversation_trims_at_the_loops_limit_only_without_compaction(mo
         return [reply(f"Answer {number}.") for number in range(1, 6)]
 
     trimmed = _converse(Live(compaction=False), script, steps())
-    whole = _converse(Live(compaction=True), script, steps())
+    whole = _converse(Live(compaction=True, threshold_tokens=1_000_000), script, steps())
+    # An unknown window and no threshold: nothing would ever be compacted.
+    bounded = _converse(Live(compaction=True), script, steps())
 
     assert [message["content"] for message in trimmed.document["llm_messages"]] == [
         "Question 4.",
@@ -760,10 +762,15 @@ def test_a_live_conversation_trims_at_the_loops_limit_only_without_compaction(mo
         "Question 5.",
         "Answer 5.",
     ]
-    # An unknown window and no threshold: nothing is compacted, and nothing is dropped.
+    # A threshold far above the conversation: nothing is compacted, and nothing is dropped.
     assert len(whole.document["llm_messages"]) == 10 and whole.document["compaction"] is None
-    # The store keeps the whole conversation either way.
-    assert len(trimmed.messages) == len(whole.messages) == 10
+    # Without a trigger the limit stays, as it does without compaction.
+    assert [message["content"] for message in bounded.document["llm_messages"]] == [
+        message["content"] for message in trimmed.document["llm_messages"]
+    ]
+    assert (bounded.document["compaction_trigger"], whole.document["compaction_trigger"]) == (False, True)
+    # The store keeps the whole conversation in every case.
+    assert len(trimmed.messages) == len(whole.messages) == len(bounded.messages) == 10
 
 
 def test_the_store_keeps_every_message_as_it_was_first_stored():

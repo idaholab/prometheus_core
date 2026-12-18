@@ -728,18 +728,34 @@ running turn's local copy can still have them) and places the summary as in
 
 ### 7.4 What stays
 
-- **`trim_transcript` does not run while the flag is on.** Decided
-  2026-12-18 (step 6g, `bounded_transcript`). With the flag off it runs as
-  it does today, at 80 messages.
+- **`trim_transcript` does not run while the flag is on and something
+  triggers a compaction.** Decided 2026-12-18 (step 6g,
+  `bounded_transcript`). With the flag off it runs as it does today, at 80
+  messages.
   - With the limit in place, 21 of 30 live conversations never wrote a
     summary and kept no more than without compaction: stubs hold the
     tokens near the trigger while the message count reaches the limit
     ([live results](context-compaction-eval.md#102-the-message-trim)).
-  - Without it, compaction is what bounds the stored transcript. Where it
-    cannot run (an unknown window with no trigger in tokens, a floor above
-    the trigger), the transcript grows until the provider refuses a
-    request, and the overflow recovery of
-    [section 5.3](#53-thresholds) summarises it then.
+  - Without it, compaction is what bounds the stored transcript.
+  - **Where nothing triggers a compaction, the limit stays** (decided
+    2026-12-18, step 6j). That is a model whose context window is unknown
+    in a deployment that sets no `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`:
+    the budget's `threshold` is `None`. The turn's keeper notes it in
+    `state["compaction_trigger"]` when it builds its budget, and logs a
+    warning once per conversation. `bounded_transcript` trims while the
+    field is `False`. The overflow recovery of
+    [section 5.3](#53-thresholds) still runs there.
+    - The field is `None` until a loop with the flag on has looked, and a
+      turn's first user message is added before it looks. So the first
+      turn after the flag is turned on, or after a deployment stops
+      declaring a window, bounds that one message under the earlier
+      answer. Its loop steps use the new one.
+    - It merges like the other top-level fields: the turn that owns the
+      state decides.
+  - Not covered by the guard: a system prompt and tools that alone exceed
+    the trigger. Compaction is then off for the conversation (a warning is
+    logged), the limit is not, and the transcript grows until the provider
+    refuses a request.
 - `recent_skill_inputs` and the artifact catalog in the system prompt are
   unchanged; they already survive compaction because they are rebuilt from
   `conversation_history` and `context.artifacts`.
@@ -910,7 +926,8 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6g | **No message limit while the flag is on.** `trim_transcript` runs only with `ORCHESTRATOR_COMPACTION` off. The live runner's arm without the trim becomes its `on` arm. | client-agent | 6d | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
 | 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request (`ContextBudget.calibration`, `calibrated`). `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). REQ-015-29 and 30. |
 | 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state (`token_calibration`), so a new turn starts with it. | client-agent | 6h, 6d | Live check at a 32,000-token trigger: 7 of 793 requests above it, recall unchanged ([results](context-compaction-eval.md#107-check-of-the-built-loop-2026-12-18)). |
-| 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
+| 6j | **The message limit stays where nothing triggers a compaction.** With the flag on, an unknown window and no threshold set, `bounded_transcript` trims as it does with the flag off (`state["compaction_trigger"]`). | client-agent | 6g, 6i | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
+| 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, 6j, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
 | 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10n in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
@@ -934,7 +951,9 @@ flowchart LR
   S4 --> S6h["6h Calibrated estimates (SDK)"]
   S6h --> S6i["6i Calibrated estimates (client-agent)"]
   S6d --> S6i
-  S6g --> S7["7 On by default + docs"]
+  S6g --> S6j["6j Message limit without a trigger"]
+  S6i --> S6j
+  S6j --> S7["7 On by default + docs"]
   S6i --> S7
   S5 --> S8["8 gmsh"]
   S5 --> S9["9 build123d"]

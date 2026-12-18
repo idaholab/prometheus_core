@@ -250,9 +250,10 @@ async def test_with_the_flag_off_a_long_conversation_is_sent_whole(loop, monkeyp
 
     assert response.message == "Answer e."
     assert _results(llm.requests[0]) == ["whole"] * 4
-    # Nothing was measured, locked or summarised.
+    # Nothing was measured, locked or summarised, and nothing is said about a trigger.
     assert (llm.lookups, llm.summaries, loop.valkey.lock_calls) == ([], [], [])
-    assert _stored(loop)["compaction"] is None
+    stored = _stored(loop)
+    assert (stored["compaction"], stored["compaction_trigger"], stored["token_calibration"]) == (None, None, None)
 
 
 @pytest.mark.asyncio
@@ -695,16 +696,83 @@ def test_a_count_for_messages_that_no_longer_start_the_view_is_not_used():
 async def test_with_the_flag_on_no_turn_is_dropped_at_the_message_limit(loop, monkeypatch):
     for index in range(45):
         _old_turn(f"{index:02d}", tool=False)
-    # 90 stored messages and an unknown window: nothing to compact, and nothing trimmed.
-    llm = loop.script([(_thermal_call(100), None), reply("Done.")], window=None)
+    # 90 stored messages, far under the window's share: nothing to compact, nothing trimmed.
+    llm = loop.script([(_thermal_call(100), None), reply("Done.")], window=200_000)
 
     await loop.send("Run SS316 at 100 C")
 
     assert [len(request) for request in llm.requests] == [92, 94]
     assert llm.requests[1][1]["content"] == "question 00"
-    stored = _stored(loop)["llm_messages"]
-    assert len(stored) == 94 > agent_loop.MAX_TRANSCRIPT_MESSAGES and stored[0]["content"] == "question 00"
+    stored = _stored(loop)
+    assert len(stored["llm_messages"]) == 94 > agent_loop.MAX_TRANSCRIPT_MESSAGES
+    assert stored["llm_messages"][0]["content"] == "question 00" and stored["compaction_trigger"] is True
     assert loop.valkey.lock_calls == []
+
+
+@pytest.mark.asyncio
+async def test_where_nothing_triggers_a_compaction_the_message_limit_stays(loop, caplog):
+    for index in range(45):
+        _old_turn(f"{index:02d}", tool=False)
+    # The flag is on, the window is unknown and no threshold is set: no compaction would
+    # ever run, so the transcript is bounded as it is with the flag off.
+    llm = loop.script([(_thermal_call(100), None), reply("Done."), reply("Again.")], window=None)
+
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        await loop.send("Run SS316 at 100 C")
+        await loop.send("And once more")
+
+    assert [len(request) for request in llm.requests] == [80, 80, 80]
+    assert llm.requests[0][1]["content"] == "question 06"
+    assert llm.requests[1][1]["content"] == "question 07"
+    stored = _stored(loop)
+    assert len(stored["llm_messages"]) <= agent_loop.MAX_TRANSCRIPT_MESSAGES
+    assert stored["compaction_trigger"] is False and stored["compaction"] is None
+    # Said once for the conversation, not on each of its turns.
+    assert caplog.text.count("Nothing triggers a context compaction") == 1
+    assert "ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS is not set" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_threshold_is_a_trigger_for_an_unknown_window_so_nothing_is_trimmed(loop, monkeypatch, caplog):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "100000")
+    for index in range(45):
+        _old_turn(f"{index:02d}", tool=False)
+    llm = loop.script([(_thermal_call(100), None), reply("Done.")], window=None)
+
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        await loop.send("Run SS316 at 100 C")
+
+    assert [len(request) for request in llm.requests] == [92, 94]
+    assert _stored(loop)["compaction_trigger"] is True
+    assert "Nothing triggers a context compaction" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_message_limit_follows_the_trigger_from_turn_to_turn(loop):
+    for index in range(45):
+        _old_turn(f"{index:02d}", tool=False)
+
+    # No trigger: the turn trims.
+    loop.script([reply("Answer a.")], window=None)
+    await loop.send("question a")
+    assert (_stored(loop)["compaction_trigger"], len(_stored(loop)["llm_messages"])) == (False, 80)
+
+    # The deployment declares the window: from this turn on nothing is trimmed. What the
+    # turn's start dropped from its own copy, still under the old answer, comes back
+    # from storage when the turn is stored.
+    llm = loop.script([reply("Answer b.")], window=200_000)
+    await loop.send("question b")
+    assert len(llm.requests[0]) == 80
+    assert (_stored(loop)["compaction_trigger"], len(_stored(loop)["llm_messages"])) == (True, 82)
+    llm = loop.script([reply("Answer c.")], window=200_000)
+    await loop.send("question c")
+    assert len(llm.requests[0]) == 84 and len(_stored(loop)["llm_messages"]) == 84
+
+    # And back: the window is unknown again, and the limit is too.
+    loop.script([reply("Answer d.")], window=None)
+    await loop.send("question d")
+    stored = _stored(loop)
+    assert stored["compaction_trigger"] is False and len(stored["llm_messages"]) <= agent_loop.MAX_TRANSCRIPT_MESSAGES
 
 
 @pytest.mark.asyncio
@@ -723,22 +791,57 @@ async def test_with_the_flag_off_the_oldest_turns_are_dropped_at_the_message_lim
     assert len(_stored(loop)["llm_messages"]) <= agent_loop.MAX_TRANSCRIPT_MESSAGES
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_a_stores_merge_is_bounded_only_with_the_flag_off(monkeypatch, enabled):
+@pytest.mark.parametrize(
+    "enabled, trigger, kept",
+    [(True, None, 121), (True, True, 121), (True, False, 79), (False, None, 79), (False, True, 79)],
+)
+def test_a_stores_merge_is_bounded_where_compaction_does_not_bound_it(monkeypatch, enabled, trigger, kept):
     monkeypatch.setenv("ORCHESTRATOR_COMPACTION", "true" if enabled else "false")
     earlier = [
         {"role": role, "content": f"{role} {index}", "turn_id": f"T{index}", "stored_at": float(index)}
         for index in range(60)
         for role in ("user", "assistant")
     ]
-    local = {"conversation_history": [], "llm_messages": [{"role": "user", "content": "new", "turn_id": "N"}]}
+    local = {
+        "conversation_history": [],
+        "llm_messages": [{"role": "user", "content": "new", "turn_id": "N"}],
+        "compaction_trigger": trigger,
+    }
 
     merged = merge_conversation(
         {"conversation_history": [], "llm_messages": earlier}, local, turn_id="N", started_at=100.0
     )
 
-    assert len(merged["llm_messages"]) == (121 if enabled else 79)
+    assert len(merged["llm_messages"]) == kept
     assert merged["llm_messages"][-1]["content"] == "new"
+
+
+def test_a_stores_merge_takes_the_trigger_of_the_turn_that_owns_the_state(monkeypatch):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION", "true")
+    earlier = [
+        {"role": role, "content": f"{role} {index}", "turn_id": f"T{index}", "stored_at": float(index)}
+        for index in range(60)
+        for role in ("user", "assistant")
+    ]
+    # A turn that started later has stored its state and found no trigger; this older
+    # turn, which still believes there is one, stores after it.
+    stored = {
+        "conversation_history": [],
+        "llm_messages": earlier,
+        "state_turn_id": "NEWER",
+        "state_turn_started_at": 200.0,
+        "compaction_trigger": False,
+    }
+    local = {
+        "conversation_history": [],
+        "llm_messages": [{"role": "user", "content": "mine", "turn_id": "OLDER"}],
+        "compaction_trigger": True,
+    }
+
+    merged = merge_conversation(stored, local, turn_id="OLDER", started_at=100.0)
+
+    assert merged["compaction_trigger"] is False
+    assert len(merged["llm_messages"]) <= agent_loop.MAX_TRANSCRIPT_MESSAGES
 
 
 # --- calibration: the provider's tokens per token of the estimate -----------------

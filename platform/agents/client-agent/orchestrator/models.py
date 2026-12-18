@@ -47,6 +47,10 @@ class AgentState(TypedDict):
     # conversation's last model call that reported its usage, and the model it was
     # measured on: ``{"model", "ratio"}``. A turn's context budget starts from it.
     token_calibration: Optional[Dict[str, Any]]
+    # Whether anything triggers a compaction of this conversation. ``False`` when its
+    # loop found the model's context window unknown and no threshold set: the transcript
+    # then keeps its message limit. ``None`` until a loop with compaction on has looked.
+    compaction_trigger: Optional[bool]
     # Unfinished tool calls of the latest assistant message (agent_loop call records).
     pending_calls: List[Dict[str, Any]]
     # Assistant text that accompanied the pending calls, shown with forms/plans.

@@ -154,10 +154,11 @@ async def run_arm(
     system = loop[-1].messages[0]
     transcript = [system, *agent_loop.llm_view(list(memory.messages.values()))[0]]
     facts, follow_ups, row["unbound"] = _bound(script, transcript)
-    # Without compaction the next request trims before its first call, with the user's
-    # message in the list.
+    # Where compaction does not bound the transcript, the next request trims before
+    # its first call, with the user's message in the list (``bounded_transcript``).
     stored = [*memory.document["llm_messages"], {"role": "user"}]
-    kept = (stored if live.compaction else agent_loop.trim_transcript(stored))[:-1]
+    compacting = live.compaction and memory.document.get("compaction_trigger") is not False
+    kept = (stored if compacting else agent_loop.trim_transcript(stored))[:-1]
     context = [system, *agent_loop.llm_view(kept, memory.document.get("compaction"))[0]]
     answers, grades = await question(llm, facts, follow_ups, context, loop[-1].tools)
     row["probes"] = [

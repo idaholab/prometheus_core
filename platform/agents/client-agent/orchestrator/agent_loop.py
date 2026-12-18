@@ -427,7 +427,7 @@ def begin_user_turn(
     content = str(query or "").strip() + upload_note(state, uploaded_artifact_ids, received_files)
     messages = state.setdefault("llm_messages", [])
     messages.append({"role": "user", "content": content or "(empty message)"})
-    state["llm_messages"] = bounded_transcript(messages)
+    state["llm_messages"] = bounded_transcript(messages, state)
     # A new task: the turns of the previous one are closed.
     state["task_turn_ids"] = []
     join_task(state)
@@ -458,14 +458,20 @@ def join_task(state: Dict[str, Any]) -> None:
         turn_ids.append(turn_id)
 
 
-def bounded_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """*messages* as the loop keeps them: trimmed, unless compaction is what bounds them.
+def bounded_transcript(messages: List[Dict[str, Any]], state: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """*messages* as the loop keeps them for the conversation *state*: trimmed, unless
+    compaction is what bounds them.
 
     With ``runtime.compaction_enabled()`` nothing is dropped here. The trim counts
     messages and drops whole turns without a summary. A compaction lowers tokens, not
     the number of messages, so the trim would take a turn before any summary held it.
+
+    Not where nothing triggers a compaction: the model's context window is unknown and
+    the deployment set no threshold (``state["compaction_trigger"]`` is ``False``).
+    There the transcript would only grow, so the trim runs as it does without compaction.
     """
-    return messages if runtime.compaction_enabled() else trim_transcript(messages)
+    compacting = runtime.compaction_enabled() and state.get("compaction_trigger") is not False
+    return messages if compacting else trim_transcript(messages)
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -831,7 +837,9 @@ class _ContextKeeper:
     When the provider refuses the request for its size, it summarises whatever the
     budget allowed to stay, stubs the copy, and retries once. An unknown context
     window (``budget.window is None``) leaves only that recovery, unless the deployment
-    sets a threshold in tokens (``runtime.compaction_threshold_tokens``).
+    sets a threshold in tokens (``runtime.compaction_threshold_tokens``). Without
+    either nothing triggers a compaction, and the transcript keeps its message limit
+    (``state["compaction_trigger"]``, ``bounded_transcript``).
 
     Every estimate is in the provider's tokens: the budget is calibrated on each call
     that reports its usage (``ContextBudget.calibrated``). The calibration is kept in
@@ -905,14 +913,11 @@ class _ContextKeeper:
             for index, message in enumerate(messages)
         ]
 
-    async def chat(
-        self,
-        state: Dict[str, Any],
-        system: Dict[str, Any],
-        tools: Sequence[ToolDefinition],
-        send: Callable[[List[Dict[str, Any]]], Any],
-    ) -> Any:
-        """One loop call for *state*: ``await send(messages)`` with messages that fit."""
+    async def ready(self, state: Dict[str, Any]) -> ContextBudget:
+        """The budget of this ``_advance``, built before its first call.
+
+        Notes in *state* whether the budget has a trigger, for ``bounded_transcript``.
+        """
         if self.budget is None:
             self.budget = await ContextBudget.afor_alias(
                 self._llm,
@@ -923,7 +928,27 @@ class _ContextKeeper:
             kept = _kept_calibration(state, self.budget.model)
             if kept is not None:
                 self.budget = replace(self.budget, calibration=kept)
-        budget = self.budget
+            # Once for a conversation, not on every turn of it.
+            warned = state.get("compaction_trigger") is False
+            state["compaction_trigger"] = self.budget.threshold is not None
+            if self.budget.threshold is None and not warned:
+                logger.warning(
+                    "Nothing triggers a context compaction: the context window of %r is unknown and "
+                    "ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS is not set. The transcript keeps its limit of %d messages",
+                    self.budget.model,
+                    MAX_TRANSCRIPT_MESSAGES,
+                )
+        return self.budget
+
+    async def chat(
+        self,
+        state: Dict[str, Any],
+        system: Dict[str, Any],
+        tools: Sequence[ToolDefinition],
+        send: Callable[[List[Dict[str, Any]]], Any],
+    ) -> Any:
+        """One loop call for *state*: ``await send(messages)`` with messages that fit."""
+        budget = await self.ready(state)
 
         def view() -> List[Dict[str, Any]]:
             return [system, *llm_view(state["llm_messages"], state.get("compaction"))[0]]
@@ -1937,12 +1962,15 @@ async def _advance(
                 message=f"Stopped after {MAX_LLM_TURNS} orchestration steps without reaching an answer.",
             )
         turns += 1
-        state["llm_messages"] = bounded_transcript(state["llm_messages"])
-        system = {"role": "system", "content": _system_prompt(state, catalog)}
-        tools = [spec.definition() for spec in catalog.values()]
         if llm is None:
             llm = await stack.enter_async_context(runtime.create_llm())
             keeper = _ContextKeeper(llm) if runtime.compaction_enabled() else None
+            if keeper is not None:
+                # Before the bound below, which asks whether anything triggers a compaction.
+                await keeper.ready(state)
+        state["llm_messages"] = bounded_transcript(state["llm_messages"], state)
+        system = {"role": "system", "content": _system_prompt(state, catalog)}
+        tools = [spec.definition() for spec in catalog.values()]
 
         async def send(messages: List[Dict[str, Any]]) -> Any:
             # Here, not before the loop step: a compaction reports a status of its own.

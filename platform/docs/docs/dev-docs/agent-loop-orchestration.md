@@ -261,7 +261,9 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
 * Transcript window: when `llm_messages` exceeds 80 entries, the oldest turns are
   dropped, always cutting at a user-message boundary so no tool result is orphaned.
   Not with context compaction on: then compaction is what bounds the transcript, and
-  no turn is dropped without a summary.
+  no turn is dropped without a summary. The limit stays where nothing triggers a
+  compaction: the model's context window is unknown and no threshold is set
+  (`compaction_trigger` in the conversation's state is `False`; the loop logs a warning).
 * Context compaction, off by default (`ORCHESTRATOR_COMPACTION=true` turns it on). Before
   each call the loop estimates the request against the model's context window
   (`_ContextKeeper`):

@@ -158,13 +158,26 @@ def test_with_compaction_nothing_is_trimmed(monkeypatch, live):
 
 def test_the_next_request_is_trimmed_only_without_compaction(monkeypatch):
     monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 8)
-    # An unknown window and no setting: nothing is compacted, so only the trim differs.
-    trimmed, whole = _arm("off"), _arm("on")
+    # A window far larger than the conversation: nothing is compacted, so only the trim
+    # differs.
+    trimmed, whole = _arm("off"), _arm("on", model=LiveModel(window=1_000_000))
 
     assert (trimmed["summaries"], whole["summaries"]) == (0, 0)
     assert (trimmed["stored_messages"], trimmed["context_messages"]) == (8, 5)
     assert (whole["stored_messages"], whole["context_messages"]) == (32, 33)
     assert set(_verdicts(whole).values()) == {"correct"}
+
+
+def test_where_nothing_triggers_a_compaction_the_arm_that_compacts_trims_as_well(monkeypatch):
+    monkeypatch.setattr(agent_loop, "MAX_TRANSCRIPT_MESSAGES", 8)
+    # An unknown window and no setting: the loop keeps its message limit, and so does
+    # the context the questions are asked from.
+    trimmed, bounded = _arm("off"), _arm("on")
+
+    assert (bounded["summaries"], bounded["generation"]) == (0, 0)
+    assert (bounded["stored_messages"], bounded["context_messages"]) == (8, 5)
+    assert _verdicts(bounded) == _verdicts(trimmed)
+    assert bounded["prompt_tokens"] == trimmed["prompt_tokens"]
 
 
 def test_a_conversation_that_leaves_its_script_stops_there_and_is_asked_what_it_holds():
