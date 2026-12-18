@@ -13,10 +13,30 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from deeplynx_nexus_client import Client
+from urllib.parse import urlsplit
+
+from .exceptions import StorageClientError
 
 if TYPE_CHECKING:
     from .async_client import AsyncStorageClient
     from .client import StorageClient
+
+
+def _relative_path(url: Any) -> str:
+    """Return ``url`` as a path under the storage client's ``base_url``.
+
+    ``_request`` sends the path to an httpx client that carries ``base_url``, and httpx ignores
+    ``base_url`` for an absolute URL, so an absolute (or ``//host``) URL would go to another host
+    with the storage client's ``Authorization`` header attached. Generated operations only emit
+    relative paths; refuse anything else instead of sending it.
+    """
+    text = str(url)
+    parts = urlsplit(text)
+    if parts.scheme or parts.netloc or not text.startswith("/") or text.startswith("//"):
+        raise StorageClientError(
+            f"Refusing to send a generated request to a non-relative URL: {text!r}"
+        )
+    return text
 
 
 class _RoutedClient(httpx.Client):
@@ -27,7 +47,7 @@ class _RoutedClient(httpx.Client):
         self._owner = owner
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        return self._owner._request(str(method).upper(), str(url), **kwargs)
+        return self._owner._request(str(method).upper(), _relative_path(url), **kwargs)
 
 
 class _RoutedAsyncClient(httpx.AsyncClient):
@@ -38,7 +58,7 @@ class _RoutedAsyncClient(httpx.AsyncClient):
         self._owner = owner
 
     async def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        return await self._owner._request(str(method).upper(), str(url), **kwargs)
+        return await self._owner._request(str(method).upper(), _relative_path(url), **kwargs)
 
 
 def generated_client(owner: Any, *, asynchronous: bool = False) -> Any:

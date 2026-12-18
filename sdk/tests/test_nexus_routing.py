@@ -17,8 +17,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import httpx
+import pytest
 from deeplynx_nexus_client.api.project_tag import api_get_all_tags_project
 
+from prometheus_api.storage_client.exceptions import StorageClientError
 from prometheus_api.storage_client.nexus_routing import generated_client
 
 
@@ -59,3 +61,29 @@ async def test_generated_async_operation_is_sent_through_the_owners_request():
 
     assert owner.calls[0][:2] == ("GET", "/projects/5/tags")
     assert result.parsed[0].id == 3
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://evil.test/projects/5", "https://evil.test/x", "//evil.test/x", "projects/5"],
+)
+def test_non_relative_urls_are_refused_before_reaching_request(url):
+    """The routed client must not send the storage client's bearer token to another host."""
+    owner = RecordingOwner()
+
+    with pytest.raises(StorageClientError):
+        generated_client(owner).get_httpx_client().request("GET", url)
+
+    assert owner.calls == []
+
+
+@pytest.mark.parametrize("url", ["http://evil.test/projects/5", "//evil.test/x"])
+async def test_async_non_relative_urls_are_refused_before_reaching_request(url):
+    owner = AsyncRecordingOwner()
+
+    with pytest.raises(StorageClientError):
+        await (
+            generated_client(owner, asynchronous=True).get_async_httpx_client().request("GET", url)
+        )
+
+    assert owner.calls == []
