@@ -76,3 +76,19 @@ def generated_client(owner: Any, *, asynchronous: bool = False) -> Any:
         client.set_httpx_client(_RoutedClient(owner))
     owner._generated_client = client
     return client
+
+
+def close_generated_client(owner: Any) -> None:
+    """Close the generated client cached on ``owner`` (sync) and forget it."""
+    cached = getattr(owner, "_generated_client", None)
+    owner._generated_client = None
+    if cached is not None:
+        cached.get_httpx_client().close()
+
+
+async def aclose_generated_client(owner: Any) -> None:
+    """Close the generated client cached on ``owner`` (async) and forget it."""
+    cached = getattr(owner, "_generated_client", None)
+    owner._generated_client = None
+    if cached is not None:
+        await cached.get_async_httpx_client().aclose()

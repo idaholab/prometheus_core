@@ -20,6 +20,7 @@ import httpx
 import pytest
 from deeplynx_nexus_client.api.project_tag import api_get_all_tags_project
 
+from prometheus_api.storage_client import AsyncStorageClient, ConnectionConfig, StorageClient
 from prometheus_api.storage_client.exceptions import StorageClientError
 from prometheus_api.storage_client.nexus_routing import generated_client
 
@@ -87,3 +88,36 @@ async def test_async_non_relative_urls_are_refused_before_reaching_request(url):
         )
 
     assert owner.calls == []
+
+
+def test_exiting_the_sync_client_closes_and_forgets_the_routed_client():
+    client = StorageClient(
+        ConnectionConfig(
+            organization_id=1, project_id=2, jwt_token="t", base_url="http://nexus.test/api/v1"
+        )
+    )
+    assert client._generated_client is None
+
+    with client:
+        routed = generated_client(client).get_httpx_client()
+        assert client._generated_client is not None
+        assert not routed.is_closed
+
+    assert routed.is_closed
+    assert client._generated_client is None
+
+
+async def test_exiting_the_async_client_closes_and_forgets_the_routed_client():
+    client = AsyncStorageClient(
+        ConnectionConfig(
+            organization_id=1, project_id=2, jwt_token="t", base_url="http://nexus.test/api/v1"
+        )
+    )
+    assert client._generated_client is None
+
+    async with client:
+        routed = generated_client(client, asynchronous=True).get_async_httpx_client()
+        assert not routed.is_closed
+
+    assert routed.is_closed
+    assert client._generated_client is None

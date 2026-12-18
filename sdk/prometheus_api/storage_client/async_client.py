@@ -15,7 +15,7 @@
 from typing import Any, Dict, Optional
 import httpx
 from deeplynx_nexus_client.api.project_data_source import api_get_default_data_source_for_project
-from .nexus_routing import generated_client
+from .nexus_routing import generated_client, aclose_generated_client
 from .connection import ConnectionConfig
 from .auth import AsyncAuthHandler
 from .exceptions import (
@@ -89,6 +89,7 @@ class AsyncStorageClient:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """Async context manager exit."""
+        await aclose_generated_client(self)
         if self._http_client:
             await self._http_client.aclose()
 

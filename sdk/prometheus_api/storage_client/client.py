@@ -15,7 +15,7 @@
 from typing import Any, Dict, Optional
 import httpx
 from deeplynx_nexus_client.api.project_data_source import api_get_default_data_source_for_project
-from .nexus_routing import generated_client
+from .nexus_routing import generated_client, close_generated_client
 from .connection import ConnectionConfig
 from .auth import AuthHandler
 from .exceptions import (
@@ -89,6 +89,7 @@ class StorageClient:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """Context manager exit."""
+        close_generated_client(self)
         if self._http_client:
             self._http_client.close()
 
