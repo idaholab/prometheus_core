@@ -113,7 +113,7 @@ extraCaCert:
 envChecksum: ""
 
 # Image for the init containers that wait for a dependency
-waitImage: busybox:1.37.0
+waitImage: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
 
 adminDb:
   enabled: true
