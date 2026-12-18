@@ -17,6 +17,7 @@ Fake docker, k3d, kubectl and helm are put on PATH, with no tilt. Only
 and CI's helm-smoke job, which has no Tilt) must pass without it.
 """
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -89,6 +90,9 @@ def test_make_runs_tilt_check_only_for_cluster_dev(project_root):
             current = line.split(":")[0]
         if "check-local-prereqs.sh --cluster" in line and current:
             flags[current] = line.split("check-local-prereqs.sh")[1].split()[0]
-    assert flags.get("cluster-dev") == "--cluster-dev"
+    # cluster-dev runs it in its preflight prerequisite, before the base image
+    assert flags.get("cluster-dev-preflight") == "--cluster-dev"
+    assert re.search(r"^cluster-dev:[^#\n]*\bcluster-dev-preflight\b", makefile, re.M)
     assert flags.get("cluster-up") == "--cluster"
     assert flags.get("cluster-deploy") == "--cluster"
+    assert [t for t, f in flags.items() if f == "--cluster-dev"] == ["cluster-dev-preflight"]

@@ -583,7 +583,7 @@ regenerate: clean-generated generate
 ##@ Local Kubernetes cluster (k3d)
 ##@
 
-.PHONY: cluster-deeplynx-check cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
+.PHONY: cluster-deeplynx-check cluster-dev-preflight cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
 
 # Images cluster-deploy pulls: $(PROMETHEUS_IMAGE_REGISTRY)/prometheus_<name>-devel:$(PROMETHEUS_IMAGE_TAG),
 # as published by .github/workflows/publish.yml. latest until publish-images has pushed
@@ -624,10 +624,14 @@ cluster-up: ##@ Create (or start) the local k3d cluster with its image registry 
 cluster-deeplynx-check: init-env
 	@$(INFRA_SCRIPTS)/sync-env-secrets.sh --check .env
 
-cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
-cluster-dev: init-env cluster-deeplynx-check $(BASE_IMAGE_DEP)
+# Before the base image build, which takes minutes: a missing tool or cluster
+# should stop cluster-dev at once
+cluster-dev-preflight: init-env
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster-dev
 	@k3d cluster get prometheus >/dev/null 2>&1 || { echo "[ERROR] No k3d cluster. Run make cluster-up first." >&2; exit 1; }
+
+cluster-dev: ##@ Run the stack on the k3d cluster with hot reload, through Tilt (after cluster-up)
+cluster-dev: init-env cluster-dev-preflight cluster-deeplynx-check $(BASE_IMAGE_DEP)
 	@# Silent (@) because the proxy URL can hold a password, as in cluster-up
 	@DEBUG_AGENTS=$(DEBUG_AGENTS) OPTIONAL_AGENTS=$(OPTIONAL_AGENTS) EXTRA_CA_CERT=$(EXTRA_CA_CERT) \
 		HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \

@@ -562,8 +562,10 @@ def make_cluster_up(project_root, tmp_path):
 
     The Makefile is copied next to an .env holding ``env_file``. The fake
     check-local-prereqs.sh, cluster-up.sh and tilt log the proxy variables
-    they were given; k3d finds a cluster. The fake sync-env-secrets.sh logs
-    its arguments and exits with $SYNC_EXIT (0 by default). ``run(env_file, target, **env)``
+    they were given, and check-local-prereqs.sh exits with $PREREQS_EXIT. k3d
+    logs its arguments and exits with $K3D_EXIT, so by default it finds a
+    cluster. The fake sync-env-secrets.sh logs its arguments and exits with
+    $SYNC_EXIT. Each exit status is 0 by default. ``run(env_file, target, **env)``
     returns the finished make (target defaults to cluster-up); ``run.log`` is
     the log.
     """
@@ -574,8 +576,9 @@ def make_cluster_up(project_root, tmp_path):
     shutil.copy(Path(project_root) / "Makefile", platform)
     scripts = tmp_path / "infrastructure" / "scripts"
     scripts.mkdir(parents=True)
+    (scripts / "check-local-prereqs.sh").write_text(FAKE_SCRIPT + 'exit "${PREREQS_EXIT:-0}"\n')
+    (scripts / "cluster-up.sh").write_text(FAKE_SCRIPT)
     for name in ("check-local-prereqs.sh", "cluster-up.sh"):
-        (scripts / name).write_text(FAKE_SCRIPT)
         (scripts / name).chmod(0o755)
     (scripts / "sync-env-secrets.sh").write_text(FAKE_SYNC)
     (scripts / "sync-env-secrets.sh").chmod(0o755)
@@ -584,7 +587,7 @@ def make_cluster_up(project_root, tmp_path):
     (platform / "scripts" / "init_env.py").write_text("")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in {"tilt": FAKE_SCRIPT, "k3d": "#!/bin/sh\n"}.items():
+    for name, body in {"tilt": FAKE_SCRIPT, "k3d": "#!/bin/sh\n" + LOG_CALL + 'exit "${K3D_EXIT:-0}"\n'}.items():
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     log = tmp_path / "calls.log"
@@ -662,6 +665,43 @@ def test_make_cluster_dev_checks_deeplynx_before_the_base_image(make_cluster_up,
     assert _calls(make_cluster_up.log, "sync-env-secrets.sh") == [["--check", ".env"]]
     ran = [t for t in _tools_in_order(make_cluster_up.log) if t in ("sync-env-secrets.sh", "sdk-build-local", "tilt")]
     assert ran == (["sync-env-secrets.sh", "sdk-build-local", "tilt"] if check_passes else ["sync-env-secrets.sh"])
+
+
+# The preflight's tool and cluster checks, the DeepLynx check, then the base
+# image, whose own prerequisite checks Docker again (--compose), then Tilt
+CLUSTER_DEV_STEPS = [
+    "check-local-prereqs.sh",
+    "k3d",
+    "sync-env-secrets.sh",
+    "check-local-prereqs.sh",
+    "sdk-build-local",
+    "tilt",
+]
+
+
+@pytest.mark.parametrize(
+    ("env", "ran"),
+    [
+        ({}, CLUSTER_DEV_STEPS),
+        ({"PREREQS_EXIT": "1"}, ["check-local-prereqs.sh"]),
+        ({"K3D_EXIT": "1"}, ["check-local-prereqs.sh", "k3d"]),
+    ],
+    ids=["all there", "a tool missing", "no cluster"],
+)
+def test_make_cluster_dev_checks_tools_and_cluster_before_the_base_image(make_cluster_up, tmp_path, env, ran):
+    """cluster-dev checks its tools and the cluster first, and stops before the SDK build without either.
+
+    The checks were in the recipe, after the base image prerequisite, so with
+    no Tilt or no cluster it first spent minutes building the SDK image.
+    """
+    sdk = tmp_path / "sdk"
+    sdk.mkdir()
+    (sdk / "Makefile").write_text("build-local:\n\t@printf '%s\\n' -- sdk-build-local >> \"$$FAKE_LOG\"\n")
+    result = make_cluster_up("LOCAL_SDK=true\n", "cluster-dev", **env)
+    assert (result.returncode == 0) == (ran == CLUSTER_DEV_STEPS), result.stderr
+    assert [t for t in _tools_in_order(make_cluster_up.log) if t in CLUSTER_DEV_STEPS] == ran
+    if "K3D_EXIT" in env:
+        assert "Run make cluster-up first" in result.stderr
 
 
 def test_tilt_checks_deeplynx_before_it_syncs_the_secrets(project_root):
