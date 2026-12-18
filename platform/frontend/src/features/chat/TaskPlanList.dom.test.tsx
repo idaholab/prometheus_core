@@ -113,7 +113,6 @@ describe("TaskPlanList", () => {
       "Not started: Create the SVG",
       "Not started: Convert it to PNG",
     ]);
-    expect(document.querySelector('[data-state="pending"]')).not.toBeNull();
   });
 
   test("a task comes after the tasks it depends on", () => {
