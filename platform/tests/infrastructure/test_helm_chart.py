@@ -525,7 +525,46 @@ def test_every_read_only_container_has_a_writable_tmp(project_root, chart_path):
             read_only.append(name)
             mounts = {m["mountPath"]: m["name"] for m in container.get("volumeMounts", [])}
             assert mounts.get("/tmp") in emptydirs, f"{name}/{container['name']} has a read-only root and no /tmp"
-    assert {"backend", "frontend"} <= set(read_only)
+    assert {"backend", "frontend", "admin-db", "redis"} <= set(read_only)
+
+
+def test_pod_security_runs_the_datastores_as_their_images_users(project_root, chart_path):
+    """Restricted Pod Security admits the datastores only with a non-root user and dropped capabilities.
+
+    postgres alpine's postgres user is UID 70 and valkey-bundle's valkey user is 999; fsGroup
+    follows, so the volume is theirs to write.
+    """
+    docs = _render(project_root, chart_path, "--set", "podSecurity.enabled=true")
+    statefulsets = _objects(docs, "StatefulSet")
+    for name, uid in [("admin-db", 70), ("redis", 999)]:
+        pod = statefulsets[name]["spec"]["template"]["spec"]
+        assert pod["securityContext"] == {
+            "runAsNonRoot": True,
+            "runAsUser": uid,
+            "runAsGroup": uid,
+            "fsGroup": uid,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        }, name
+        assert _container(statefulsets[name])["securityContext"] == {
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        }, name
+
+    # Postgres also writes its socket and lock file outside its data volume
+    pod = statefulsets["admin-db"]["spec"]["template"]["spec"]
+    emptydirs = {v["name"] for v in pod["volumes"] if "emptyDir" in v}
+    mounts = {m["mountPath"]: m["name"] for m in _container(statefulsets["admin-db"])["volumeMounts"]}
+    assert mounts.get("/var/run/postgresql") in emptydirs
+
+
+def test_a_datastore_user_can_be_changed_for_another_image(project_root, chart_path):
+    """The UIDs are the default images' own; a different image may need its own."""
+    docs = _render(
+        project_root, chart_path, "--set", "podSecurity.enabled=true", "--set", "adminDb.security.runAsUser=999"
+    )
+    pod = _objects(docs, "StatefulSet")["admin-db"]["spec"]["template"]["spec"]
+    assert pod["securityContext"]["runAsUser"] == 999
 
 
 CA_BUNDLE = "/ca-bundle/ca-bundle.pem"

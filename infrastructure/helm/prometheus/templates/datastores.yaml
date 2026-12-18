@@ -1,10 +1,13 @@
 {{- /*
 In-chart datastores for dev: Postgres for the backend's admin plane (users, OIDC config, signing keys) and
 Valkey, which also holds the agent registrations. Single replica, a PVC each.
+Under podSecurity they run as their images' own users (adminDb.security and
+redis.security), with emptyDirs for what they write outside their volumes.
 */ -}}
 {{- define "prometheus.postgres" -}}
 {{- $root := .root -}}
 {{- $ctx := dict "root" $root "name" .name -}}
+{{- $sec := dict "root" $root "component" .config -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -23,6 +26,7 @@ spec:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- include "prometheus.podSecurity" $sec | trim | nindent 6 }}
       containers:
         - name: postgres
           image: {{ include "prometheus.image" (dict "root" $root "image" $root.Values.postgres.image) }}
@@ -43,6 +47,13 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql
+            # The server's socket and lock file, and temp files: writable with a
+            # read-only root filesystem
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+          {{- include "prometheus.containerSecurity" $sec | trim | nindent 10 }}
           readinessProbe:
             exec:
               command: ["pg_isready", "-U", {{ .user | quote }}, "-d", {{ .db | quote }}]
@@ -51,6 +62,11 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -83,6 +99,7 @@ spec:
 {{- end }}
 {{- if .Values.redis.enabled }}
 {{- $ctx := dict "root" . "name" "redis" }}
+{{- $sec := dict "root" . "component" .Values.redis }}
 ---
 # Valkey. Named redis so REDIS_URL keeps its Compose default
 apiVersion: apps/v1
@@ -110,6 +127,7 @@ spec:
       {{- end }}
     spec:
       automountServiceAccountToken: false
+      {{- include "prometheus.podSecurity" $sec | trim | nindent 6 }}
       containers:
         - name: valkey
           image: {{ include "prometheus.image" (dict "root" . "image" .Values.redis.image) }}
@@ -128,6 +146,9 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          {{- include "prometheus.containerSecurity" $sec | trim | nindent 10 }}
           readinessProbe:
             exec:
               command: ["valkey-cli", "ping"]
@@ -136,6 +157,9 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
   volumeClaimTemplates:
     - metadata:
         name: data

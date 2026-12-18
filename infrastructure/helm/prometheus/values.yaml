@@ -124,6 +124,10 @@ adminDb:
   # storageClass for the volume; empty uses the cluster's default
   storageClass: ""
   resources: {}
+  # Per-key overrides of podSecurity. The postgres alpine image's postgres user
+  # is UID 70; change this with an image that uses another
+  security:
+    runAsUser: 70
 
 # A Postgres you run yourself (RDS, ...), used when adminDb.enabled is false.
 # The password is ADMIN_DB_PASSWORD from the private Secret.
@@ -151,6 +155,9 @@ redis:
   storage: 1Gi
   storageClass: ""
   resources: {}
+  # Per-key overrides of podSecurity. valkey-bundle's valkey user is UID 999
+  security:
+    runAsUser: 999
 
 # A Valkey or Redis you run yourself (ElastiCache, ...), used when redis.enabled
 # is false. The password is REDIS_PASSWORD from the shared Secret, not part of the URL.

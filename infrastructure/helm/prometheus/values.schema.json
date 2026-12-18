@@ -31,7 +31,8 @@
         "image": { "$ref": "#/definitions/image" },
         "storage": { "type": "string" },
         "resources": { "$ref": "#/definitions/resources" },
-        "storageClass": { "type": "string" }
+        "storageClass": { "type": "string" },
+        "security": { "$ref": "#/definitions/security" }
       }
     },
     "agent": {
