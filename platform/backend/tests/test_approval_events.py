@@ -425,7 +425,35 @@ def test_sniffer_keeps_each_tasks_last_state():
     sniffer.feed(_sse({"task": {"id": "asks", "status": {"state": "TASK_STATE_INPUT_REQUIRED"}}}))
     sniffer.feed(_sse({"statusUpdate": {"taskId": "busy", "status": {"state": "TASK_STATE_WORKING"}}}))
     sniffer.feed(_sse({"statusUpdate": {"taskId": "no-state"}}))
+    sniffer.feed(_sse({"message": {"messageId": "m-1"}}))  # names no task
+    sniffer.feed(_sse({"statusUpdate": {"taskId": 7, "status": {"state": "TASK_STATE_WORKING"}}}))
+    assert sniffer.task_ids == {"done", "asks", "busy", "no-state"}
     assert sniffer.unfinished_task_ids() == {"busy", "no-state"}
+
+
+@pytest.mark.parametrize(
+    ("body", "owns"),
+    [
+        (b'{"method": "SendStreamingMessage", "params": {}}', True),
+        (b'{"method": "SendStreamingMessage", "params": {"configuration": {"returnImmediately": true}}}', False),
+        (b'{"method": "SendStreamingMessage", "params": {"configuration": {"return_immediately": true}}}', False),
+        (b'{"method": "SubscribeToTask", "params": {"id": "task-1"}}', False),
+        (b'{"method": "SendStreamingMessage", "params": {"configuration": "fast"}}', False),
+        (b'[{"method": "SendStreamingMessage"}]', False),
+        (b"not json", False),
+    ],
+    ids=[
+        "streaming",
+        "return-immediately",
+        "return-immediately-snake",
+        "subscribe",
+        "bad-configuration",
+        "batch",
+        "not-json",
+    ],
+)
+def test_only_a_streaming_send_owns_its_tasks(body, owns):
+    assert registry_mod._stream_owns_its_tasks(body) is owns
 
 
 async def _relay(frames: list[bytes], interactions: InteractionStore, cancel_tasks, *, agent_ends: bool) -> None:
@@ -496,6 +524,14 @@ async def test_the_pending_approval_is_cancelled_before_the_agent_is_called(fake
 
     await _relay([_working()], store, cancel_tasks, agent_ends=False)
     assert seen == [("cancelled", "system")]
+
+
+async def test_a_failing_cancel_is_only_logged(fake_redis, caplog):
+    async def fails(task_ids: set[str]) -> None:
+        raise RuntimeError("boom")
+
+    await _relay([_working()], InteractionStore(fake_redis), fails, agent_ends=False)
+    assert "could not cancel tasks ['task-1'] at the agent: boom" in caplog.text
 
 
 async def test_cancelling_gives_up_after_the_budget(fake_redis, monkeypatch, caplog):

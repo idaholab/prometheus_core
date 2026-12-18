@@ -164,6 +164,17 @@ def test_proxy_streams_event_stream_through(client, upstream):
     assert resp.content == b'data: {"n": 1}\n\ndata: {"n": 2}\n\n'
 
 
+def test_proxy_relays_a_reply_that_is_not_json(client, monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, headers={"content-type": "text/plain"}, content=b"bad gateway")
+
+    monkeypatch.setattr(registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert client.post("/v1/agents", json=REGISTRATION, headers=AUTH).status_code == 200
+    message = {"jsonrpc": "2.0", "id": "1", "method": "GetTask", "params": {"id": "task-1"}}
+    response = client.post("/a2a/thermal-agent", json=message, headers=AUTH)
+    assert (response.status_code, response.content) == (502, b"bad gateway")
+
+
 def test_proxy_unknown_agent_404(client, upstream):
     assert client.post("/a2a/unknown", json={}, headers=AUTH).status_code == 404
     assert upstream == []
