@@ -21,8 +21,10 @@ import pytest
 from deeplynx_nexus_client.api.project_tag import api_get_all_tags_project
 
 from prometheus_api.storage_client import AsyncStorageClient, ConnectionConfig, StorageClient
+from prometheus_api.storage_client.async_resources.base import AsyncBaseResource
 from prometheus_api.storage_client.exceptions import StorageClientError
 from prometheus_api.storage_client.nexus_routing import generated_client
+from prometheus_api.storage_client.resources.base import BaseResource
 
 
 class RecordingOwner:
@@ -121,3 +123,25 @@ async def test_exiting_the_async_client_closes_and_forgets_the_routed_client():
 
     assert routed.is_closed
     assert client._generated_client is None
+
+
+def test_resource_generated_client_sends_through_the_owners_request():
+    """Covers REQ-001-13: a resource's ``_generated()`` routes calls through its client."""
+    owner = RecordingOwner()
+
+    result = api_get_all_tags_project.sync_detailed(5, client=BaseResource(owner)._generated())
+
+    assert [call[:2] for call in owner.calls] == [("GET", "/projects/5/tags")]
+    assert result.parsed[0].name == "a"
+
+
+async def test_async_resource_generated_client_sends_through_the_owners_request():
+    """Covers REQ-001-13: an async resource's ``_generated()`` routes through the async client."""
+    owner = AsyncRecordingOwner()
+
+    result = await api_get_all_tags_project.asyncio_detailed(
+        5, client=AsyncBaseResource(owner)._generated()
+    )
+
+    assert [call[:2] for call in owner.calls] == [("GET", "/projects/5/tags")]
+    assert result.parsed[0].name == "a"
