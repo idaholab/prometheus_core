@@ -476,6 +476,27 @@ def test_pod_security_runs_non_root_where_the_image_supports_it(project_root, ch
         assert "runAsNonRoot" not in pod(name), f"{name} should run as its image's user until the image sets one"
         assert _container(deployments[name])["securityContext"]["readOnlyRootFilesystem"] is False
     assert _container(deployments["backend"])["securityContext"]["readOnlyRootFilesystem"] is True
+    assert _container(deployments["frontend"])["securityContext"]["readOnlyRootFilesystem"] is True
+
+
+def test_every_read_only_container_has_a_writable_tmp(project_root, chart_path):
+    """A read-only root needs a volume on /tmp: nginx writes its pid there, Python its temp files.
+
+    Only the long-running containers: the init containers just wait on a port or copy a
+    file into their own emptyDir.
+    """
+    docs = _render(project_root, chart_path, "--set", "podSecurity.enabled=true")
+    read_only = []
+    for name, workload in _workloads(docs).items():
+        pod = workload["spec"]["template"]["spec"]
+        emptydirs = {v["name"] for v in pod.get("volumes", []) if "emptyDir" in v}
+        for container in pod["containers"]:
+            if not container.get("securityContext", {}).get("readOnlyRootFilesystem"):
+                continue
+            read_only.append(name)
+            mounts = {m["mountPath"]: m["name"] for m in container.get("volumeMounts", [])}
+            assert mounts.get("/tmp") in emptydirs, f"{name}/{container['name']} has a read-only root and no /tmp"
+    assert {"backend", "frontend"} <= set(read_only)
 
 
 def test_no_pod_mounts_a_service_account_token(rendered):
