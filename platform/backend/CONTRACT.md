@@ -1029,9 +1029,10 @@ valid session. As for organizations, `MeResponse` is defined in the router, not 
 ## Organizations
 
 The platform's tenants and their members (`app/routers/organizations.py`, with the rules
-and queries in `app/services/rbac.py`). Unlike the sections above, these request and
-response models are defined in the router, not in `app/contract.py`; the generated
-`openapi/openapi.json` is their machine definition. The frontend doesn't call these
+and queries in `app/services/rbac.py`). Unlike the chat and session sections above (but
+like `GET /api/auth/me`), these request and response models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these
 routes yet. The admin UI that will call them is tracked as PPLT-39.
 
 **Authentication.** These routes use the session cookie. A request without a valid
