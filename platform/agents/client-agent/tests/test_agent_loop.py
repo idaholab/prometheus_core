@@ -2648,6 +2648,26 @@ def test_a_change_of_plan_waits_for_approval_with_its_first_call(planning) -> No
     assert [task["status"] for task in plan["tasks"]] == ["completed", "skipped", "in_progress"]
 
 
+def test_a_reply_to_a_change_of_plan_keeps_the_approved_plan(planning) -> None:
+    revision = {"tasks": [{"id": "1"}, {"id": "2", "status": "skipped"}], "reason": "Skip the PNG."}
+
+    def follows_the_reply(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed" and "keep the PNG" in result["message"]
+        assert "2. [pending] Convert it to PNG" in system_prompt(request)
+        return reply("Keeping the PNG.")
+
+    approved_plan(planning, reply(calls=[tool_call("update_plan", revision, "u1")]))
+    assert planning.response.status == "plan_ready"
+
+    planning.script([follows_the_reply])
+    send(query="No, keep the PNG")
+
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1 and plan["tasks"][1]["status"] == "pending"
+    assert planning.invocations == []
+
+
 def test_a_rejected_change_keeps_the_approved_plan(planning) -> None:
     approved_plan(
         planning,
