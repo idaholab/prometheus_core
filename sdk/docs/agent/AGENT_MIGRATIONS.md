@@ -166,7 +166,9 @@ error mapping are unchanged.
 
 Migration steps:
 
-1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. If you install without
+1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. A `git+...#subdirectory=sdk`
+   install resolves from the SDK's `pyproject.toml`, not from a lock file, so it needs access to PyPI
+   (an offline or proxied environment must mirror `deeplynx-nexus-client`, `attrs` and `python-dateutil`). If you install without
    dependencies, install `deeplynx-nexus-client>=0.8.0.1` yourself (it needs `attrs` and
    `python-dateutil`).
 
