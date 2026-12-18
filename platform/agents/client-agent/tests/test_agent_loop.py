@@ -2319,6 +2319,28 @@ def last_result(request: Dict[str, Any]) -> Dict[str, Any]:
     return json.loads(request["messages"][-1]["content"])
 
 
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("1", True),
+        ("true", True),
+        ("TRUE", True),
+        ("yes", True),
+    ],
+)
+def test_task_plan_is_off_unless_the_flag_says_on(monkeypatch, value: Optional[str], enabled: bool) -> None:
+    if value is None:
+        monkeypatch.delenv("ORCHESTRATOR_TASK_PLAN", raising=False)
+    else:
+        monkeypatch.setenv("ORCHESTRATOR_TASK_PLAN", value)
+
+    assert runtime.task_plan_enabled() is enabled
+
+
 def test_task_plan_off_leaves_the_tools_and_prompt_alone(harness, monkeypatch) -> None:
     # Set here, so an ORCHESTRATOR_TASK_PLAN in the shell running the suite doesn't matter
     monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
