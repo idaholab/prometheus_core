@@ -145,6 +145,17 @@ not saved. A recording carries a digest of what its script sends; `--check`
 binds a script's probes and follow-ups to the recording that is there, without
 a model call, so they can be corrected without recording again.
 
+A script that says `workflows: true` is also offered the workflow templates in
+`evals/workflows/`, each as a tool, as a deployment with the workflow library
+on offers its catalog. The library's own registry compiles them against the
+simulated skills, and its executor runs their steps through those skills.
+There are two: `material_qualification` (properties, thermal analysis,
+radiation damage, report) and `coolant_compatibility` (regulatory limits,
+corrosion), which needs the user's approval once for both steps. The loop
+keeps of a workflow call what it keeps in production: the status of every
+step, the errors, and the result of the final step. The results of the other
+steps reach the model in no message, which is what case 9 is about.
+
 The two pilot conversations are recorded: `screening` (case 1, 45 user turns,
 87 loop calls) and `corrections` (case 4, 35 user turns, 68 loop calls), on
 `claude-sonnet-5-5` through the `inl_litellm` profile. Recording them showed

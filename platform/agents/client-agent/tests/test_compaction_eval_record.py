@@ -19,6 +19,7 @@ import copy
 import json
 from typing import Any, Callable, Dict, List, Optional
 
+import httpx
 import pytest
 import yaml
 
@@ -30,9 +31,11 @@ from prometheus_api.llm_client.compaction_eval import ProbeError, RecordedCall, 
 import conversation_store
 from evals import record
 from evals.record import Script, ScriptError, Turn
-from evals.skills import SKILLS
+from evals.skills import ENVIRONMENTS, SKILLS, SimulatedSkills
 from orchestrator import agent_loop, runtime, task_tracking
 from test_agent_loop import reply, tool_call
+from workflow_library import WorkflowRegistry, get_workflow_registry
+from workflow_library import registry as workflow_registry
 
 THERMAL = {"material_id": "SS316", "temperature_c": 550}
 SODIUM = {"material_id": "SS316", "environment": "liquid_sodium", "temperature_c": 550}
@@ -96,6 +99,102 @@ def _steps() -> List[Any]:
     ]
 
 
+QUALIFY = {"material_id": "T91", "temperature_c": 550, "dose_dpa": 100}
+TOO_HOT = {"material_id": "ZR4", "temperature_c": 550, "dose_dpa": 100}
+COOLANT = {"material_id": "T91", "environment": "liquid_sodium", "temperature_c": 550, "exposure_hours": 20000}
+QUALIFICATION, COMPATIBILITY = "workflow_material_qualification", "workflow_coolant_compatibility"
+
+# A qualification, a coolant check the user approves, and a qualification whose thermal
+# step fails: the workflow templates of ``evals/workflows``, run by the simulated skills.
+WORKFLOW_SCRIPT: Dict[str, Any] = {
+    "rows": 3,
+    "workflows": True,
+    "turns": [
+        "Qualify T91 for 550 C and 100 dpa.",
+        {"say": "Is T91 compatible with liquid sodium at 550 C over 20,000 hours?", "expect": "plan_ready"},
+        {"approve": True},
+        "Qualify ZR4 for the same conditions.",
+    ],
+    "probes": [
+        {
+            "id": "report",
+            "category": "artifact_id",
+            "question": "What is the artifact id of the qualification report of T91?",
+            "kind": "exact",
+            "source": {
+                "tool": QUALIFICATION,
+                "where": {"material_id": "T91"},
+                "result": "final_output.artifacts.0.artifact_id",
+            },
+        },
+        {
+            "id": "rate",
+            "category": "result_value",
+            "question": "What corrosion rate did the coolant check of T91 give?",
+            "kind": "number",
+            "unit": "um/year",
+            "source": {"tool": COMPATIBILITY, "result": "final_output.corrosion_rate_um_per_year"},
+        },
+        {
+            "id": "dose",
+            "category": "older_input",
+            "question": "At which dose was T91 qualified?",
+            "kind": "number",
+            "unit": "dpa",
+            "source": {"tool": QUALIFICATION, "argument": "dose_dpa"},
+        },
+        {
+            "id": "zr4",
+            "category": "error_fix",
+            "question": "The qualification of ZR4 failed. What is the maximum validated temperature of ZR4?",
+            "kind": "number",
+            "unit": "C",
+            "source": {
+                "tool": QUALIFICATION,
+                "where": {"material_id": "ZR4"},
+                "result": "errors.0.error",
+                "pattern": r"maximum (\d+) C",
+            },
+        },
+    ],
+    "follow_ups": [
+        {
+            "id": "again",
+            "message": "Qualify HT9 for the same conditions.",
+            "tool": QUALIFICATION,
+            "arguments": {**QUALIFY, "material_id": "HT9"},
+        },
+        {
+            "id": "plot",
+            "message": "Plot the temperature field of the T91 qualification.",
+            "tool": "plot_result",
+            "arguments": {
+                "artifact_id": {
+                    "source": {
+                        "tool": QUALIFICATION,
+                        "where": {"material_id": "T91"},
+                        "result": "final_output.source_artifact_ids.0",
+                    }
+                },
+                "quantity": "temperature",
+            },
+        },
+    ],
+}
+
+
+def _workflow_steps() -> List[Any]:
+    """The model's side of ``WORKFLOW_SCRIPT``: one reply per loop call."""
+    return [
+        reply(calls=[tool_call(QUALIFICATION, QUALIFY, "w1")]),
+        reply("T91 is qualified; the report is T91.pdf."),
+        reply("This needs your approval.", calls=[tool_call(COMPATIBILITY, COOLANT, "w2")]),
+        reply("The rate is 28.5 um/year."),
+        reply(calls=[tool_call(QUALIFICATION, TOO_HOT, "w3")]),
+        reply("550 C is above the validated range of ZR4."),
+    ]
+
+
 class Model:
     """Stands in for the ``AsyncLLMClient`` a recording is made with.
 
@@ -138,6 +237,10 @@ def _script(**changes: Any) -> Script:
     return Script.from_dict("pilot", {**copy.deepcopy(SCRIPT), **changes})
 
 
+def _workflow_script(**changes: Any) -> Script:
+    return Script.from_dict("study", {**copy.deepcopy(WORKFLOW_SCRIPT), **changes})
+
+
 def _record(script: Optional[Script] = None, steps: Optional[List[Any]] = None) -> Recording:
     model = Model(_steps() if steps is None else steps)
     recording = asyncio.run(record.record(script or _script(), model))
@@ -158,7 +261,8 @@ def _results(recording: Recording) -> Dict[str, Dict[str, Any]]:
 @pytest.fixture
 def outside(monkeypatch):
     """What a recording must not reach: the registry, the agents, a client of the loop's
-    own, Valkey and the workflow library. Returns the names of those it did reach."""
+    own, Valkey, the network and the workflow library. Returns the names of those it did
+    reach."""
     reached: List[str] = []
 
     def forbidden(name: str) -> Callable[..., Any]:
@@ -173,6 +277,7 @@ def outside(monkeypatch):
     monkeypatch.setattr(runtime, "create_llm", forbidden("model profile"))
     monkeypatch.setattr(conversation_store, "_get_conversation_store_client", forbidden("conversation store"))
     monkeypatch.setattr(runtime, "_get_status_redis_client", forbidden("status store"))
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden("network"))
     monkeypatch.setattr(agent_loop, "get_workflow_registry", forbidden("workflow library"))
     monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
     return reached
@@ -184,7 +289,7 @@ def outside(monkeypatch):
 def test_a_turn_is_something_the_user_says_approves_rejects_or_fills_in():
     script = _script()
 
-    assert script.name == "pilot" and script.rows == 3
+    assert script.name == "pilot" and script.rows == 3 and script.workflows is False
     # Recordings are kept next to the scripts.
     assert record.RECORDINGS.parts[-3:] == ("client-agent", "evals", "recordings")
     assert script.turns[0] == Turn(say="Run the thermal analysis of SS316 at 550 C.")
@@ -228,6 +333,14 @@ def test_a_script_without_probes_and_follow_ups_is_complete():
     script = Script.from_dict("bare", {"turns": ["Hello."]})
 
     assert (script.probes, script.follow_ups, script.rows) == ((), (), record.DEFAULT_ROWS)
+    assert script.workflows is False
+
+
+def test_a_script_may_ask_for_the_workflow_templates():
+    assert _workflow_script().workflows is True
+    assert _script(workflows=True).workflows is True and _script(workflows=False).workflows is False
+    # The templates are kept next to the scripts.
+    assert record.WORKFLOWS.parts[-3:] == ("client-agent", "evals", "workflows")
 
 
 @pytest.mark.parametrize(
@@ -263,7 +376,7 @@ def test_a_malformed_turn_is_refused_with_its_number(turn, problem):
 @pytest.mark.parametrize(
     ("data", "problem"),
     [
-        (["Hello."], "pilot: a script is a mapping with some of: rows, turns, probes, follow_ups"),
+        (["Hello."], "pilot: a script is a mapping with some of: rows, workflows, turns, probes, follow_ups"),
         ({"turns": ["Hello."], "probe": []}, "pilot: a script is a mapping with some of"),
         ({}, "pilot: a script needs a list of turns"),
         ({"turns": []}, "pilot: a script needs a list of turns"),
@@ -271,6 +384,9 @@ def test_a_malformed_turn_is_refused_with_its_number(turn, problem):
         ({"turns": ["Hello."], "rows": 0}, "pilot: rows is a number of table rows, not 0"),
         ({"turns": ["Hello."], "rows": True}, "pilot: rows is a number of table rows, not True"),
         ({"turns": ["Hello."], "rows": "60"}, "pilot: rows is a number of table rows, not '60'"),
+        ({"turns": ["Hello."], "workflows": "yes"}, "pilot: workflows is true or false, not 'yes'"),
+        ({"turns": ["Hello."], "workflows": 1}, "pilot: workflows is true or false, not 1"),
+        ({"turns": ["Hello."], "workflows": None}, "pilot: workflows is true or false, not None"),
         ({"turns": ["Hello."], "probes": ["peak"]}, "pilot: every probe and every follow-up is a mapping"),
         ({"turns": ["Hello."], "follow_ups": ["hotter"]}, "pilot: every probe and every follow-up is a mapping"),
         (
@@ -314,6 +430,16 @@ def test_the_digest_names_what_the_user_sends():
     assert _script(turns=[*turns[:4], {"answers": {"dose_dpa": 81, "temperature_c": 450}}, *turns[5:]]).digest != digest
     # An approval is not a rejection.
     assert _script(turns=[{"approve": True}]).digest != _script(turns=[{"reject": True}]).digest
+
+
+def test_the_digest_names_the_workflow_templates_only_when_they_are_offered():
+    digest = _script().digest
+
+    # As it was before a script could ask for them: the recordings made then still match.
+    assert digest == "9416538c2f49299c" == _script(workflows=False).digest
+    # Another conversation: the loop is offered other tools.
+    assert _script(workflows=True).digest not in (digest, _script(workflows=True, rows=4).digest)
+    assert _script(workflows=True).digest == _script(workflows=True, probes=[], follow_ups=[]).digest
 
 
 def test_a_script_is_loaded_from_yaml_and_named_after_its_file(tmp_path):
@@ -454,6 +580,7 @@ REPLACED = [
     (runtime, "store_status_update"),
     (runtime, "compaction_enabled"),
     (runtime, "ENABLE_WORKFLOW_LIBRARY"),
+    (workflow_registry, "_workflow_registry"),
 ]
 
 
@@ -461,8 +588,10 @@ def _surroundings() -> List[Any]:
     return [getattr(module, name) for module, name in REPLACED]
 
 
-def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch):
+def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    # The registry of the process, which a service fills from its own directory.
+    monkeypatch.setattr(workflow_registry, "_workflow_registry", WorkflowRegistry(str(tmp_path)))
     before = _surroundings()
     during: List[Any] = []
 
@@ -472,9 +601,11 @@ def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch):
 
     _record(_script(turns=["Hello."], probes=[], follow_ups=[]), [look])
 
-    assert len(during) == len(before) == 8
+    assert len(during) == len(before) == 9
     assert all(inside is not original for inside, original in zip(during, before))
     assert all(after is original for after, original in zip(_surroundings(), before))
+    # Without ``workflows`` the library is off, and no registry is there to ask.
+    assert during[-2:] == [False, None]
 
 
 def test_the_loops_surroundings_are_put_back_when_a_recording_stops():
@@ -520,6 +651,190 @@ def test_a_turn_may_end_with_any_status_it_expects():
     assert answered.loop_calls()[0].text == "Which environment?"
 
 
+# --- workflow templates --------------------------------------------------------------
+
+
+def _workflow_record(script: Optional[Script] = None, steps: Optional[List[Any]] = None) -> Recording:
+    return _record(script or _workflow_script(), _workflow_steps() if steps is None else steps)
+
+
+def _template(**changes: Any) -> Dict[str, Any]:
+    """A workflow template of one step, as its YAML document."""
+    step = {"id": "thermal", "skill_id": "analyze_thermal", "params": {"material_id": {"from": "input.material_id"}}}
+    return {"id": "peak", "name": "Peak", "version": "1", "description": "One thermal run.", "steps": [step], **changes}
+
+
+def test_the_committed_templates_compile_against_the_simulated_skills():
+    library = asyncio.run(record._library(SimulatedSkills()))
+
+    assert library.snapshot.errors == []
+    assert {workflow.id: workflow.required_input_paths for workflow in library.list_all()} == {
+        "coolant_compatibility": ["environment", "exposure_hours", "material_id", "temperature_c"],
+        "material_qualification": ["dose_dpa", "material_id", "temperature_c"],
+    }
+    needs_approval = {workflow.id: workflow.definition.metadata.requires_approval for workflow in library.list_all()}
+    assert needs_approval == {"coolant_compatibility": True, "material_qualification": False}
+
+
+def test_the_templates_are_offered_as_tools_after_the_skills():
+    recording = _workflow_record()
+
+    loop = recording.loop_calls(record.LOOP_ALIAS)
+    for call in loop:
+        names = [tool["function"]["name"] for tool in call.tools]
+        assert names == [agent_loop.ASK_USER_TOOL, *SKILLS, QUALIFICATION, COMPATIBILITY]
+    tools = {tool["function"]["name"]: tool["function"] for tool in loop[0].tools}
+    # A template's inputs, typed and described as the simulated skills declare them.
+    assert list(tools[QUALIFICATION]["parameters"]["properties"]) == ["material_id", "temperature_c", "dose_dpa"]
+    assert tools[QUALIFICATION]["description"].endswith(
+        "\nSteps: get_material_properties, analyze_thermal, analyze_radiation_damage, compile_report"
+    )
+    assert tools[COMPATIBILITY]["parameters"]["properties"]["environment"]["enum"] == list(ENVIRONMENTS)
+    assert tools[COMPATIBILITY]["description"].endswith("\nRequires user approval before it runs.")
+
+
+def test_a_template_runs_its_steps_through_the_simulated_skills():
+    recording = _workflow_record()
+    done = _results(recording)["w1"]
+
+    assert (done["status"], done["errors"]) == ("succeeded", [])
+    assert done["step_statuses"] == dict.fromkeys(["properties", "thermal", "radiation", "report"], "succeeded")
+    # What the loop keeps of a workflow is the result of its final step: here the report.
+    report = json.loads(done["final_output"])
+    assert done["summary"] == report["message"] == "Report 'T91' compiled from 1 artifacts."
+    assert [artifact["name"] for artifact in report["artifacts"]] == ["T91.pdf"]
+    # The other steps ran too: the system prompt lists their artifacts and their inputs.
+    prompt = recording.transcript(record.LOOP_ALIAS)[0]["content"]
+    assert f"- {report['source_artifact_ids'][0]}: thermal_T91_550C.e (application/x-exodus)" in prompt
+    assert '- analyze_radiation_damage: {"material_id": "T91", "dose_dpa": 100, "temperature_c": 550}' in prompt
+
+
+def test_a_template_that_needs_approval_waits_for_it_once():
+    recording = _workflow_record()
+    checked = _results(recording)["w2"]
+
+    # The turn ended with the plan, as the script expects, and the approval ran both
+    # steps: the corrosion step did not ask again, as the skill alone would.
+    assert checked["step_statuses"] == {"limits": "succeeded", "corrosion": "succeeded"}
+    assert checked["summary"] == (
+        "T91 in liquid_sodium at 550 C: corrosion rate 28.5 um/year, wall loss 65.1 um after 20000 h."
+    )
+    assert json.loads(checked["final_output"])["artifacts"][0]["name"] == "corrosion_T91_liquid_sodium.csv"
+    # The approval is a request without a message: the paused call got its result.
+    assert [len(call.messages) for call in recording.loop_calls()] == [2, 4, 6, 8, 10, 12]
+
+
+def test_a_step_that_fails_stops_its_workflow():
+    failed = _results(_workflow_record())["w3"]
+
+    assert (failed["status"], failed["final_output"]) == ("failed", "null")
+    assert failed["step_statuses"] == {
+        "properties": "succeeded",
+        "thermal": "failed",
+        "radiation": "blocked",
+        "report": "blocked",
+    }
+    assert failed["errors"] == [
+        {
+            "step_id": "thermal",
+            "skill_id": "analyze_thermal",
+            "error": "550 C is above the validated range of ZR4 (maximum 400 C).",
+        }
+    ]
+
+
+def test_a_conversation_with_templates_records_the_same_again():
+    # The library's executor notes when each step finished; none of that reaches the model.
+    def recorded() -> Dict[str, Any]:
+        data = _workflow_record().to_dict()
+        for call in data["calls"]:
+            call["seconds"] = 0.0
+        return data
+
+    assert recorded() == recorded()
+
+
+def test_the_library_is_the_recordings_own_while_it_records(monkeypatch, tmp_path):
+    process = WorkflowRegistry(str(tmp_path))
+    monkeypatch.setattr(workflow_registry, "_workflow_registry", process)
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", False)
+    during: List[Any] = []
+
+    def look(messages: Any) -> Any:
+        during.extend([runtime.ENABLE_WORKFLOW_LIBRARY, get_workflow_registry()])
+        return reply("Done.")
+
+    _workflow_record(_workflow_script(turns=["Hello."], probes=[], follow_ups=[]), [look])
+
+    enabled, library = during
+    assert enabled is True and library is not process
+    assert (library.workflows_dir, library.strict) == (record.WORKFLOWS, True)
+    assert [workflow.id for workflow in library.list_all()] == ["coolant_compatibility", "material_qualification"]
+    # Put back: the library of the process is the one it was, and as it was.
+    assert (runtime.ENABLE_WORKFLOW_LIBRARY, get_workflow_registry()) == (False, process)
+    assert process.list_all() == [] and list(tmp_path.iterdir()) == []
+
+
+def test_a_recording_with_templates_reaches_nothing_outside_either(outside, monkeypatch):
+    # The loop may ask for the library now, and gets the recording's: using the one of
+    # the process would fail the turn. The network is the health check of an agent's
+    # template (``verify_workflow_source_health``), which the loop runs before each workflow.
+    monkeypatch.setattr(agent_loop, "get_workflow_registry", get_workflow_registry)
+    monkeypatch.setattr(workflow_registry, "_workflow_registry", object())
+
+    recording = _workflow_record()
+
+    assert outside == []
+    assert [call.error for call in recording.calls] == [None] * 7
+
+
+@pytest.mark.parametrize(
+    ("template", "problem"),
+    [
+        (
+            _template(steps=[{"id": "mesh", "skill_id": "generate_mesh"}]),
+            "peak.yaml: Workflow 'peak' step 'mesh' references unknown skill 'generate_mesh'",
+        ),
+        (_template(steps=[]), "peak.yaml: Workflow 'peak' has no steps"),
+        (
+            _template(metadata={"source_agent_id": "thermal-agent"}),
+            "peak.yaml: names a source agent, which a recording does not reach",
+        ),
+        (
+            _template(metadata={"source_agent_url": "http://thermal-agent:8000"}),
+            "peak.yaml: names a source agent, which a recording does not reach",
+        ),
+    ],
+    ids=["unknown skill", "no steps", "an agent's template", "an agent's address"],
+)
+def test_a_template_that_cannot_be_offered_stops_the_recording_before_its_first_call(
+    monkeypatch, tmp_path, template, problem
+):
+    monkeypatch.setattr(record, "WORKFLOWS", tmp_path)
+    (tmp_path / "peak.yaml").write_text(yaml.safe_dump(template), encoding="utf-8")
+    before = _surroundings()
+    model = Model([reply("Never asked.")])
+
+    with pytest.raises(ScriptError) as error:
+        asyncio.run(record.record(_workflow_script(), model))
+
+    assert str(error.value) == f"{tmp_path}: {problem}"
+    assert len(model.steps) == 1 and model.turn_ids == []
+    assert all(after is original for after, original in zip(_surroundings(), before))
+    # A script that does not ask for templates never reads them.
+    assert len(_record().loop_calls()) == 8
+
+
+def test_the_templates_are_read_from_their_directory(monkeypatch, tmp_path):
+    monkeypatch.setattr(record, "WORKFLOWS", tmp_path)
+    (tmp_path / "peak.yaml").write_text(yaml.safe_dump(_template()), encoding="utf-8")
+    script = _workflow_script(turns=["Hello."], probes=[], follow_ups=[])
+
+    offered = _workflow_record(script, [reply("Done.")]).loop_calls()[0].tools
+
+    assert [tool["function"]["name"] for tool in offered] == [agent_loop.ASK_USER_TOOL, *SKILLS, "workflow_peak"]
+
+
 # --- checking a recording against its script -----------------------------------------
 
 
@@ -539,6 +854,28 @@ def test_the_probes_and_follow_ups_are_bound_to_the_recording():
     assert [follow_up.id for follow_up in follow_ups] == ["hotter", "plot"]
     assert follow_ups[0].arguments == THERMAL
     assert follow_ups[1].arguments == {"artifact_id": artifact, "quantity": "temperature"}
+
+
+def test_the_results_and_the_inputs_of_a_workflow_are_bound():
+    script = _workflow_script()
+    recording = _workflow_record(script)
+
+    facts, follow_ups = _check(script, recording)
+
+    report = json.loads(_results(recording)["w1"]["final_output"])
+    transcript = recording.transcript()
+    assert {fact.probe.id: fact.expected for fact in facts} == {
+        "report": (report["artifacts"][0]["artifact_id"],),
+        "rate": ("28.5",),
+        "dose": ("100",),
+        "zr4": ("400",),
+    }
+    # A result is in the workflow's tool result, an input in the call that started it.
+    assert [transcript[fact.index].get("tool_call_id") for fact in facts] == ["w1", "w2", None, "w3"]
+    assert transcript[facts[2].index]["tool_calls"][0]["id"] == "w1"
+    assert follow_ups[0].arguments == {**QUALIFY, "material_id": "HT9"}
+    # The temperature field of the thermal step, which the report names as its source.
+    assert follow_ups[1].arguments == {"artifact_id": report["source_artifact_ids"][0], "quantity": "temperature"}
 
 
 def test_a_recording_of_other_turns_is_refused():
@@ -636,6 +973,21 @@ def test_the_command_records_saves_and_checks(command, capsys):
     assert [call.alias for call in recording.calls] == ["small", *["medium"] * 8]
     # One client for the whole conversation, closed when it is over.
     assert (command.model.opened, command.model.closed) == (1, 1)
+
+
+def test_the_command_records_and_checks_a_conversation_with_templates(command, capsys):
+    command.model.steps = _workflow_steps()
+
+    assert command(script=WORKFLOW_SCRIPT) == 0
+
+    bound = f"{command.out}: 6 loop calls; 4 probes and 2 follow-ups bound\n"
+    assert capsys.readouterr().out == bound
+    assert Recording.load(command.out).metadata == {"script": _workflow_script().digest}
+    assert command("--check", script=None) == 0
+    assert capsys.readouterr().out == bound
+    # The same turns without the templates are another conversation.
+    assert command("--check", script={**WORKFLOW_SCRIPT, "workflows": False}) == 1
+    assert "the recording is of other turns than the script's" in capsys.readouterr().err
 
 
 def test_recording_again_replaces_the_recording(command, capsys):

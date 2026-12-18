@@ -16,6 +16,7 @@ A script (``evals/scripts/<name>.yaml``) is the user's side of one conversation,
 the benchmark asks about it afterwards::
 
     rows: 60                    # optional: table rows of a simulated result
+    workflows: true             # optional: offer the workflow templates as tools too
     turns:
       - Run the thermal analysis of SS316 at 550 C.      # what the user says
       - say: Now its corrosion in liquid sodium at 550 C.
@@ -44,6 +45,15 @@ argument checks, its forms and its approvals are the real ones, and so is the mo
 The skills are the simulated ones (``evals/skills.py``) and the conversation is stored
 in memory. Compaction is off and the transcript is never trimmed: a recording is the
 conversation in full, and the replay applies each strategy to it.
+
+With ``workflows: true`` the loop is also offered the templates in ``evals/workflows``
+(YAML, the workflow library's format), each as a tool named ``workflow_<id>``. The
+library's own registry compiles them against the simulated skills, and its executor
+runs their steps through those skills. The transcript holds of such a call what the
+loop keeps of a workflow: the status of every step, the errors, and the result of the
+final step as ``final_output``. A probe reads that with
+``result: final_output.artifacts.0.artifact_id``; the results of the other steps are in
+no message.
 
 Run it from this agent's directory, with the model profile in the environment
 (``LLM_CONFIG_FILE``, ``LLM_CONFIG_PROFILE``)::
@@ -82,17 +92,22 @@ from prometheus_api.llm_client.compaction_eval import (
 import conversation_store
 from orchestrator import agent_loop, chat_flow, runtime, task_tracking
 from orchestrator.models import ConversationRequest, ConversationStatus
+from workflow_library import WorkflowRegistry
+from workflow_library import registry as workflow_registry
+from workflow_library.health import workflow_source_agent_id, workflow_source_agent_url
 
 from .skills import DEFAULT_ROWS, SimulatedSkills
 
 # The alias of the loop's own calls (``agent_loop._advance``); a title is on ``small``.
 LOOP_ALIAS = "medium"
 RECORDINGS = Path(__file__).resolve().parent / "recordings"
+# The workflow templates a script can ask for with ``workflows: true``.
+WORKFLOWS = Path(__file__).resolve().parent / "workflows"
 # The statuses of a turn that ended with the loop's reply.
 REPLIED = ("answer", "completed")
 # What a turn can be, and the type of its value in a script.
 _ACTIONS: Dict[str, type] = {"say": str, "approve": bool, "reject": bool, "answers": dict}
-_KEYS = ("rows", "turns", "probes", "follow_ups")
+_KEYS = ("rows", "workflows", "turns", "probes", "follow_ups")
 
 
 class ScriptError(ValueError):
@@ -138,9 +153,10 @@ def _turn(entry: Any, where: str) -> Turn:
 class Script:
     """One scripted conversation: the user's turns, and the probes and follow-ups about it.
 
-    ``digest`` names what the user sends: it changes with the turns and with ``rows``.
-    It does not change with ``expect``, the probes or the follow-ups, which can be
-    corrected after a recording without recording again.
+    ``digest`` names what the user sends and what the loop is offered: it changes with
+    the turns, with ``rows`` and with ``workflows``. It does not change with ``expect``,
+    the probes or the follow-ups, which can be corrected after a recording without
+    recording again.
     """
 
     name: str
@@ -148,6 +164,7 @@ class Script:
     probes: Tuple[Probe, ...] = ()
     follow_ups: Tuple[FollowUp, ...] = ()
     rows: int = DEFAULT_ROWS
+    workflows: bool = False
     digest: str = ""
 
     @classmethod
@@ -155,11 +172,13 @@ class Script:
         """The script of a parsed YAML document."""
         if not isinstance(data, dict) or set(data) - set(_KEYS):
             raise ScriptError(f"{name}: a script is a mapping with some of: {', '.join(_KEYS)}")
-        entries, rows = data.get("turns"), data.get("rows", DEFAULT_ROWS)
+        entries, rows, workflows = data.get("turns"), data.get("rows", DEFAULT_ROWS), data.get("workflows", False)
         if not isinstance(entries, list) or not entries:
             raise ScriptError(f"{name}: a script needs a list of turns")
         if isinstance(rows, bool) or not isinstance(rows, int) or rows < 1:
             raise ScriptError(f"{name}: rows is a number of table rows, not {rows!r}")
+        if not isinstance(workflows, bool):
+            raise ScriptError(f"{name}: workflows is true or false, not {workflows!r}")
         turns = tuple(_turn(entry, f"{name}, turn {number}") for number, entry in enumerate(entries, start=1))
         probes, follow_ups = (data.get(key) or [] for key in ("probes", "follow_ups"))
         if not all(isinstance(entry, dict) for entry in (*probes, *follow_ups)):
@@ -169,13 +188,16 @@ class Script:
         except TypeError as exc:
             raise ScriptError(f"{name}: a follow-up has id, message, tool and arguments: {exc}") from exc
         sent = [[turn.say, turn.approve, turn.reject, dict(turn.answers)] for turn in turns]
+        # Named only when it is on: a script without it keeps the digest it had.
+        named = [rows, sent, "workflows"] if workflows else [rows, sent]
         return cls(
             name=name,
             turns=turns,
             probes=tuple(Probe.from_dict(entry) for entry in probes),
             follow_ups=asked,
             rows=rows,
-            digest=hashlib.sha256(json.dumps([rows, sent], sort_keys=True).encode()).hexdigest()[:16],
+            workflows=workflows,
+            digest=hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:16],
         )
 
     @classmethod
@@ -210,11 +232,33 @@ async def _opened(llm: Any) -> AsyncIterator[Any]:
     yield llm
 
 
+async def _library(skills: SimulatedSkills) -> WorkflowRegistry:
+    """The workflow library of a recording: the templates in ``evals/workflows``.
+
+    The library's own registry compiles them against *skills*. A template that does not
+    compile is refused here, and so is one that names the agent it comes from: the loop
+    asks that agent whether it is up before each run (``verify_workflow_source_health``),
+    and a recording reaches no agent.
+    """
+    registry = WorkflowRegistry(str(WORKFLOWS), strict=True)
+    problems = list(registry.refresh(await skills.get_capabilities())["errors"])
+    problems += [
+        f"{workflow.source_path.name}: names a source agent, which a recording does not reach"
+        for workflow in registry.list_all()
+        if workflow_source_agent_id(workflow) or workflow_source_agent_url(workflow)
+    ]
+    if problems:
+        raise ScriptError(f"{WORKFLOWS}: {'; '.join(problems)}")
+    return registry
+
+
 @contextlib.contextmanager
-def _harness(skills: SimulatedSkills, llm: Any) -> Iterator[None]:
+def _harness(skills: SimulatedSkills, llm: Any, library: Optional[WorkflowRegistry] = None) -> Iterator[None]:
     """The loop's surroundings while one conversation is recorded; put back afterwards.
 
-    - The skills are *skills*: no specialist agent, no gateway, no workflow library.
+    - The skills are *skills*: no specialist agent and no gateway.
+    - The workflow library is *library*, whose steps run through *skills* as well.
+      Without one the library is off.
     - The conversation is stored in memory and status updates go nowhere: no Valkey.
     - Every model call goes to *llm*, the one recorded client of the conversation.
     - Compaction is off and no message is trimmed, so each call sends the whole list.
@@ -228,7 +272,9 @@ def _harness(skills: SimulatedSkills, llm: Any) -> Iterator[None]:
         (runtime, "create_llm", lambda: _opened(llm)),
         (runtime, "store_status_update", lambda *args, **kwargs: None),
         (runtime, "compaction_enabled", lambda: False),
-        (runtime, "ENABLE_WORKFLOW_LIBRARY", False),
+        (runtime, "ENABLE_WORKFLOW_LIBRARY", library is not None),
+        # The registry that ``get_workflow_registry`` returns, whichever module asks.
+        (workflow_registry, "_workflow_registry", library),
     )
     with contextlib.ExitStack() as stack:
         # No turn is left behind for whatever runs next in this context.
@@ -243,11 +289,14 @@ async def record(script: Script, llm: Any) -> Recording:
     """The chat calls of *script*'s conversation, run through the orchestrator loop on *llm*.
 
     *llm* is an open ``AsyncLLMClient``. Raises ``ScriptError`` at the first turn that
-    ends with a status its script does not expect.
+    ends with a status its script does not expect, and before the first turn when the
+    script asks for workflow templates that cannot be offered (``_library``).
     """
     recorder = RecordingClient(llm, name=script.name, metadata={"script": script.digest})
     conversation_id = f"eval-{script.name}"
-    with _harness(SimulatedSkills(script.rows), recorder):
+    skills = SimulatedSkills(script.rows)
+    library = await _library(skills) if script.workflows else None
+    with _harness(skills, recorder, library):
         for number, turn in enumerate(script.turns, start=1):
             # As the service does around chat(): a turn's messages carry its id.
             task_tracking.begin_turn(conversation_id, turn.say)
