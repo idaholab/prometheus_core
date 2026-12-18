@@ -946,7 +946,7 @@ dependencies = [
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server"], specifier = ">=1.0.0,<2" },
     { name = "attrs", specifier = ">=22.2.0" },
-    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.1" },
+    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.1,<0.9" },
     { name = "fsspec", specifier = ">=2026.2.0" },
     { name = "httpx", specifier = ">=0.26.0" },
     { name = "litellm", extras = ["mcp"], specifier = ">=1.80,<2" },
