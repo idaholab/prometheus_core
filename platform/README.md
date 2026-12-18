@@ -187,7 +187,7 @@ On the Kubernetes cluster:
 | Command | What it does |
 |---|---|
 | `make cluster-status` | Lists the pods |
-| `make cluster-logs SVC=backend` | Follows one service's logs |
+| `make cluster-logs SERVICE=backend` | Follows one service's logs, `redis` and `admin-db` included |
 | `make cluster-down` | Deletes the cluster and everything in it |
 | `make cluster-reset` | Deletes the cluster and creates a new one, for a clean start. This erases users and chat history |
 

@@ -541,7 +541,7 @@ def test_compose_vars_are_documented(all_compose_var_refs, all_compose_env_keys,
 
 # Variables the Makefile and the cluster scripts take from the command line or the environment
 # without a `?=` default of their own.
-MAKE_OPTIONS_WITHOUT_DEFAULT = {"PUSH_TAG", "SKIP_PREREQUISITES", "SVC"}
+MAKE_OPTIONS_WITHOUT_DEFAULT = {"PUSH_TAG", "SERVICE", "SKIP_PREREQUISITES", "SVC"}
 
 
 def test_make_options_are_documented(project_root, configuration_reference_vars):

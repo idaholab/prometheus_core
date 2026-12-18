@@ -219,7 +219,8 @@ on a shared cluster.
 | `HELM_ARGS` | `make cluster-deploy` | no | host | blank | Never. Extra `helm upgrade` flags, such as `--set frontend.replicas=2`. Not `secrets.mode`: `cluster-deploy` runs `env` mode only, and fails if it's given one. |
 | `EXTRA_CA_CERT` | cluster targets, Tilt | no | host | blank | Behind a TLS-inspecting proxy: the proxy's CA certificate file. |
 | `SKIP_PREREQUISITES` | cluster and Compose targets | no | host | blank | Never. `1` skips the tool check. |
-| `SVC` | `make cluster-logs` | no | host | `backend` | Never. The service whose logs to follow. |
+| `SERVICE` | `make logs`, `make cluster-logs` | no | host | blank: every service for `make logs`, `backend` for `make cluster-logs` | Never. The service whose logs to follow. |
+| `SVC` | `make cluster-logs` | no | host | `backend` | Never. Same as `SERVICE`, for `make cluster-logs` only. |
 
 The chart has no default image tag, so a plain `helm install` must set `global.image.tag`;
 without it the render fails rather than deploying images that can't be pulled.

@@ -834,6 +834,60 @@ def test_make_cluster_deploy_stops_when_the_deeplynx_check_fails(make_cluster_de
     assert _calls(make_cluster_deploy.log, "helm") == []
 
 
+# What `kubectl get deployments,statefulsets -o name` lists: the datastores are StatefulSets
+CLUSTER_WORKLOADS = "deployment.apps/backend\ndeployment.apps/client-agent\nstatefulset.apps/admin-db\nstatefulset.apps/redis\n"
+
+
+@pytest.mark.parametrize(
+    ("make_args", "followed"),
+    [
+        ([], "deployment.apps/backend"),
+        (["SERVICE=redis"], "statefulset.apps/redis"),
+        (["SVC=admin-db"], "statefulset.apps/admin-db"),
+        (["SERVICE=client-agent", "SVC=redis"], "deployment.apps/client-agent"),
+        (["SERVICE=nope"], None),
+    ],
+    ids=["default", "SERVICE, a StatefulSet", "SVC", "SERVICE wins", "unknown"],
+)
+def test_make_cluster_logs_finds_deployments_and_statefulsets(project_root, tmp_path, make_args, followed):
+    """cluster-logs follows the named service whatever its kind, and lists the services for a name it can't find.
+
+    It ran ``kubectl logs deploy/<name>``, so redis and admin-db, StatefulSets,
+    were "not found". It took only SVC=, where make logs takes SERVICE=.
+    """
+    if shutil.which("make") is None:
+        pytest.skip("needs make")
+    platform = tmp_path / "platform"
+    (platform / "scripts").mkdir(parents=True)
+    shutil.copy(Path(project_root) / "Makefile", platform)
+    (platform / "scripts" / "init_env.py").write_text("")
+    (platform / ".env").write_text(ENV_FILE)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    kubectl = bin_dir / "kubectl"
+    kubectl.write_text("#!/bin/sh\n" + LOG_CALL + 'case "$*" in *" get "*) printf "%s" "$WORKLOADS" ;; esac\n')
+    kubectl.chmod(0o755)
+    log = tmp_path / "calls.log"
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("MAKE") and k not in ("SERVICE", "SVC")}
+    result = subprocess.run(
+        ["make", "cluster-logs", *make_args],
+        cwd=platform,
+        env={**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log), "WORKLOADS": CLUSTER_WORKLOADS},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    logs_calls = [c for c in _calls(log, "kubectl") if "logs" in c]
+    if followed:
+        assert result.returncode == 0, result.stderr
+        assert [c[c.index("logs") :] for c in logs_calls] == [["logs", "-f", followed, "--all-containers"]]
+    else:
+        assert result.returncode != 0
+        assert "No service nope in the cluster" in result.stderr
+        assert "  redis" in result.stderr.splitlines()
+        assert logs_calls == []
+
+
 def test_tilt_hashes_env_with_the_makefile_command(project_root):
     """The Tiltfile's ENV_CHECKSUM is the Makefile's, which the tests above run.
 

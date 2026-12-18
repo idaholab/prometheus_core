@@ -681,8 +681,18 @@ endif
 cluster-status: ##@ Show the stack's pods, services and ingress in the k3d cluster
 	$(KUBECTL) get pods,svc,ingress,pvc
 
-cluster-logs: ##@ Follow one service's logs in the k3d cluster (SVC=backend)
-	$(KUBECTL) logs -f deploy/$(or $(SVC),backend) --all-containers
+# SERVICE, as for make logs; SVC too, its first name. redis and admin-db are
+# StatefulSets, so the name is looked up among both kinds
+cluster-logs: ##@ Follow one service's logs in the k3d cluster (SERVICE=backend; SVC= also works)
+	@name='$(or $(SERVICE),$(SVC),backend)'; \
+	workloads=$$($(KUBECTL) get deployments,statefulsets -o name) || exit 1; \
+	workload=$$(printf '%s\n' "$$workloads" | awk -F/ -v n="$$name" '$$2 == n'); \
+	if [ -z "$$workload" ]; then \
+		echo "[ERROR] No service $$name in the cluster. Its services:" >&2; \
+		printf '%s\n' "$$workloads" | sed 's|.*/|  |' >&2; \
+		exit 1; \
+	fi; \
+	$(KUBECTL) logs -f "$$workload" --all-containers
 
 ##@
 ##@ Frontend (React)
