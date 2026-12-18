@@ -2,7 +2,13 @@
 One Deployment and Service per enabled entry of .Values.agents. Each agent
 directory ships its entry in a helm-values.yaml under platform/agents/.
 */ -}}
+{{- /* The chart's own workloads and Services; an agent of one of these names
+would collide with it, and its pods would sit behind that Service */ -}}
+{{- $reserved := list "backend" "frontend" "client-agent" "admin-db" "redis" -}}
 {{- range $name, $a := .Values.agents }}
+{{- if has $name $reserved }}
+{{- fail (printf "agents.%s: %q is a name the chart already uses (%s)" $name $name (join ", " $reserved)) }}
+{{- end }}
 {{- if $a.enabled }}
 {{- include "prometheus.requires" (dict "root" $ "name" $name "needs" (list "backend")) }}
 {{- $ctx := dict "root" $ "name" $name }}
@@ -14,7 +20,8 @@ metadata:
   labels:
     {{- include "prometheus.labels" $ctx | nindent 4 }}
 spec:
-  replicas: {{ $a.replicas | default 1 }}
+  {{- /* hasKey, not default: default would turn replicas: 0 into 1 */}}
+  replicas: {{ ternary $a.replicas 1 (hasKey $a "replicas") }}
   selector:
     matchLabels:
       {{- include "prometheus.selectorLabels" $ctx | nindent 6 }}

@@ -637,3 +637,26 @@ def test_backend_disruption_budget_never_blocks_a_drain_by_default(project_root,
     )
     spec = _objects(docs, "PodDisruptionBudget")["backend"]["spec"]
     assert spec["minAvailable"] == 2 and "maxUnavailable" not in spec
+
+
+def test_an_agent_can_be_scaled_to_zero(project_root, chart_path, rendered):
+    """replicas: 0 pauses an agent and keeps its config; with no replicas it runs one."""
+    name = next(iter(AGENTS))
+    assert _objects(rendered, "Deployment")[name]["spec"]["replicas"] == 1
+    docs = _render(project_root, chart_path, "--set", f"agents.{name}.replicas=0")
+    assert _objects(docs, "Deployment")[name]["spec"]["replicas"] == 0
+
+
+@pytest.mark.parametrize("name", ["backend", "frontend", "client-agent", "admin-db", "redis"])
+def test_an_agent_cant_take_a_name_the_chart_uses(project_root, chart_path, name):
+    """It would render a second object of that name, and its pods would sit behind that Service."""
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _render(
+            project_root,
+            chart_path,
+            "--set",
+            f"agents.{name}.enabled=true",
+            "--set",
+            f"agents.{name}.image.repository=prometheus_x-devel",
+        )
+    assert f'agents.{name}: "{name}" is a name the chart already uses' in err.value.stderr
