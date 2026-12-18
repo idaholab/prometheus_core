@@ -373,7 +373,7 @@ later.
 | Backend | Records are in Valkey and survive. The agent's next long-poll is retried (the SDK retries with backoff until `expires_at`). SSE reconnects re-send `approval_requested` for pending records, so cards come back. |
 | Browser / tab | Same as above: cards and toasts come back from `GET /api/interactions?state=pending`. |
 | Specialist agent | The coroutine is gone, and the A2A stream to the client-agent drops. The client-agent reports the skill as failed (today's behaviour). The backend's A2A gateway, which relays that stream, reads the task ids from the relayed frames. When the stream ends for any reason it marks interactions still pending for those tasks `cancelled` with `resolved_by = system`, and the card shows "Cancelled: the agent stopped running; this request is no longer pending." An Accept clicked at that moment gets 409 and the card shows the same text. |
-| client-agent | The turn is lost (today's behaviour). Specialists still waiting see their stream to the client-agent close, the A2A SDK cancels their task, and the SDK's cancel handler cancels the interaction. |
+| client-agent | The turn is lost (today's behaviour). Specialists still waiting see their stream to the client-agent close. The A2A SDK does not cancel their task, which keeps running; the gateway, which relays that stream, marks the interactions still pending for it `cancelled` with `resolved_by = system`, as when a specialist restarts. |
 
 Nothing is ever approved by default. An approval can't outlive its task, so a
 late Accept can't release a different run.
