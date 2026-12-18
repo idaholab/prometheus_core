@@ -359,7 +359,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run python -m pytest -p pytest_asyncio.plugi
 ### Infrastructure tests (`tests/`)
 
 ```bash
-make test-static       # Static checks of compose, env vars, ports — no Docker needed
+make test-static       # Static checks of compose, the Helm chart, env vars, ports — needs helm, not Docker
 make test-integration  # Hits the running containers (start the stack first via make up)
 make test-infra        # Both
 ```

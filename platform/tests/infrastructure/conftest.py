@@ -14,6 +14,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -22,6 +23,21 @@ from pathlib import Path
 import httpx
 import pytest
 import yaml
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Stop a run that selected the chart tests before any test runs, unless helm is installed.
+
+    test_helm_chart.py renders the chart with helm. It used to skip without helm, so a
+    CI job that lost its helm stayed green while its chart tests didn't run. Runs that
+    select none of them, such as make test-integration, don't need helm.
+    """
+    if shutil.which("helm") is None and any(item.path.name == "test_helm_chart.py" for item in session.items):
+        pytest.exit(
+            "helm is required to run the static tests (test_helm_chart.py renders the Helm chart). "
+            "Install it: https://helm.sh/docs/intro/install/",
+            returncode=pytest.ExitCode.USAGE_ERROR,
+        )
 
 
 @pytest.fixture(scope="session")

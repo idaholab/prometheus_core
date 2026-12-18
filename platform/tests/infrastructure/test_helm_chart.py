@@ -15,22 +15,19 @@
 Renders ``infrastructure/helm/prometheus`` with ``helm template`` (as make cluster-deploy
 does: values-dev.yaml plus every agent's helm-values.yaml, with every agent enabled) and
 checks that the chart deploys what Compose does: the same services under the same names,
-the same pinned images, and the environment each service needs. Skipped when helm isn't
-installed.
+the same pinned images, and the environment each service needs. Needs helm: a run that
+selects these tests stops without it (conftest.py).
 
 The agents checked are the ones that ship a helm-values.yaml. An agent without one is
 simply not deployed to the cluster; that is not an error, so adding an agent with only a
 Dockerfile and a compose file keeps CI green.
 """
 
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
-
-pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 
 PLATFORM = Path(__file__).resolve().parent.parent.parent
 

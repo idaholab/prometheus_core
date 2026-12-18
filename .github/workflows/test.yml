@@ -1211,7 +1211,7 @@ jobs:
           version: "0.11.25"
           python-version: "3.12"
       - name: Install helm
-        # test_helm_chart.py renders the chart, and skips without helm
+        # test_helm_chart.py renders the chart, and the run stops without helm
         uses: ./.github/actions/setup-kube-tools
       - name: Sync environment
         run: uv sync --frozen
