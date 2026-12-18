@@ -65,7 +65,7 @@ unescape() {
   while [ "$i" -lt "${#in}" ]; do
     c="${in:$i:1}"
     i=$((i + 1))
-    if [ "$c" = '\' ] && [ "$i" -lt "${#in}" ]; then
+    if [ "$c" = "\\" ] && [ "$i" -lt "${#in}" ]; then
       c="${in:$i:1}"
       i=$((i + 1))
       case "$c" in
@@ -76,7 +76,7 @@ unescape() {
         b) c=$'\b' ;;
         f) c=$'\f' ;;
         v) c=$'\v' ;;
-        '\' | '"' | '$') ;;
+        "\\" | '"' | '$') ;;
         *) c="\\$c" ;;
       esac
     fi
