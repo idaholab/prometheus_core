@@ -18,7 +18,7 @@
 # .env, or need one that a running stack was started with: they only read it if
 # it is there.
 NO_ENV_GOALS := help generate clean-generated regenerate test-static check-markings \
-	check-prerequisites base-image cluster-up cluster-down cluster-reset \
+	check-prerequisites base-image cluster-up cluster-stop cluster-down cluster-reset \
 	cluster-push cluster-status cluster-logs \
 	react-dev react-build react-check react-test-e2e react-storybook react-test-storybook \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
@@ -583,7 +583,7 @@ regenerate: clean-generated generate
 ##@ Local Kubernetes cluster (k3d)
 ##@
 
-.PHONY: cluster-deeplynx-check cluster-dev-preflight cluster-up cluster-dev cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
+.PHONY: cluster-deeplynx-check cluster-dev-preflight cluster-up cluster-dev cluster-stop cluster-down cluster-reset cluster-push cluster-deploy cluster-status cluster-logs
 
 # Images cluster-deploy pulls: $(PROMETHEUS_IMAGE_REGISTRY)/prometheus_<name>-devel:$(PROMETHEUS_IMAGE_TAG),
 # as published by .github/workflows/publish.yml. latest until publish-images has pushed
@@ -636,6 +636,9 @@ cluster-dev: init-env cluster-dev-preflight cluster-deeplynx-check $(BASE_IMAGE_
 	@DEBUG_AGENTS=$(DEBUG_AGENTS) OPTIONAL_AGENTS=$(OPTIONAL_AGENTS) EXTRA_CA_CERT=$(EXTRA_CA_CERT) \
 		HTTP_PROXY='$(HTTP_PROXY)' HTTPS_PROXY='$(HTTPS_PROXY)' NO_PROXY='$(NO_PROXY)' \
 		tilt up --context $(KUBE_CONTEXT)
+
+cluster-stop: ##@ Stop the local k3d cluster and keep its data (make cluster-up starts it again)
+	k3d cluster stop prometheus
 
 cluster-down: ##@ Delete the local k3d cluster and its registry (pushed images are lost)
 	k3d cluster delete prometheus

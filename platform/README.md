@@ -188,10 +188,13 @@ On the Kubernetes cluster:
 |---|---|
 | `make cluster-status` | Lists the pods |
 | `make cluster-logs SERVICE=backend` | Follows one service's logs, `redis` and `admin-db` included |
+| `make cluster-stop` | Stops the cluster and keeps its users and history |
 | `make cluster-down` | Deletes the cluster and everything in it |
 | `make cluster-reset` | Deletes the cluster and creates a new one, for a clean start. This erases users and chat history |
 
-Press Ctrl+C to stop `make cluster-dev`. The pods keep running until `make cluster-down`.
+Ctrl+C stops `make cluster-dev`, but the pods keep running. To stop them and free the memory
+without losing users or history, run `make cluster-stop`. To pick up again later, run
+`make cluster-up`, which starts the stopped cluster, and then `make cluster-dev`.
 
 ## Local frontend development (hot reload)
 
