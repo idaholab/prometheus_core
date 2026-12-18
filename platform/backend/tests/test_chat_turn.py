@@ -365,6 +365,36 @@ async def test_map_plan_ready_carries_auto_approve(session_store):
     assert mapped_off.auto_approve is False
 
 
+async def test_map_plan_ready_passes_a_task_plan_through_unchanged(session_store):
+    # The orchestrator's task plan (docs/design/orchestrator-task-plan.md) is opaque here
+    await _seed(session_store)
+    plan = {
+        "kind": "task_plan",
+        "intent": "A PNG with the word",
+        "steps": ["Create the SVG", "Convert it to PNG (after 1)"],
+        "task_plan": {
+            "goal": "A PNG with the word",
+            "version": 0,
+            "tasks": [
+                {"id": "1", "title": "Create the SVG", "status": "pending", "depends_on": []},
+                {"id": "2", "title": "Convert it to PNG", "status": "pending", "depends_on": ["1"]},
+            ],
+            "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []},
+        },
+    }
+
+    mapped = await chat_service.map_response(
+        _resp(status="plan_ready", message="Proposed plan", plan=plan),
+        "t1",
+        session_store,
+        SID,
+        conversation_id="c1",
+        auto_approve=False,
+    )
+
+    assert mapped.plan == plan
+
+
 async def test_map_backgrounded_registers_awaited_task(session_store):
     await _seed(session_store)
     response = _resp(status="backgrounded", message_metadata={"task_id": "task-42"})

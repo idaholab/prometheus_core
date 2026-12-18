@@ -43,6 +43,9 @@ export const Stopped: Story = { args: { state: "stopped" } };
 /** Not started: a dashed circle, so it reads as "not here yet", not as something to tick off. */
 export const NotStarted: Story = { args: { state: "pending" } };
 
+/** A screen that names a state its own way keeps the icon and changes the spoken word. */
+export const OwnLabel: Story = { args: { state: "stopped", label: "Skipped" } };
+
 const EVERY_STATE: [StepState, string][] = [
   ["done", "Mesh the bracket"],
   ["running", "Run the thermal analysis"],

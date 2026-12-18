@@ -54,3 +54,6 @@ class AgentState(TypedDict):
     missing_info: List[str]
     awaiting_approval: bool
     final_report: Optional[str]
+
+    # The approved task plan (orchestrator/task_plan.py), None without one.
+    task_plan: Optional[Dict[str, Any]]

@@ -46,6 +46,8 @@ import {
 import { WorkflowChip } from "./WorkflowChip";
 import { FollowupForm } from "./FollowupForm";
 import { SlashCommandMenu, type SlashMenuState } from "./SlashCommandMenu";
+import { parseTaskPlan } from "./taskPlan";
+import { TaskPlanList } from "./TaskPlanList";
 import { completion, filterCommands, slashMenuAction, slashOptionId, slashQuery } from "./slashCommands";
 import { UploadLines } from "./UploadLines";
 import { WelcomeScreen } from "./WelcomeScreen";
@@ -152,14 +154,19 @@ function PlanCard({
   const steps = Array.isArray((item.plan as { steps?: unknown[] })?.steps)
     ? (item.plan as { steps: unknown[] }).steps
     : [];
+  const taskPlan = parseTaskPlan(item.plan);
   return (
     <div className="mt-2 rounded-xl border border-base-300 bg-base-200 p-4 max-w-xl space-y-3">
-      {steps.length > 0 && (
-        <ol className="list-decimal pl-5 space-y-1 text-sm">
-          {steps.map((s, i) => (
-            <li key={i}>{stepLabel(s)}</li>
-          ))}
-        </ol>
+      {taskPlan ? (
+        <TaskPlanList plan={taskPlan} />
+      ) : (
+        steps.length > 0 && (
+          <ol className="list-decimal pl-5 space-y-1 text-sm">
+            {steps.map((s, i) => (
+              <li key={i}>{stepLabel(s)}</li>
+            ))}
+          </ol>
+        )
       )}
       {item.decided === null && !item.autoApprove ? (
         <div className="flex gap-2">
