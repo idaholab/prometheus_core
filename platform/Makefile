@@ -639,6 +639,9 @@ cluster-push: ##@ Push the images make build made to the k3d registry (then clus
 
 cluster-deploy: ##@ Deploy the stack to the k3d cluster from the published images (PROMETHEUS_IMAGE_TAG=...)
 cluster-deploy: init-env
+	@# The sync below makes the Secrets, so the chart must not: in generated
+	@# mode helm would refuse to take over the Secrets the sync made
+	$(if $(findstring secrets.mode,$(HELM_ARGS)),$(error cluster-deploy copies .env into the Secrets (env mode) and can't take secrets.mode in HELM_ARGS. For generated or existing, run helm upgrade --install yourself; see "Secrets modes" in docs/docs/dev-docs/configuration-reference.md))
 	@SKIP_PREREQUISITES=$(SKIP_PREREQUISITES) $(INFRA_SCRIPTS)/check-local-prereqs.sh --cluster
 	kubectl --context $(KUBE_CONTEXT) create namespace $(CLUSTER_NAMESPACE) --dry-run=client -o yaml \
 		| kubectl --context $(KUBE_CONTEXT) apply -f -

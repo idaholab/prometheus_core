@@ -211,7 +211,7 @@ on a shared cluster.
 | `PROMETHEUS_IMAGE_TAG` | `make cluster-deploy` | no | host | `latest`, pulled on every pod start | Never. A `<date>-<sha>` tag from publish-images for a fixed version; `local` (or `PUSH_TAG`) with locally pushed images. |
 | `PUSH_TAG` | `make cluster-push` | no | host | `local` | Never. The tag the pushed images get. |
 | `CLUSTER_NAMESPACE` | cluster targets | no | host | `prometheus` | Never. One release per namespace. |
-| `HELM_ARGS` | `make cluster-deploy` | no | host | blank | Never. Extra `helm upgrade` flags, such as `--set secrets.mode=generated`. |
+| `HELM_ARGS` | `make cluster-deploy` | no | host | blank | Never. Extra `helm upgrade` flags, such as `--set frontend.replicas=2`. Not `secrets.mode`: `cluster-deploy` runs `env` mode only, and fails if it's given one. |
 | `EXTRA_CA_CERT` | cluster targets, Tilt | no | host | blank | Behind a TLS-inspecting proxy: the proxy's CA certificate file. |
 | `SKIP_PREREQUISITES` | cluster and Compose targets | no | host | blank | Never. `1` skips the tool check. |
 | `SVC` | `make cluster-logs` | no | host | `backend` | Never. The service whose logs to follow. |
@@ -245,8 +245,16 @@ breaks when one is lost is in `encryption-and-keys.md`.
 | `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). Back up the encryption key; see below. |
 | `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`, as two different Secrets: the render fails if they're the same, because every agent loads the shared one whole. The chart can't see their contents, so after changing them run `kubectl rollout restart deploy,statefulset -n <namespace>`. |
 
+`make cluster-deploy` and `make cluster-dev` run `env` mode only: they copy `.env` into the two
+Secrets before Helm runs, and `cluster-deploy` fails if `HELM_ARGS` sets `secrets.mode`. For
+`generated` or `existing`, run `helm upgrade --install` yourself. To move a release from `env` to
+`generated`, delete the two Secrets the sync made first (`kubectl delete secret prometheus-env
+prometheus-env-private -n <namespace>`), since Helm won't take over Secrets it didn't create. Set
+`adminDbPassword` and `adminDbEncryptionKey` in `secrets.values` to their `.env` values: the
+database already holds them, so generated ones wouldn't match.
+
 In `generated` mode, set the `secrets.values.*` you supply in a values file kept out of git
-(`helm upgrade -f secrets.yaml`), not with `--set` or `HELM_ARGS="--set …"`: a `--set` value
+(`helm upgrade -f secrets.yaml`), not with `--set`: a `--set` value
 ends up in shell history and CI logs. Either way Helm keeps the values, and the Secrets it
 rendered, in its release record (`helm get values`, `helm get manifest`), which is itself a
 Secret in the namespace, so anyone who can read Secrets there can read them. For credentials

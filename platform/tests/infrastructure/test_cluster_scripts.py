@@ -643,14 +643,14 @@ def make_cluster_deploy(project_root, tmp_path):
         (bin_dir / name).chmod(0o755)
     log = tmp_path / "calls.log"
 
-    def run(python3_hash: bool = True) -> subprocess.CompletedProcess[str]:
+    def run(*make_args: str, python3_hash: bool = True) -> subprocess.CompletedProcess[str]:
         fail_hash = "" if python3_hash else '[ "$1" = -c ] && exit 1\n'
         python3 = bin_dir / "python3"
         python3.write_text(f'#!/bin/sh\n{fail_hash}exec "{sys.executable}" "$@"\n')
         python3.chmod(0o755)
         clean = {k: v for k, v in os.environ.items() if not k.startswith("MAKE")}
         return subprocess.run(
-            ["make", "cluster-deploy", "CHECK=false"],
+            ["make", "cluster-deploy", "CHECK=false", *make_args],
             cwd=platform,
             env={**clean, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log)},
             capture_output=True,
@@ -681,6 +681,21 @@ def test_make_cluster_deploy_stops_when_the_hash_fails(make_cluster_deploy):
     result = make_cluster_deploy(python3_hash=False)
     assert result.returncode != 0
     assert _calls(make_cluster_deploy.log, "helm") == []
+
+
+@pytest.mark.parametrize("mode", ["generated", "existing"])
+def test_make_cluster_deploy_refuses_another_secrets_mode(make_cluster_deploy, mode):
+    """cluster-deploy syncs .env into the Secrets, so it can't run the chart's other secrets modes.
+
+    In generated mode helm refused to take over the Secrets the sync had just made,
+    after the namespace and the sync had already run.
+    """
+    result = make_cluster_deploy(f"HELM_ARGS=--set secrets.mode={mode}")
+    assert result.returncode != 0
+    assert "can't take secrets.mode in HELM_ARGS" in result.stderr
+    assert _calls(make_cluster_deploy.log, "kubectl") == []
+    assert _calls(make_cluster_deploy.log, "helm") == []
+
 
 
 def test_tilt_hashes_env_with_the_makefile_command(project_root):
