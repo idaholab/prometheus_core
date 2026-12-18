@@ -312,16 +312,16 @@ wheels = [
 
 [[package]]
 name = "deeplynx-nexus-client"
-version = "0.8.0.0"
+version = "0.8.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
     { name = "httpx" },
     { name = "python-dateutil" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bf/26/0bf246e50ab4906902b5079fd8db812004de655c8ffa595af4306456b5ed/deeplynx_nexus_client-0.8.0.0.tar.gz", hash = "sha256:4412a9be456ec9f17bab43ed5fe6bb5dd87ff3824cf60d70fd5f54909ddc6ea9", size = 263263, upload-time = "2026-12-17T22:21:23.895Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/92/1da3c71c8c53c19be604c4a0d5e4a2821198d75a91566026ed992ee81f2f/deeplynx_nexus_client-0.8.0.1.tar.gz", hash = "sha256:742fc418091034f61d11ae481e97954bf1991289a04c25b05f6a30fc3a405d50", size = 263470, upload-time = "2026-12-18T15:40:07.577Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b8/58/e89f6efa095011a27eed5bc98a5de85a689cdf4380f1b7bf42415d87c0fc/deeplynx_nexus_client-0.8.0.0-py3-none-any.whl", hash = "sha256:ccafa7dd55fbfca5cd20b1a86236356d02520019a48ddd381f33bd7b9a56d00b", size = 1377296, upload-time = "2026-12-17T22:21:21.689Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/0a/7ba823d4c6afd4a9e050c4df462d15520e070ba91bc83b471fa8de6b9f23/deeplynx_nexus_client-0.8.0.1-py3-none-any.whl", hash = "sha256:ac0544ad608363be586509717c38e4f60b9bf4a07ce93acc7a805a65eedc0c78", size = 1377392, upload-time = "2026-12-18T15:40:05.157Z" },
 ]
 
 [[package]]
@@ -946,7 +946,7 @@ dependencies = [
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server"], specifier = ">=1.0.0,<2" },
     { name = "attrs", specifier = ">=22.2.0" },
-    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.0" },
+    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.1" },
     { name = "fsspec", specifier = ">=2026.2.0" },
     { name = "httpx", specifier = ">=0.26.0" },
     { name = "litellm", extras = ["mcp"], specifier = ">=1.80,<2" },

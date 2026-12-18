@@ -154,8 +154,8 @@ print(result.columns, result.data[:3])
 client) when it loads, and sends the default-data-source lookup through it. Later changes move
 the other storage client resources onto it. Importing the storage client
 without the package raises an `ImportError`. The package is on PyPI as `deeplynx-nexus-client` (version
-`0.8.0.0` or later) and is now one of this package's dependencies, so `pip install prometheus_api`
-brings it in. An install that skips dependencies must name it: `pip install "deeplynx-nexus-client>=0.8.0.0"`. This affects every
+`0.8.0.1` or later) and is now one of this package's dependencies, so `pip install prometheus_api`
+brings it in. An install that skips dependencies must name it: `pip install "deeplynx-nexus-client>=0.8.0.1"`. This affects every
 agent image, test environment and script that imports `prometheus_api` (including `prometheus_api.agent`, which uses the storage client).
 
 Requests still go through the storage client's own `_request`, so authentication, retries and
@@ -164,7 +164,7 @@ error mapping are unchanged.
 Migration steps:
 
 1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. If you install without
-   dependencies, install `deeplynx-nexus-client>=0.8.0.0` yourself (it needs `attrs` and
+   dependencies, install `deeplynx-nexus-client>=0.8.0.1` yourself (it needs `attrs` and
    `python-dateutil`).
 
 ### `items.list` Filters Are Query Parameters of the Paginated Route
