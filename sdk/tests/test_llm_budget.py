@@ -253,6 +253,7 @@ def test_an_unknown_window_never_triggers():
         # The window's share is 697,132 and 137,132: the setting only ever lowers it.
         (1_000_000, 400_000, 400_000),
         (1_000_000, 32_000, 32_000),
+        (1_000_000, 800_000, 697_132),
         (200_000, 137_131, 137_131),
         (200_000, 137_132, 137_132),
         (200_000, 137_133, 137_132),
@@ -289,6 +290,14 @@ def test_a_threshold_in_tokens_caps_the_tail_and_the_summary(window, tokens, tai
     assert budget.retry_tokens == tail // 2
     assert budget.tail_for(0) == tail
     assert budget.tail_for(tokens - 2_000) == 1_000
+
+
+def test_a_low_trigger_on_a_large_window():
+    """BEH-015-13."""
+    budget = ContextBudget(window=1_000_000, reserve_output=4_096, threshold_tokens=32_000)
+
+    assert (budget.threshold, budget.hard_limit) == (32_000, 896_313)
+    assert (budget.tail_tokens, budget.summary_tokens) == (16_000, 3_000)
 
 
 def test_a_window_smaller_than_the_reserve_cannot_fit_any_floor():
