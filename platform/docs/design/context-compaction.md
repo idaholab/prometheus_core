@@ -243,6 +243,8 @@ With `usable = window − reserve_output`:
   - The number is compared with the budget's estimate. That is the
     provider's count once a call of the turn has reported its usage, and
     the local count before that ([section 5.2](#52-token-estimate)).
+    In the live run the provider counted about 1.55 times the local count, and
+    about three requests in ten went above the trigger (Q-8).
   - `tail_tokens` and `summary_tokens` keep their caps of half and an
     eighth of `threshold`, so a low trigger gets a short tail and a short
     summary, as a small window does.
@@ -699,6 +701,11 @@ running turn's local copy can still have them) and places the summary as in
 - `trim_transcript` stays as a backstop on stored size, with its limit raised
   so it rarely runs before compaction does. It now drops covered messages
   first.
+  - Raising the limit is a condition of turning the flag on. With the
+    limit at 80 messages, 21 of 30 live conversations never wrote a
+    summary and kept no more than without compaction: stubs hold the
+    tokens near the trigger while the message count reaches the limit
+    ([live results](context-compaction-eval.md#102-the-message-trim)).
 - `recent_skill_inputs` and the artifact catalog in the system prompt are
   unchanged; they already survive compaction because they are rebuilt from
   `conversation_history` and `context.artifacts`.
@@ -838,7 +845,8 @@ what must never be summarised and adds a state digest.
   strategy, and questions about the condensed region (artifact ids, parameter
   values, user constraints, decisions) are answered from the projected context
   only. It also measures size, cost and task quality, against today's
-  80-message trim. The method, the corpus and the steps are in
+  80-message trim. Then the same conversations run live with the flag off
+  and on. The method, the corpus, the steps and the results are in
   [Context Compaction Benchmark](context-compaction-eval.md).
 
 ## 11. Implementation plan
@@ -862,7 +870,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6c | **Commit, inactive.** `compaction_lock` (`compaction-lock:{id}`); `merged_with_stored` re-reads and merges before compacting; `commit_compaction`, the compare-and-set that writes the record, removes covered messages and writes stubs; `agent_loop.compact_transcript`, which runs the three with the SDK's `Compactor`. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `retry_above` mark. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. Benchmark step 10j adds the trigger in tokens (`threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`). |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
-| 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
+| 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. The trim limit goes up in the same change as the flag: with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
 | 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10n in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
@@ -952,7 +960,33 @@ picks the compaction calls up with the loop (C-2).
   window up the benchmark measured no loss beyond what a stub loses
   ([results](context-compaction-eval.md#97-what-the-run-shows)). It did not
   run at these sizes, so it says nothing about what a later trigger costs
-  in tokens and latency or what an earlier one loses.
+  in tokens and latency or what an earlier one loses. The live run does
+  not reach them either: uncompacted, its conversations end at 94,000 to
+  167,000 provider tokens.
+- **Q-8 Two units behind one trigger.** The trigger is compared with the
+  provider's count after a call of the same turn and with the local count
+  before the first call of a turn. Whether stubs are enough, and how long
+  the tail is, are decided in local counts. In the live run the provider
+  counted 1.53 to 1.57 times the local count (LiteLLM's tokenizer for the
+  deployed model name), 27% to 32% of the requests went above a
+  32,000-token trigger, and a summary was written only once nothing was
+  left to stub
+  ([live results](context-compaction-eval.md#104-requests-above-the-trigger)).
+  Options:
+  - Multiply every local count by the ratio the provider's count of the
+    conversation's last call had to the local count of that request. A
+    trial of this held the trigger (0.9% of the requests above it, all
+    but 6 of them in the one conversation whose single turn is larger)
+    with the same recall
+    ([trial](context-compaction-eval.md#105-trial-calibrated-estimates)).
+    The ratio would live in the budget, so agent loops get it too, and in
+    the conversation's stored state, so a new turn starts with it.
+  - Keep the provider's count of the last call in the conversation's
+    state, so the first call of a turn is anchored as well. That fixes
+    the trigger and leaves the stub and tail decisions in local counts.
+  - Leave it and say that a trigger in tokens is approximate.
+
+  Proposed: the first. Not built, and not confirmed.
 
 ## 13. Conversation record in DeepLynx
 

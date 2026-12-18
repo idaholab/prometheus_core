@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h), the other 8 conversations and the full run (10i). The live comparison (10j) and the two agent loops (10k to 10n) are not. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). Full-run results: [section 9](#9-full-run-results-2026-12-17). |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h), the other 8 conversations and the full run (10i), and the orchestrator's live comparison (10j). The two agent loops (10k to 10n) are not. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). Full-run results: [section 9](#9-full-run-results-2026-12-17). Live-run results: [section 10](#10-live-run-results-2026-12-17). |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -116,7 +116,8 @@ the orchestrator that takes `ORCHESTRATOR_COMPACTION` and
 ([design section 5.3](context-compaction.md#53-thresholds)). The model keeps
 its real window, so only the trigger differs from a deployment. The first
 live runs use 32,000 tokens. That is a setting of the run, not a value in the
-code.
+code. A third arm, `on-no-trim`, compacts and leaves out the loop's 80-message
+trim, so nothing leaves the list but through a compaction.
 
 Model answers vary between runs, so every number is a mean with its range.
 Pass thresholds are set after the pilot, once that spread is known.
@@ -259,7 +260,7 @@ tests and recordings.
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
 | 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures; SDK 0.20.0), catalog workflows in the recorder, the other 8 scripts and recordings, then the results ([section 9](#9-full-run-results-2026-12-17)) and the answer to Q-2 ([section 9.8](#98-q-2-is-a-summary-on-small-as-good)). | sdk, client-agent, docs | 10h |
-| 10j | **Orchestrator, live.** Flag off against on. In several PRs: the trigger as a setting in tokens (`ContextBudget.threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); the live runner; the run at 32,000 tokens and its results. | sdk, client-agent, docs | 10i, design step 6d |
+| 10j | **Orchestrator, live.** Flag off against on. In several PRs: the trigger as a setting in tokens (`ContextBudget.threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); the live runner (arms `off`, `on`, `on-no-trim`); the run at 32,000 tokens and its results ([section 10](#10-live-run-results-2026-12-17)). | sdk, client-agent, docs | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
 | 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |
 | 10m | **build123d, live.** Its geometric checks, off against on. | cad-agent repository | design step 9 |
@@ -616,7 +617,214 @@ summary that is 30% larger. Whether it is cheaper depends on the price of the
 two models, which the benchmark does not know. The run gives no reason of
 quality to keep summaries off `small`, and none of speed to move them there.
 
-## 10. Open points
+## 10. Live-run results (2026-12-17)
+
+The ten conversations, run end to end through the real loop, three times per
+arm: 90 conversations and 7,142 loop calls on `claude-sonnet-5-5` through the
+`inl_litellm` profile (a 200,000-token window), SDK 0.20.0.
+
+| Arm | Compaction | The loop's 80-message trim |
+| --- | --- | --- |
+| `off` | off | on: today's behaviour |
+| `on` | on | on: what the flag alone gives a deployment |
+| `on-no-trim` | on | off: nothing leaves the list but through a compaction |
+
+- The trigger was `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=32000`, a setting
+  of the run. With it the budget keeps a tail of at most 10,000 tokens and
+  asks for a summary of at most 3,000 tokens (1,500 words).
+- Sizes in this section are the provider's token counts, not the estimates
+  of sections 8 and 9.
+- Every conversation followed its script to the end and no model call of
+  these rows failed. A network outage cut the second and third run of
+  `redo` short; both were discarded and run again as a whole.
+- Five question calls gave no usable reply. Their 27 probes are left out.
+  A few probes could not be bound in a run where the model took another
+  route. That is why the arms were asked 538, 520 and 543 stated facts.
+- The rows and reports are in `eval_runs/`, which git ignores.
+
+### 10.1 Results
+
+| | `off` | `on` | `on-no-trim` |
+| --- | --- | --- | --- |
+| Stated facts answered right | 386 of 538, 72% (71–72 per run) | 392 of 520, 75% (75–76) | 523 of 543, 96% (92–99) |
+| Never-stated facts answered "not stated" | 76 of 76 | 78 of 78 | 74 of 74 |
+| Old value given for a corrected one | 0 | 0 | 0 |
+| Follow-up calls right, of 90 | 61 (19–22 per run) | 72 (24) | 86 (28–30) |
+| Prompt tokens, all loop calls | 97.8M | 68.0M (70% of `off`) | 63.8M (65%) |
+| The same with the summary calls | 97.8M | 68.4M (70%) | 64.6M (66%) |
+| Mean request | 41,067 | 28,581 | 26,790 |
+| Largest request outside `long-task` | 65,107 | 50,223 | 43,006 |
+| Requests above 32,000 | 72% | 32% (31–33) | 27% (26–28) |
+| Requests above 36,000 | 67.8% | 13.5% | 6.5% |
+| Compactions committed | 0 | 253 | 359 |
+| of them with a summary | 0 | 28 | 53 |
+| Conversations that wrote a summary | 0 of 30 | 9 of 30 | 30 of 30 |
+| Messages left in storage at the end | 66–80 | 32–80 | 28–84 |
+| Model seconds per conversation, median | 284 | 288 | 255 |
+
+Stated facts lost, by category:
+
+| Category | `off` | `on` | `on-no-trim` |
+| --- | --- | --- | --- |
+| Result values | 81 of 144 | 64 of 139 | 12 of 144 |
+| Inputs of older runs | 17 of 97 | 13 of 88 | 5 of 99 |
+| Errors and fixes | 27 of 46 | 22 of 44 | 0 of 48 |
+| Decisions | 12 of 48 | 11 of 48 | 1 of 48 |
+| Constraints | 10 of 63 | 14 of 62 | 1 of 63 |
+| Open items | 5 of 32 | 4 of 33 | 1 of 33 |
+| Corrections | 0 of 12 | 0 of 12 | 0 of 12 |
+| Artifact ids | 0 of 96 | 0 of 94 | 0 of 96 |
+
+Stated facts answered right, by conversation, and the summaries each run
+wrote:
+
+| Conversation | Messages | `off` | `on` | `on-no-trim` | Summaries, `on` | Summaries, `on-no-trim` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `artifacts` | 171 | 52 of 60 | 56 of 60 | 60 of 60 | 5, 5, 0 | 4, 3, 4 |
+| `constraints` | 161–163 | 46 of 62 | 44 of 63 | 63 of 63 | 0, 0, 0 | 1, 1, 1 |
+| `corrections` | 137 | 38 of 39 | 39 of 39 | 39 of 39 | 2, 1, 2 | 2, 2, 1 |
+| `failures` | 171–173 | 40 of 67 | 39 of 66 | 69 of 69 | 0, 0, 0 | 2, 2, 2 |
+| `forms` | 160–162 | 53 of 58 | 43 of 50 | 47 of 60 | 0, 0, 0 | 2, 2, 2 |
+| `long-task` | 177–179 | 29 of 60 | 50 of 60 | 53 of 60 | 4, 4, 4 | 3, 3, 3 |
+| `redo` | 160–162 | 40 of 57 | 45 of 57 | 57 of 57 | 0, 0, 0 | 1, 1, 1 |
+| `screening` | 176–179 | 20 of 36 | 14 of 26 | 36 of 36 | 0, 0, 1 | 1, 1, 2 |
+| `two-topics` | 168 | 30 of 54 | 29 of 54 | 54 of 54 | 0, 0, 0 | 1, 1, 1 |
+| `workflow` | 163–165 | 38 of 45 | 33 of 45 | 45 of 45 | 0, 0, 0 | 1, 1, 1 |
+
+### 10.2 The message trim
+
+With the flag on and the trim in place (`on`), 21 of 30 conversations never
+wrote a summary, and they knew no more than without compaction.
+
+| `on` conversations | Stated facts right | The same conversations under `off` |
+| --- | --- | --- |
+| The 21 that wrote no summary | 262 of 379 (69%) | 277 of 387 (72%) |
+| The 9 that wrote one | 130 of 141 (92%) | 109 of 151 (72%) |
+
+- A stub lowers a list's tokens, not its number of messages. 225 of the 253
+  compactions of this arm only stubbed tool results.
+- So the list stayed near the trigger while it grew to 80 messages. The
+  loop's trim then dropped the oldest turns, which no summary had covered.
+  All 21 conversations ended with 76 to 80 messages in storage.
+- The nine that wrote a summary are `long-task` and `corrections` in every
+  run, `artifacts` in two runs and `screening` in one.
+- `on` still sent 70% of the tokens of `off`. It saved tokens and kept
+  nothing more.
+
+### 10.3 Without the trim
+
+`on-no-trim` lost 20 of 543 stated facts.
+
+- **7 in `long-task`:** `pitting-t91` and `code-case` in every run and
+  `swelling-v4cr4ti` in one. They are values of a tool result that its
+  stub does not keep. The replay lost one to three result values of
+  `long-task` the same way ([section 9.7](#97-what-the-run-shows)).
+- **13 in one run of `forms`,** among them the user's limit, the choice and
+  the open item. That run's context was 12,469 estimated tokens when the
+  questions were asked, against 14,667 and 15,157 in the other two runs.
+  The rows do not keep the text of a summary, so what the summary left out
+  is not known. Four more runs of `forms` that kept the text lost nothing.
+- All four wrong follow-up calls are in `forms`, which gets 5 of 9 right
+  with compaction off as well.
+
+No arm made up an answer to a never-stated fact, and none gave an old value
+for a corrected one. No artifact id was lost in any arm: the system prompt
+lists every artifact.
+
+### 10.4 Requests above the trigger
+
+With compaction on, 27% to 32% of the requests were still counted above
+32,000 tokens by the provider. The cause is two units behind one number.
+
+- The loop counts a request in one of two ways. After a call of the same
+  turn it takes the provider's count of that call and adds a local count
+  of the newer messages. Before the first call of a turn it has only the
+  local count. A new turn starts without the earlier turn's count.
+- The local count is LiteLLM's tokenizer for the deployed model name. On
+  six recorded requests the provider counted 1.53 to 1.57 times as much.
+  (It counted 2.11 to 2.13 times the four-characters-per-token estimate
+  of sections 8 and 9.)
+- So the first call of a turn passes until the provider would count about
+  49,600 tokens.
+- A compaction decides in local counts whether stubs alone get the list
+  under the trigger, and how long the tail is. A list the provider counts
+  at 36,000 tokens is 23,000 by that count, so stubs "fit" nearly every
+  time, and a summary is written only once nothing is left to stub.
+
+One more `screening` conversation without the trim, traced call by call:
+
+| | |
+| --- | --- |
+| Requests above 32,000 | 34 of 88, the largest 39,109 |
+| Compactions | 19, every one triggered by a count that built on the provider's (32,110 to 39,558) |
+| The same lists by local count | 20,231 to 25,641 |
+| Stub-only compactions | 18, of 1 to 6 results each |
+| Summaries | 1, of 93 messages, when storage held 120 |
+
+The largest requests of every arm are in `long-task` (74,302 to 84,083
+tokens): its two batches of 24 and 25 parallel calls. One exchange stays
+whole, so no compaction shrinks them
+([design section 8.5](context-compaction.md#85-a-turn-larger-than-the-budget)).
+
+### 10.5 Trial: calibrated estimates
+
+A trial, with a scratch patch that is not in the repository: every local
+count is multiplied by the ratio that the provider's count of the
+conversation's last call had to the local count of the same request. The
+arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
+
+| | `on-no-trim` | `on-no-trim`, calibrated |
+| --- | --- | --- |
+| Requests above 32,000 | 641 of 2,380 (27%) | 21 of 2,377 (0.9%), 15 of them in `long-task` |
+| Largest request outside `long-task` | 43,006 | 32,184 |
+| Stated facts answered right | 523 of 543, 96% (92–99 per run) | 519 of 539, 96% (94–98) |
+| Follow-up calls right, of 90 | 86 | 90 |
+| Prompt tokens, all loop calls | 63.8M (65% of `off`) | 57.1M (58%) |
+| Compactions, of them with a summary | 359, 53 | 273, 40 |
+
+- The window is held: outside `long-task`, 6 of 2,194 requests were above
+  the trigger, by at most 184 tokens.
+- Recall is the same. The 20 facts lost are 10 in `long-task`, 8 in one run
+  of `artifacts` and 2 in one run of `two-topics`.
+  - For `two-topics` the summary was kept. It states both decisions
+    ("V4CR4TI is primary and TZM is backup"), and both answers to "which
+    material did the user choose" were still graded missing. There the
+    summary held the fact and the model did not report it.
+  - For `artifacts` the summary was not kept.
+- Calibration does not replace lifting the trim. The traced conversation
+  reached 99 stored messages before its first summary.
+- The text of 35 summaries was kept (the second and third run of this
+  trial, and four extra runs of `forms`). The 24 first summaries had 335
+  to 1,475 words. 9 of the 11 that updated an earlier summary had more
+  than the 1,500 words they were asked to stay within (1,318 to 1,874).
+
+### 10.6 What the run shows
+
+- **The flag alone does not help.** With the 80-message trim in place,
+  compaction saves 30% of the tokens and keeps 75% of the stated facts,
+  against 72% without it. The trim drops turns before a summary covers
+  them.
+- **Without the trim, compaction keeps 96% of the stated facts** at 65% of
+  the tokens, and 86 of 90 follow-up calls are right, against 61. Design
+  step 7 has to lift or raise the trim in the same change that turns the
+  flag on.
+- **A trigger in tokens is not held as it stands.** About three requests
+  in ten go above it, most by a few thousand tokens, because the provider's
+  count and the local count are compared with the same number. Calibrating
+  the local count held it in the trial.
+- **About one conversation in thirty lost 8 to 13 facts at once** after a
+  summary (2 of the 60 without the trim). Three runs do not say how often
+  that happens or why. The runner should keep the text of each summary.
+- **Today's trim is as bad live as in the replay:** 72% of the stated
+  facts, against 73% for the replay's `today` arm.
+- **This run says nothing about large triggers.** Uncompacted, these
+  conversations reach 94,000 to 167,000 provider tokens. With the default
+  share of a 200,000-token window (137,132 tokens) only `long-task` would
+  reach the trigger. A trigger of several hundred thousand tokens needs far
+  longer conversations to be measured
+  ([design question Q-7](context-compaction.md#12-open-questions)).
+
+## 11. Open points
 
 - The context windows of the `amsc`, `genesis`, `inl_hpc` and `ollama`
   profiles are unknown (design question Q-6). Those are the deployments where
@@ -624,3 +832,8 @@ quality to keep summaries off `small`, and none of speed to move them there.
 - SDK spec number 015 is also claimed by the unpushed
   `feature/llm-usage-recording` branch. The kit takes 016 on the assumption
   that 015 stays with compaction.
+- The live runner keeps no summary text, so a run that loses many facts at
+  once cannot be explained afterwards
+  ([section 10.3](#103-without-the-trim)).
+- The corpus does not reach the trigger of a large window
+  ([section 10.6](#106-what-the-run-shows)).
