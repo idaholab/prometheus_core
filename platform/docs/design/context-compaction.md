@@ -698,14 +698,18 @@ running turn's local copy can still have them) and places the summary as in
 
 ### 7.4 What stays
 
-- `trim_transcript` stays as a backstop on stored size, with its limit raised
-  so it rarely runs before compaction does. It now drops covered messages
-  first.
-  - Raising the limit is a condition of turning the flag on. With the
-    limit at 80 messages, 21 of 30 live conversations never wrote a
+- **`trim_transcript` does not run while the flag is on.** Decided
+  2026-12-18; step 6g builds it. With the flag off it runs as it does
+  today, at 80 messages.
+  - With the limit in place, 21 of 30 live conversations never wrote a
     summary and kept no more than without compaction: stubs hold the
     tokens near the trigger while the message count reaches the limit
     ([live results](context-compaction-eval.md#102-the-message-trim)).
+  - Without it, compaction is what bounds the stored transcript. Where it
+    cannot run (an unknown window with no trigger in tokens, a floor above
+    the trigger), the transcript grows until the provider refuses a
+    request, and the overflow recovery of
+    [section 5.3](#53-thresholds) summarises it then.
 - `recent_skill_inputs` and the artifact catalog in the system prompt are
   unchanged; they already survive compaction because they are rebuilt from
   `conversation_history` and `context.artifacts`.
@@ -870,7 +874,11 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6c | **Commit, inactive.** `compaction_lock` (`compaction-lock:{id}`); `merged_with_stored` re-reads and merges before compacting; `commit_compaction`, the compare-and-set that writes the record, removes covered messages and writes stubs; `agent_loop.compact_transcript`, which runs the three with the SDK's `Compactor`. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
 | 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `retry_above` mark. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. Benchmark step 10j adds the trigger in tokens (`threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`). |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
-| 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. The trim limit goes up in the same change as the flag: with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
+| 6f | **Default trigger for large windows.** `threshold` is 70 % of `usable` or 400,000 tokens, whichever is lower. | sdk, client-agent docs | 6d | Decided 2026-12-18 (Q-7). |
+| 6g | **No message limit while the flag is on.** `trim_transcript` runs only with `ORCHESTRATOR_COMPACTION` off. The live runner's arm without the trim becomes its `on` arm. | client-agent | 6d | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
+| 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request. `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). |
+| 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state, so a new turn starts with it. | client-agent | 6h, 6d | A live check at a 32,000-token trigger. |
+| 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
 | 10 | **Benchmark.** Recall, size, cost and task quality from replayed recordings, then live runs with the flag off and on. | sdk, client-agent, agent repositories | 4 (kit), 6d (live runs) | Steps 10a–10n in [Context Compaction Benchmark](context-compaction-eval.md). Its replay results come before step 7. |
@@ -889,7 +897,13 @@ flowchart LR
   S6a --> S6b["6b Eligibility (inactive)"]
   S6b --> S6c["6c Commit (inactive)"]
   S6c --> S6d["6d Trigger behind flag"]
-  S6d --> S7["7 On by default + docs"]
+  S6d --> S6f["6f Default trigger"]
+  S6d --> S6g["6g No message limit with the flag"]
+  S4 --> S6h["6h Calibrated estimates (SDK)"]
+  S6h --> S6i["6i Calibrated estimates (client-agent)"]
+  S6d --> S6i
+  S6g --> S7["7 On by default + docs"]
+  S6i --> S7
   S5 --> S8["8 gmsh"]
   S5 --> S9["9 build123d"]
   S4 --> S10["10 Benchmark"]
@@ -948,22 +962,22 @@ picks the compaction calls up with the loop (C-2).
   whoever runs those deployments ([section 5.1](#51-context-window)). The
   `inl_litellm` value (200,000) comes from litellm's map and should be
   confirmed against the gateway.
-- **Q-7 The default trigger on the largest windows.** 70 % of the usable
-  window is 137,132 tokens for a 200,000-token model and 697,132 for a
-  1,000,000-token one. The approver's direction of 2026-12-17 is to compact
-  a 1,000,000-token model at about 400,000 tokens, and never at a fixed
-  small number. Until this is decided the share stays at 70 %, and a
-  deployment gets the earlier trigger with
-  `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=400000`. Options: leave it to
-  the deployment; lower the share for every window; or let a profile name
-  the trigger per alias in `model_info`, next to the window. From a 32K
-  window up the benchmark measured no loss beyond what a stub loses
-  ([results](context-compaction-eval.md#97-what-the-run-shows)). It did not
-  run at these sizes, so it says nothing about what a later trigger costs
-  in tokens and latency or what an earlier one loses. The live run does
-  not reach them either: uncompacted, its conversations end at 94,000 to
-  167,000 provider tokens.
-- **Q-8 Two units behind one trigger.** The trigger is compared with the
+- **Q-7 The default trigger on the largest windows. Decided 2026-12-18.**
+  The default trigger is 70 % of the usable window or 400,000 tokens,
+  whichever is lower: 137,132 tokens for a 200,000-token model and 400,000
+  for a 1,000,000-token one. Step 6f builds it.
+  - The 400,000 is the approver's direction, not a measurement. From a 32K
+    window up the benchmark measured no loss beyond what a stub loses
+    ([results](context-compaction-eval.md#97-what-the-run-shows)), and
+    neither it nor the live run reaches these sizes: uncompacted, the live
+    conversations end at 94,000 to 167,000 provider tokens. So nothing
+    measured says what a later trigger costs in tokens and latency or what
+    an earlier one loses.
+  - Proposed with step 6f, not confirmed: a `threshold_tokens` that a loop
+    or a deployment sets takes the place of the 400,000, and still never
+    raises the trigger above the window's share.
+- **Q-8 Two units behind one trigger. Decided 2026-12-18:** the first
+  option below; steps 6h and 6i build it. The trigger is compared with the
   provider's count after a call of the same turn and with the local count
   before the first call of a turn. Whether stubs are enough, and how long
   the tail is, are decided in local counts. In the live run the provider
@@ -985,8 +999,6 @@ picks the compaction calls up with the loop (C-2).
     state, so the first call of a turn is anchored as well. That fixes
     the trigger and leaves the stub and tail decisions in local counts.
   - Leave it and say that a trigger in tokens is approximate.
-
-  Proposed: the first. Not built, and not confirmed.
 
 ## 13. Conversation record in DeepLynx
 
@@ -1105,8 +1117,9 @@ query.
 - The compaction record is written to DeepLynx before the compare-and-set. A
   compare-and-set that is then lost leaves a compaction record that no stored
   generation `follows`; a reader ignores it.
-- `trim_transcript` keeps its role as a backstop on stored size, under the
-  same invariant.
+- With the flag on `trim_transcript` does not run
+  ([section 7.4](#74-what-stays)), so the commit of a compaction is the only
+  place that removes a message.
 - **A stubbed result keeps its full content.** Its message record is written
   when a call first sends it, before any stub. The stub replaces the content
   in Valkey only.
@@ -1201,5 +1214,5 @@ covered messages for good, as the trim does today.
 | R2 | **Storage-client calls.** Lookup by `original_id`, class lookup or create, paging of an item's edges. `_find_execution_record` uses the lookup. | sdk | – |
 | R3 | **Execution record additions.** Class, `turn_id`, `parent_execution`, the closing update. | sdk, client-agent | R2; the call chain of [hierarchical orchestration](hierarchical-orchestration.md) for the parent |
 | R4 | **Recording at the chat call, behind the flag.** The scope, the writes of section 13.5, the error. | sdk | R1, R2 |
-| R5 | **Compaction record and the acknowledged removal.** The checks of section 13.6 in the commit of step 6c and in the trim. | client-agent | R4, 6c |
+| R5 | **Compaction record and the acknowledged removal.** The checks of section 13.6 in the commit of step 6c. | client-agent | R4, 6c |
 | R6 | **Reader.** Rebuild a conversation, and the messages of one call, from DeepLynx. | sdk | R4 |

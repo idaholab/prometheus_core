@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Plan only. Nothing here is built, and by decision of 2026-12-17 nothing is to be built yet. Proposed 2026-12-17. |
+| **Status** | Plan only. Nothing here is built, and by decision of 2026-12-17 nothing is to be built yet. Proposed 2026-12-17; its direction was accepted on 2026-12-18 (D-4). |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not filed. Related: epic PPLT-153 (agentic memory, retrieval and context management), PPLT-283 (DeepLynx RAG interface), PPLT-158 (retrieval best practices for agent developers). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md), [Context Compaction Benchmark](context-compaction-eval.md), [Hierarchical Orchestration](hierarchical-orchestration.md), [artifacts.md](../docs/dev-docs/artifacts.md), SDK specs [006](../../../sdk/specs/006-llm-chat-and-embeddings.md), [010](../../../sdk/specs/010-agent-artifacts-input-and-context-state.md) and [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -17,15 +17,19 @@ measure it before building it, and in which steps.
 Readers: client-agent and SDK developers, and whoever decides when to build
 this.
 
-## 1. Decisions (2026-12-17)
+## 1. Decisions (2026-12-17, 2026-12-18)
 
 | # | Decision |
 | --- | --- |
 | D-1 | **Every artifact stays listed for now.** The client-agent's system prompt keeps the whole artifact catalog. No bound is added. |
 | D-2 | **Long conversations rely on large context windows and the compaction trigger**, which a deployment sets in tokens ([compaction section 5.3](context-compaction.md#53-thresholds)). |
 | D-3 | **Retrieval is planned and not implemented.** This page is the plan. |
+| D-4 | **The plan's direction is accepted (2026-12-18):** the model reaches artifacts through a `find_artifacts` tool ([section 4.2](#42-how-the-model-reaches-it)), a query is matched on words and fields before embeddings are considered ([section 4.3](#43-how-a-query-is-matched)), and the loss is measured before anything is built ([section 5](#5-measure-first)). D-3 stands: none of it is started. |
 
-Everything from section 3 on is proposed and unconfirmed.
+What D-4 names is accepted. The rest from section 3 on is proposed and
+unconfirmed: where the index lives ([section 4.4](#44-where-the-index-lives)),
+the order of the steps ([section 7](#7-steps-proposed)) and the open
+questions ([section 9](#9-open-questions)).
 
 ## 2. What is lost today
 
@@ -167,12 +171,12 @@ every turn from the user's message and adds the hits to the prompt.
 | A reference the user makes without naming it ("plot it") | The model must notice it lacks the id | Found if the search finds it |
 | Extra model call | One, when it searches | None |
 
-Proposed: the tool first. Add injection only if the benchmark shows that the
-model fails to search when it should.
+Accepted (D-4): the tool first. Add injection only if the benchmark shows
+that the model fails to search when it should.
 
 ### 4.3 How a query is matched
 
-Proposed in two stages, the second only if the first measures short.
+Accepted (D-4): two stages, the second only if the first measures short.
 
 1. **Words and fields.** Tokens of the query against the card's name,
    description and `produced_by`, plus the filters. A conversation has

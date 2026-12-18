@@ -805,13 +805,14 @@ arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
   against 72% without it. The trim drops turns before a summary covers
   them.
 - **Without the trim, compaction keeps 96% of the stated facts** at 65% of
-  the tokens, and 86 of 90 follow-up calls are right, against 61. Design
-  step 7 has to lift or raise the trim in the same change that turns the
-  flag on.
+  the tokens, and 86 of 90 follow-up calls are right, against 61. Decided
+  2026-12-18: the trim does not run while the flag is on
+  ([design section 7.4](context-compaction.md#74-what-stays), step 6g).
 - **A trigger in tokens is not held as it stands.** About three requests
   in ten go above it, most by a few thousand tokens, because the provider's
   count and the local count are compared with the same number. Calibrating
-  the local count held it in the trial.
+  the local count held it in the trial. Decided 2026-12-18: the calibrated
+  count is built (design question Q-8, steps 6h and 6i).
 - **About one conversation in thirty lost 8 to 13 facts at once** after a
   summary (2 of the 60 without the trim). Three runs do not say how often
   that happens or why. The runner should keep the text of each summary.
@@ -821,7 +822,9 @@ arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
   conversations reach 94,000 to 167,000 provider tokens. With the default
   share of a 200,000-token window (137,132 tokens) only `long-task` would
   reach the trigger. A trigger of several hundred thousand tokens needs far
-  longer conversations to be measured
+  longer conversations to be measured. The default trigger decided on
+  2026-12-18, 70 % of the window or 400,000 tokens, is therefore not a
+  measured number
   ([design question Q-7](context-compaction.md#12-open-questions)).
 
 ## 11. Open points
