@@ -87,6 +87,19 @@ def test_a_dependency_named_twice_counts_once() -> None:
     assert plan["tasks"][2]["depends_on"] == ["2", "1"]
 
 
+def test_text_that_goes_into_every_prompt_has_a_length_cap() -> None:
+    long_title = "x" * (task_plan.MAX_TITLE + 1)
+
+    with pytest.raises(PlanError, match="goal is 201 characters long; the limit is 200"):
+        task_plan.propose(long_title, TASKS)
+    with pytest.raises(PlanError, match="title of task 1 is 201"):
+        task_plan.propose("g", [{"id": "1", "title": long_title}])
+    with pytest.raises(PlanError, match="title of task 3 is 201"):
+        task_plan.update(approved(), [{"id": "1"}, {"id": "2"}, {"id": "3", "title": long_title}])
+    with pytest.raises(PlanError, match="reason is 501"):
+        task_plan.approval(approved(), reason="x" * (task_plan.MAX_REASON + 1))
+
+
 def test_approve_bumps_the_version_of_the_previous_plan() -> None:
     first = approved()
     second = task_plan.approve(task_plan.propose("other", TASKS), first)

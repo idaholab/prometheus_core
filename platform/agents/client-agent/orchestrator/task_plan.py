@@ -32,6 +32,9 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 STATUSES = ("pending", "in_progress", "completed", "failed", "skipped")
 OPEN_STATUSES = frozenset({"pending", "in_progress"})
 MAX_TASKS = 20
+# The plan goes back into the system prompt on every step, so its text stays short.
+MAX_TITLE = 200  # the goal and each task title
+MAX_REASON = 500
 
 
 class PlanError(ValueError):
@@ -64,6 +67,13 @@ class Changes:
 
 def _text(value: Any) -> str:
     return " ".join(str(value).split()) if value is not None else ""
+
+
+def _short(value: Any, limit: int, what: str) -> str:
+    text = _text(value)
+    if len(text) > limit:
+        raise PlanError(f"{what} is {len(text)} characters long; the limit is {limit}.")
+    return text
 
 
 def _same_title(a: str, b: str) -> bool:
@@ -122,12 +132,12 @@ def _check_dependencies(tasks: List[Dict[str, Any]]) -> None:
 
 def propose(goal: Any, raw_tasks: Any) -> Dict[str, Any]:
     """A validated new plan, every task pending, not yet approved (version 0)."""
-    goal_text = _text(goal)
+    goal_text = _short(goal, MAX_TITLE, "goal")
     if not goal_text:
         raise PlanError("goal must describe what the plan achieves.")
     tasks: List[Dict[str, Any]] = []
     for item in _raw_tasks(raw_tasks):
-        title = _text(item.get("title"))
+        title = _short(item.get("title"), MAX_TITLE, f"The title of task {_text(item.get('id'))}")
         if not title:
             raise PlanError(f"Task {_text(item.get('id'))} needs a title.")
         tasks.append(
@@ -150,7 +160,9 @@ def update(approved: Mapping[str, Any], raw_tasks: Any) -> Dict[str, Any]:
     for item in _raw_tasks(raw_tasks):
         task_id = _text(item["id"])
         before = existing.get(task_id)
-        title = _text(item.get("title")) or (before["title"] if before else "")
+        title = _short(item.get("title"), MAX_TITLE, f"The title of task {task_id}") or (
+            before["title"] if before else ""
+        )
         if not title:
             raise PlanError(f"New task {task_id} needs a title.")
         status = _text(item.get("status")) or (before["status"] if before else "pending")
@@ -252,7 +264,7 @@ def approval(
     steps.extend(f"{old[task_id]['title']} (removed)" for task_id in changes.removed)
     return {
         "kind": "task_plan",
-        "intent": _text(reason) or plan.get("goal") or "",
+        "intent": _short(reason, MAX_REASON, "reason") or plan.get("goal") or "",
         "steps": steps,
         "task_plan": {**dict(plan), "changes": changes.as_dict()},
     }
