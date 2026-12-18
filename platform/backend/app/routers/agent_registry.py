@@ -22,7 +22,9 @@ needs to change when ``REGISTRY_URL`` points here instead of at LiteLLM:
 - ``DELETE /v1/agents/{agent_id}``
 - ``GET /a2a/{agent_name}`` -- the registered card
 - ``POST /a2a/{agent_name}`` -- forward an A2A JSON-RPC call to the agent's card URL,
-  with its registered ``static_headers``, streaming the response back unchanged
+  with its registered ``static_headers``, streaming the response back unchanged; when a
+  ``SendStreamingMessage`` stream ends with a task on it still running at the agent, the
+  gateway sends the agent ``CancelTask`` for it
 
 Registrations live in one Valkey hash so every worker sees the same set and they survive
 a backend restart (agents only register when *they* start). A re-registering agent
@@ -47,11 +49,12 @@ apply. ``static_headers`` hold agent credentials and are never returned.
 
 from __future__ import annotations
 
+import functools
 import hmac
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Dict, List, Optional, cast
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, cast
 
 import anyio
 import httpx
@@ -59,7 +62,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from redis.asyncio.client import Pipeline
-from starlette.background import BackgroundTask
 
 from app.agent_identity import SPIFFE_INDEX_KEY, caller_spiffe_id
 from app.agent_store import REGISTRY_KEY, load_all, load_entry
@@ -96,6 +98,24 @@ def require_agent_secret(request: Request) -> None:
 router = APIRouter(
     tags=[TAG_AGENT_REGISTRY], dependencies=[Depends(require_agent_secret)], responses=AGENT_SECRET_RESPONSES
 )
+
+
+# A task in one of these needs nothing more from the gateway: it is over, or it waits
+# for the caller's next message (which resumes it by id, so it must not be cancelled).
+_STOPPED_STATES = frozenset(
+    {
+        "TASK_STATE_COMPLETED",
+        "TASK_STATE_FAILED",
+        "TASK_STATE_CANCELED",
+        "TASK_STATE_REJECTED",
+        "TASK_STATE_INPUT_REQUIRED",
+        "TASK_STATE_AUTH_REQUIRED",
+    }
+)
+# The only states in which the gateway cancels a task the agent reports.
+_RUNNING_STATES = frozenset({"TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"})
+# All of a relay's CancelTask calls together: they run shielded in its cleanup.
+CANCEL_BUDGET_S = 10.0
 
 
 def _make_client() -> httpx.AsyncClient:
@@ -241,10 +261,11 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
     # The agent's own credentials replace the caller's registry token.
     headers.update(stored.get("static_headers") or {})
 
+    body = await request.body()
     client = _make_client()
     try:
         upstream = await client.send(
-            client.build_request("POST", target, content=await request.body(), headers=headers),
+            client.build_request("POST", target, content=body, headers=headers),
             stream=True,
         )
     except httpx.HTTPError as exc:
@@ -259,25 +280,75 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
     content_type = (upstream.headers.get("content-type") or "").lower()
     response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _DROP_RESPONSE_HEADERS}
     if "text/event-stream" in content_type or "ndjson" in content_type:
-        return StreamingResponse(
-            _iter_bytes(upstream, InteractionStore(redis, getattr(request.app.state, "event_bus", None))),
-            status_code=upstream.status_code,
-            headers=response_headers,
-            background=BackgroundTask(_close),
+        cancel_tasks: Optional[Callable[[set[str]], Awaitable[None]]] = None
+        if _stream_owns_its_tasks(body):
+            cancel_headers = {"A2A-Version": "1.0", **(stored.get("static_headers") or {})}
+            cancel_tasks = functools.partial(_cancel_running, agent_name, target, cancel_headers)
+        relay = _iter_bytes(
+            upstream,
+            InteractionStore(redis, getattr(request.app.state, "event_bus", None)),
+            cancel_tasks,
         )
 
+        async def _close_relay() -> None:
+            try:
+                await relay.aclose()
+            finally:
+                await _close()
+
+        return _RelayResponse(relay, _close_relay, status_code=upstream.status_code, headers=response_headers)
+
     try:
-        body = await upstream.aread()
+        reply = await upstream.aread()
     finally:
         await _close()
     try:
-        return JSONResponse(status_code=upstream.status_code, content=json.loads(body))
+        return JSONResponse(status_code=upstream.status_code, content=json.loads(reply))
     except ValueError:
-        return StreamingResponse(iter([body]), status_code=upstream.status_code, headers=response_headers)
+        return StreamingResponse(iter([reply]), status_code=upstream.status_code, headers=response_headers)
 
 
-async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) -> AsyncIterator[bytes]:
-    """Relay the agent's stream; when it ends, cancel approvals its tasks left pending.
+class _RelayResponse(StreamingResponse):
+    """Streams the relay, then closes it and the upstream however the response ended.
+
+    Starlette runs ``background`` only after a clean send, and does not close a body
+    iterator a disconnect left suspended at its ``yield``, where its cleanup never runs.
+    """
+
+    def __init__(self, relay: AsyncGenerator[bytes, None], close: Callable[[], Awaitable[None]], **kwargs: Any) -> None:
+        super().__init__(relay, **kwargs)
+        self._close_relay = close
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await self._close_relay()
+
+
+def _stream_owns_its_tasks(body: bytes) -> bool:
+    """Whether the stream's caller is the only one waiting for its tasks: a
+    ``SendStreamingMessage`` that does not ask to return at once. A ``SubscribeToTask``
+    watcher leaving must not cancel work its starter still waits for, and a
+    ``returnImmediately`` caller ends the stream on purpose while the task runs on."""
+    try:
+        request = json.loads(body)
+        configuration = (request.get("params") or {}).get("configuration") or {}
+    except (ValueError, AttributeError):
+        return False
+    if not isinstance(configuration, dict):
+        return False
+    returns_at_once = configuration.get("returnImmediately") or configuration.get("return_immediately")
+    return request.get("method") == "SendStreamingMessage" and not returns_at_once
+
+
+async def _iter_bytes(
+    upstream: httpx.Response,
+    interactions: InteractionStore,
+    cancel_tasks: Optional[Callable[[set[str]], Awaitable[None]]] = None,
+) -> AsyncGenerator[bytes, None]:
+    """Relay the agent's stream; when it ends, cancel what its tasks left behind.
 
     Once a specialist's stream to its caller ends, an answer can no longer change the
     caller's outcome. If the agent finished, failed or restarted, no coroutine is left
@@ -286,6 +357,10 @@ async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) 
     a request still pending for a task seen on the stream is cancelled
     (``resolved_by=system``), and a late Accept gets 409 instead of a card that does
     nothing.
+
+    Then *cancel_tasks* is called with the tasks the stream never saw stop: the a2a-sdk
+    would otherwise keep the specialist, and any external job it started, running for
+    nobody once its caller is gone.
     """
     sniffer = _TaskIdSniffer()
     try:
@@ -297,24 +372,103 @@ async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) 
         # Shielded: when the caller disconnects, Starlette cancels this body (ASGI spec
         # 2.3), and anyio would cancel the cleanup again at its first Valkey round trip.
         with anyio.CancelScope(shield=True):
+            # Approvals first: they must not stay acceptable while the agent is called.
             for task_id in sniffer.task_ids:
                 try:
                     await interactions.cancel_for_task(task_id, "system")
                 except Exception as exc:  # noqa: BLE001 - cleanup only
                     logger.warning("could not cancel pending approval of task %s: %s", task_id, exc)
+            unfinished = sniffer.unfinished_task_ids()
+            if cancel_tasks is not None and unfinished:
+                with anyio.move_on_after(CANCEL_BUDGET_S) as budget:
+                    try:
+                        await cancel_tasks(unfinished)
+                    except Exception as exc:  # noqa: BLE001 - cleanup only
+                        logger.warning("could not cancel tasks %s at the agent: %s", sorted(unfinished), exc)
+                if budget.cancelled_caught:
+                    logger.warning("gave up cancelling tasks at the agent after %ss", CANCEL_BUDGET_S)
+
+
+async def _cancel_running(agent_name: str, target: str, headers: Dict[str, str], task_ids: set[str]) -> None:
+    """Cancel, side by side, each of *task_ids* the agent says is still running."""
+    async with _make_client() as client, anyio.create_task_group() as calls:
+        for task_id in task_ids:
+            calls.start_soon(_cancel_if_running, client, agent_name, target, headers, task_id)
+
+
+async def _cancel_if_running(
+    client: httpx.AsyncClient, agent_name: str, target: str, headers: Dict[str, str], task_id: str
+) -> None:
+    """Cancel *task_id* if the agent reports it submitted or working.
+
+    The stream's last state is not proof: a line too long to read can hide a final or
+    INPUT_REQUIRED state, and an SSE error event can end the stream while the task runs on.
+    """
+    try:
+        state, http_status, error_code = await _task_rpc(client, target, headers, "GetTask", task_id)
+        if state in _STOPPED_STATES:
+            return
+        if state in _RUNNING_STATES:
+            state, http_status, error_code = await _task_rpc(client, target, headers, "CancelTask", task_id)
+            if state == "TASK_STATE_CANCELED":
+                logger.info("cancelled task %s at agent '%s': its caller went away", task_id, agent_name)
+                return
+    except Exception as exc:  # noqa: BLE001 - cleanup only
+        logger.warning("could not cancel task %s at the agent: %s", task_id, exc)
+        return
+    # The status and error code only: an agent's error text can carry user content.
+    logger.warning(
+        "agent '%s' did not cancel task %s: HTTP %s, JSON-RPC error code %s",
+        agent_name,
+        task_id,
+        http_status,
+        error_code,
+    )
+
+
+async def _task_rpc(
+    client: httpx.AsyncClient, target: str, headers: Dict[str, str], method: str, task_id: str
+) -> tuple[Optional[str], int, Optional[int]]:
+    """Call *method* (``GetTask``/``CancelTask``) for *task_id*. Returns the task's state
+    (``None`` unless the reply is that task), the HTTP status and the JSON-RPC error code."""
+    params: Dict[str, Any] = {"id": task_id}
+    if method == "GetTask":
+        params["historyLength"] = 0
+    body = {"jsonrpc": "2.0", "id": f"gateway-{method}-{task_id}", "method": method, "params": params}
+    response = await client.post(target, json=body, headers=headers)
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        payload = {}
+    result, error = payload.get("result"), payload.get("error")
+    state = None
+    if response.is_success and isinstance(result, dict) and result.get("id") == task_id:
+        status = result.get("status")
+        state = status.get("state") if isinstance(status, dict) else None
+    error_code = error.get("code") if isinstance(error, dict) else None
+    return (
+        state if isinstance(state, str) else None,
+        response.status_code,
+        error_code if type(error_code) is int else None,
+    )
 
 
 class _TaskIdSniffer:
-    """Collect A2A task ids from relayed SSE (``data: {...}``) or NDJSON lines.
+    """Collect A2A task ids, and each task's last state, from relayed SSE (``data: {...}``)
+    or NDJSON lines.
 
-    Reads only what it needs (``result.task.id`` / ``result.statusUpdate.taskId``);
-    lines longer than ``_MAX_LINE`` (large artifacts) are skipped unparsed.
+    Reads only what it needs (``result.task`` / ``result.statusUpdate``: id and
+    ``status.state``); lines longer than ``_MAX_LINE`` (large artifacts) are skipped
+    unparsed, so a state carried only by such a line is missed.
     """
 
     _MAX_LINE = 256 * 1024
 
     def __init__(self) -> None:
         self.task_ids: set[str] = set()
+        self._states: dict[str, str] = {}
         self._buf = b""
         self._skipping = False
 
@@ -343,8 +497,19 @@ class _TaskIdSniffer:
         if not isinstance(result, dict):
             return
         task, update = result.get("task"), result.get("statusUpdate")
-        task_id = (task or {}).get("id") if isinstance(task, dict) else None
-        if task_id is None and isinstance(update, dict):
-            task_id = update.get("taskId")
-        if isinstance(task_id, str) and task_id:
-            self.task_ids.add(task_id)
+        if isinstance(task, dict) and task.get("id") is not None:
+            task_id, status = task.get("id"), task.get("status")
+        elif isinstance(update, dict):
+            task_id, status = update.get("taskId"), update.get("status")
+        else:
+            return
+        if not (isinstance(task_id, str) and task_id):
+            return
+        self.task_ids.add(task_id)
+        state = status.get("state") if isinstance(status, dict) else None
+        if isinstance(state, str):
+            self._states[task_id] = state
+
+    def unfinished_task_ids(self) -> set[str]:
+        """Tasks whose last seen state is neither final nor waiting for the caller."""
+        return {task_id for task_id in self.task_ids if self._states.get(task_id) not in _STOPPED_STATES}

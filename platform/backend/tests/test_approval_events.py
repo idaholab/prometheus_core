@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app import task_events
+from app.agent_store import REGISTRY_KEY
 from app.config import settings
 from app.contract import ApprovalRequestedEvent, ApprovalResolvedEvent
 from app.routers import agent_registry as registry_mod
@@ -331,6 +332,8 @@ def proxied_agent(monkeypatch, fake_redis):
         raise httpx.ReadError("agent restarted")
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["method"] in ("GetTask", "CancelTask"):
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": "c", "error": {"code": -32001}})
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body())
 
     monkeypatch.setattr(registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
@@ -413,6 +416,348 @@ def test_failed_cancel_on_a_dropped_stream_is_only_logged(proxied_agent, monkeyp
     with pytest.raises(httpx.ReadError):  # the stream's own error, not the cleanup's
         client.post("/a2a/thermal-agent", json=message, headers=auth)
     assert "could not cancel pending approval of task task-1" in caplog.text
+
+
+def test_sniffer_keeps_each_tasks_last_state():
+    sniffer = _TaskIdSniffer()
+    sniffer.feed(_sse({"task": {"id": "done", "status": {"state": "TASK_STATE_WORKING"}}}))
+    sniffer.feed(_sse({"statusUpdate": {"taskId": "done", "status": {"state": "TASK_STATE_COMPLETED"}}}))
+    sniffer.feed(_sse({"task": {"id": "asks", "status": {"state": "TASK_STATE_INPUT_REQUIRED"}}}))
+    sniffer.feed(_sse({"statusUpdate": {"taskId": "busy", "status": {"state": "TASK_STATE_WORKING"}}}))
+    sniffer.feed(_sse({"statusUpdate": {"taskId": "no-state"}}))
+    assert sniffer.unfinished_task_ids() == {"busy", "no-state"}
+
+
+async def _relay(frames: list[bytes], interactions: InteractionStore, cancel_tasks, *, agent_ends: bool) -> None:
+    """Relay *frames*; then the agent ends the stream (*agent_ends*), or the caller goes
+    away while the agent is still streaming."""
+    from starlette.responses import StreamingResponse
+
+    class Upstream:  # only what _iter_bytes reads of an httpx.Response
+        async def aiter_bytes(self):
+            for frame in frames:
+                yield frame
+            if not agent_ends:
+                await asyncio.sleep(3600)
+
+    sent = asyncio.Event()
+
+    async def send(message: dict[str, Any]) -> None:
+        if message.get("body"):
+            sent.set()
+
+    async def receive() -> dict[str, str]:
+        await sent.wait()
+        if agent_ends:
+            await asyncio.sleep(3600)
+        return {"type": "http.disconnect"}
+
+    relay = registry_mod._iter_bytes(Upstream(), interactions, cancel_tasks)  # type: ignore[arg-type]  # a stand-in for httpx.Response
+    await StreamingResponse(relay)({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send)
+
+
+async def _offered_for_cancel(frames: list[bytes], fake_redis, *, agent_ends: bool = False) -> list[str]:
+    offered: list[str] = []
+
+    async def cancel_tasks(task_ids: set[str]) -> None:
+        await asyncio.sleep(0.01)  # a real round trip suspends, inside the cancelled body
+        offered.extend(task_ids)
+
+    await _relay(frames, InteractionStore(fake_redis), cancel_tasks, agent_ends=agent_ends)
+    return sorted(offered)
+
+
+def _working(task_id: str = "task-1") -> bytes:
+    return _sse({"task": {"id": task_id, "status": {"state": "TASK_STATE_WORKING"}}})
+
+
+@pytest.mark.parametrize("agent_ends", [False, True], ids=["caller-left", "agent-ended"])
+async def test_a_task_the_stream_never_saw_stop_is_offered_for_cancel(fake_redis, agent_ends):
+    """An SSE error event can end the stream while the task runs on, so an agent-ended
+    stream counts too; _cancel_if_running asks the agent before cancelling."""
+    assert await _offered_for_cancel([_working()], fake_redis, agent_ends=agent_ends) == ["task-1"]
+
+
+@pytest.mark.parametrize("state", ["TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED"])
+async def test_a_task_seen_stopped_is_not_offered_for_cancel(fake_redis, state):
+    frames = [_working(), _sse({"statusUpdate": {"taskId": "task-1", "status": {"state": state}}})]
+    assert await _offered_for_cancel(frames, fake_redis) == []
+
+
+async def test_the_pending_approval_is_cancelled_before_the_agent_is_called(fake_redis):
+    store = InteractionStore(fake_redis)
+    created = await store.create(**_args())
+    seen: list[tuple[str, str | None]] = []
+
+    async def cancel_tasks(task_ids: set[str]) -> None:
+        stored = await store.get(created.record.id)
+        assert stored is not None
+        seen.append((stored.record.state, stored.record.resolved_by))
+
+    await _relay([_working()], store, cancel_tasks, agent_ends=False)
+    assert seen == [("cancelled", "system")]
+
+
+async def test_cancelling_gives_up_after_the_budget(fake_redis, monkeypatch, caplog):
+    monkeypatch.setattr(registry_mod, "CANCEL_BUDGET_S", 0.05)
+
+    async def hangs(task_ids: set[str]) -> None:
+        await asyncio.sleep(3600)
+
+    await asyncio.wait_for(_relay([_working()], InteractionStore(fake_redis), hangs, agent_ends=False), timeout=5)
+    assert "gave up cancelling tasks at the agent" in caplog.text
+
+
+async def test_a_hanging_task_does_not_hold_up_the_others(monkeypatch):
+    """task-2 and task-3 are asked about only side by side: each waits for the other."""
+    both_asked = asyncio.Barrier(2)
+    cancelled: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        call = json.loads(request.content)
+        task_id = call["params"]["id"]
+        if call["method"] == "GetTask":
+            if task_id == "stuck":
+                await asyncio.sleep(3600)
+            await both_asked.wait()
+            return _task_reply("TASK_STATE_WORKING", task_id)
+        cancelled.append(task_id)
+        return _task_reply("TASK_STATE_CANCELED", task_id)
+
+    monkeypatch.setattr(registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    cancelling = registry_mod._cancel_running(
+        "thermal-agent", "http://thermal-agent:8000/", {}, {"stuck", "task-2", "task-3"}
+    )
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(cancelling, timeout=2)
+    assert sorted(cancelled) == ["task-2", "task-3"]
+
+
+def _task_reply(state: str, task_id: str = "task-1") -> httpx.Response:
+    return httpx.Response(
+        200, json={"jsonrpc": "2.0", "id": "x", "result": {"id": task_id, "status": {"state": state}}}
+    )
+
+
+_SECRET_ERROR = httpx.Response(
+    200, json={"jsonrpc": "2.0", "id": "x", "error": {"code": -32001, "message": "secret input"}}
+)
+
+
+def _thermal_agent(monkeypatch, replies: dict[str, httpx.Response], stream=None) -> list[str]:
+    """thermal-agent: *stream* (a working task that drops, by default) for
+    SendStreamingMessage/SubscribeToTask, *replies* for the other methods. Returns the
+    methods it was called with."""
+    monkeypatch.setattr(settings, "agent_secret", SECRET)
+    calls: list[str] = []
+
+    async def dropping():
+        yield _working()
+        raise httpx.ReadError("connection lost")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = json.loads(request.content)["method"]
+        calls.append(method)
+        if method in replies:
+            assert request.headers["authorization"] == "Bearer agent-own-secret"
+            assert request.headers["a2a-version"] == "1.0"
+            expected = {"id": "task-1", "historyLength": 0} if method == "GetTask" else {"id": "task-1"}
+            assert json.loads(request.content)["params"] == expected
+            return replies[method]
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=(stream or dropping)())
+
+    monkeypatch.setattr(registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    return calls
+
+
+def _call_thermal(method: str, params: Optional[dict[str, Any]] = None) -> None:
+    from app.main import app
+
+    client = TestClient(app)
+    _register_thermal(client)
+    message = {"jsonrpc": "2.0", "id": "1", "method": method, "params": params or {}}
+    headers = {"Authorization": f"Bearer {SECRET}", "Accept": "text/event-stream", "A2A-Version": "1.0"}
+    with pytest.raises(httpx.ReadError):  # the stream's own error, not the cleanup's
+        client.post("/a2a/thermal-agent", json=message, headers=headers)
+
+
+def _register_thermal(client: TestClient) -> None:
+    reg = {
+        "agent_name": "thermal-agent",
+        "agent_card_params": {"url": "http://thermal-agent:8000/"},
+        "static_headers": {"Authorization": "Bearer agent-own-secret"},
+    }
+    assert client.post("/v1/agents", json=reg, headers={"Authorization": f"Bearer {SECRET}"}).status_code == 200
+
+
+def test_a_dropped_stream_cancels_a_task_the_agent_says_is_running(fake_redis, monkeypatch, caplog):
+    caplog.set_level("INFO", logger=registry_mod.logger.name)
+    replies = {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": _task_reply("TASK_STATE_CANCELED")}
+    calls = _thermal_agent(monkeypatch, replies)
+    clients: list[httpx.AsyncClient] = []
+    make_client = registry_mod._make_client
+    monkeypatch.setattr(registry_mod, "_make_client", lambda: clients.append(make_client()) or clients[-1])
+    _call_thermal("SendStreamingMessage")
+    assert calls == ["SendStreamingMessage", "GetTask", "CancelTask"]
+    assert "cancelled task task-1 at agent 'thermal-agent'" in caplog.text
+    assert len(clients) == 2 and all(client.is_closed for client in clients)  # the relay's and the cancel's
+
+
+@pytest.mark.parametrize("state", ["TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED", "input-required"])
+def test_a_task_the_agent_does_not_report_running_is_not_cancelled(fake_redis, monkeypatch, state):
+    """The stream may have missed its last state (a line too long to read)."""
+    calls = _thermal_agent(
+        monkeypatch, {"GetTask": _task_reply(state), "CancelTask": _task_reply("TASK_STATE_CANCELED")}
+    )
+    _call_thermal("SendStreamingMessage")
+    assert calls == ["SendStreamingMessage", "GetTask"]
+
+
+def test_a_dropped_subscription_does_not_cancel_the_task(fake_redis, monkeypatch):
+    calls = _thermal_agent(monkeypatch, {"GetTask": _task_reply("TASK_STATE_WORKING")})
+    _call_thermal("SubscribeToTask")
+    assert calls == ["SubscribeToTask"]
+
+
+def test_a_return_immediately_stream_does_not_cancel_the_task(fake_redis, monkeypatch):
+    """The caller ends that stream on purpose; the task runs on, to be read with GetTask."""
+    calls = _thermal_agent(monkeypatch, {"GetTask": _task_reply("TASK_STATE_WORKING")})
+    _call_thermal("SendStreamingMessage", {"configuration": {"returnImmediately": True}})
+    assert calls == ["SendStreamingMessage"]
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        {"GetTask": _SECRET_ERROR},
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": _SECRET_ERROR},
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": httpx.Response(200, content=b"")},
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": httpx.Response(502, content=b"secret input")},
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": _task_reply("TASK_STATE_WORKING")},
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": _task_reply("TASK_STATE_CANCELED", "other")},
+        {
+            "GetTask": _task_reply("TASK_STATE_WORKING"),
+            "CancelTask": httpx.Response(200, json={"jsonrpc": "2.0", "id": "x", "error": {"code": "secret input"}}),
+        },
+        {
+            "GetTask": _task_reply("TASK_STATE_WORKING"),
+            "CancelTask": httpx.Response(200, json={"jsonrpc": "2.0", "id": "x", "error": {"code": True}}),
+        },
+    ],
+    ids=[
+        "get-error",
+        "cancel-error",
+        "empty-body",
+        "http-error",
+        "still-working",
+        "other-task",
+        "text-code",
+        "bool-code",
+    ],
+)
+def test_a_cancel_that_did_not_happen_is_logged_without_the_agents_text(fake_redis, monkeypatch, caplog, replies):
+    caplog.set_level("INFO", logger=registry_mod.logger.name)
+    _thermal_agent(monkeypatch, replies)
+    _call_thermal("SendStreamingMessage")
+    assert "did not cancel task task-1" in caplog.text
+    assert "cancelled task task-1" not in caplog.text
+    assert "secret input" not in caplog.text
+    assert "error code True" not in caplog.text
+
+
+def test_an_unreachable_agent_on_cancel_is_only_logged(fake_redis, monkeypatch, caplog):
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["method"] == "GetTask":
+            raise httpx.ConnectError("agent down")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=_dropping_body())
+
+    async def _dropping_body():
+        yield _working()
+        raise httpx.ReadError("connection lost")
+
+    monkeypatch.setattr(settings, "agent_secret", SECRET)
+    monkeypatch.setattr(
+        registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(unreachable))
+    )
+    _call_thermal("SendStreamingMessage")
+    assert "could not cancel task task-1 at the agent" in caplog.text
+
+
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+async def test_a_disconnect_during_a_write_still_cancels_and_closes(fake_redis, monkeypatch, spec_version):
+    """2.3: Starlette cancels the response at a blocked send(). 2.4: send() raises OSError
+    and Starlette skips ``background``. Either way the relay is left at its yield, so the
+    response must close it (running its cleanup) and the upstream client."""
+    from app.main import app
+
+    async def endless():
+        yield _working()
+        await asyncio.sleep(3600)
+
+    calls = _thermal_agent(
+        monkeypatch,
+        {"GetTask": _task_reply("TASK_STATE_WORKING"), "CancelTask": _task_reply("TASK_STATE_CANCELED")},
+        stream=endless,
+    )
+    clients: list[httpx.AsyncClient] = []
+    make_client = registry_mod._make_client
+
+    def tracked_client() -> httpx.AsyncClient:
+        clients.append(make_client())
+        return clients[-1]
+
+    monkeypatch.setattr(registry_mod, "_make_client", tracked_client)
+    await fake_redis.hset(
+        REGISTRY_KEY,
+        "thermal-agent",
+        json.dumps(
+            {
+                "agent_name": "thermal-agent",
+                "agent_card_params": {"url": "http://thermal-agent:8000/"},
+                "static_headers": {"Authorization": "Bearer agent-own-secret"},
+            }
+        ),
+    )
+    message = json.dumps({"jsonrpc": "2.0", "id": "1", "method": "SendStreamingMessage", "params": {}}).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/a2a/thermal-agent",
+        "raw_path": b"/a2a/thermal-agent",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"authorization", f"Bearer {SECRET}".encode()), (b"content-type", b"application/json")],
+        "client": ("test", 1),
+        "server": ("test", 80),
+        "app": app,
+    }
+    body_sent = asyncio.Event()
+    request_read = False
+
+    async def receive() -> dict[str, Any]:
+        nonlocal request_read
+        if not request_read:
+            request_read = True
+            return {"type": "http.request", "body": message, "more_body": False}
+        await body_sent.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(event: dict[str, Any]) -> None:
+        if event["type"] == "http.response.body" and event.get("body"):
+            body_sent.set()
+            if spec_version == "2.4":
+                raise BrokenPipeError("the caller went away")
+            await asyncio.sleep(3600)  # the caller stopped reading
+
+    try:
+        await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    except Exception as exc:  # 2.4: Starlette reports the disconnect as ClientDisconnect
+        assert spec_version == "2.4" and type(exc).__name__ == "ClientDisconnect"
+    assert calls == ["SendStreamingMessage", "GetTask", "CancelTask"]
+    assert clients and all(client.is_closed for client in clients)
 
 
 # --------------------------------------------------------------------------- #
