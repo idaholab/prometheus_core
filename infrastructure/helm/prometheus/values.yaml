@@ -199,9 +199,16 @@ backend:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # maxUnavailable: 1 never blocks a node drain: at one replica it lets the pod
+  # go (an outage one replica can't avoid), at two or more it keeps all but one
+  # up. minAvailable, when set, is used instead; at or above the replica count
+  # it lets no pod be evicted, and a drain waits forever.
   podDisruptionBudget:
     enabled: false
-    minAvailable: 1
+    maxUnavailable: 1
+    # minAvailable: 2
+  # Scales on CPU utilization, which Kubernetes measures against the CPU
+  # request, so this needs resources.requests.cpu; the render fails without it.
   autoscaling:
     enabled: false
     minReplicas: 2
@@ -212,15 +219,9 @@ clientAgent:
   enabled: true
   image:
     repository: prometheus_client-agent-devel
-  # Must stay 1 while staged uploads are on the pod's local disk
+  # At most 1: a file staged by one turn waits on the pod's local disk for the
+  # next (P1-09), which another replica can't see. The render fails above 1
   replicas: 1
-  # Where a file staged by one turn waits for the next (P1-09). local is the
-  # pod's disk; s3 lets several replicas share it.
-  stagedUploads:
-    backend: local
-    s3:
-      bucket: ""
-      endpointUrl: ""
   resources: {}
   terminationGracePeriodSeconds: 30
   # The SDK base image has no USER, so this runs as root until it does. Remove

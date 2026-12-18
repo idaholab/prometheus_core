@@ -589,3 +589,51 @@ def test_pods_roll_when_the_common_config_changes(project_root, chart_path):
         return _objects(docs, "Deployment")["backend"]["spec"]["template"]["metadata"]["annotations"]["checksum/config"]
 
     assert annotation() != annotation("--set", "commonEnv.CREDENTIAL_BROKER=vault")
+
+
+def test_client_agent_runs_one_replica(project_root, chart_path, rendered):
+    """Staged uploads wait on the pod's local disk, so a second replica couldn't read them."""
+    env = {e["name"] for e in _container(_objects(rendered, "Deployment")["client-agent"]).get("env", [])}
+    # Nothing reads these; the chart set them for an S3 store the client-agent doesn't have
+    assert not {"PROMETHEUS_STAGED_UPLOAD_BACKEND", "S3_BUCKET", "S3_ENDPOINT_URL"} & env
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _render(project_root, chart_path, "--set", "clientAgent.replicas=2")
+    assert "clientAgent.replicas can't be above 1" in err.value.stderr
+
+
+def test_backend_autoscaling_needs_a_cpu_request(project_root, chart_path):
+    """The HPA scales on CPU utilization, which Kubernetes can't measure without a CPU request."""
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        _render(project_root, chart_path, "--set", "backend.autoscaling.enabled=true")
+    assert "needs backend.resources.requests.cpu" in err.value.stderr
+
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "backend.autoscaling.enabled=true",
+        "--set",
+        "backend.resources.requests.cpu=250m",
+    )
+    hpa = _objects(docs, "HorizontalPodAutoscaler")["backend"]["spec"]
+    assert hpa["scaleTargetRef"]["name"] == "backend" and hpa["minReplicas"] == 2
+    # The HPA owns the replica count
+    assert "replicas" not in _objects(docs, "Deployment")["backend"]["spec"]
+
+
+def test_backend_disruption_budget_never_blocks_a_drain_by_default(project_root, chart_path):
+    """maxUnavailable: 1 lets a drain evict the pod; minAvailable: 1 at one replica never would."""
+    docs = _render(project_root, chart_path, "--set", "backend.podDisruptionBudget.enabled=true")
+    spec = _objects(docs, "PodDisruptionBudget")["backend"]["spec"]
+    assert spec["maxUnavailable"] == 1 and "minAvailable" not in spec
+
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "backend.podDisruptionBudget.enabled=true",
+        "--set",
+        "backend.podDisruptionBudget.minAvailable=2",
+    )
+    spec = _objects(docs, "PodDisruptionBudget")["backend"]["spec"]
+    assert spec["minAvailable"] == 2 and "maxUnavailable" not in spec

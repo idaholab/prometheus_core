@@ -6,8 +6,8 @@ it has more config and a different role; it uses the same helpers.
 {{- include "prometheus.requires" (dict "root" . "name" "clientAgent" "needs" (list "backend" "redis")) }}
 {{- $ctx := dict "root" . "name" "client-agent" -}}
 {{- $c := .Values.clientAgent -}}
-{{- if and (gt (int $c.replicas) 1) (eq $c.stagedUploads.backend "local") }}
-{{- fail "clientAgent.replicas > 1 needs clientAgent.stagedUploads.backend=s3: local staged uploads are only on one pod's disk" }}
+{{- if gt (int $c.replicas) 1 }}
+{{- fail "clientAgent.replicas can't be above 1: staged uploads are on one pod's local disk, where another replica can't read them" }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -51,16 +51,6 @@ spec:
             - name: EXTERNAL_AGENT_URL
               value: http://client-agent:8000
             {{- include "prometheus.caEnv" . | trim | nindent 12 }}
-            - name: PROMETHEUS_STAGED_UPLOAD_BACKEND
-              value: {{ $c.stagedUploads.backend | quote }}
-            {{- if eq $c.stagedUploads.backend "s3" }}
-            - name: S3_BUCKET
-              value: {{ required "clientAgent.stagedUploads.s3.bucket is required with backend=s3" $c.stagedUploads.s3.bucket | quote }}
-            {{- with $c.stagedUploads.s3.endpointUrl }}
-            - name: S3_ENDPOINT_URL
-              value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
           volumeMounts:
             # Local staged uploads live under the temp directory
             - name: tmp

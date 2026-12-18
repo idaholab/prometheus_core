@@ -268,6 +268,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": { "type": "boolean" },
+            "maxUnavailable": { "type": ["integer", "string"] },
             "minAvailable": { "type": ["integer", "string"] }
           }
         },
@@ -302,21 +303,6 @@
         "enabled": { "type": "boolean" },
         "image": { "$ref": "#/definitions/image" },
         "replicas": { "type": "integer", "minimum": 0 },
-        "stagedUploads": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "backend": { "enum": ["local", "s3"] },
-            "s3": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "bucket": { "type": "string" },
-                "endpointUrl": { "type": "string" }
-              }
-            }
-          }
-        },
         "resources": { "$ref": "#/definitions/resources" },
         "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
         "security": { "$ref": "#/definitions/security" },
@@ -330,20 +316,6 @@
           "items": { "type": "object" }
         },
         "affinity": { "type": "object" }
-      },
-      "if": {
-        "properties": {
-          "stagedUploads": {
-            "properties": {
-              "backend": { "const": "local" }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "replicas": { "maximum": 1 }
-        }
       }
     },
     "frontend": {
