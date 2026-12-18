@@ -118,6 +118,14 @@ def run_script(request, project_root, tmp_path):
         # free_port(): the real python3
         f'[ "$1" = -c ] && exec "{sys.executable}" "$@"\n'
         'printf "%s\\n" -- python3 "$@" >> "$FAKE_LOG"\n'
+        # The real check_platform.py retries until the port-forward answers.
+        # Wait the same way for the background fake kubectl to log it, or the
+        # script's EXIT trap can kill it first on a slow machine
+        "i=0\n"
+        'while [ "$i" -lt 100 ] && ! grep -q "^port-forward$" "$FAKE_LOG"; do\n'
+        "  sleep 0.1\n"
+        "  i=$((i + 1))\n"
+        "done\n"
     )
     for name, body in fakes.items():
         tool = bin_dir / name
