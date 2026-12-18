@@ -167,6 +167,10 @@ feeds the task list in the plan card (step 5). The backend's
   deterministic, but a model that never calls `update_plan` and just calls other skills
   is not caught. A guard that bounces calls not covered by an open task was considered
   and left out (it needs tasks to name their tools, and false positives cost turns).
+- **An abandoned plan lingers.** A plan stays until every task is completed, failed or
+  skipped. If the model drops a plan without marking its tasks, the open tasks stay in
+  every later system prompt and can steer an unrelated request; the prompt asks for a new
+  `propose_plan` then, but nothing enforces it.
 - **Restore.** A reloaded conversation does not re-render plan cards today
   (`get_transcript` keeps only text entries); task plans inherit that.
 
