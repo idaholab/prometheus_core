@@ -18,12 +18,16 @@ No model is called: a recording is read from its file and its script is bound to
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
+from typing import Any, Dict, List
 
 import pytest
 
 import runtime_stub  # noqa: F401  (installs prometheus_api.agent stubs)
 
+from prometheus_api.llm_client import ContextBudget
+from prometheus_api.llm_client.compaction import MAX_ANCHORS
 from prometheus_api.llm_client.compaction_eval import Recording
 
 from evals import record
@@ -32,9 +36,33 @@ from evals.record import LOOP_ALIAS, RECORDINGS, Script
 SCRIPTS = sorted((Path(record.__file__).parent / "scripts").glob("*.yaml"))
 
 
-def test_the_corpus_has_its_pilot_conversations():
-    assert [path.stem for path in SCRIPTS] == ["corrections", "screening"]
-    assert sorted(path.name for path in RECORDINGS.iterdir()) == ["corrections.json.gz", "screening.json.gz"]
+# The ten cases of the design (docs/design/context-compaction-eval.md, section 5), by number.
+CASES = [
+    "screening",
+    "redo",
+    "constraints",
+    "corrections",
+    "failures",
+    "forms",
+    "artifacts",
+    "two-topics",
+    "workflow",
+    "long-task",
+]
+
+
+def _results(recording: Recording) -> List[Dict[str, Any]]:
+    """The tool results of the conversation, as the loop stored them."""
+    return [json.loads(m["content"]) for m in recording.transcript(LOOP_ALIAS) if m["role"] == "tool"]
+
+
+def _conversation(name: str) -> Any:
+    return Script.load(RECORDINGS.parent / "scripts" / f"{name}.yaml"), Recording.load(RECORDINGS / f"{name}.json.gz")
+
+
+def test_the_corpus_has_its_ten_conversations():
+    assert [path.stem for path in SCRIPTS] == sorted(CASES)
+    assert sorted(path.name for path in RECORDINGS.iterdir()) == sorted(f"{name}.json.gz" for name in CASES)
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda path: path.stem)
@@ -47,8 +75,10 @@ def test_a_script_binds_to_its_recording(path):
     assert len(facts) == len(script.probes) and len(follow_ups) == len(script.follow_ups) == 3
     # A recording is of a conversation that went the way its script says, without an error.
     assert not [call for call in recording.calls if call.error]
-    replies = [message for message in recording.transcript(LOOP_ALIAS) if message["role"] == "user"]
-    assert len(replies) == sum(1 for turn in script.turns if turn.say)
+    # What the user says is a user message, or the answer to a question the loop asked.
+    said = [message for message in recording.transcript(LOOP_ALIAS) if message["role"] == "user"]
+    replies = [result for result in _results(recording) if result.get("status") == "answered" and "reply" in result]
+    assert len(said) + len(replies) == sum(1 for turn in script.turns if turn.say)
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda path: path.stem)
@@ -68,3 +98,40 @@ def test_a_script_asks_what_a_benchmark_needs(path):
         "decision",
         "open_item",
     }
+
+
+def test_each_conversation_is_the_case_it_stands_for():
+    """What sets a case apart is in its recording, not only in its script's comment."""
+    statuses = {name: [result.get("status") for result in _results(_conversation(name)[1])] for name in CASES}
+    stated = {name: [probe.category for probe in _conversation(name)[0].probes if probe.source] for name in CASES}
+
+    assert stated["redo"].count("older_input") >= 6
+    assert stated["constraints"].count("constraint") >= 8
+    assert stated["corrections"].count("correction") >= 3
+    assert stated["failures"].count("error_fix") >= 8
+    assert statuses["failures"].count("failed") >= 4 and statuses["failures"].count("rejected") >= 2
+    # Inputs supplied after the model's call: through a form, and as a reply to its question.
+    script, _ = _conversation("forms")
+    assert sum(1 for turn in script.turns if turn.answers) >= 15 and "answered" in statuses["forms"]
+    assert stated["forms"].count("older_input") >= 8
+
+    # More artifacts than a summary's anchors keep.
+    _, recording = _conversation("artifacts")
+    ids = {a["artifact_id"] for result in _results(recording) for a in result.get("artifacts") or []}
+    assert len(ids) > MAX_ANCHORS
+
+    script, recording = _conversation("workflow")
+    called = [
+        call["function"]["name"]
+        for message in recording.transcript(LOOP_ALIAS)
+        for call in message.get("tool_calls") or []
+    ]
+    assert script.workflows and sum(name.startswith("workflow_") for name in called) >= 8
+    assert not any(_conversation(name)[0].workflows for name in CASES if name != "workflow")
+
+    # One turn whose own messages are larger than a 32K window's threshold.
+    transcript = _conversation("long-task")[1].transcript(LOOP_ALIAS)
+    starts = [index for index, message in enumerate(transcript) if message["role"] == "user"]
+    sizes = ContextBudget(window=None)
+    turns = [sizes.estimate(transcript[a:b]) for a, b in zip(starts, [*starts[1:], len(transcript)])]
+    assert max(turns) > ContextBudget(window=32_000).threshold

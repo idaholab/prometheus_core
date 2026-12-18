@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h). The other 8 conversations and the full run are not. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h), and the other 8 conversations (10i). The results of the full run are not written up yet. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -119,7 +119,8 @@ Pass thresholds are set after the pilot, once that spread is known.
 
 ## 5. Corpus
 
-**Orchestrator: 10 scripts of 15 to 40 user turns, about 12 probes each.**
+**Orchestrator: 10 scripts of 32 to 45 things the user says, 14 to 25 probes
+each.**
 The user turns are scripted and go through the real loop with a real model.
 The skills are nine simulators modelled on the debug agents, in
 `platform/agents/client-agent/evals/skills.py`: three for material data, a
@@ -156,10 +157,9 @@ keeps of a workflow call what it keeps in production: the status of every
 step, the errors, and the result of the final step. The results of the other
 steps reach the model in no message, which is what case 9 is about.
 
-The two pilot conversations are recorded: `screening` (case 1, 45 user turns,
-87 loop calls) and `corrections` (case 4, 35 user turns, 68 loop calls), on
-`claude-sonnet-5-5` through the `inl_litellm` profile. Recording them showed
-two things that every script now follows:
+All ten conversations are recorded, on `claude-sonnet-5-5` through the
+`inl_litellm` profile. The first two, `screening` and `corrections`, were the
+pilot. Recording them showed two things that every script now follows:
 
 - **A conversation must not end on what its probes ask.** The model repeats a
   running table of the earlier results in most replies, and a closing recap
@@ -170,16 +170,50 @@ two things that every script now follows:
   Otherwise the model answers "700 C (corrected from 650 C)", which names the
   old value and is graded as wrong even with the whole conversation in view.
 
-1. Screening many materials in a row (repeated results of one tool).
-2. "Redo it with…" references to runs far back.
-3. Constraints stated at the start and needed at the end.
-4. Values the user corrects midway.
-5. Tool failures, rejected plans and their fixes.
-6. Forms and approvals (inputs supplied after the model's call).
-7. Long artifact chains (more than 100 artifacts, past the anchor cap).
-8. Two topics, returning to the first after a long second.
-9. A catalog workflow.
-10. One task larger than the window (view-only stubbing).
+Recording the other eight added three:
+
+- **Telling the model that a rule no longer applies makes it repeat the
+  rule.** A script that closes a topic says "do not mention it again".
+- **The system prompt answers some questions under every arm.** It lists
+  every artifact with its name and description, and the newest inputs of each
+  skill. A temperature in an artifact's name, or the newest dose of the
+  radiation skill, is there whatever the transcript holds. Probes about
+  inputs therefore ask for an older run of a skill that was called again
+  later.
+- **Each script has exactly three follow-ups and ends with 10 to 15 turns on
+  an unrelated topic.**
+
+| # | Script | Case | Said | Loop calls | Messages | Tokens | Probes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `screening` | Many materials in a row: repeated results of one tool. | 45 | 87 | 177 | 59,628 | 12 + 2 |
+| 2 | `redo` | "Redo it with…" references to runs far back. 7 probes ask for the inputs of an older run. | 41 | 80 | 161 | 44,856 | 19 + 3 |
+| 3 | `constraints` | 10 constraints stated at the start and needed at the end. | 42 | 80 | 162 | 46,099 | 21 + 2 |
+| 4 | `corrections` | Values the user corrects midway. | 35 | 68 | 138 | 45,740 | 13 + 2 |
+| 5 | `failures` | 5 failed calls, 3 rejected plans, and their fixes. | 45 | 85 | 174 | 50,336 | 23 + 2 |
+| 6 | `forms` | Inputs supplied after the model's call: 22 form turns, 6 approvals, 4 replies to the loop's own questions. | 40 | 80 | 161 | 49,434 | 20 + 3 |
+| 7 | `artifacts` | 137 artifacts, past the 100 that a summary's anchors keep. | 44 | 85 | 172 | 47,855 | 20 + 3 |
+| 8 | `two-topics` | Two topics, returning to the first after a long second. | 44 | 84 | 169 | 46,008 | 18 + 3 |
+| 9 | `workflow` | 11 calls of the two catalog workflows, one failed and one rejected. | 42 | 81 | 164 | 45,596 | 15 + 3 |
+| 10 | `long-task` | Two turns of 30 tool calls each, about 29,500 and 25,500 tokens: larger than a 16K or 32K window's threshold. | 32 | 61 | 179 | 73,043 | 20 + 3 |
+
+Said: what the user types (approvals, rejections and forms are further
+turns). Messages: the transcript after the last reply. Tokens: the estimate
+of the last loop call with its tools. Probes: stated facts plus
+facts the conversation never states. In all: 181 stated facts and 26 that are
+never stated, and 30 follow-ups.
+
+Three things to know when reading a result:
+
+- `long-task` has a probe (`pitting-t91`) whose answer is only inside a tool
+  result's table. A stub drops it, so `stubs` and `compact` lose it by
+  design. It measures what a stub costs.
+- In `constraints` a provider content filter refuses the first probe batch on
+  some contexts (`finish_reason: content_filter`). Those probes count as
+  unanswered, not as lost.
+- In `workflow` the result of a workflow call names no artifact of its inner
+  steps, and "the newest inputs per skill" lists the step skills, not the
+  workflow. The system prompt's artifact catalog still lists the inner steps'
+  artifacts.
 
 **build123d: its 7 cases plus 4 long single requests** (two harder STEP
 reconstructions, a part from a drawing, a part that provokes lint errors and
