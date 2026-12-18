@@ -219,8 +219,8 @@ async def _readable_artifact(
     "/conversations/{conversation_id}/artifacts/{artifact_id}/mesh",
     summary="Get a mesh artifact's viewer data",
     response_model=dict[str, Any],
-    response_description="The MeshViewer props, the same object a live turn puts in a mesh artifact's "
-    "`json_body`: `datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, "
+    response_description="The MeshViewer props, the object the viewer mounts with: "
+    "`datasetId`, `baseUrl`, `title`, `metadata`, `manifest`, `initialTimestep`, "
     "`initialVariable`, `initialColorPreset`, `height`, `showControls`, `allowPicking`.",
     dependencies=[Depends(SESSION_COOKIE)],
     responses={
@@ -373,8 +373,9 @@ async def get_mesh_file(
 ) -> Response:
     """Serve a converted VTP timestep for the React MeshViewer (auth-required).
 
-    A mesh artifact's ``json_body.baseUrl`` is ``/api/artifacts/mesh/{dataset_id}``
-    (see ``services/mesh/service.py``); the viewer fetches each
+    The MeshViewer props (from an artifact's ``mesh_url``, or an older catalog's inline
+    ``json_body``) carry ``baseUrl`` = ``/api/artifacts/mesh/{dataset_id}`` (see
+    ``services/mesh/service.py``); the viewer fetches each
     ``${baseUrl}/${filename}`` from here. ``dataset_id`` is a content hash and the
     cached files are session-independent, so the guard is auth + path-traversal
     safety: both segments must be single safe names and the resolved path must stay

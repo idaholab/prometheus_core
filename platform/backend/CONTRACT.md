@@ -627,7 +627,7 @@ the CSP. The session-scoped route below serves the same headers.
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
 
 Returns the MeshViewer props for a mesh artifact (`datasetId`, `baseUrl`, `manifest`,
-`metadata`, …: the same shape a live turn puts in `json_body`), converting the
+`metadata`, …: the object the viewer mounts with), converting the
 Exodus/STL source on first request. Mesh artifacts with a URI, in a known conversation,
 name this route in `ArtifactMeta.mesh_url`. Same access rule and 404 as the content
 route; **404** also when the artifact is not a mesh, **422** when it has no URI or can't
