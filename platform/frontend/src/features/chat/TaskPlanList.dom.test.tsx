@@ -17,7 +17,7 @@ import { describe, expect, test } from "vitest";
 import { parseTaskPlan } from "./taskPlan";
 import { TaskPlanList } from "./TaskPlanList";
 
-const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [] };
+const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [], restored: [] };
 
 const PROPOSAL = {
   kind: "task_plan",
@@ -47,8 +47,9 @@ const REVISION = {
       { id: "2", title: "Convert it to PNG", status: "skipped", depends_on: ["1"] },
       { id: "3", title: "Render a coarse JPEG", status: "in_progress", depends_on: ["1"] },
       { id: "5", title: "Check the JPEG", status: "failed", depends_on: [] },
+      { id: "6", title: "Write the notes", status: "pending", depends_on: [] },
     ],
-    changes: { added: ["3"], removed: ["4"], skipped: ["2"], retitled: ["5"] },
+    changes: { added: ["3"], removed: ["4"], skipped: ["2"], retitled: ["5"], restored: ["6"] },
     previous_titles: { "4": "Upload the PNG", "5": "Check the PNG" },
   },
 };
@@ -80,7 +81,7 @@ describe("TaskPlanList", () => {
     ]);
   });
 
-  test("a change marks new, skipped, renamed and removed tasks", () => {
+  test("a change marks new, skipped, restored, renamed and removed tasks", () => {
     render(<TaskPlanList plan={parseTaskPlan(REVISION)!} />);
 
     expect(rows().map((row) => row.textContent)).toEqual([
@@ -88,6 +89,7 @@ describe("TaskPlanList", () => {
       "Skipped: Convert it to PNGskipped",
       "Running: Render a coarse JPEGnew",
       "Failed: Check the JPEGwas: Check the PNGrenamed",
+      "Not started: Write the notesrestored",
       "Removed: Upload the PNGremoved",
     ]);
   });
