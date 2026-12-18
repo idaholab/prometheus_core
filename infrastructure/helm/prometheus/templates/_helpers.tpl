@@ -3,9 +3,16 @@ Shared helpers. Most take a dict with "root" (the chart's top-level context)
 and "name" (the component, which is also its Deployment and Service name).
 */}}
 
-{{/* Labels for every object of a component */}}
+{{/*
+Labels for every object of a component. "component", when given, groups
+components: the client-agent and every agent are "agent", so a NetworkPolicy
+can select them all without naming each one.
+*/}}
 {{- define "prometheus.labels" -}}
 {{ include "prometheus.selectorLabels" . }}
+{{- with .component }}
+app.kubernetes.io/component: {{ . }}
+{{- end }}
 app.kubernetes.io/part-of: prometheus
 app.kubernetes.io/version: {{ .root.Values.global.image.tag | quote }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}

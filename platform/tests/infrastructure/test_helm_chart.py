@@ -23,6 +23,7 @@ simply not deployed to the cluster; that is not an error, so adding an agent wit
 Dockerfile and a compose file keeps CI green.
 """
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -911,3 +912,141 @@ def test_the_schema_rejects_values_the_chart_doesnt_take(project_root, chart_pat
         _render(project_root, chart_path, "--set", value)
     assert "values don't meet the specifications of the schema" in err.value.stderr
     assert message in err.value.stderr
+
+
+def _pod_labels(workload: dict) -> dict[str, str]:
+    return workload["spec"]["template"]["metadata"]["labels"]
+
+
+def _selects(selector: dict, labels: dict[str, str]) -> bool:
+    return selector.get("matchLabels", {}).items() <= labels.items()
+
+
+def _port_matches(rule_ports: list[dict], workload: dict, port: int) -> bool:
+    """Whether a rule's ports cover the destination container's port, by number or by name."""
+    names = {p["containerPort"]: p["name"] for p in _container(workload)["ports"]}
+    return any(p["port"] in (port, names.get(port)) for p in rule_ports)
+
+
+def _peer_matches(peers: list[dict], labels: dict[str, str]) -> bool:
+    """In-release pods match podSelector-only peers; namespaceSelector and ipBlock peers are outside."""
+    return any(set(peer) == {"podSelector"} and _selects(peer["podSelector"], labels) for peer in peers)
+
+
+def _reachable(docs: list[dict], direction: str) -> set[tuple[str, str]]:
+    """The (source, destination) workload pairs the rendered policies allow, on each destination's port.
+
+    direction is "Ingress" (does the destination's policy admit the source) or "Egress"
+    (does the source's policy let it out to the destination). A pod no policy of that
+    type selects is open, as in Kubernetes.
+    """
+    policies = [p["spec"] for p in _objects(docs, "NetworkPolicy").values() if direction in p["spec"]["policyTypes"]]
+    workloads = _workloads(docs)
+    pairs = set()
+    for src, src_w in workloads.items():
+        for dst, dst_w in workloads.items():
+            port = _container(dst_w)["ports"][0]["containerPort"]
+            owner, peer = (dst_w, src_w) if direction == "Ingress" else (src_w, dst_w)
+            selecting = [p for p in policies if _selects(p["podSelector"], _pod_labels(owner))]
+            key, peers_key = ("ingress", "from") if direction == "Ingress" else ("egress", "to")
+            if not selecting or any(
+                _peer_matches(rule.get(peers_key, []), _pod_labels(peer)) and _port_matches(rule["ports"], dst_w, port)
+                for p in selecting
+                for rule in p.get(key, [])
+            ):
+                pairs.add((src, dst))
+    return pairs
+
+
+def _allowed_paths() -> set[tuple[str, str]]:
+    """Who calls whom: what the Compose stack and the review's default-deny run needed."""
+    agents = ["client-agent", *AGENTS]
+    paths = {("frontend", "backend"), ("backend", "admin-db"), ("backend", "redis")}
+    for agent in agents:
+        paths |= {(agent, "backend"), (agent, "redis"), ("backend", agent)}
+        paths |= {(agent, other) for other in agents}
+    return paths
+
+
+def test_no_network_policies_by_default(rendered):
+    assert _objects(rendered, "NetworkPolicy") == {}
+
+
+def test_every_agent_carries_the_agent_component_label(rendered):
+    """One label selects the client-agent and every agent, so a policy needn't list them by name."""
+    for name, workload in _workloads(rendered).items():
+        is_agent = name in {"client-agent", *AGENTS}
+        assert (_pod_labels(workload).get("app.kubernetes.io/component") == "agent") is is_agent, name
+        assert (workload["metadata"]["labels"].get("app.kubernetes.io/component") == "agent") is is_agent, name
+        assert "app.kubernetes.io/component" not in workload["spec"]["selector"]["matchLabels"], name
+
+
+def test_network_policies_admit_only_the_paths_the_release_uses(project_root, chart_path):
+    """Each pod accepts only its callers: the frontend and agents can't reach admin-db (SEC-6).
+
+    Egress stays open unless asked for, as an egress policy would cut the pods off
+    from everything outside the release.
+    """
+    docs = _render(project_root, chart_path, "--set", "networkPolicy.enabled=true")
+    assert _reachable(docs, "Ingress") == _allowed_paths()
+    assert ("frontend", "admin-db") not in _reachable(docs, "Ingress")
+    for policy in _objects(docs, "NetworkPolicy").values():
+        assert policy["spec"]["policyTypes"] == ["Ingress"]
+    assert len(_reachable(docs, "Egress")) == len(_workloads(docs)) ** 2
+
+
+INGRESS_PEER = {
+    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+}
+
+
+def test_the_ingress_controller_reaches_the_frontend_and_the_backend_through_ingress_from(project_root, chart_path):
+    """The Ingress sends /api straight to the backend, so both need the controller admitted.
+
+    With no ingressFrom, the frontend admits no one: an empty `from` would admit everyone.
+    """
+    policies = _objects(_render(project_root, chart_path, "--set", "networkPolicy.enabled=true"), "NetworkPolicy")
+    assert policies["frontend"]["spec"]["ingress"] == []
+
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "networkPolicy.enabled=true",
+        "--set-json",
+        f"networkPolicy.ingressFrom=[{json.dumps(INGRESS_PEER)}]",
+    )
+    policies = _objects(docs, "NetworkPolicy")
+    for name in ["frontend", "backend"]:
+        assert [rule for rule in policies[name]["spec"]["ingress"] if INGRESS_PEER in rule["from"]], name
+    for name in ["agents", "admin-db", "redis"]:
+        assert all(INGRESS_PEER not in rule["from"] for rule in policies[name]["spec"]["ingress"]), name
+    assert _reachable(docs, "Ingress") == _allowed_paths()
+
+
+EXTERNAL_EGRESS = {"to": [{"ipBlock": {"cidr": "10.20.0.0/16"}}], "ports": [{"port": 443, "protocol": "TCP"}]}
+
+
+def test_egress_policies_let_out_dns_the_release_paths_and_the_extra_rules(project_root, chart_path):
+    """For a namespace that denies egress by default: the same paths, DNS for every pod, and
+    egress.extra (the LLM provider, DeepLynx, OIDC, ...) for the backend and agents only."""
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set",
+        "networkPolicy.enabled=true",
+        "--set",
+        "networkPolicy.egress.enabled=true",
+        "--set-json",
+        f"networkPolicy.egress.extra=[{json.dumps(EXTERNAL_EGRESS)}]",
+    )
+    assert _reachable(docs, "Egress") == _allowed_paths()
+    dns = {
+        "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
+        "ports": [{"port": 53, "protocol": "UDP"}, {"port": 53, "protocol": "TCP"}],
+    }
+    for name, policy in _objects(docs, "NetworkPolicy").items():
+        assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"], name
+        assert policy["spec"]["egress"][0] == dns, name
+        assert (EXTERNAL_EGRESS in policy["spec"]["egress"]) is (name in {"backend", "agents"}), name

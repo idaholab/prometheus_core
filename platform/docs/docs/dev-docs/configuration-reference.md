@@ -206,9 +206,16 @@ running pod. The chart's own settings are in
 `secrets.mode` is under [Secrets modes](#secrets-modes).
 
 No pod mounts a service account token (`automountServiceAccountToken: false`), because
-nothing in the platform calls the Kubernetes API. The chart has no NetworkPolicy yet, so
-every pod in the namespace can reach `admin-db` and Valkey; add policies before running it
-on a shared cluster.
+nothing in the platform calls the Kubernetes API. Without NetworkPolicies every pod in
+the namespace can reach `admin-db` and Valkey, so turn on `networkPolicy.enabled` before
+running the chart on a shared cluster. It admits each pod's callers only. The Ingress sends
+`/api` straight to the backend, so `networkPolicy.ingressFrom` has to admit the ingress
+controller or load balancer to the backend as well as the frontend. In a namespace that
+denies egress by default, also set `networkPolicy.egress.enabled`, and list what the backend
+and agents reach outside the release (models, DeepLynx, OIDC, external datastores) in
+`networkPolicy.egress.extra`. The client-agent and every agent carry
+`app.kubernetes.io/component: agent`, for policies of your own. See `networkPolicy` in the
+chart's `values.yaml`.
 
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|

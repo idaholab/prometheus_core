@@ -4,7 +4,7 @@ it has more config and a different role; it uses the same helpers.
 */ -}}
 {{- if .Values.clientAgent.enabled }}
 {{- include "prometheus.requires" (dict "root" . "name" "clientAgent" "needs" (list "backend" "redis")) }}
-{{- $ctx := dict "root" . "name" "client-agent" -}}
+{{- $ctx := dict "root" . "name" "client-agent" "component" "agent" -}}
 {{- $c := .Values.clientAgent -}}
 {{- if gt (int $c.replicas) 1 }}
 {{- fail "clientAgent.replicas can't be above 1: staged uploads are on one pod's local disk, where another replica can't read them" }}

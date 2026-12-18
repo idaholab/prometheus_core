@@ -126,6 +126,47 @@ podSecurity:
   runAsUser: 10001
   readOnlyRootFilesystem: true
 
+# NetworkPolicies for the release's own traffic. Off by default.
+#
+# enabled renders ingress policies: each pod accepts connections only from the
+# pods that need it (admin-db from the backend; redis from the backend and the
+# agents; the agents from the backend and each other; the backend from the
+# frontend and the agents), plus ingressFrom on the frontend and the backend.
+# The Ingress sends /api straight to the backend, so ingressFrom has to admit
+# the ingress controller or load balancer to both. Empty, nothing outside the
+# release reaches either, and the Ingress stops working. For Traefik in
+# kube-system:
+#   ingressFrom:
+#     - namespaceSelector:
+#         matchLabels:
+#           kubernetes.io/metadata.name: kube-system
+#       podSelector:
+#         matchLabels:
+#           app.kubernetes.io/name: traefik
+#
+# egress.enabled also renders egress policies, for namespaces that deny egress
+# by default. A pod an egress policy selects loses every connection it doesn't
+# allow, so this lets out DNS (to egress.dns) and the in-release paths above, and
+# nothing else: the backend and the agents get egress.extra on top, standard
+# egress rules for what they reach outside the release (the LLM provider or
+# gateway, DeepLynx, the OIDC provider, an external database or Valkey), e.g.
+#   extra:
+#     - to: [{ipBlock: {cidr: 10.20.0.0/16}}]
+#       ports: [{port: 443, protocol: TCP}]
+# The app.kubernetes.io/component: agent label selects the client-agent and
+# every agent, for policies of your own.
+networkPolicy:
+  enabled: false
+  ingressFrom: []
+  egress:
+    enabled: false
+    # Where pods may send DNS queries (UDP and TCP 53)
+    dns:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+    extra: []
+
 # Extra CA certificate for networks behind a TLS-inspecting proxy. Off by
 # default. Set configMap to a ConfigMap with a ca.crt key; make cluster-deploy
 # creates one from EXTRA_CA_CERT=/path/to/ca.pem. The backend and the

@@ -11,7 +11,7 @@ would collide with it, and its pods would sit behind that Service */ -}}
 {{- end }}
 {{- if $a.enabled }}
 {{- include "prometheus.requires" (dict "root" $ "name" $name "needs" (list "backend")) }}
-{{- $ctx := dict "root" $ "name" $name }}
+{{- $ctx := dict "root" $ "name" $name "component" "agent" }}
 ---
 apiVersion: apps/v1
 kind: Deployment
