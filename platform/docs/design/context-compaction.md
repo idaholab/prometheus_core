@@ -895,9 +895,13 @@ picks the compaction calls up with the loop (C-2).
   `feature/llm-usage-recording` adds `normalize_usage` and claims SDK spec 015.
   If it lands first, the budget reads `prompt_tokens` through it; otherwise the
   budget reads the raw `usage` dict and switches over later.
-- **Q-2 Summariser cost.** C-4 uses the loop's own alias. If summaries prove
-  as good on `small` in the [benchmark](context-compaction-eval.md), the
-  default can change per loop.
+- **Q-2 Summariser cost. Measured 2026-12-17.** C-4 uses the loop's own
+  alias. In the [benchmark](context-compaction-eval.md#98-q-2-is-a-summary-on-small-as-good)
+  a summary written by `small` kept as many facts as one written by the
+  loop's alias: 93% against 89% of the stated facts at a 16K window, with
+  overlapping ranges, and 99% for both at 32K. It was no faster, and it was
+  30% longer. The default is unchanged. Whether a loop moves its summaries to
+  `small` is a question of price, which the benchmark does not know.
 - **Q-3 Archive. Decided 2026-12-17.** Covered messages are dropped from
   `llm_messages`, and kept in DeepLynx as message records
   ([section 13](#13-conversation-record-in-deeplynx)). No Valkey archive key

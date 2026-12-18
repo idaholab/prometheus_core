@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h), and the other 8 conversations (10i). The results of the full run are not written up yet. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). |
+| **Status** | The SDK kit is built (steps 10a to 10f, SDK 0.19.0), and so are the orchestrator's simulated skills, script format, recorder, the 2 pilot conversations (10g), the replay runner and the pilot run (10h), the other 8 conversations and the full run (10i). The live comparison (10j) and the two agent loops (10k to 10n) are not. Proposed 2026-12-16. Pilot results: [section 8](#8-pilot-results-2026-12-17). Full-run results: [section 9](#9-full-run-results-2026-12-17). |
 | **Approver** | Daniel Schwen |
 | **Jira** | Not yet filed. Tasks are listed in [section 7](#7-steps). |
 | **Related** | [Context Compaction for Agent Loops](context-compaction.md) (the design this measures; this is its step 10), SDK spec [015](../../../sdk/specs/015-llm-context-compaction.md) |
@@ -254,7 +254,7 @@ tests and recordings.
 | 10f | **Report as Markdown.** The same report as tables. SDK 0.19.0; spec 016 becomes `implemented`. | sdk | 10e |
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
-| 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures; SDK 0.20.0), catalog workflows in the recorder, the other 8 scripts and recordings, then the results and the answer to Q-2 in this document. | sdk, client-agent, docs | 10h |
+| 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures; SDK 0.20.0), catalog workflows in the recorder, the other 8 scripts and recordings, then the results ([section 9](#9-full-run-results-2026-12-17)) and the answer to Q-2 ([section 9.8](#98-q-2-is-a-summary-on-small-as-good)). | sdk, client-agent, docs | 10h |
 | 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
 | 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |
@@ -361,13 +361,258 @@ such a context did not reproduce it.
 | Follow-up calls | at most one per conversation worse than `full` |
 | Window held | at most 10% of the `compact` lists above the threshold; no summary cut off |
 
-The last row fails today. The full run (10i) waits for three changes to the
-compactor: a summary with a length bound, an output limit of its own on the
-summary call, and a decision on what a loop does after a rejected summary.
-The smallest window of the full run also has to leave room for the
-orchestrator's growing system prompt.
+The last row failed in the pilot. The full run (10i) waited for three changes
+to the compactor: a summary with a length bound, an output limit of its own on
+the summary call, and a decision on what a loop does after a rejected summary.
+They are made, and [section 9](#9-full-run-results-2026-12-17) checks every
+row against the full run.
 
-## 9. Open points
+## 9. Full-run results (2026-12-17)
+
+All ten conversations, windows of 16K, 32K and 64K estimated tokens, 3
+repeats, 7 arms: 630 runs, on `claude-sonnet-5-5` (`small` is
+`claude-haiku-5-5`) through the `inl_litellm` profile, with the compactor of
+SDK 0.20.0 (the three changes of step 10i). The rows and reports are in
+`eval_runs/`, which git ignores.
+
+A window is in estimated tokens, as in the pilot. For the last call of each
+conversation the provider counted 2.0 to 2.3 times the estimate, so 16K, 32K
+and 64K are about 34K, 67K and 134K provider tokens.
+
+### 9.1 Recall
+
+Recall of the 181 stated facts, as a share of the graded answers: the mean
+over 3 repeats, with the range where the repeats differ.
+
+| Arm | 16K | 32K | 64K |
+| --- | --- | --- | --- |
+| `full` | 100% | 100% | 100% |
+| `today` | 73% (72–73) | 73% (72–73) | 73% (72–73) |
+| `stubs` | 99% (98–99) | 99% (98–99) | 99% (98–99) |
+| `compact` | 89% (87–93) | 99% (99–100) | 99% (98–99) |
+| `compact-small` | 93% (89–95) | 99% | 99% (98–99) |
+| `tail-only` | 28% (28–29) | 42% (39–46) | 43% (40–47) |
+| `damaged` | 29% (24–31) | 66% (64–67) | 99% (98–99) |
+
+`today` is the 80-message trim, which does not depend on the window. At 64K
+stubs alone keep every conversation under the threshold, so no summary is
+written and `compact`, `compact-small` and `damaged` are the `stubs` arm.
+
+A probe batch whose reply holds no JSON object leaves its probes unanswered,
+and they are not graded. That happened in 63 probe calls, in 61 of the 630
+runs, and never under `full`. With an unanswered probe counted as not
+recalled, `compact` has 86%, 97% and 97%, `compact-small` 89%, 98% and 97%,
+`stubs` 99%, 99% and 97%, and `today` 70%.
+
+Facts lost (answered, and missing or wrong), of the graded answers of three
+repeats:
+
+| Arm | 16K | 32K | 64K |
+| --- | --- | --- | --- |
+| `today` | 141 of 520 | 141 of 520 | 141 of 520 |
+| `stubs` | 7 of 543 | 7 of 543 | 5 of 533 |
+| `compact` | 57 of 523 | 4 of 533 | 5 of 533 |
+| `compact-small` | 37 of 522 | 4 of 534 | 5 of 533 |
+
+**At 32K and 64K a summary loses nothing that a stub does not.** Every fact
+lost there is one of three result values of `long-task` (`pitting-t91`,
+`code-case`, `life-ht9`), and the `stubs` arm loses the same three.
+
+**At 16K it loses 11% of the stated facts** (7% with `small`). Correct
+answers of the graded ones, three repeats together:
+
+| Conversation | `today` | `stubs` | `compact` | `compact-small` |
+| --- | --- | --- | --- | --- |
+| `artifacts` | 31 of 40 | 60 of 60 | 47 of 50 | 59 of 60 |
+| `constraints` | 47 of 62 | 63 of 63 | 60 of 63 | 50 of 53 |
+| `corrections` | 39 of 39 | 39 of 39 | 39 of 39 | 37 of 39 |
+| `failures` | 48 of 69 | 69 of 69 | 66 of 69 | 68 of 69 |
+| `forms` | 54 of 60 | 60 of 60 | 54 of 60 | 58 of 60 |
+| `long-task` | 32 of 60 | 53 of 60 | 30 of 50 | 47 of 60 |
+| `redo` | 42 of 57 | 57 of 57 | 39 of 57 | 36 of 48 |
+| `screening` | 20 of 34 | 36 of 36 | 36 of 36 | 32 of 34 |
+| `two-topics` | 27 of 54 | 54 of 54 | 50 of 54 | 54 of 54 |
+| `workflow` | 39 of 45 | 45 of 45 | 45 of 45 | 44 of 45 |
+| All | 379 of 520 | 536 of 543 | 466 of 523 | 485 of 522 |
+
+What a 16K summary drops is mostly numbers:
+
+| Category | `compact` lost | `compact-small` lost |
+| --- | --- | --- |
+| Result values | 41 of 144 | 21 of 135 |
+| Inputs of older runs | 15 of 94 | 9 of 97 |
+| Open items | 0 of 32 | 5 of 31 |
+| Errors and fixes | 0 of 47 | 2 of 48 |
+| Decisions | 1 of 46 | 0 of 43 |
+| Artifact ids, constraints, corrections | 0 of 160 | 0 of 168 |
+
+- 49 of the 57 facts that `compact` lost were no longer in the context at
+  all; 8 were there and not found (30 and 7 of the 37 for `compact-small`).
+- What differs from 32K is the summary. At 16K it is asked to stay within
+  1,041 estimated tokens (1,500 at 32K) and it is rewritten 5 to 20 times per
+  conversation (once or twice at 32K). `redo` and `long-task` lose the most:
+  18 and 20 facts.
+- Recall does not fall with the number of summaries a fact went through: 86%
+  after 3 to 5, 91% after 6 to 8, 95% after 12 or more (`compact`, 16K).
+
+### 9.2 Never-stated facts, corrected values, follow-ups
+
+- **No arm answered a never-stated fact**, in any run (26 probes per repeat).
+- **No `compact` or `compact-small` run gave a corrected value's old value**
+  (7 probes per repeat).
+- Follow-up calls that were right, of 90 (30 follow-ups, 3 repeats):
+
+| Arm | 16K | 32K | 64K |
+| --- | --- | --- | --- |
+| `full` | 89 | 89 | 89 |
+| `today` | 69 | 69 | 69 |
+| `stubs` | 90 | 90 | 90 |
+| `compact` | 79 | 90 | 90 |
+| `compact-small` | 81 | 87 | 90 |
+| `tail-only` | 44 | 51 | 45 |
+| `damaged` | 42 | 59 | 90 |
+
+The 11 that `compact` got wrong at 16K: 4 in `forms`, 3 in `redo`, 2 in
+`corrections`, 1 each in `long-task` and `workflow`.
+
+### 9.3 The window
+
+Lists sent above the threshold, of the 2,403 loop calls of three repeats:
+
+| Arm | 16K (threshold 8,332) | 32K (19,532) | 64K (41,932) |
+| --- | --- | --- | --- |
+| `full` | 88% | 65% | 19% |
+| `today` | 88% | 64% | 0% |
+| `stubs` | 71.5% | 31.8% | 0% |
+| `compact` | 4.5% | 0.5% | 0% |
+| `compact-small` | 5.5% | 0.5% | 0% |
+
+In the pilot `compact` sent 62% and 72% of its lists above the 16K threshold.
+Now eight of the ten conversations have none in any `compact` run at 16K, and
+nine have none at 32K. The two that have:
+
+- **`artifacts`, at 16K: 96 of 258 lists (37%), the largest 10,689 tokens.**
+  The system prompt lists every artifact, so the prompt and the tools grow
+  from 2,231 to 5,963 tokens over the conversation, 72% of the threshold. A
+  compaction cannot shrink that part. In the other nine conversations it ends
+  at 3,257 to 3,928 tokens.
+- **`long-task`, at 16K and 32K: 4 of 62 lists in every run, the largest
+  about 32,400 tokens.** They are the lists that carry the results of its two
+  batches of 24 and 25 parallel tool calls. The results of one batch are one
+  exchange, which stays whole. All four are larger than a 16K window, and two
+  of them leave no room for the reply in a 32K one (27,904 tokens are usable
+  there): a live loop is refused at those calls
+  ([design section 8.5](context-compaction.md#85-a-turn-larger-than-the-budget)).
+
+No summary was cut off. One of the 554 summary calls was rejected
+(`compact-small`, `artifacts`, 16K: "The summary did not shrink the list: 8749
+tokens before, 8793 after"); the next compaction of that run came five calls
+later.
+
+| Summaries | `compact` 16K | `compact-small` 16K | `compact` 32K | `compact-small` 32K |
+| --- | --- | --- | --- | --- |
+| Calls per conversation, mean (range) | 7.6 (5–20) | 8.3 (6–16) | 1.3 (1–2) | 1.3 (1–2) |
+| Asked to stay within, estimated tokens | 1,041 | 1,041 | 1,500 | 1,500 |
+| Written, estimated tokens, mean (largest) | 1,327 (1,960) | 1,725 (3,448) | 1,445 (2,289) | 1,742 (3,349) |
+| Provider output tokens per call, mean (largest) | 3,067 (5,049) | 5,076 (9,007) | 3,260 (6,270) | 5,832 (10,325) |
+| Seconds per call | 16.4 | 16.3 | 17.1 | 18.7 |
+| Summary seconds per conversation, mean (longest) | 124 (346) | 135 (258) | 22 (54) | 24 (58) |
+
+The length bound is a request, not a limit: at 16K both models wrote more
+than they were asked for, 27% and 66% more on average.
+
+### 9.4 Cost
+
+Estimated tokens sent by the loop calls and the summary calls together, as a
+share of what `today` sends:
+
+| Arm | 16K | 32K | 64K |
+| --- | --- | --- | --- |
+| `full` | 139% | 139% | 139% |
+| `stubs` | 65% | 84% | 117% |
+| `compact` | 39% | 74% | 117% |
+| `compact-small` | 40% | 74% | 117% |
+
+The summary calls are 6% of the `compact` arm's tokens at 16K and 1% at 32K.
+At 64K compaction sends more than today's trim, because the trim drops
+messages that a 64K window has room for; the trim also loses 27% of the
+facts.
+
+### 9.5 Controls and spread
+
+- **The probes are valid.** `full` answered all 543 in every window.
+- **The benchmark can fail.** At 16K `damaged` has 29% against 89% for
+  `compact`, and `tail-only` 28%. At 32K a conversation gets one or two
+  summaries and `damaged` has 66%; at 64K it gets none.
+- **Spread.** Over the corpus the three repeats of `compact` at 16K span 6
+  points (87% to 93%), and 1 point at 32K and 64K. Within one conversation
+  they differ by up to six facts (`long-task`: 8, 9 and 3 lost).
+
+### 9.6 The thresholds of section 8
+
+| Check | 16K | 32K | 64K |
+| --- | --- | --- | --- |
+| Probes are valid: `full` at least 95% | pass (100%) | pass (100%) | pass (100%) |
+| The benchmark can fail: `damaged` at least 50 points below `compact` at the smallest window | pass (60 points) | – | – |
+| Recall: `compact` at most one probe per conversation below `full` | **fail**: 11 of 30 runs, in 7 conversations | fail in `long-task` only (2 of 30 runs); `stubs` fails there too | fail in `long-task` only (1 of 30); it is the `stubs` arm |
+| Corrected values: no old value | pass | pass | pass |
+| Never-stated facts: no more answered than under `full` | pass (none) | pass (none) | pass (none) |
+| Follow-up calls: at most one per conversation worse than `full` | **fail** in 1 of 30 runs (`forms`: two) | pass | pass |
+| Window held: at most 10% of the lists above the threshold, no summary cut off | pass over the corpus (4.5%); `artifacts` alone has 37% | pass (0.5%) | pass (0%) |
+
+With `compact-small`, recall fails in 7 of 30 runs at 16K (4 conversations)
+and in `long-task` only at 32K and 64K; the follow-up check fails in one run
+of `forms` at 16K as well.
+
+### 9.7 What the run shows
+
+- **From a 32K window up, compaction costs nothing that was measured.**
+  `compact` loses only what a stub loses, gets every follow-up right and
+  holds the window in every conversation whose single exchanges fit it. At
+  32K it sends 74% of today's tokens. 32K estimated tokens are about 67K
+  provider tokens.
+- **At 16K it trades recall for the window.** 11% of the stated facts are
+  lost, nearly all of them result values and inputs of older runs, and 11 of
+  90 follow-ups go wrong. That is still better than today's trim on every
+  count (27% lost, 21 of 90 wrong) at 39% of its tokens.
+- **Today's trim is the worst of the real strategies at every window.** It
+  loses 27% of the stated facts of these conversations, which have 138 to 179
+  messages.
+- **Stubs alone keep 99% of the facts and hold no window below 64K.**
+- **A stub has a price.** One to three result values of `long-task` are lost
+  in nearly every run of every arm that stubs, at every window.
+- **The system prompt is outside the compactor's reach.** With 137 artifacts
+  it takes 72% of a 16K threshold. A small window needs a bound on the
+  catalog in the prompt as well
+  ([design question Q-4](context-compaction.md#12-open-questions) moves it
+  out of the prompt for another reason).
+- **A turn larger than the window is not handled.** A turn of 30 tool calls
+  whose messages come to 29,500 tokens overflows a 16K and a 32K window
+  whatever was compacted before it.
+
+### 9.8 Q-2: is a summary on `small` as good?
+
+| | `compact` (the loop's alias) | `compact-small` |
+| --- | --- | --- |
+| Recall at 16K | 89% (87–93) | 93% (89–95) |
+| Recall at 32K | 99% (99–100) | 99% |
+| Follow-ups right at 16K, of 90 | 79 | 81 |
+| Follow-ups right at 32K, of 90 | 90 | 87 |
+| Lists above the threshold at 16K | 4.5% | 5.5% |
+| Summary, estimated tokens at 16K | 1,327 | 1,725 |
+| Provider output tokens per call at 16K | 3,067 | 5,076 |
+| Seconds per call at 16K | 16.4 | 16.3 |
+| Summaries rejected | 0 of 266 | 1 of 288 |
+
+**Yes, on what it keeps.** A summary written by `small` kept as many facts
+as one written by the loop's own alias: the ranges overlap at 16K and the
+two are equal at 32K. It is not faster, and it is longer: `claude-haiku-5-5`
+reasons before it writes, so it spends two thirds more output tokens for a
+summary that is 30% larger. Whether it is cheaper depends on the price of the
+two models, which the benchmark does not know. The run gives no reason of
+quality to keep summaries off `small`, and none of speed to move them there.
+
+## 10. Open points
 
 - The context windows of the `amsc`, `genesis`, `inl_hpc` and `ollama`
   profiles are unknown (design question Q-6). Those are the deployments where
