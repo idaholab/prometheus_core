@@ -135,7 +135,7 @@ def trimmed(messages: Sequence[Any], budget: Optional[ContextBudget] = None, too
     return [0, *range(start + 1, len(messages))]
 
 
-async def _question(
+async def question(
     llm: Any, facts: Sequence[Fact], follow_ups: Sequence[FollowUp], context: Sequence[Any], tools: Any
 ) -> Tuple[Answers, Dict[str, str]]:
     """What the loop's model answers from *context*: the probes, and the grade of the
@@ -183,7 +183,7 @@ async def run_arm(
     answered = {} if answered is None else answered
     context = json.dumps(replayed.context, sort_keys=True)
     if context not in answered:
-        answered[context] = await _question(llm, facts, follow_ups, replayed.context, calls[-1].tools)
+        answered[context] = await question(llm, facts, follow_ups, replayed.context, calls[-1].tools)
     answers, grades = answered[context]
     return score(
         replayed,
