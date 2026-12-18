@@ -909,7 +909,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6f | **Default trigger for large windows.** `threshold` is 70 % of `usable` or 400,000 tokens, whichever is lower. | sdk, client-agent docs | 6d | Decided 2026-12-18 (Q-7). |
 | 6g | **No message limit while the flag is on.** `trim_transcript` runs only with `ORCHESTRATOR_COMPACTION` off. The live runner's arm without the trim becomes its `on` arm. | client-agent | 6d | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
 | 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request (`ContextBudget.calibration`, `calibrated`). `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). REQ-015-29 and 30. |
-| 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state (`token_calibration`), so a new turn starts with it. | client-agent | 6h, 6d | A live check at a 32,000-token trigger. |
+| 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state (`token_calibration`), so a new turn starts with it. | client-agent | 6h, 6d | Live check at a 32,000-token trigger: 7 of 793 requests above it, recall unchanged ([results](context-compaction-eval.md#107-check-of-the-built-loop-2026-12-18)). |
 | 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |
@@ -1011,7 +1011,10 @@ picks the compaction calls up with the loop (C-2).
     which the 400,000 also caps what a deployment sets, is a one-line
     change.
 - **Q-8 Two units behind one trigger. Decided 2026-12-18:** the first
-  option below; steps 6h and 6i build it. The trigger is compared with the
+  option below; steps 6h and 6i build it, and the built loop held a
+  32,000-token trigger in 786 of 793 requests
+  ([check](context-compaction-eval.md#107-check-of-the-built-loop-2026-12-18)).
+  Before: the trigger is compared with the
   provider's count after a call of the same turn and with the local count
   before the first call of a turn. Whether stubs are enough, and how long
   the tail is, are decided in local counts. In the live run the provider

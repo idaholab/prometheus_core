@@ -817,7 +817,9 @@ arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
   in ten go above it, most by a few thousand tokens, because the provider's
   count and the local count are compared with the same number. Calibrating
   the local count held it in the trial. Decided 2026-12-18: the calibrated
-  count is built (design question Q-8, steps 6h and 6i).
+  count is built (design question Q-8, steps 6h and 6i). The built loop
+  holds it: 0.9% of the requests above the trigger
+  ([section 10.7](#107-check-of-the-built-loop-2026-12-18)).
 - **About one conversation in thirty lost 8 to 13 facts at once** after a
   summary (2 of the 60 without the trim). Three runs do not say how often
   that happens or why. The runner should keep the text of each summary.
@@ -832,6 +834,45 @@ arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
   measured number
   ([design question Q-7](context-compaction.md#12-open-questions)).
 
+### 10.7 Check of the built loop (2026-12-18)
+
+One run of the ten conversations with the repository's code after design
+steps 6f to 6i: the flag on, no trim, calibrated estimates, the same trigger
+of 32,000 tokens, the same model and profile. 793 loop calls. Every
+conversation followed its script to the end and no model call failed.
+
+| | `on-no-trim`, first run ([section 10.1](#101-results)) | Built loop |
+| --- | --- | --- |
+| Requests above 32,000 | 220 of 794 (28%) | 7 of 793 (0.9%) |
+| Largest request outside `long-task` | 40,884 | 32,420 |
+| Stated facts answered right | 178 of 181 | 178 of 181 |
+| Never-stated facts answered "not stated" | 26 of 26 | 26 of 26 |
+| Follow-up calls right, of 30 | 28 | 30 |
+| Prompt tokens, all loop calls | 21.3M | 19.1M |
+| Compactions, of them with a summary | 121, 18 | 87, 13 |
+
+- **The trigger is held.** Three requests of `artifacts` were above it, by
+  30, 61 and 420 tokens. The other four are the parallel batches of
+  `long-task` (55,092 to 74,403 tokens), which no compaction shrinks.
+- The ratio a conversation ended with was 1.54 to 1.60, and 1.67 in
+  `long-task`.
+- **Recall is the same,** as in the trial. It is one run; the three runs of
+  section 10.1 spread from 92% to 99%.
+- The three facts lost are result values of `long-task`: `life-ht9`,
+  `pitting-t91` and `code-case`. None of them is in the first line of its
+  result's message, which is all a stub keeps of a result's values, and a
+  summary is written from the stubs. Such a value survives only while its
+  result is in the tail, or where the assistant repeated it in a reply.
+- The text of this run's 13 summaries was kept by a scratch wrapper. The
+  second summary of `long-task` says that the thermal tool "returned only
+  peak temperature and maximum stress" and that the assistant took back a
+  table of fatigue lives as "not in any tool result". The tool does return
+  a fatigue life; the stub does not keep it. The transcript was not kept,
+  so whether the table's values were right is not known.
+- The ten first summaries had 467 to 1,504 words. Two of the three that
+  updated an earlier summary had more than the 1,500 words they were asked
+  to stay within (1,183, 1,807 and 1,999).
+
 ## 11. Open points
 
 - The context windows of the `amsc`, `genesis`, `inl_hpc` and `ollama`
@@ -845,3 +886,7 @@ arm is `on-no-trim`, three runs, 30 conversations, 2,377 loop calls.
   ([section 10.3](#103-without-the-trim)).
 - The corpus does not reach the trigger of a large window
   ([section 10.6](#106-what-the-run-shows)).
+- A stub keeps the first line of a result's message. Values that only
+  the full result holds are gone once it is stubbed. In one conversation
+  the summary then said the tool had returned nothing else
+  ([section 10.7](#107-check-of-the-built-loop-2026-12-18)).
