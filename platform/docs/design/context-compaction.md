@@ -84,7 +84,8 @@ Goals:
 Non-goals for the first version:
 
 - Background compaction (summarising while the user keeps working).
-- An archive of summarised messages with a `search_conversation_history` tool.
+- A `search_conversation_history` tool. The messages themselves are kept: see
+  [section 13](#13-conversation-record-in-deeplynx).
 - Summarising part of a single over-long turn (see [section 8.5](#85-a-turn-larger-than-the-budget)).
 - Prompt caching. The system prompt is still rebuilt on every call.
 - Passing a token budget down the call chain
@@ -423,6 +424,10 @@ every store):
 The stubs and removals live in storage, so a phase-1-only compaction also
 shrinks the stored document. The record does not have to carry them.
 
+With the conversation record on
+([section 13](#13-conversation-record-in-deeplynx)), step 3 removes only
+messages that DeepLynx has acknowledged.
+
 **Merge.** `merge_conversation` takes `compaction` from whichever side,
 stored or local, has the higher `generation`. It does this whatever side
 owns the other top-level fields (`newer_owner`). Today `merged = dict(local)`
@@ -727,11 +732,11 @@ picks the compaction calls up with the loop (C-2).
   budget reads the raw `usage` dict and switches over later.
 - **Q-2 Summariser cost.** C-4 uses the loop's own alias. If summaries prove
   as good on `small` in the recall eval, the default can change per loop.
-- **Q-3 Archive.** Covered messages are dropped from `llm_messages`. Keeping
-  them in an archive key (`conversation-archive:{id}`, not under
-  `conversation:`; see the lock in [section 7.3](#73-who-compacts-and-when))
-  would make a `search_conversation_history` tool possible later. Decide when
-  that tool is wanted.
+- **Q-3 Archive. Decided 2026-12-17.** Covered messages are dropped from
+  `llm_messages`, and kept in DeepLynx as message records
+  ([section 13](#13-conversation-record-in-deeplynx)). No Valkey archive key
+  is added. A `search_conversation_history` tool would read those records;
+  it is still not planned.
 - **Q-4 Prompt caching.** Once caching is enabled, the system prompt should be
   byte-stable per conversation, and the artifact catalog and recent inputs
   move into delta messages. Out of scope here.
@@ -742,3 +747,219 @@ picks the compaction calls up with the loop (C-2).
   single SDK step that merges consecutive same-role messages before sending
   would fix both. Decide when an alternation-strict model is used for a tool
   loop.
+
+## 13. Conversation record in DeepLynx
+
+| | |
+| --- | --- |
+| **Status** | Decided 2026-12-17 ([section 13.2](#132-decisions-2026-12-17)), not built. Everything marked *proposed* is not decided. Nothing here is prototyped against the deployed DeepLynx. |
+
+Compaction removes messages from the stored transcript, and `trim_transcript`
+does so today above 80 messages. Neither leaves a record of what was removed.
+The review of this design (2026-12-15) asked for its provenance position:
+after a compaction, nothing could show what a model was given when it made a
+decision, which ConOps DR-2 requires ("an immutable, queryable provenance
+record for every artifact sufficient to support regulatory submission and QA
+audit"). The decision is to record every message a model was sent, and every
+reply, in DeepLynx, as part of the lineage graph that execution records and
+artifacts already form.
+
+### 13.1 Today
+
+- Each agent run, including each orchestrator turn, writes one DeepLynx
+  execution record at its start (`PrometheusAgent._create_execution_record`,
+  `original_id` `prometheus-execution:{producer}:{task_id}`). It is never
+  updated: outcome, error and end time are not in it.
+- Its properties are `agent_name`, `producer_agent_id`,
+  `authenticated_user_id`, `task_id`, `context_id` (the conversation),
+  `parameters_json` (redacted) and `created_at`. It has no DeepLynx class.
+- The only edges are artifact `input_to` execution and execution `generated`
+  artifact. The orchestrator's record is not linked to the specialist runs it
+  starts ([hierarchical-orchestration section 1](hierarchical-orchestration.md)).
+- No prompt and no reply is stored anywhere outside Valkey. MLflow tracing,
+  when on, holds the messages of a call unredacted.
+
+### 13.2 Decisions (2026-12-17)
+
+| # | Decision | Note |
+| --- | --- | --- |
+| R-1 | **Message-level records.** An execution, a model call, a message and a compaction are each a DeepLynx record, linked by edges. | Not one file per model call: a file is not a node of the lineage graph. |
+| R-2 | **All agents on the SDK's LLM client, behind a flag.** | Recorded where every such agent already passes: the SDK chat call. No agent code changes. |
+| R-3 | **A failed DeepLynx write fails the run**, as a failed execution record does today (REQ-009-20). | "Carry on and skip compaction" was considered and rejected. |
+| R-4 | **Retention is permanent.** | Provenance, not 30-day telemetry. |
+| R-5 | **Readable project-wide for now.** Records are written with the shared service key until [per-user DeepLynx auth](deeplynx-user-auth.md) lands. Recording is not held back for it. | See [section 13.8](#138-risks-and-what-is-not-covered). |
+
+It follows from R-1 and R-3 that **compaction removes from Valkey only what
+DeepLynx has acknowledged**, and that the Valkey archive key of Q-3 is not
+needed.
+
+### 13.3 Records (proposed)
+
+| Record | One per | `original_id` | Properties |
+| --- | --- | --- | --- |
+| **Execution** (exists) | agent run | `prometheus-execution:{producer}:{task_id}` (unchanged) | Adds a DeepLynx class, `turn_id` (orchestrator), `parent_execution` (the caller's record id) and a closing update: `outcome`, `error`, `ended_at`. |
+| **Model call** | chat call, including summary and title calls | `prometheus-llm-call:{uuid}` | `execution_record_id`, `conversation_id`, `model_alias`, `provider_model`, `parameters_json` (sampling parameters, `tool_choice`), `message_ids` (the ordered ids of the message records it sent), `tools_id` (the record of its tool schemas), `usage`, `finish_reason`, `error`, `started_at`, `seconds`. |
+| **Message** | distinct message of a conversation | `prometheus-message:{conversation_id}:{sha256}` | `conversation_id`, `role`, `content_json` (the message as JSON text), `sha256`, `first_sent_at`, and the `turn_id` and `msg_id` of its first occurrence where the loop sets them. The tool schemas of a call are stored the same way, with the role `tools`. |
+| **Compaction** | committed generation | `prometheus-compaction:{conversation_id}:{generation}:{turn_id}` | `conversation_id`, `generation`, `based_on`, `summary`, `summary_message_id` (the record of the summary as later calls are sent it), `covered_message_ids`, `stubbed_json`, `model`, `tokens_before`, `tokens_after`, `turn_id`. |
+
+- **A message is stored once.** Its id is the hash of its canonical JSON, so
+  a message that fifty calls send is one record, and each call lists it.
+  Measured on the two pilot conversations of the compaction benchmark: 636
+  to 732 KB per conversation, against 10 to 15 MB if every call stored its
+  whole prompt.
+- **Nested content is JSON text**, as `parameters_json` is today: DeepLynx
+  limits a record's properties to three container levels.
+- **Each record type gets a DeepLynx class**, so a query can tell them apart
+  and from artifacts.
+
+### 13.4 Edges (proposed)
+
+| Edge | From → to | Meaning |
+| --- | --- | --- |
+| `input_to` (exists) | artifact → execution | The run fetched the artifact. |
+| `generated` (exists) | execution → artifact | The run emitted the artifact. |
+| `dispatched` | execution → execution | The orchestrator's run started the specialist's run. Property: `tool_call_id`. |
+| `made_call` | execution → model call | The run made the call. |
+| `sent_in` | message → model call | The first call that sent the message. Later calls name it in `message_ids` only. |
+| `replied` | model call → message | The call's reply. |
+| `covers` | compaction → message | A message this generation newly covers. |
+| `follows` | compaction → compaction | The generation it builds on. |
+| `summarised_by` | compaction → model call | The summary call. |
+
+`sent_in` is drawn once per message, not once per call and message: a
+conversation of 180 messages and 90 calls would otherwise need thousands of
+edges.
+
+The walk that answers "what was the model given when this artifact was
+made": artifact ← `generated` ← the specialist's execution ← `dispatched` ←
+the orchestrator's execution → `made_call` → the model call whose reply holds
+that `tool_call_id` → `message_ids` → exactly the messages of that call. A
+DeepLynx graph query goes three levels deep, so the walk takes more than one
+query.
+
+### 13.5 Where it is recorded (proposed)
+
+- **In the SDK chat call**: `AsyncLLMClient.chat` and `LLMClient.chat`,
+  which `small`, `medium`, `large`, `vision` and `__call__` all go through.
+  The compactor's summary call and the orchestrator's title call use the same
+  client, so they are recorded too.
+- **Scope.** The base agent's execution scope sets a context variable with
+  the execution record id and the conversation id. A chat call outside one
+  (start-up, a script, a test) records nothing.
+- **Order of one call.** Before the provider is called: the messages not yet
+  recorded for this conversation, in one bulk create. After the reply: the
+  reply's message record, the call record and their edges.
+- **Failure (R-3).** A write that fails raises from the chat call, and the
+  run ends as it does when its execution record cannot be written. A reply
+  whose record could not be written is not handed to the loop.
+- **Flag.** Off by default; one environment variable for all SDK agents.
+- The unmerged `feature/llm-usage-recording` branch adds a scope and a hook at
+  the same place for token usage (Q-1). The two should share one scope.
+
+### 13.6 Compaction and the trim
+
+- **Invariant: nothing leaves Valkey that DeepLynx has not acknowledged.**
+- With the flag on, a covered message was recorded when a call first sent it.
+  The commit of [section 7.2](#72-the-compaction-record) checks that before it
+  removes the message. A message that was never sent to a model stays.
+- The compaction record is written to DeepLynx before the compare-and-set. A
+  compare-and-set that is then lost leaves a compaction record that no stored
+  generation `follows`; a reader ignores it.
+- `trim_transcript` keeps its role as a backstop on stored size, under the
+  same invariant.
+- **A stubbed result keeps its full content.** Its message record is written
+  when a call first sends it, before any stub. The stub replaces the content
+  in Valkey only.
+- **Every generation is kept.** Valkey holds the latest compaction record;
+  DeepLynx holds one per committed generation, linked by `follows`.
+- **A summary is tied to what it replaced and to what used it.** `covers`
+  names the messages, `summarised_by` the model call that wrote it. The
+  summary as sent is a message record itself (`summary_message_id`), so every
+  later call that was given it lists it in `message_ids`.
+- **Not covered:** which covered message a sentence of the summary came from.
+  The model writes the summary; only its anchors are filled by code.
+- With the flag off, compaction and the trim behave as in sections 7 and 8,
+  and removed messages are gone.
+
+### 13.7 What the design depends on in DeepLynx
+
+Read in the local DeepLynx Nexus source (2026-09-28), not tested against the
+deployed service. The SDK calls the v1 API; the limits were read in the v2
+controllers and the data layer.
+
+| Limit | Value | Used by |
+| --- | --- | --- |
+| Property depth | 3 container levels | `content_json`, `parameters_json`, `stubbed_json` as text |
+| Edges per ordered pair of records | 1, whatever the type | No two edge types join the same two records in the same direction; `sent_in` and `replied` run opposite ways |
+| Self-edges | not allowed | No record links to itself |
+| `original_id` | unique per project and data source | Ids of all four records |
+| Bulk record create | an upsert | Recording a message twice is harmless |
+| Graph query depth | 3 | The walk of section 13.4 takes several queries |
+| Page size | 500 | The reader pages |
+| Size of one property value or record | none stated (`jsonb`) | Unknown for a 30,000-token tool result |
+| Rate limit | none found | Unknown under load |
+
+The SDK lacks three calls the design needs: a lookup by `original_id`
+(DeepLynx has `POST records/by-original-ids`; `_find_execution_record` scans
+instead), a way to create or find a class, and paging of an item's edges
+(`get_item_relationships` returns one page of 100).
+
+### 13.8 Risks and what is not covered
+
+- **Access (R-5).** Every record is written with one service key. Whoever can
+  read the DeepLynx project can read and search every conversation of every
+  user. The user is a property (`authenticated_user_id`), not a permission.
+- **Records can be changed.** A DeepLynx record can be updated and hard
+  deleted. A hashed id makes a changed message detectable, not impossible, so
+  this record alone does not meet "immutable" in ConOps DR-2. DeepLynx keeps a
+  `historical_records` row per change and a hash-chained `provenance_records`
+  row per action; the SDK exposes neither.
+- **Secrets in message text.** `redact_secrets` is applied to
+  `parameters_json`, not to messages. A user who pastes a key, or a tool
+  result that carries one, would be recorded permanently. *Proposed:* store
+  the redacted text and hash the redacted text, so a record always matches
+  its id. The redaction is a short list of key names and `key=value`
+  patterns; it will miss secrets. This is a decision to make before the flag
+  is on anywhere.
+- **Images.** A message can carry image data. *Proposed:* store the hash and
+  size of inline image data, and the image itself only where it is an
+  artifact.
+- **The code agent is outside.** It runs the Claude Agent SDK, whose model
+  calls do not pass the SDK chat call. So are `embed` calls, and any agent
+  that uses another client.
+- **Latency and volume.** Every chat call gains at least two synchronous
+  DeepLynx requests (30 s timeout, three retries). A DeepLynx outage already
+  stops every run at its execution record; with this it also stops a run
+  halfway.
+- **Edges that fail.** Today a failed lineage edge is logged and the run goes
+  on. R-3 is read here as covering the edges of this record too.
+
+### 13.9 Pages this conflicts with
+
+Named here, not edited.
+
+| Page | What it says | Conflict |
+| --- | --- | --- |
+| ConOps, PR-3 and SR-4 | Agent telemetry traces are kept at least 30 days; raw trace payloads are for the Platform Admin role only. | Full prompts and replies can be read as trace payloads. R-4 keeps them permanently and R-5 lets the project read them. |
+| Platform Data Glossary and Storage Strategy, section 3.4 | Orchestration memory is "never written to the DeepLynx egress space". | The transcript is that memory. The record has to be presented as the Activity's context manifest (section 5.2), which does egress. |
+| The same, sections 5.2 and 6.5 | The Activity has `prompt_references`, `tool_call_records`, `llm_ref` and `sampling_parameters`. LLM invocation history is LiteLLM's. | There is no field for a model's reply. ADR-004 says no proxy records LLM calls any more and leaves the source of record open; this record is a candidate. |
+| Platform Database Schema | `sessions` and `messages` live in Platform Postgres, and "Valkey holds nothing persistent". | Two homes for messages. |
+| ADR-002 | The audit log holds a hash of the context payload, in an append-only Postgres schema. | This record holds the payload, in DeepLynx. |
+
+### 13.10 Steps (proposed, not confirmed)
+
+No code is written until this sequence is confirmed. Each step merges on its
+own and stays near 300 changed lines. Step 7 of
+[section 11](#11-implementation-plan) (compaction on by default) waits for
+R5: until then, a deployment that turns `ORCHESTRATOR_COMPACTION` on removes
+covered messages for good, as the trim does today.
+
+| # | Step | Where | Depends on |
+| --- | --- | --- | --- |
+| R0 | **Prototype against the deployed DeepLynx.** The limits of section 13.7, the size of one large message, the time of the writes of one call. | scratch | – |
+| R1 | **Record model and ids.** The four records, canonical JSON and its hash, the `original_id` formats. No I/O. A new SDK spec. | sdk | R0 |
+| R2 | **Storage-client calls.** Lookup by `original_id`, class lookup or create, paging of an item's edges. `_find_execution_record` uses the lookup. | sdk | – |
+| R3 | **Execution record additions.** Class, `turn_id`, `parent_execution`, the closing update. | sdk, client-agent | R2; the call chain of [hierarchical orchestration](hierarchical-orchestration.md) for the parent |
+| R4 | **Recording at the chat call, behind the flag.** The scope, the writes of section 13.5, the error. | sdk | R1, R2 |
+| R5 | **Compaction record and the acknowledged removal.** The checks of section 13.6 in the commit of step 6c and in the trim. | client-agent | R4, 6c |
+| R6 | **Reader.** Rebuild a conversation, and the messages of one call, from DeepLynx. | sdk | R4 |
