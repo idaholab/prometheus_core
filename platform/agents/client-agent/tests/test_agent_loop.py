@@ -2292,3 +2292,444 @@ def test_early_store_failure_keeps_the_turn(harness, monkeypatch, caplog) -> Non
     ]
     warnings = [r for r in caplog.records if r.name == "orchestrator.chat_flow" and r.levelno == logging.WARNING]
     assert any(CONV in r.getMessage() for r in warnings), "no warning names the conversation id"
+
+
+# --------------------------------------------------------------------------- #
+# Task plan (ORCHESTRATOR_TASK_PLAN)
+# --------------------------------------------------------------------------- #
+
+PLAN = {
+    "goal": "A PNG with the word",
+    "tasks": [{"id": "1", "title": "Create the SVG"}, {"id": "2", "title": "Convert it to PNG", "depends_on": ["1"]}],
+}
+
+
+@pytest.fixture
+def planning(harness, monkeypatch):
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
+    harness.results.update(create_svg_artifact=svg_result, convert_svg_to_png=png_result)
+    return harness
+
+
+def system_prompt(request: Dict[str, Any]) -> str:
+    return request["messages"][0]["content"]
+
+
+def last_result(request: Dict[str, Any]) -> Dict[str, Any]:
+    return json.loads(request["messages"][-1]["content"])
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("1", True),
+        ("true", True),
+        ("TRUE", True),
+        ("yes", True),
+    ],
+)
+def test_task_plan_is_off_unless_the_flag_says_on(monkeypatch, value: Optional[str], enabled: bool) -> None:
+    if value is None:
+        monkeypatch.delenv("ORCHESTRATOR_TASK_PLAN", raising=False)
+    else:
+        monkeypatch.setenv("ORCHESTRATOR_TASK_PLAN", value)
+
+    assert runtime.task_plan_enabled() is enabled
+
+
+def test_task_plan_off_leaves_the_tools_and_prompt_alone(harness, monkeypatch) -> None:
+    # Set here, so an ORCHESTRATOR_TASK_PLAN in the shell running the suite doesn't matter
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+    llm = harness.script([reply("Hello!")])
+
+    send(query="Hi")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL not in llm.requests[0]["tools"]
+    assert "TASK PLAN" not in system_prompt(llm.requests[0])
+
+
+def test_with_the_task_plan_off_a_plan_call_is_an_unknown_tool(harness, monkeypatch) -> None:
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+
+    def sees_unknown_tool(request):
+        assert last_result(request) == {"status": "failed", "error": "Unknown tool 'propose_plan'."}
+        return reply("Hello!")
+
+    harness.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), sees_unknown_tool])
+
+    assert send(query="Make a PNG").status == "answer"
+    assert harness.invocations == []
+
+
+def test_turning_the_task_plan_off_drops_the_stored_plan(planning, monkeypatch) -> None:
+    approved_plan(planning, reply("Planned."))
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+    planning.script([reply("Hello!")])
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None
+
+
+def test_proposed_plan_waits_for_approval_then_steers_every_step(planning) -> None:
+    def sees_approved_plan(request):
+        assert last_result(request)["status"] == "approved"
+        assert "1. [pending] Create the SVG\n2. [pending] Convert it to PNG (after 1)" in system_prompt(request)
+        return reply(calls=[tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2")])
+
+    def still_sees_plan(request):
+        assert "Goal: A PNG with the word" in system_prompt(request)
+        return reply(calls=[tool_call("convert_svg_to_png", {"artifact_id": "svg-1"}, "c3")])
+
+    llm = planning.script(
+        [
+            reply("Here is my plan.", calls=[tool_call("propose_plan", PLAN, "c1")]),
+            sees_approved_plan,
+            still_sees_plan,
+            reply("Here is the PNG."),
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL in llm.requests[0]["tools"]
+    assert first.status == "plan_ready"
+    assert first.message == "Here is my plan."
+    assert first.plan["kind"] == "task_plan"
+    assert first.plan["intent"] == "A PNG with the word"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+    assert planning.invocations == []
+    assert planning.store[CONV]["task_plan"] is None
+
+    second = send(plan_approved=True)
+
+    assert second.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact", "convert_svg_to_png"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1
+    assert [task["title"] for task in plan["tasks"]] == ["Create the SVG", "Convert it to PNG"]
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_rejected_proposal_keeps_the_approved_plan(planning) -> None:
+    def sees_open_plan(request):
+        assert "1. [pending] Create the SVG" in system_prompt(request)
+        return reply(calls=[tool_call("propose_plan", {"goal": "Other", "tasks": [{"id": "1", "title": "x"}]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), reply("Plan approved."), sees_open_plan])
+
+    send(query="Create a PNG image with the word Popelnase")
+    send(plan_approved=True)
+    send(query="Do something else instead")
+    response = send(plan_rejected=True)
+
+    assert response.status == "answer"
+    assert planning.store[CONV]["task_plan"]["goal"] == "A PNG with the word"
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+    assert planning.invocations == []
+
+
+def test_reply_to_a_proposal_gets_a_revised_one(planning) -> None:
+    def revises(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed"
+        assert "only the SVG" in result["message"]
+        return reply(calls=[tool_call("propose_plan", {"goal": "An SVG", "tasks": [PLAN["tasks"][0]]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), revises])
+
+    send(query="Create a PNG image with the word Popelnase")
+    response = send(query="only the SVG please")
+
+    assert response.status == "plan_ready"
+    assert response.plan["steps"] == ["Create the SVG"]
+    assert planning.invocations == []
+
+
+def test_plan_proposal_runs_alone(planning) -> None:
+    def sees_held_calls(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert [r["status"] for r in results] == ["approved", "not_executed", "not_executed"]
+        assert results[1]["message"] == "Wait for the plan to be approved before running steps."
+        return reply("Starting now.")
+
+    planning.script(
+        [
+            reply(
+                calls=[
+                    tool_call("propose_plan", PLAN, "c1"),
+                    tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2"),
+                    tool_call("propose_plan", PLAN, "c3"),
+                ]
+            ),
+            sees_held_calls,
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+    assert first.status == "plan_ready"
+    assert first.message == "Proposed plan: A PNG with the word"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+
+    second = send(plan_approved=True)
+
+    assert second.status == "answer"
+    assert planning.invocations == []
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_malformed_proposal_is_an_error_for_the_model(planning) -> None:
+    def sees_error(request):
+        assert last_result(request) == {"status": "failed", "error": "tasks must be a non-empty list."}
+        return reply("I could not draft a plan.")
+
+    planning.script([reply(calls=[tool_call("propose_plan", {"goal": "g", "tasks": []}, "c1")]), sees_error])
+
+    assert send(query="Do two things").status == "answer"
+
+
+def test_finished_plan_is_dropped_when_the_next_request_starts(planning) -> None:
+    done = agent_loop.task_plan.approve(agent_loop.task_plan.propose("g", [{"id": "1", "title": "a"}]), None)
+    done["tasks"][0]["status"] = "completed"
+    planning.store[CONV] = {"task_plan": done}
+
+    def sees_no_plan(request):
+        assert "CURRENT PLAN\n(no approved plan)" in system_prompt(request)
+        return reply("Hello!")
+
+    planning.script([sees_no_plan])
+
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None
+
+
+def approved_plan(planning, *steps: Any) -> None:
+    """Propose PLAN, approve it, then continue with *steps* in the same request."""
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "p1")]), *steps])
+    send(query="Create a PNG image with the word Popelnase")
+    planning.response = send(plan_approved=True)
+
+
+def progress(statuses: Sequence[str], **extra: Any) -> Dict[str, Any]:
+    tasks = [{"id": str(i), "status": status} for i, status in enumerate(statuses, start=1)]
+    return {"tasks": tasks, **extra}
+
+
+def test_progress_updates_ride_with_skill_calls_and_never_pause(planning, monkeypatch) -> None:
+    lines: List[str] = []
+    monkeypatch.setattr(runtime, "store_status_update", lambda conv_id, text, **kwargs: lines.append(text))
+
+    def sees_progress(request):
+        assert last_result(request)["status"] == "succeeded"  # the PNG conversion
+        assert "1. [completed] Create the SVG" in system_prompt(request)
+        return reply("Here is the PNG.", calls=[tool_call("update_plan", progress(["completed", "completed"]), "u3")])
+
+    approved_plan(
+        planning,
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["in_progress", "pending"]), "u1"),
+                tool_call("create_svg_artifact", {"word": "Popelnase"}, "c1"),
+            ]
+        ),
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["completed", "in_progress"]), "u2"),
+                tool_call("convert_svg_to_png", {"artifact_id": "svg-1"}, "c2"),
+            ]
+        ),
+        sees_progress,
+        reply("Here is the PNG."),
+    )
+
+    assert planning.response.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact", "convert_svg_to_png"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1
+    assert [task["status"] for task in plan["tasks"]] == ["completed", "completed"]
+    assert "Plan: 1 of 2 tasks done." in lines and "Plan: 2 of 2 tasks done." in lines
+
+
+def test_progress_waits_for_its_batch_and_a_rejected_batch_drops_it(planning) -> None:
+    planning.results.update(review_document=lambda params: {"result": {"answer": "Reviewed."}})
+    approved_plan(
+        planning,
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["completed", "in_progress"]), "u1"),
+                tool_call("review_document", {"title": "PNG"}, "r1"),
+            ]
+        ),
+    )
+
+    # The skill's own card shows only the skill; the progress has not applied yet
+    assert [step["name"] for step in planning.response.plan["steps"]] == ["Review Document"]
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+
+    send(plan_rejected=True)
+
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+    assert planning.invocations == []
+
+
+def test_only_the_first_plan_update_in_a_message_counts(planning) -> None:
+    first = {"tasks": [{"id": "1"}, {"id": "2"}, {"id": "3", "title": "Render a JPEG"}], "reason": "Add a JPEG."}
+    second = {"tasks": [{"id": "1"}], "reason": "Drop the PNG."}
+
+    def sees_second_held(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert results[-2]["status"] == "approved"
+        assert results[-1] == {
+            "status": "not_executed",
+            "message": "Send one update_plan per message, with the whole list.",
+        }
+        return reply("Done.")
+
+    approved_plan(
+        planning, reply(calls=[tool_call("update_plan", first, "u1"), tool_call("update_plan", second, "u2")])
+    )
+
+    assert planning.response.plan["intent"] == "Add a JPEG."
+    planning.script([sees_second_held])
+    send(plan_approved=True)
+
+    assert [task["title"] for task in planning.store[CONV]["task_plan"]["tasks"]] == [
+        "Create the SVG",
+        "Convert it to PNG",
+        "Render a JPEG",
+    ]
+
+
+def test_a_change_of_plan_waits_for_approval_with_its_first_call(planning) -> None:
+    revision = {
+        "tasks": [
+            {"id": "1", "status": "completed"},
+            {"id": "2", "status": "skipped"},
+            {"id": "3", "title": "Render a JPEG", "status": "in_progress", "depends_on": ["1"]},
+        ],
+        "reason": "PNG conversion is unavailable.",
+    }
+    approved_plan(
+        planning,
+        reply(
+            "The PNG converter is down; I'd render a JPEG.",
+            calls=[
+                tool_call("update_plan", revision, "u1"),
+                tool_call("create_svg_artifact", {"word": "JPEG"}, "c1"),
+            ],
+        ),
+    )
+
+    assert planning.response.status == "plan_ready"
+    assert planning.response.message == "The PNG converter is down; I'd render a JPEG."
+    assert planning.response.plan["intent"] == "PNG conversion is unavailable."
+    assert planning.response.plan["steps"] == [
+        "Create the SVG (completed)",
+        "Convert it to PNG (after 1; skipped)",
+        "Render a JPEG (after 1; new)",
+    ]
+    assert planning.response.plan["task_plan"]["changes"]["added"] == ["3"]
+    assert planning.invocations == []
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+
+    planning.script([reply("Rendered the JPEG.")])
+    response = send(plan_approved=True)
+
+    assert response.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 2
+    assert [task["status"] for task in plan["tasks"]] == ["completed", "skipped", "in_progress"]
+
+
+def test_a_reply_to_a_change_of_plan_keeps_the_approved_plan(planning) -> None:
+    revision = {"tasks": [{"id": "1"}, {"id": "2", "status": "skipped"}], "reason": "Skip the PNG."}
+
+    def follows_the_reply(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed" and "keep the PNG" in result["message"]
+        assert "2. [pending] Convert it to PNG" in system_prompt(request)
+        return reply("Keeping the PNG.")
+
+    approved_plan(planning, reply(calls=[tool_call("update_plan", revision, "u1")]))
+    assert planning.response.status == "plan_ready"
+
+    planning.script([follows_the_reply])
+    send(query="No, keep the PNG")
+
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1 and plan["tasks"][1]["status"] == "pending"
+    assert planning.invocations == []
+
+
+def test_a_rejected_change_keeps_the_approved_plan(planning) -> None:
+    approved_plan(
+        planning,
+        reply(calls=[tool_call("update_plan", {"tasks": [{"id": "1", "status": "pending"}]}, "u1")]),
+    )
+    assert planning.response.message == "Please review the change of plan:"
+    assert planning.response.plan["steps"] == ["Create the SVG", "Convert it to PNG (removed)"]
+
+    response = send(plan_rejected=True)
+
+    assert response.status == "answer"
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1 and len(plan["tasks"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({"tasks": [{"id": "1", "status": "done"}]}, "unknown status 'done'"),
+        ({"tasks": "all done"}, "tasks must be a non-empty list."),
+    ],
+)
+def test_malformed_update_is_an_error_for_the_model(planning, arguments, error) -> None:
+    def sees_error(request):
+        assert error in last_result(request)["error"]
+        return reply("Done.")
+
+    approved_plan(planning, reply(calls=[tool_call("update_plan", arguments, "u1")]), sees_error)
+
+    assert planning.response.status == "answer"
+
+
+def test_update_without_an_approved_plan_is_an_error(planning) -> None:
+    def sees_error(request):
+        assert last_result(request)["error"] == "There is no approved plan to update; call propose_plan first."
+        return reply("Hello!")
+
+    planning.script([reply(calls=[tool_call("update_plan", progress(["completed"]), "u1")]), sees_error])
+
+    assert send(query="Hi").status == "answer"
+
+
+def test_a_skill_that_requires_approval_still_asks_after_the_plan_change(planning) -> None:
+    planning.results.update(review_document=lambda params: {"result": {"answer": "Reviewed."}})
+    revision = progress(["completed", "completed"])
+    revision["tasks"].append({"id": "3", "title": "Review the result", "status": "in_progress"})
+    revision["reason"] = "  The user\n wants a review. "
+    approved_plan(
+        planning,
+        reply(calls=[tool_call("update_plan", revision, "u1"), tool_call("review_document", {"title": "PNG"}, "r1")]),
+    )
+    assert planning.response.plan["kind"] == "task_plan"
+    assert planning.response.message == "Change of plan: The user wants a review."
+
+    second = send(plan_approved=True)
+
+    assert second.status == "plan_ready"
+    assert second.plan["skills"] == ["review_document"]
+    assert [step["name"] for step in second.plan["steps"]] == ["Review Document"]
+    assert planning.store[CONV]["task_plan"]["version"] == 2
+    assert planning.invocations == []
+
+    planning.script([reply("Reviewed.")])
+    assert send(plan_approved=True).status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["review_document"]

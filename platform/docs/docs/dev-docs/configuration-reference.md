@@ -126,6 +126,12 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | `BACKEND_MEM_LIMIT` | backend | no | host | `4g` | Never. Compose `mem_limit`; a cluster uses the container's memory limit instead. |
 | `PROMETHEUS_HEARTBEAT_INTERVAL` | thread-pattern-agent | no | tuning | `15` | Never. Streaming and heartbeat demo only. |
 
+## Orchestrator
+
+| Variable | Consumers | Secret? | Class | Default | Required when |
+|---|---|---|---|---|---|
+| `ORCHESTRATOR_TASK_PLAN` | client-agent | no | tuning | `false` | Never. `true` (or `1`, `yes`) makes the orchestrator draft a task plan for a multi-step request and ask the user to approve it, and again when the plan changes; see `docs/design/orchestrator-task-plan.md`. Read when the client-agent starts. |
+
 ## Development frontend
 
 | Variable | Consumers | Secret? | Class | Default | Required when |

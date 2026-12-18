@@ -251,6 +251,31 @@ as in `completed`:
 }
 ```
 
+`plan` is relayed from the client-agent unchanged. Its `steps` are the stable
+part: every client can list them. The orchestrator's task plan
+(`docs/design/orchestrator-task-plan.md`) has `"kind": "task_plan"`, `steps` as
+strings, and a `task_plan` with the structure for a richer view (`previous_titles`
+maps a removed or retitled task's id to its approved title); a client that
+doesn't know it lists `steps`:
+
+```json
+{
+  "kind": "task_plan",
+  "intent": "A PNG with the word",
+  "steps": ["Create the SVG", "Convert it to PNG (after 1)"],
+  "task_plan": {
+    "goal": "A PNG with the word",
+    "version": 0,
+    "tasks": [
+      { "id": "1", "title": "Create the SVG", "status": "pending", "depends_on": [] },
+      { "id": "2", "title": "Convert it to PNG", "status": "pending", "depends_on": ["1"] }
+    ],
+    "changes": { "added": [], "removed": [], "skipped": [], "retitled": [], "restored": [] },
+    "previous_titles": {}
+  }
+}
+```
+
 **`executing`**:
 
 ```json
