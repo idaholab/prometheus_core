@@ -27,6 +27,7 @@ spec:
       annotations:
         {{- include "prometheus.rollAnnotations" . | trim | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- include "prometheus.pullSecrets" . | trim | nindent 6 }}
       {{- include "prometheus.podSecurity" (dict "root" . "component" $c) | trim | nindent 6 }}
       terminationGracePeriodSeconds: {{ $c.terminationGracePeriodSeconds }}

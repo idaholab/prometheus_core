@@ -22,6 +22,7 @@ spec:
       labels:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- include "prometheus.pullSecrets" . | trim | nindent 6 }}
       {{- include "prometheus.podSecurity" (dict "root" . "component" .Values.frontend "base" (dict "runAsNonRoot" (not $dev) "readOnlyRootFilesystem" (not $dev))) | trim | nindent 6 }}
       containers:

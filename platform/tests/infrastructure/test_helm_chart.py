@@ -464,6 +464,14 @@ def test_pod_security_runs_non_root_where_the_image_supports_it(project_root, ch
     assert _container(deployments["backend"])["securityContext"]["readOnlyRootFilesystem"] is True
 
 
+def test_no_pod_mounts_a_service_account_token(rendered):
+    """Nothing in the platform calls the Kubernetes API, so no pod gets a token to call it with."""
+    workloads = _workloads(rendered)
+    assert workloads
+    for name, workload in workloads.items():
+        assert workload["spec"]["template"]["spec"].get("automountServiceAccountToken") is False, name
+
+
 def test_a_component_can_override_security_and_probes(project_root, chart_path):
     docs = _render(
         project_root,

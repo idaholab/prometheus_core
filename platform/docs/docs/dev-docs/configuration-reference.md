@@ -200,6 +200,11 @@ running pod. The chart's own settings are in
 `infrastructure/helm/prometheus/values.yaml`; what to supply for each
 `secrets.mode` is under [Secrets modes](#secrets-modes).
 
+No pod mounts a service account token (`automountServiceAccountToken: false`), because
+nothing in the platform calls the Kubernetes API. The chart has no NetworkPolicy yet, so
+every pod in the namespace can reach `admin-db` and Valkey; add policies before running it
+on a shared cluster.
+
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|
 | `PROMETHEUS_IMAGE_REGISTRY` | `make cluster-deploy` | no | host | `ghcr.io/idaholab/prometheus_core` | Never. Use `k3d-prometheus-registry.localhost:5001` to run images from `make cluster-push`. |
