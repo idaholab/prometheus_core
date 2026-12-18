@@ -378,11 +378,20 @@ class Compactor:
         self.keep_last_exchange = keep_last_exchange
         # What ``chat`` and ``compact_in_place`` remember about their list.
         self.record: CompactionRecord | None = None
+        # Provider tokens per locally counted token, learned from the last call of
+        # ``chat`` that reported its usage.
+        self.calibration: float | None = None
         self._anchor: UsageAnchor | None = None
         # Set by a compaction that did not help: ``chat`` makes no other before a call
         # until the list is estimated above this.
         self._retry_above: int | None = None
         self._floor: tuple[ContextBudget, bool] | None = None
+
+    def _calibrated(self, budget: ContextBudget) -> ContextBudget:
+        """*budget* with the calibration ``chat`` has learned; *budget* before it has one."""
+        if self.calibration is None:
+            return budget
+        return replace(budget, calibration=self.calibration)
 
     def _is_fixed(self, index: int, message: Message) -> bool:
         """Never summarised and never counted against the tail."""
@@ -562,6 +571,7 @@ class Compactor:
         is logged and leaves the list alone. Call it directly at a point where the
         loop's older context has just lost its value, with *force_summary*.
         """
+        budget = self._calibrated(budget)
         try:
             record = await self.compact(
                 messages,
@@ -600,14 +610,17 @@ class Compactor:
                 or (self.pinned is not None and self.pinned(index, message))
             ]
             floor = budget.estimate(fixed, tools=tools)
-            self._floor = (budget, budget.floor_fits(floor))
-            if not self._floor[1]:
+            fits = budget.floor_fits(floor)
+            # Each call's calibration makes a new budget: warn when compaction goes
+            # off, not on every call while it is.
+            if not fits and (self._floor is None or self._floor[1]):
                 logger.warning(
                     "Context compaction is off: the system prompt, tools and pinned messages "
                     "take %d tokens, the threshold is %s",
                     floor,
                     budget.threshold,
                 )
+            self._floor = (budget, fits)
         return self._floor[1]
 
     def _stubbed(
@@ -652,7 +665,12 @@ class Compactor:
 
         Between calls, only append to *messages*: the estimate builds on the token
         count the provider reported for the previous call.
+
+        Every call that reports its usage also sets ``calibration``, which scales the
+        local counts of the calls after it (``ContextBudget.calibrated``). It replaces
+        the calibration of the *budget* that is passed.
         """
+        budget = self._calibrated(budget)
 
         async def call(view: list[dict[str, Any]]) -> ChatResponse:
             return await self.llm.chat(
@@ -689,6 +707,10 @@ class Compactor:
         self._anchor = (
             UsageAnchor.from_response(response, len(messages)) if view is messages else None
         )
+        # It does calibrate: the provider counted exactly what was sent.
+        learned = budget.calibrated(response, view, tools=tools)
+        if learned is not budget:
+            self.calibration = learned.calibration
         if compacted:
             used = (
                 self._anchor.prompt_tokens if self._anchor else budget.estimate(view, tools=tools)

@@ -26,7 +26,7 @@ import importlib
 import json
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from .models import ChatResponse
@@ -141,6 +141,7 @@ def estimate_tokens(
     model: str | None = None,
     tools: Tools | None = None,
     anchor: UsageAnchor | None = None,
+    calibration: float = 1.0,
 ) -> int:
     """Estimate the prompt tokens of *messages* plus *tools*.
 
@@ -148,10 +149,15 @@ def estimate_tokens(
     when the tokenizer fails, the count is one token per four characters. With an
     *anchor* only the messages after it are estimated and added to the provider's own
     count, which already includes the tools.
+
+    *calibration* is how many tokens the provider counts for one that is counted here
+    (``ContextBudget.calibrated``). Every local count is multiplied by it; an anchor's
+    count is the provider's already.
     """
     if anchor is not None and 0 < anchor.message_count <= len(messages):
-        return anchor.prompt_tokens + _count(messages[anchor.message_count :], model, None)
-    return _count(messages, model, tools)
+        newer = _count(messages[anchor.message_count :], model, None)
+        return anchor.prompt_tokens + round(newer * calibration)
+    return round(_count(messages, model, tools) * calibration)
 
 
 @dataclass(frozen=True)
@@ -168,6 +174,11 @@ class ContextBudget:
     ``threshold_tokens`` is a trigger in tokens that the loop or its deployment sets. It
     takes the place of ``DEFAULT_THRESHOLD_TOKENS``, and it never raises the threshold
     above the window's share.
+
+    ``calibration`` scales every local count of ``estimate`` to the provider's count,
+    so the thresholds, the tail and the summary are all measured in the tokens the
+    provider counts. A local tokenizer and the provider disagree by a steady factor
+    (1.5 and more). ``calibrated`` learns it from a call.
     """
 
     window: int | None
@@ -176,8 +187,11 @@ class ContextBudget:
     threshold_fraction: float = THRESHOLD_FRACTION
     hard_limit_fraction: float = HARD_LIMIT_FRACTION
     threshold_tokens: int | None = None
+    calibration: float = 1.0
 
     def __post_init__(self) -> None:
+        if not (math.isfinite(self.calibration) and self.calibration > 0):
+            raise ValueError("ContextBudget calibration must be a positive number")
         if self.window is not None and self.window <= 0:
             raise ValueError("ContextBudget window must be positive or None")
         if self.reserve_output < 0:
@@ -197,6 +211,7 @@ class ContextBudget:
         *,
         reserve_output: int = 4096,
         threshold_tokens: int | None = None,
+        calibration: float = 1.0,
     ) -> ContextBudget:
         """The budget of a model alias, from the client's ``context_window``."""
         return cls(
@@ -204,6 +219,7 @@ class ContextBudget:
             reserve_output=reserve_output,
             model=llm.resolve_model(alias),
             threshold_tokens=threshold_tokens,
+            calibration=calibration,
         )
 
     @classmethod
@@ -214,6 +230,7 @@ class ContextBudget:
         *,
         reserve_output: int = 4096,
         threshold_tokens: int | None = None,
+        calibration: float = 1.0,
     ) -> ContextBudget:
         """``for_alias`` for an ``AsyncLLMClient``."""
         return cls(
@@ -221,6 +238,7 @@ class ContextBudget:
             reserve_output=reserve_output,
             model=await llm.resolve_model(alias),
             threshold_tokens=threshold_tokens,
+            calibration=calibration,
         )
 
     @property
@@ -297,8 +315,25 @@ class ContextBudget:
         tools: Tools | None = None,
         anchor: UsageAnchor | None = None,
     ) -> int:
-        """``estimate_tokens`` with this budget's model."""
-        return estimate_tokens(messages, model=self.model, tools=tools, anchor=anchor)
+        """``estimate_tokens`` with this budget's model and calibration."""
+        return estimate_tokens(
+            messages, model=self.model, tools=tools, anchor=anchor, calibration=self.calibration
+        )
+
+    def calibrated(
+        self, response: ChatResponse, messages: Sequence[Message], *, tools: Tools | None = None
+    ) -> ContextBudget:
+        """This budget, calibrated on a call that sent *messages* and *tools*.
+
+        The calibration is what the provider counted for that request
+        (``usage.prompt_tokens`` of *response*) over the local count of the same
+        request. The budget itself is returned when the response reports no usage.
+        """
+        usage = UsageAnchor.from_response(response, len(messages))
+        local = estimate_tokens(messages, model=self.model, tools=tools) if usage else 0
+        if usage is None or local <= 0:
+            return self
+        return replace(self, calibration=usage.prompt_tokens / local)
 
     def over_threshold(self, tokens: int) -> bool:
         return self.threshold is not None and tokens > self.threshold

@@ -400,6 +400,113 @@ def test_budget_estimate_uses_its_model(monkeypatch):
     assert ContextBudget(window=1000, model="abc").estimate([_user()]) == 3
 
 
+# --- calibration: the provider's tokens per locally counted token ---------------------
+
+
+def test_a_calibration_scales_every_local_count():
+    messages = [_user("x" * 400), _user("y" * 396)]
+    plain = estimate_tokens(messages, tools=[TOOL])
+    assert estimate_tokens(messages) == 105 + 104
+
+    assert estimate_tokens(messages, calibration=1.5) == round(209 * 1.5) == 314
+    assert estimate_tokens(messages, tools=[TOOL], calibration=1.5) == round(plain * 1.5)
+    assert estimate_tokens(messages, calibration=0.5) == round(209 * 0.5)
+    # The anchor's count is the provider's already: only what follows it is scaled.
+    anchor = UsageAnchor(prompt_tokens=1_000, message_count=1)
+    assert estimate_tokens(messages, anchor=anchor, calibration=1.5) == 1_000 + 156
+    assert estimate_tokens(messages, anchor=anchor) == 1_000 + 104
+
+
+def test_a_budgets_estimate_is_calibrated_and_its_thresholds_are_not():
+    plain = ContextBudget(window=200_000, reserve_output=4_096)
+    scaled = ContextBudget(window=200_000, reserve_output=4_096, calibration=1.5)
+    messages = [_user("x" * 400)]
+
+    assert (plain.estimate(messages), scaled.estimate(messages)) == (105, 158)
+    assert scaled.estimate(messages, tools=[TOOL]) == round(
+        plain.estimate(messages, tools=[TOOL]) * 1.5
+    )
+    # The limits are the provider's tokens whatever the calibration is.
+    assert (scaled.threshold, scaled.hard_limit, scaled.tail_tokens, scaled.summary_tokens) == (
+        plain.threshold,
+        plain.hard_limit,
+        plain.tail_tokens,
+        plain.summary_tokens,
+    )
+
+
+@pytest.mark.parametrize("calibration", [0, -1.5, float("inf"), float("nan")])
+def test_a_calibration_that_is_not_a_positive_number_is_refused(calibration):
+    with pytest.raises(ValueError, match="calibration must be a positive number"):
+        ContextBudget(window=200_000, calibration=calibration)
+
+
+def test_a_tail_holds_fewer_messages_under_a_calibration(monkeypatch):
+    _fixed_cost(monkeypatch, 3_000)
+    messages = [_user(), *[_answer() for _ in range(6)]]
+    groups = message_groups(messages)
+
+    # A tail of 10,000 tokens: three messages of 3,000, and two once each counts 4,500.
+    assert select_tail(messages, groups, ContextBudget(window=200_000)) == 4
+    assert select_tail(messages, groups, ContextBudget(window=200_000, calibration=1.5)) == 5
+
+
+def _reply(usage: dict | None) -> ChatResponse:
+    return ChatResponse(text="", model_alias="m", provider_model=None, usage=usage, raw={})
+
+
+def test_a_budget_is_calibrated_on_the_usage_of_a_call():
+    """BEH-015-16."""
+    budget = ContextBudget(window=200_000, reserve_output=4_096, threshold_tokens=32_000)
+    messages = [_user("x" * 400), _user("y" * 396)]
+    local = estimate_tokens(messages, tools=[TOOL])
+
+    learned = budget.calibrated(_reply({"prompt_tokens": 2 * local}), messages, tools=[TOOL])
+
+    assert learned.calibration == 2.0 and learned.estimate(messages, tools=[TOOL]) == 2 * local
+    assert learned == ContextBudget(
+        window=200_000, reserve_output=4_096, threshold_tokens=32_000, calibration=2.0
+    )
+    # The local count of the request is never taken from an earlier calibration.
+    again = learned.calibrated(_reply({"prompt_tokens": 3 * local}), messages, tools=[TOOL])
+    assert again.calibration == 3.0
+    # Without the tools of the request the same usage would be read as a larger ratio.
+    assert budget.calibrated(_reply({"prompt_tokens": 2 * local}), messages).calibration > 2.0
+
+
+def test_a_calibration_is_measured_against_the_budgets_own_tokenizer(monkeypatch):
+    monkeypatch.setattr(litellm, "token_counter", lambda model, messages, tools: 50 * len(model))
+    budget = ContextBudget(window=200_000, model="abc")
+
+    # 150 by the model's tokenizer, where four characters per token would give 105.
+    assert budget.calibrated(_reply({"prompt_tokens": 300}), [_user("x" * 400)]).calibration == 2.0
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 0}, {"prompt_tokens": "418"}])
+def test_a_call_without_usage_leaves_the_calibration_as_it_is(usage):
+    budget = ContextBudget(window=200_000, calibration=1.25)
+
+    assert budget.calibrated(_reply(usage), [_user()]) is budget
+
+
+def test_a_request_with_nothing_to_count_leaves_the_calibration_as_it_is():
+    budget = ContextBudget(window=200_000)
+
+    assert budget.calibrated(_reply({"prompt_tokens": 12}), []) is budget
+
+
+@pytest.mark.asyncio
+async def test_budget_for_an_alias_takes_a_calibration(tmp_path):
+    config = _config(tmp_path)
+    expected = ContextBudget(window=200_000, model="openai/medium-model", calibration=1.5)
+
+    assert ContextBudget.for_alias(LLMClient(config=config), "medium", calibration=1.5) == expected
+    assert (
+        await ContextBudget.afor_alias(AsyncLLMClient(config=config), "medium", calibration=1.5)
+        == expected
+    )
+
+
 def test_groups_keep_an_assistant_message_with_its_tool_results():
     messages = [
         {"role": "system", "content": "s"},

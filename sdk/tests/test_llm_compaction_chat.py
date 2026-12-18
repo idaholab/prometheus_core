@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from dataclasses import replace
 
 import pytest
 
@@ -46,14 +47,25 @@ def _overflow() -> LLMContextWindowError:
     return LLMContextWindowError("prompt is too long", status_code=400, detail="too long")
 
 
+class Counts:
+    """A scripted answer of a provider that counts *ratio* tokens for each token of the
+    local estimate of the request, as a real one does with a steady ratio of its own."""
+
+    def __init__(self, ratio: float) -> None:
+        self.ratio = ratio
+
+
 class LoopLLM:
     """Stands in for ``AsyncLLMClient``.
 
-    *loop* scripts the answers to the loop's own calls (a response or an exception,
-    then plain answers); *summary* is the summariser's text or the exception it raises.
+    *loop* scripts the answers to the loop's own calls (a response, a ``Counts`` or an
+    exception, then plain answers); *summary* is the summariser's text or the exception
+    it raises.
     """
 
-    def __init__(self, *loop: ChatResponse | Exception, summary: str | Exception = SUMMARY) -> None:
+    def __init__(
+        self, *loop: ChatResponse | Counts | Exception, summary: str | Exception = SUMMARY
+    ) -> None:
         self.loop = list(loop)
         self.summary = summary
         self.sent: list[list] = []
@@ -73,6 +85,9 @@ class LoopLLM:
         step = self.loop.pop(0) if self.loop else _response()
         if isinstance(step, Exception):
             raise step
+        if isinstance(step, Counts):
+            local = UNKNOWN.estimate(messages, tools=kwargs.get("tools"))
+            return _response(prompt_tokens=round(step.ratio * local))
         return step
 
 
@@ -215,8 +230,8 @@ async def test_compacting_in_place_between_calls_drops_the_anchor():
 async def test_a_failed_compaction_over_the_hard_limit_stubs_a_copy(caplog):
     messages = [*_task(), _note(), _note(), _note(), *_call("a"), *_call("b"), *_call("c"), _go()]
     before = copy.deepcopy(messages)
-    # The stubbed copy is small, and that is all its reported usage describes.
-    llm = LoopLLM(_response(prompt_tokens=9_000), summary="")
+    # The stubbed copy is smaller than the list, and that is all its reported usage describes.
+    llm = LoopLLM(Counts(1), summary="")
     compactor = _compactor(llm)
     assert BUDGET.over_hard_limit(BUDGET.estimate(messages))
 
@@ -234,6 +249,8 @@ async def test_a_failed_compaction_over_the_hard_limit_stubs_a_copy(caplog):
         RESULT,
     ]
     assert sent[1] is messages[1] and sent[-1] is messages[-1]
+    # The provider counted what it was sent, so the copy calibrates the later estimates.
+    assert compactor.calibration == 1.0
 
     # The usage of a stubbed copy says nothing about the list, so it is not an anchor:
     # the next call estimates the whole list again. One short message more is too little
@@ -379,19 +396,21 @@ async def test_an_overflow_of_a_stubbed_copy_is_raised_without_a_retry():
 
 async def test_a_compaction_that_does_not_help_waits_for_the_list_to_grow():
     messages = [*_task(), *(_small() for _ in range(15))]
-    # After the compaction the provider still reports a prompt above the threshold of 14,000.
-    llm = LoopLLM(_response(prompt_tokens=19_000), _response(prompt_tokens=22_500))
+    # The provider counts four tokens for each one of the estimate. So after the
+    # compaction, which leaves about 6,100 by the estimate, it still reports a prompt
+    # above the threshold of 14,000.
+    llm = LoopLLM(Counts(4), Counts(4))
     compactor = _compactor(llm)
     assert BUDGET.retry_tokens == 3_500
 
     await compactor.chat(messages, budget=BUDGET)
-    assert len(llm.summaries) == 1
-    # Exactly 3,500 tokens more than those 19,000 is not above the mark: no compaction.
-    messages.append({"role": "user", "content": "x" * 13_980})
-    assert BUDGET.estimate(messages[-1:]) == 3_500
+    assert len(llm.summaries) == 1 and compactor.calibration == 4.0
+    # Exactly 3,500 of the provider's tokens more is not above the mark: no compaction.
+    messages.append({"role": "user", "content": "x" * 3_480})
+    assert BUDGET.estimate(messages[-1:]) == 875
     await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 1 and len(llm.sent) == 2
-    # Seven tokens more are.
+    # 28 more are.
     messages.append(_go())
     await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 2 and len(llm.sent) == 3
@@ -399,19 +418,21 @@ async def test_a_compaction_that_does_not_help_waits_for_the_list_to_grow():
 
 async def test_an_overflow_does_not_wait_and_a_compaction_that_helps_ends_the_wait():
     messages = [*_task(), *(_small() for _ in range(15))]
-    llm = LoopLLM(_response(prompt_tokens=19_000), _overflow(), _response(prompt_tokens=13_000))
+    # The provider counts four tokens for each one of the estimate, as above.
+    llm = LoopLLM(Counts(4), _overflow(), Counts(4))
     compactor = _compactor(llm)
     await compactor.chat(messages, budget=BUDGET)
 
-    # 20,005 tokens are under the mark of 22,500, so the call goes out as it is. The
-    # provider refuses it, and the recovery summarises whatever the mark says.
-    messages.append(_small())
+    # 28 tokens more are under the mark (the reported 24,400 or so, plus 3,500), so the
+    # call goes out as it is. The provider refuses it, and the recovery summarises
+    # whatever the mark says.
+    messages.append(_go())
     await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 2 and len(llm.sent) == 3
 
-    # That compaction got the list under the threshold, so there is no mark any more:
-    # 14,005 tokens are compacted, although 13,000 + 3,500 would be the mark of one that had not helped.
-    messages.append(_small())
+    # That compaction got the list under the threshold (about 4,300), so there is no
+    # mark any more: 16,400 tokens are compacted, although they are under the old mark.
+    messages += [_small(), _small(), _small()]
     await compactor.chat(messages, budget=BUDGET)
     assert len(llm.summaries) == 3
 
@@ -450,9 +471,120 @@ async def test_without_usage_the_estimate_decides_whether_a_compaction_helped():
     assert len(llm.summaries) == 2
 
 
+# --- calibration: the provider's tokens per locally counted token ---------------------
+
+
+async def test_each_call_calibrates_the_estimates_of_the_next():
+    """BEH-015-17: the provider counts twice the local estimate."""
+    tools = _bulky(1_000)
+    messages = [*_task(), _go()]
+    llm = LoopLLM(Counts(2), Counts(2))
+    compactor = _compactor(llm)
+    assert compactor.calibration is None
+
+    # About 1,050 tokens by the estimate, for which the provider reports twice that.
+    reported = 2 * BUDGET.estimate(messages, tools=tools)
+    await compactor.chat(messages, budget=BUDGET, tools=tools)
+    assert compactor.calibration == 2.0 and compactor.record is None
+
+    # Two notes are 8,010 tokens by the estimate and 16,020 for the provider. Added to
+    # the reported count as they are, they would stay under the threshold of 14,000.
+    messages += [_note(), _note()]
+    assert reported + BUDGET.estimate(messages[3:]) < BUDGET.threshold
+    await compactor.chat(messages, budget=BUDGET, tools=tools)
+    assert len(llm.summaries) == 1 and compactor.record.generation == 1
+
+
+async def test_a_calibration_shortens_the_tail_and_counts_the_summary_in_provider_tokens():
+    messages = [*_task(), *(_small() for _ in range(9))]
+    llm = LoopLLM(Counts(2))
+    compactor = _compactor(llm)
+    await compactor.chat(messages, budget=BUDGET)
+    assert compactor.calibration == 2.0 and compactor.record is None
+
+    doubled = replace(BUDGET, calibration=2.0)
+    record = await compactor.compact(messages, budget=doubled, force_summary=True)
+    plain = await compactor.compact(messages, budget=BUDGET, force_summary=True)
+
+    # The tail of 7,000 less what stays holds six notes of 1,005 by the estimate, and
+    # three once each counts 2,010.
+    assert (len(plain.covered), len(record.covered)) == (3, 6)
+    assert record.tokens_before == 2 * plain.tokens_before
+
+
+async def test_compact_in_place_uses_the_calibration_of_the_last_call():
+    messages = [*_task(), *(_small() for _ in range(9))]
+    llm = LoopLLM(Counts(2))
+    compactor = _compactor(llm)
+    await compactor.chat(messages, budget=BUDGET)
+
+    assert await compactor.compact_in_place(messages, budget=BUDGET, force_summary=True)
+
+    assert len(compactor.record.covered) == 6
+    assert compactor.record.tokens_before == 2 * BUDGET.estimate(
+        [*_task(), *(_small() for _ in range(9))]
+    )
+
+
+async def test_a_call_without_usage_keeps_the_calibration_and_a_stubbed_copy_sets_it():
+    messages = [*_task(), _note(), _go()]
+    llm = LoopLLM(_response(), Counts(2), _response())
+    compactor = _compactor(llm)
+
+    # Nothing is learned from a call that reports no usage, not even the budget's own.
+    await compactor.chat(messages, budget=replace(BUDGET, calibration=1.5))
+    assert compactor.calibration is None
+    await compactor.chat(messages, budget=BUDGET)
+    await compactor.chat(messages, budget=BUDGET)
+    assert compactor.calibration == 2.0
+
+    # A copy that is sent stubbed anchors nothing, and still says what the provider counts.
+    stubbed = [*_task(), _note(), _note(), _note(), *_call("a"), *_call("b"), *_call("c"), _go()]
+    llm = LoopLLM(Counts(3), summary="")
+    compactor = _compactor(llm)
+    await compactor.chat(stubbed, budget=BUDGET)
+    assert llm.sent[0] is not stubbed and compactor._anchor is None
+    assert compactor.calibration == 3.0
+
+
+async def test_the_calibration_of_the_compactor_replaces_the_budgets():
+    messages = [*_task(), _note(), _go()]
+    llm = LoopLLM(Counts(2))
+    compactor = _compactor(llm)
+    # A loop that kept a calibration from an earlier run starts with it.
+    started = ContextBudget(window=20_000, reserve_output=0, calibration=4.0)
+
+    # 4,035 by the estimate is 16,140 at four to one: compacted before the first call.
+    await compactor.chat([*messages, _note(), _go()], budget=started)
+    assert len(llm.summaries) == 1 and compactor.calibration == 2.0
+
+    # From then on the compactor's own calibration counts, not the budget's.
+    await compactor.chat(messages, budget=started)
+    assert len(llm.summaries) == 1
+
+
+async def test_a_calibration_can_show_that_the_floor_is_above_the_threshold(caplog):
+    # The system prompt, the task and two pinned notes: 8,033 tokens by the estimate.
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    llm = LoopLLM(Counts(2), Counts(2))
+    compactor = Compactor(llm, model="vision", pinned=lambda index, message: index < 4)
+
+    with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):
+        await compactor.chat(messages, budget=BUDGET)
+        assert len(llm.summaries) == 1 and "Context compaction is off" not in caplog.text
+        # The provider counts twice that, so the floor alone is 16,066: over 14,000.
+        # A note is more than the list has to grow before another try.
+        messages.append(_note())
+        await compactor.chat(messages, budget=BUDGET)
+
+    assert caplog.text.count("Context compaction is off") == 1
+    assert "take 16066 tokens, the threshold is 14000" in caplog.text
+    assert len(llm.summaries) == 1
+
+
 async def test_a_floor_above_the_threshold_turns_compaction_off_and_warns_once(caplog):
     messages = [*_task(), _note(), _note(), _note(), _note(), *_call("a"), *_call("b"), _go()]
-    llm = LoopLLM()
+    llm = LoopLLM(Counts(1.1), Counts(1.2))
     compactor = Compactor(llm, model="vision", pinned=lambda index, message: index < 6)
 
     with caplog.at_level(logging.WARNING, logger="prometheus_api.llm_client"):

@@ -215,6 +215,14 @@ the client only under `TYPE_CHECKING`, like `tools.py` (REQ-014-12).
   Tool schemas are counted once per budget.
 - **Edits invalidate the anchor.** After a compaction, or when the record or
   the view changed since the anchor, the whole view is estimated instead.
+- **Calibrate the estimate.** A local count is not the provider's count: in
+  the live run the provider counted 1.53 to 1.57 times LiteLLM's tokenizer
+  and 2.1 times the four-characters rule (Q-8). A budget therefore carries a
+  `calibration`, the provider's count of a request over the local count of
+  the same request, and multiplies every local count by it.
+  `budget.calibrated(response, messages, tools=...)` learns it from a call.
+  `Compactor.chat` does so after every call that reports its usage. The
+  thresholds themselves are not scaled: they are the provider's tokens.
 - **One estimator for everything.** The trigger, the tail selection and the
   no-growth check all use `estimate_tokens`, so they cannot disagree about what
   fits. (Hermes saw 2–15× undercounts on parallel tool calls when two
@@ -247,11 +255,10 @@ With `usable = window − reserve_output`:
     later than that. It is never above the window's share.
   - `hard_limit` stays the window's: it is about what the provider accepts,
     not about when to tidy up.
-  - The number is compared with the budget's estimate. That is the
-    provider's count once a call of the turn has reported its usage, and
-    the local count before that ([section 5.2](#52-token-estimate)).
-    In the live run the provider counted about 1.55 times the local count, and
-    about three requests in ten went above the trigger (Q-8).
+  - The number is compared with the budget's estimate, which is calibrated
+    to the provider's count ([section 5.2](#52-token-estimate)). Before
+    that was built, the provider counted about 1.55 times the local count
+    and about three requests in ten went above the trigger (Q-8).
   - `tail_tokens` and `summary_tokens` keep their caps of half and an
     eighth of `threshold`, so a low trigger gets a short tail and a short
     summary, as a small window does.
@@ -886,7 +893,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
 | 6f | **Default trigger for large windows.** `threshold` is 70 % of `usable` or 400,000 tokens, whichever is lower. | sdk, client-agent docs | 6d | Decided 2026-12-18 (Q-7). |
 | 6g | **No message limit while the flag is on.** `trim_transcript` runs only with `ORCHESTRATOR_COMPACTION` off. The live runner's arm without the trim becomes its `on` arm. | client-agent | 6d | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
-| 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request. `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). |
+| 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request (`ContextBudget.calibration`, `calibrated`). `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). REQ-015-29 and 30. |
 | 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state, so a new turn starts with it. | client-agent | 6h, 6d | A live check at a 32,000-token trigger. |
 | 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
