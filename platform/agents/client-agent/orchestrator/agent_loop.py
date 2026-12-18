@@ -1372,9 +1372,9 @@ def _new_plan_call(call: Dict[str, Any], state: Dict[str, Any]) -> None:
             proposed = task_plan.update(approved, arguments.get("tasks"))
             changes = task_plan.diff(approved, proposed)
             if not changes.structural:
-                state["task_plan"] = proposed
-                runtime.store_status_update(str(state.get("conversation_id") or ""), task_plan.progress(proposed))
-                _finish(call, {"status": "succeeded", "plan": task_plan.render(proposed)})
+                # Progress applies when its batch runs, so a held or rejected batch leaves the plan alone.
+                call["proposed_plan"] = proposed
+                call["status"] = "ready"
                 return
             reason = " ".join(str(arguments.get("reason") or "").split())
             call["approval"] = task_plan.approval(proposed, previous=approved, changes=changes, reason=reason)
@@ -1390,6 +1390,13 @@ def _apply_plan(call: Dict[str, Any], state: Dict[str, Any]) -> None:
     """Make an approved proposal or revision the conversation's task plan."""
     state["task_plan"] = task_plan.approve(call["proposed_plan"], state.get("task_plan"))
     _finish(call, {"status": "approved", "plan": task_plan.render(state["task_plan"])})
+
+
+def _apply_progress(call: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """Apply a status-only update now that its batch runs."""
+    state["task_plan"] = call["proposed_plan"]
+    runtime.store_status_update(str(state.get("conversation_id") or ""), task_plan.progress(state["task_plan"]))
+    _finish(call, {"status": "succeeded", "plan": task_plan.render(state["task_plan"])})
 
 
 def _hold_for_plan(calls: List[Dict[str, Any]]) -> None:
@@ -1504,7 +1511,8 @@ def _form_questions(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> L
 
 
 def _plan(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> Dict[str, Any]:
-    calls = [call for call in state.get("pending_calls") or [] if call["status"] != "done"]
+    # A plan call never shows on a skill card: a change of plan has its own, progress needs none.
+    calls = [call for call in state.get("pending_calls") or [] if call["status"] != "done" and call["kind"] != "plan"]
     steps: List[Dict[str, Any]] = []
     duration = 0
     for call in calls:
@@ -1564,8 +1572,8 @@ async def _drive_batch(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
             plan=plan_call["approval"],
         )
     for call in calls:
-        if call["kind"] == "plan" and call["status"] == "ready":
-            # Before any skill approval, so its card shows only the skill calls.
+        if call["kind"] == "plan" and call["status"] == "ready" and call.get("approved"):
+            # The approved change of plan holds from now on, before any skill approval.
             _apply_plan(call, state)
     if any(call["status"] == "needs_approval" for call in calls):
         return LoopOutcome(
@@ -1573,6 +1581,9 @@ async def _drive_batch(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
             message=_pause_message(state, "Please review and approve the next step(s):"),
             plan=_plan(state, catalog),
         )
+    for call in calls:
+        if call["kind"] == "plan" and call["status"] == "ready":
+            _apply_progress(call, state)
     runnable = [call for call in calls if call["status"] in {"ready", "resume"}]
     if runnable:
         await asyncio.gather(*(_run_call(call, state) for call in runnable))
