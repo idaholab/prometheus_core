@@ -257,6 +257,8 @@ backend:
   # memory counts against this limit. The limit turns "a pathological mesh ate
   # the node" into one OOM-killed child that degrades a single artifact
   # (BrokenProcessPool, handled in backend/app/services/mesh/service.py).
+  # With no request, the request is the limit, so each pod reserves 4Gi;
+  # values-dev.yaml asks for less.
   resources:
     limits:
       memory: 4Gi

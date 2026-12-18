@@ -14,6 +14,11 @@ redis:
 backend:
   # k3d maps host port 8080 to Traefik
   publicUrl: http://localhost:8080
+  # The request defaults to the 4Gi limit, which a small node can't fit twice
+  # during a rolling update. The limit stays.
+  resources:
+    requests:
+      memory: 512Mi
   persistence:
     meshCache:
       sizeLimit: 2Gi

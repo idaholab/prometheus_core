@@ -309,6 +309,19 @@ def test_backend_memory_limit_matches_compose(rendered):
     assert limits["memory"] == "4Gi"
 
 
+def test_the_local_backend_asks_for_less_memory_than_its_limit(rendered, chart_path):
+    """With no request the request is the 4Gi limit, and a rolling update on a small k3d
+    node needs twice that, so values-dev.yaml asks for less. The default keeps the limit
+    as the request."""
+    resources = _container(_objects(rendered, "Deployment")["backend"])["resources"]
+    assert resources == {"requests": {"memory": "512Mi"}, "limits": {"memory": "4Gi"}}
+
+    cmd = ["helm", "template", "prometheus", str(chart_path), "--set", f"global.image.tag={TAG}"]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    default = _objects([d for d in yaml.safe_load_all(out) if d], "Deployment")["backend"]
+    assert _container(default)["resources"] == {"limits": {"memory": "4Gi"}}
+
+
 def test_ingress_routes_api_to_backend(rendered):
     paths = {
         p["path"]: p["backend"]["service"]["name"]
