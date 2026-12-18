@@ -64,6 +64,22 @@ def compaction_enabled() -> bool:
     return os.getenv("ORCHESTRATOR_COMPACTION", "false").strip().lower() in {"1", "true", "yes"}
 
 
+def compaction_threshold_tokens() -> Optional[int]:
+    """The request size, in tokens, above which the loop compacts
+    (``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS``), or ``None`` when it is not set.
+
+    Not set, the loop compacts at its share of the model's context window. A number
+    only ever lowers that: a deployment sets it to compact long before a large window
+    is full. Read when a turn builds its budget, and once at startup.
+    """
+    value = os.getenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "").strip()
+    if not value:
+        return None
+    if not (value.isascii() and value.isdigit()) or int(value) == 0:
+        raise ValueError(f"ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS is a positive number of tokens, not {value!r}")
+    return int(value)
+
+
 def create_llm() -> AsyncLLMClient:
     """Create a provider-agnostic async client."""
     config = LLMConfig.from_env()

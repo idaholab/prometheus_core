@@ -820,7 +820,8 @@ class _ContextKeeper:
 
     When the provider refuses the request for its size, it summarises whatever the
     budget allowed to stay, stubs the copy, and retries once. An unknown context
-    window (``budget.window is None``) leaves only that recovery.
+    window (``budget.window is None``) leaves only that recovery, unless the deployment
+    sets a threshold in tokens (``runtime.compaction_threshold_tokens``).
     """
 
     def __init__(self, llm: Any):
@@ -892,7 +893,12 @@ class _ContextKeeper:
     ) -> Any:
         """One loop call for *state*: ``await send(messages)`` with messages that fit."""
         if self.budget is None:
-            self.budget = await ContextBudget.afor_alias(self._llm, "medium", reserve_output=MAX_OUTPUT_TOKENS)
+            self.budget = await ContextBudget.afor_alias(
+                self._llm,
+                "medium",
+                reserve_output=MAX_OUTPUT_TOKENS,
+                threshold_tokens=runtime.compaction_threshold_tokens(),
+            )
         budget = self.budget
 
         def view() -> List[Dict[str, Any]]:

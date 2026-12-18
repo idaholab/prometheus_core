@@ -134,6 +134,7 @@ services:
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
       # Context compaction in the orchestrator loop (docs/design/context-compaction.md).
       ORCHESTRATOR_COMPACTION: ${ORCHESTRATOR_COMPACTION:-false}
+      ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS: ${ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS:-}
     depends_on:
       backend:
         condition: service_healthy

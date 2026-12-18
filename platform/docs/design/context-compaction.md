@@ -226,13 +226,28 @@ With `usable = window − reserve_output`:
 
 | Threshold | Default | Effect |
 | --- | --- | --- |
-| `threshold` | 70 % of `usable` | Compact before the next call. |
+| `threshold` | 70 % of `usable`, or `threshold_tokens` where that is lower | Compact before the next call. |
+| `threshold_tokens` | not set | A trigger in tokens, set by the loop or its deployment. It only ever lowers `threshold`, and it is the whole `threshold` when the window is unknown. |
 | `hard_limit` | 90 % of `usable` | If compaction failed or was not allowed, stub tool results in the view only, then call anyway. |
 | overflow | provider says no | `LLMContextWindowError`: summarise even when the estimate is under `threshold` (or stub, if this call already tried a summary), retry once, then fail. |
 | `tail_tokens` | `clamp(5 % × window, 8K, 25K)`, at most half of `threshold` | The most a compaction keeps verbatim at the newest end. |
 | `tail_for(kept)` | `min(tail_tokens, (threshold − kept) / 2)`, never below 0 | The tail of a list in which `kept` tokens stay through a compaction ([section 6.1](#61-what-may-be-touched)). |
 | `summary_tokens` | `clamp(2.5 % × window, 1.5K, 3K)`, at most an eighth of `threshold` | The length the summariser is asked to stay within. |
 
+- **No number of tokens is built in.** The share of the window is the only
+  default. A deployment that wants to compact earlier sets the trigger in
+  tokens: the client-agent reads `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
+  ([section 7.3](#73-who-compacts-and-when)), and an agent loop passes
+  `threshold_tokens` to its budget. `hard_limit` stays the window's: it is
+  about what the provider accepts, not about when to tidy up.
+  - The number is compared with the budget's estimate. That is the
+    provider's count once a call of the turn has reported its usage, and
+    the local count before that ([section 5.2](#52-token-estimate)).
+  - `tail_tokens` and `summary_tokens` keep their caps of half and an
+    eighth of `threshold`, so a low trigger gets a short tail and a short
+    summary, as a small window does.
+  - Whether the default share is right for the largest windows is open
+    (Q-7).
 - The incompressible floor (system prompt + tool schemas + pinned messages) is
   measured once. If the floor alone is above `threshold`, compaction is turned
   off for that budget and a warning is logged, so it does not re-fire on
@@ -646,8 +661,11 @@ running turn's local copy can still have them) and places the summary as in
 
 **The trigger.** `agent_loop._ContextKeeper`, one per `_advance`:
 
-1. **Budget.** `ContextBudget.afor_alias(llm, "medium", reserve_output=4096)`,
-   looked up once. The reserve is the loop's `max_tokens`.
+1. **Budget.** `ContextBudget.afor_alias(llm, "medium", reserve_output=4096,
+   threshold_tokens=runtime.compaction_threshold_tokens())`, looked up once.
+   The reserve is the loop's `max_tokens`. The trigger in tokens is
+   `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`: not set by default, and a
+   value that is not a positive whole number stops the service at startup.
 2. **Estimate.** The system prompt, the view and the tool schemas. The
    previous call's `prompt_tokens` anchors it while the messages that call
    counted still start the view. The system prompt is not compared: it gains
@@ -842,7 +860,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6a | **Message ids and the record, inactive.** `msg_id` on the current turn's messages. `state["compaction"]`. `llm_view` returns `sources` and places the record. `merge_conversation` picks the record by generation and drops covered messages. No compaction yet. | client-agent | 4; merges after 5 | Tests with hand-made records. |
 | 6b | **Eligibility, inactive.** `task_turn_ids` in `begin_user_turn` and the resume paths (`join_task`); the `eligible` callback over `sources`, the turn's state and the stored document (`may_summarise`); the client-agent's `describe_result`. | client-agent | 0, 6a | Paused-turn and catalog-workflow tests. |
 | 6c | **Commit, inactive.** `compaction_lock` (`compaction-lock:{id}`); `merged_with_stored` re-reads and merges before compacting; `commit_compaction`, the compare-and-set that writes the record, removes covered messages and writes stubs; `agent_loop.compact_transcript`, which runs the three with the SDK's `Compactor`. | client-agent | 6b | Concurrent-turn and lost-CAS tests. |
-| 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `retry_above` mark. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. |
+| 6d | **Trigger behind a flag.** `ORCHESTRATOR_COMPACTION` (default off, passed through `docker-compose.yml`): `_ContextKeeper` in `_advance` with the usage anchor, the threshold trigger, view-only stubbing, one overflow retry and the status message; the record's `retry_above` mark. | client-agent | 6c | Loop tests with a fake provider that reports usage and refuses requests. Benchmark step 10j adds the trigger in tokens (`threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`). |
 | 6e | **Lock release without a script.** Release `compaction-lock:{id}` with a `WATCH` / `MULTI` compare-and-delete in place of redis-py's Lua release, so the client-agent's ACL user needs the key pattern and no `@scripting`. | client-agent | 6c | Release by the owner, by another turn, after expiry. |
 | 7 | **On by default.** Flag default on; raise the `trim_transcript` limit; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, PR #554 | The platform specs land with PR #554. |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
@@ -922,6 +940,19 @@ picks the compaction calls up with the loop (C-2).
   whoever runs those deployments ([section 5.1](#51-context-window)). The
   `inl_litellm` value (200,000) comes from litellm's map and should be
   confirmed against the gateway.
+- **Q-7 The default trigger on the largest windows.** 70 % of the usable
+  window is 137,132 tokens for a 200,000-token model and 697,132 for a
+  1,000,000-token one. The approver's direction of 2026-12-17 is to compact
+  a 1,000,000-token model at about 400,000 tokens, and never at a fixed
+  small number. Until this is decided the share stays at 70 %, and a
+  deployment gets the earlier trigger with
+  `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=400000`. Options: leave it to
+  the deployment; lower the share for every window; or let a profile name
+  the trigger per alias in `model_info`, next to the window. From a 32K
+  window up the benchmark measured no loss beyond what a stub loses
+  ([results](context-compaction-eval.md#97-what-the-run-shows)). It did not
+  run at these sizes, so it says nothing about what a later trigger costs
+  in tokens and latency or what an earlier one loses.
 
 ## 13. Conversation record in DeepLynx
 

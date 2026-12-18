@@ -214,6 +214,25 @@ def test_compaction_is_off_unless_the_environment_turns_it_on(monkeypatch, value
     assert runtime.compaction_enabled() is enabled
 
 
+@pytest.mark.parametrize(
+    "value, tokens", [(None, None), ("", None), ("  ", None), ("32000", 32_000), (" 400000 ", 400_000)]
+)
+def test_the_threshold_in_tokens_is_a_setting_of_the_deployment(monkeypatch, value, tokens):
+    monkeypatch.delenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", raising=False)
+    if value is not None:
+        monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", value)
+
+    assert runtime.compaction_threshold_tokens() == tokens
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "32k", "1.5", "none", "³²"])
+def test_a_threshold_that_is_not_a_positive_number_of_tokens_is_refused(monkeypatch, value):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", value)
+
+    with pytest.raises(ValueError, match=f"ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS is a positive number.*{value!r}"):
+        runtime.compaction_threshold_tokens()
+
+
 @pytest.mark.asyncio
 async def test_with_the_flag_off_a_long_conversation_is_sent_whole(loop, monkeypatch):
     monkeypatch.delenv("ORCHESTRATOR_COMPACTION")
@@ -285,6 +304,46 @@ async def test_over_the_threshold_the_closed_turns_are_summarised_before_the_cal
     stored = _stored(loop)
     assert (stored["compaction"]["generation"], stored["compaction"]["retry_above"]) == (1, None)
     assert [message["content"] for message in stored["llm_messages"]] == ["answer c", "question d", "Answer d."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "window, setting, summaries, compacted",
+    [
+        # The threshold of ``SMALL``, set for a window that is far from full, or unknown.
+        (200_000, "3432", 1, True),
+        (None, "3432", 1, True),
+        # The request is estimated at 15,723 tokens: one less, and stubbing its old
+        # results is the whole compaction; at the threshold there is nothing to do.
+        (200_000, "15722", 0, True),
+        (200_000, "15723", 0, False),
+        # A setting never raises the threshold that the window gives.
+        (SMALL, "1000000", 1, True),
+    ],
+)
+async def test_a_threshold_in_tokens_compacts_before_the_window_is_full(
+    loop, monkeypatch, window, setting, summaries, compacted
+):
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", setting)
+    for name in "ab":
+        _old_turn(name, answer="A long answer. " * 270)
+    _old_turn("c")
+    llm = loop.script([reply("Answer d.")], window=window)
+
+    response = await loop.send("question d")
+
+    assert (response.status, response.message) == ("answer", "Answer d.")
+    assert len(llm.summaries) == summaries
+    (request,) = llm.requests
+    if summaries:
+        assert [message["role"] for message in request] == ["system", "user", "assistant", "user"]
+        assert SUMMARY in request[1]["content"]
+        assert [message["content"] for message in request[2:]] == ["answer c", "question d"]
+    else:
+        assert len(request) == 14
+        assert _results(request) == ([_stub("a"), _stub("b"), "whole"] if compacted else ["whole"] * 3)
+    assert (_stored(loop).get("compaction") or {}).get("generation") == (1 if compacted else None)
+    assert (CONDENSING in loop.valkey.statuses) is compacted
 
 
 @pytest.mark.asyncio

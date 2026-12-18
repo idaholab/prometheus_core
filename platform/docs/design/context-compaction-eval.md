@@ -110,9 +110,13 @@ run with every result:
   a clear drop.
 
 **Live runs (after replay).** The same scripts run end to end with the feature
-off and on at a reduced window. For the orchestrator that takes
-`ORCHESTRATOR_COMPACTION` and an `LLM_CONFIG_FILE` whose
-`model_info.max_input_tokens` is small; no code changes.
+off and on, with a trigger low enough for these conversations to reach it. For
+the orchestrator that takes `ORCHESTRATOR_COMPACTION` and
+`ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
+([design section 5.3](context-compaction.md#53-thresholds)). The model keeps
+its real window, so only the trigger differs from a deployment. The first
+live runs use 32,000 tokens. That is a setting of the run, not a value in the
+code.
 
 Model answers vary between runs, so every number is a mean with its range.
 Pass thresholds are set after the pilot, once that spread is known.
@@ -255,7 +259,7 @@ tests and recordings.
 | 10g | **Orchestrator recorder.** In three PRs: the simulated skills; the script format and the recorder; 2 pilot scripts with their recordings. | client-agent | 10f, design step 6b |
 | 10h | **Pilot.** In two PRs: the replay runner; the pilot run with the measured spread and the thresholds. | client-agent, docs | 10g |
 | 10i | **Full run.** In several PRs: the three changes to the compactor that the pilot called for (a summary with a length bound and an output limit; a tail that leaves room for what a compaction keeps; another attempt once the list has grown, instead of none after two failures; SDK 0.20.0), catalog workflows in the recorder, the other 8 scripts and recordings, then the results ([section 9](#9-full-run-results-2026-12-17)) and the answer to Q-2 ([section 9.8](#98-q-2-is-a-summary-on-small-as-good)). | sdk, client-agent, docs | 10h |
-| 10j | **Orchestrator, live.** Flag off against on. | client-agent | 10i, design step 6d |
+| 10j | **Orchestrator, live.** Flag off against on. In several PRs: the trigger as a setting in tokens (`ContextBudget.threshold_tokens`, `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); the live runner; the run at 32,000 tokens and its results. | sdk, client-agent, docs | 10i, design step 6d |
 | 10k | **build123d, replay.** `--record` on its eval runner, the long cases, probes, replay with the configuration of design section 9. | cad-agent repository | 10f in an image |
 | 10l | **gmsh, replay.** A recorder script, 3 parts, derived probes, replay. | gmsh repository | 10f in an image |
 | 10m | **build123d, live.** Its geometric checks, off against on. | cad-agent repository | design step 9 |

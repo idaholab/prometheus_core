@@ -52,6 +52,8 @@ class OrchestratorAgent(PrometheusAgent):
     async def _on_startup(self) -> None:
         """Initialize dynamic discovery state when the HTTP app starts."""
         print("Client Agent starting up...")
+        # Read here so that a setting that is no number stops the service, not every turn.
+        runtime.compaction_threshold_tokens()
         await runtime.refresh_dynamic_components(trigger="startup")
 
         if runtime.DISCOVERY_REFRESH_SECONDS > 0 and runtime._refresh_task is None:

@@ -247,6 +247,50 @@ def test_an_unknown_window_never_triggers():
     assert budget.floor_fits(10**9)
 
 
+@pytest.mark.parametrize(
+    ("window", "tokens", "threshold"),
+    [
+        # The window's share is 697,132 and 137,132: the setting only ever lowers it.
+        (1_000_000, 400_000, 400_000),
+        (1_000_000, 32_000, 32_000),
+        (200_000, 137_131, 137_131),
+        (200_000, 137_132, 137_132),
+        (200_000, 137_133, 137_132),
+        (200_000, 400_000, 137_132),
+        (None, 32_000, 32_000),
+    ],
+)
+def test_a_threshold_in_tokens_lowers_the_windows_share(window, tokens, threshold):
+    budget = ContextBudget(window=window, reserve_output=4_096, threshold_tokens=tokens)
+
+    assert budget.threshold == threshold
+    assert budget.over_threshold(threshold + 1) and not budget.over_threshold(threshold)
+    assert budget.floor_fits(threshold - 1) and not budget.floor_fits(threshold)
+    # What the provider accepts is the window's alone.
+    assert budget.hard_limit == ContextBudget(window=window, reserve_output=4_096).hard_limit
+
+
+@pytest.mark.parametrize(
+    ("window", "tokens", "tail", "summary"),
+    [
+        # A large window's tail and summary, where the threshold affords them.
+        (1_000_000, 400_000, 25_000, 3_000),
+        (1_000_000, 32_000, 16_000, 3_000),
+        (1_000_000, 10_000, 5_000, 1_250),
+        # An unknown window has the smallest of both, and the same caps.
+        (None, 32_000, 8_000, 1_500),
+        (None, 10_000, 5_000, 1_250),
+    ],
+)
+def test_a_threshold_in_tokens_caps_the_tail_and_the_summary(window, tokens, tail, summary):
+    budget = ContextBudget(window=window, reserve_output=0, threshold_tokens=tokens)
+
+    assert (budget.tail_tokens, budget.summary_tokens) == (tail, summary)
+    assert budget.retry_tokens == tail // 2
+    assert budget.tail_for(0) == tail
+    assert budget.tail_for(tokens - 2_000) == 1_000
+
+
 def test_a_window_smaller_than_the_reserve_cannot_fit_any_floor():
     budget = ContextBudget(window=4_096, reserve_output=4_096)
 
@@ -262,6 +306,8 @@ def test_a_window_smaller_than_the_reserve_cannot_fit_any_floor():
         {"window": 1000, "threshold_fraction": 0},
         {"window": 1000, "threshold_fraction": 0.9, "hard_limit_fraction": 0.8},
         {"window": 1000, "hard_limit_fraction": 1.1},
+        {"window": 1000, "threshold_tokens": 0},
+        {"window": None, "threshold_tokens": -1},
     ],
 )
 def test_budget_rejects_invalid_settings(kwargs):
@@ -297,6 +343,21 @@ async def test_budget_for_an_alias_reads_the_client(tmp_path):
         )
         == expected
     )
+    assert expected.threshold_tokens is None
+
+    # A loop's own trigger goes into the budget as it is given.
+    lowered = ContextBudget(window=200_000, model="openai/medium-model", threshold_tokens=32_000)
+    assert (
+        ContextBudget.for_alias(LLMClient(config=config), "medium", threshold_tokens=32_000)
+        == lowered
+    )
+    assert (
+        await ContextBudget.afor_alias(
+            AsyncLLMClient(config=config), "medium", threshold_tokens=32_000
+        )
+        == lowered
+    )
+    assert lowered.threshold == 32_000
 
 
 def test_budget_estimate_uses_its_model(monkeypatch):

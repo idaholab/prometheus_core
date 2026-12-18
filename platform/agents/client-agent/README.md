@@ -110,6 +110,7 @@ Major functions:
 - `discovery_refresh_loop()`: Background periodic refresh loop.
 - `create_tools()`: Returns the initialized tool cache or raises if discovery has not run.
 - `compaction_enabled()`: Whether the loop compacts its transcript (`ORCHESTRATOR_COMPACTION`, default off).
+- `compaction_threshold_tokens()`: The request size in tokens above which it compacts (`ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`); not set, 70 % of the model's context window.
 - `refresh_discovery()`: API wrapper for manual refresh endpoint.
 
 Important globals:

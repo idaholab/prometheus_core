@@ -26,6 +26,7 @@ from prometheus_api.llm_client import (
     LLMContextWindowError,
     is_summary_message,
 )
+from prometheus_api.llm_client.compaction import SUMMARY_OUTPUT_TOKENS
 
 SUMMARY = "## Goal\nMesh the valve."
 # Each about 4,000 tokens at four characters per token.
@@ -58,10 +59,12 @@ class LoopLLM:
         self.sent: list[list] = []
         self.kwargs: list[dict] = []
         self.summaries: list[str] = []
+        self.summary_kwargs: list[dict] = []
 
     async def chat(self, messages, **kwargs):
         if "<transcript>" in str(messages[-1].get("content")):
             self.summaries.append(messages[-1]["content"])
+            self.summary_kwargs.append(kwargs)
             if isinstance(self.summary, Exception):
                 raise self.summary
             return _response(self.summary)
@@ -260,6 +263,26 @@ async def test_an_overflow_summarises_and_retries_once():
     assert llm.sent[1] is messages and is_summary_message(messages[2])
     # An unknown window keeps the newest 8,000 tokens: the last call and the request.
     assert compactor.record.covered == (2, 3, 4, 5, 6, 7)
+
+
+@pytest.mark.parametrize(
+    ("window", "limit"), [(None, {}), (1_000_000, {"max_tokens": SUMMARY_OUTPUT_TOKENS})]
+)
+async def test_a_threshold_in_tokens_compacts_long_before_the_window_is_full(window, limit):
+    messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
+    llm = LoopLLM()
+    compactor = _compactor(llm)
+    # The trigger of ``BUDGET``, as a loop's own setting instead of a small window.
+    budget = ContextBudget(window=window, reserve_output=0, threshold_tokens=14_000)
+
+    await compactor.chat(messages, budget=budget)
+
+    # No refusal of the provider was needed, and the list is the one that was sent.
+    assert llm.sent == [messages] and len(llm.summaries) == 1
+    assert [is_summary_message(m) for m in messages] == [False, False, True, False, False]
+    assert not budget.over_threshold(budget.estimate(messages))
+    # An output limit needs a window to take it from.
+    assert llm.summary_kwargs == [{"model": "vision", **limit}]
 
 
 async def test_an_overflow_summarises_even_when_the_list_is_inside_the_budget():

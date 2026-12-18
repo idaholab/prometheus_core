@@ -264,14 +264,17 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
   each call the loop estimates the request against the model's context window
   (`_ContextKeeper`):
     * above 70 % it compacts the conversation's closed turns (`compact_transcript`, §3.4a)
-      and reports "Condensing earlier turns.";
+      and reports "Condensing earlier turns.". `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`
+      sets that point as a number of tokens instead, where it is lower. A deployment
+      uses it to compact long before a large window is full;
     * still above 90 %, it stubs old tool results in the request only, which may include
       the task in progress;
     * when the provider refuses a request for its size, it summarises, stubs and sends
       once more. A request that still does not fit ends the turn with an error that names
       the context window.
 
-    With an unknown context window only the last of these applies. See
+    With an unknown context window only the last of these applies, and the first when
+    the threshold is set in tokens. See
     `platform/docs/design/context-compaction.md`, section 7.3.
 * Model flavor: `medium`, hardcoded per platform convention.
   One call per step replaces 6–12 calls per request, so this is the speed lever. Switch
