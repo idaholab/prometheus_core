@@ -243,7 +243,7 @@ breaks when one is lost is in `encryption-and-keys.md`.
 |---|---|---|---|
 | `env` (default) | `platform/.env`, copied by `sync-env-secrets.sh` | Local k3d | One set of credentials for Compose and the cluster. Values never pass through Helm. The chart creates nothing. |
 | `generated` | The chart | A plain `helm install` | Generates every secret you leave unset and keeps it across upgrades. Do not use with tools that apply `helm template` output: each sync would rotate the database password. Kept on `helm uninstall` because the database volume is (`secrets.keepOnUninstall`). Back up the encryption key; see below. |
-| `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`, as two different Secrets: the render fails if they're the same, because every agent loads the shared one whole. |
+| `existing` | A Secret you manage | EKS, External Secrets, sealed-secrets | Name both under `secrets.existing`, as two different Secrets: the render fails if they're the same, because every agent loads the shared one whole. The chart can't see their contents, so after changing them run `kubectl rollout restart deploy,statefulset -n <namespace>`. |
 
 In `generated` mode, set the `secrets.values.*` you supply in a values file kept out of git
 (`helm upgrade -f secrets.yaml`), not with `--set` or `HELM_ARGS="--set …"`: a `--set` value

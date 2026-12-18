@@ -297,22 +297,29 @@ Pod annotation that rolls a pod when platform/.env changes. Pods read the
 Secrets at start, so updating them alone leaves the old values running.
 make cluster-deploy passes a hash of .env as envChecksum.
 */}}
-{{- define "prometheus.envChecksum" -}}
+{{/*
+Pod annotations that roll a pod when the Secrets it reads change. env mode:
+envChecksum, the .env hash make cluster-deploy and Tilt pass. generated mode: a
+hash of secrets.values, the values you supply. The values the chart generates
+are left out: `lookup` returns nothing under `helm template`, so their hash
+would differ on every render, and once made they don't change. existing mode:
+nothing, as the chart can't see your Secrets; restart the pods yourself.
+*/}}
+{{- define "prometheus.secretAnnotations" -}}
 {{- with .Values.envChecksum }}
 checksum/env: {{ . | quote }}
+{{- end }}
+{{- if eq .Values.secrets.mode "generated" }}
+checksum/secrets: {{ .Values.secrets.values | toJson | sha256sum | quote }}
 {{- end }}
 {{- end }}
 
 {{/*
-Pod annotations that roll a pod when its settings change: the .env hash above
-and a hash of the common ConfigMap. Secrets the chart generates are left out,
-because `lookup` returns nothing under `helm template`, so their hash would
-differ on every render.
+Pod annotations that roll an app pod when its settings change: the Secrets
+above and a hash of the common ConfigMap
 */}}
 {{- define "prometheus.rollAnnotations" -}}
-{{- with .Values.envChecksum }}
-checksum/env: {{ . | quote }}
-{{- end }}
+{{ include "prometheus.secretAnnotations" . }}
 checksum/config: {{ include (print $.Template.BasePath "/configmap-common.yaml") . | sha256sum | quote }}
 {{- end }}
 

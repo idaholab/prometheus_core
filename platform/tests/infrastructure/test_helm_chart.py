@@ -591,6 +591,44 @@ def test_pods_roll_when_the_common_config_changes(project_root, chart_path):
     assert annotation() != annotation("--set", "commonEnv.CREDENTIAL_BROKER=vault")
 
 
+def _pod_annotations(docs: list[dict], name: str) -> dict[str, str]:
+    return _workloads(docs)[name]["spec"]["template"]["metadata"].get("annotations") or {}
+
+
+def test_valkey_restarts_when_the_secrets_change_and_postgres_doesnt(project_root, chart_path):
+    """Valkey takes REDIS_PASSWORD only at start, so it rolls with the apps when .env changes.
+
+    Without this, a new REDIS_PASSWORD restarted the apps but not Valkey, and every
+    app then got WRONGPASS. A common-config change doesn't reach Valkey, so it
+    doesn't roll for one. Postgres sets its password only on first start, so a
+    restart wouldn't help it (rotating ADMIN_DB_PASSWORD takes an ALTER ROLE).
+    """
+    docs = _render(project_root, chart_path, "--set-string", "envChecksum=h1234")
+    assert _pod_annotations(docs, "redis") == {"checksum/env": "h1234"}
+    assert _pod_annotations(docs, "backend")["checksum/env"] == "h1234"
+    assert _pod_annotations(docs, "admin-db") == {}
+
+
+def test_generated_mode_rolls_the_pods_when_a_supplied_secret_changes(project_root, chart_path):
+    """envChecksum hashes .env, which generated mode doesn't read, so it hashes secrets.values too."""
+
+    def annotations(password: str) -> dict[str, dict[str, str]]:
+        docs = _render(
+            project_root,
+            chart_path,
+            "--set",
+            "secrets.mode=generated",
+            "--set",
+            f"secrets.values.redisPassword={password}",
+        )
+        return {name: _pod_annotations(docs, name) for name in ("backend", "client-agent", "redis")}
+
+    first, second = annotations("one"), annotations("two")
+    for name in first:
+        assert first[name]["checksum/secrets"] != second[name]["checksum/secrets"], name
+    assert first == annotations("one"), "the hash must not change between renders"
+
+
 def test_client_agent_runs_one_replica(project_root, chart_path, rendered):
     """Staged uploads wait on the pod's local disk, so a second replica couldn't read them."""
     env = {e["name"] for e in _container(_objects(rendered, "Deployment")["client-agent"]).get("env", [])}

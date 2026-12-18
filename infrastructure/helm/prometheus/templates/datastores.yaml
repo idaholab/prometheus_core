@@ -101,6 +101,13 @@ spec:
     metadata:
       labels:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
+      {{- /* Valkey takes REDIS_PASSWORD at start, so it restarts with the apps
+      when the password changes. Not on a common-config change, which it doesn't
+      read. Postgres gets neither: it sets its password only on first start */}}
+      {{- with include "prometheus.secretAnnotations" . | trim }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       containers:
