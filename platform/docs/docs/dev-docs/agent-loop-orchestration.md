@@ -276,6 +276,11 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
       once more. A request that still does not fit ends the turn with an error that names
       the context window.
 
+    The estimate is in the provider's tokens: after each call that reports its usage
+    the loop takes the ratio of the provider's count to its own count of that request,
+    scales its later counts by it, and keeps it in the conversation
+    (`token_calibration`) for the first call of the next turn.
+
     With an unknown context window only the last of these applies, and the first when
     the threshold is set in tokens. See
     `platform/docs/design/context-compaction.md`, section 7.3.

@@ -94,6 +94,7 @@ def _new_state(conv_id: str, existing: Optional[Dict[str, Any]]) -> AgentState:
     state.setdefault("context", {})
     state.setdefault("llm_messages", [])
     state.setdefault("compaction", None)
+    state.setdefault("token_calibration", None)
     state.setdefault("pending_calls", [])
     state.setdefault("task_turn_ids", [])
     state.setdefault("pending_note", "")

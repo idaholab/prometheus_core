@@ -75,6 +75,8 @@ def test_without_compaction_every_request_is_longer_than_the_last(live):
     assert (row["turns"], row["turns_done"], row["stopped"]) == (8, 8, None)
     assert row["loop_calls"] == 16 and row["prompt_tokens"] == sorted(row["prompt_tokens"])
     assert (row["summaries"], row["summary_tokens"], row["generation"]) == (0, 0, 0)
+    # Nothing measures the provider's count without compaction.
+    assert row["calibration"] is None
     # Every message is still stored: nothing was compacted and the limit is 80.
     assert row["messages"] == row["stored_messages"] == 32
     assert row["completion_tokens"] == 16 * 5
@@ -93,6 +95,8 @@ def test_with_compaction_the_requests_stay_near_the_threshold(live):
     assert row["loop_calls"] == 16
     assert row["summaries"] == live.on_model.kinds()["summary"] >= 1
     assert row["generation"] >= row["summaries"] and row["summary_tokens"] > 0
+    # The test model reports the loop's own estimate as its usage: a ratio of one.
+    assert row["calibration"] == 1.0
     assert row["messages"] == 32 > row["stored_messages"]
     assert max(row["prompt_tokens"]) < max(live.off["prompt_tokens"]) / 2
     assert row["prompt_tokens"] != sorted(row["prompt_tokens"])

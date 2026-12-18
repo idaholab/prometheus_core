@@ -136,6 +136,8 @@ async def run_arm(
         "summaries": len(summaries),
         "summary_tokens": sum(_tokens(call) + _tokens(call, "completion_tokens") for call in summaries),
         "generation": int((memory.document.get("compaction") or {}).get("generation") or 0),
+        # Provider tokens per token of the loop's own estimate, as the last call left it.
+        "calibration": (memory.document.get("token_calibration") or {}).get("ratio"),
         # What the conversation wrote, and what is left of it in storage.
         "messages": len(memory.messages),
         "stored_messages": len(memory.document.get("llm_messages") or []),

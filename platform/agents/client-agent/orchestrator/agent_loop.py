@@ -35,7 +35,7 @@ import math
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple, cast
 
@@ -832,6 +832,11 @@ class _ContextKeeper:
     budget allowed to stay, stubs the copy, and retries once. An unknown context
     window (``budget.window is None``) leaves only that recovery, unless the deployment
     sets a threshold in tokens (``runtime.compaction_threshold_tokens``).
+
+    Every estimate is in the provider's tokens: the budget is calibrated on each call
+    that reports its usage (``ContextBudget.calibrated``). The calibration is kept in
+    the conversation (``state["token_calibration"]``), so the first call of the next
+    turn is measured with it too.
     """
 
     def __init__(self, llm: Any):
@@ -843,7 +848,9 @@ class _ContextKeeper:
         # Set by an attempt that changed nothing (nothing was eligible, another turn held
         # the lock, or the summary failed): no other before the list is estimated above this.
         self.retry_above: Optional[int] = None
-        self._floor_fits: Optional[bool] = None
+        # Whether the system prompt and the tools fit under the threshold, and the
+        # budget that said so.
+        self._floor: Optional[Tuple[ContextBudget, bool]] = None
 
     def _usage_anchor(self, messages: List[Dict[str, Any]]) -> Optional[UsageAnchor]:
         """The previous call's count, while the messages it counted still start the view.
@@ -861,19 +868,23 @@ class _ContextKeeper:
     ) -> bool:
         """Whether a compaction before the call of *messages*, estimated at *tokens*, can help."""
         budget = cast(ContextBudget, self.budget)
-        if self._floor_fits is None:
+        if self._floor is None or self._floor[0] != budget:
             floor = budget.estimate(messages[:1], tools=tools)
-            self._floor_fits = budget.floor_fits(floor)
-            if not self._floor_fits:
+            fits = budget.floor_fits(floor)
+            # Each call's calibration makes a new budget: warn when compaction goes off,
+            # not on every call while it is.
+            if not fits and (self._floor is None or self._floor[1]):
                 logger.warning(
                     "Context compaction is off: the system prompt and tools take %d tokens, the threshold is %s",
                     floor,
                     budget.threshold,
                 )
-        if not self._floor_fits or (self.retry_above is not None and tokens <= self.retry_above):
+            self._floor = (budget, fits)
+        if not self._floor[1] or (self.retry_above is not None and tokens <= self.retry_above):
             return False
         # The conversation's last compaction left it over the threshold: wait until there
-        # is more to take out. The record's mark is a plain estimate, so this one is too.
+        # is more to take out. The record's mark is an estimate of the whole list, so
+        # this one is too.
         mark = (state.get("compaction") or {}).get("retry_above")
         return mark is None or budget.estimate(messages, tools=tools) > int(mark)
 
@@ -909,6 +920,9 @@ class _ContextKeeper:
                 reserve_output=MAX_OUTPUT_TOKENS,
                 threshold_tokens=runtime.compaction_threshold_tokens(),
             )
+            kept = _kept_calibration(state, self.budget.model)
+            if kept is not None:
+                self.budget = replace(self.budget, calibration=kept)
         budget = self.budget
 
         def view() -> List[Dict[str, Any]]:
@@ -945,7 +959,27 @@ class _ContextKeeper:
         # A stubbed copy is not what the next call starts from, so it anchors nothing.
         usage = UsageAnchor.from_response(response, len(messages)) if sent is messages else None
         self.anchor = (usage, messages) if usage is not None else None
+        # It does calibrate: the provider counted exactly what was sent.
+        learned = budget.calibrated(response, sent, tools=tools)
+        if learned is not budget:
+            self.budget = learned
+            state["token_calibration"] = {"model": learned.model, "ratio": learned.calibration}
         return response
+
+
+def _kept_calibration(state: Mapping[str, Any], model: Optional[str]) -> Optional[float]:
+    """The calibration the conversation kept from its last call, when it is for *model*.
+
+    A ratio that was measured on another model says nothing about this one, and one
+    that is not a positive number is not a ratio.
+    """
+    kept = state.get("token_calibration")
+    if not isinstance(kept, Mapping) or kept.get("model") != model:
+        return None
+    ratio = kept.get("ratio")
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+        return None
+    return float(ratio) if math.isfinite(ratio) and ratio > 0 else None
 
 
 def describe_result(tool_name: str, message: Mapping[str, Any]) -> str:

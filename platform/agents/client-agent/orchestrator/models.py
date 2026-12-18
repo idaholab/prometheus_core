@@ -43,6 +43,10 @@ class AgentState(TypedDict):
     # The newest compaction of that transcript: a summary and the ``msg_id`` of each
     # message it replaced (``covered_ids``). ``None`` until a conversation is compacted.
     compaction: Optional[Dict[str, Any]]
+    # How many tokens the provider counted for one that the loop counts itself, in the
+    # conversation's last model call that reported its usage, and the model it was
+    # measured on: ``{"model", "ratio"}``. A turn's context budget starts from it.
+    token_calibration: Optional[Dict[str, Any]]
     # Unfinished tool calls of the latest assistant message (agent_loop call records).
     pending_calls: List[Dict[str, Any]]
     # Assistant text that accompanied the pending calls, shown with forms/plans.

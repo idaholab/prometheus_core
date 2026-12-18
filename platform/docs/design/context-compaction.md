@@ -509,7 +509,8 @@ else keeps its order:
   stores `null`.
   - It uses the estimate, not the next call's `prompt_tokens`. The record is
     committed before that call returns, and the estimate is the one the
-    trigger uses.
+    trigger uses. Since step 6i that estimate is calibrated, so the mark is
+    in the provider's tokens.
   - Overflow recovery compacts whatever the mark, and its record stores
     `null` when it gets under `threshold`.
 
@@ -559,6 +560,18 @@ running turn's local copy can still have them) and places the summary as in
   is above `threshold`, compact. `ORCHESTRATOR_COMPACTION` turns this on
   (default off; `runtime.compaction_enabled()` reads it per call). The steps
   are under "The trigger" at the end of this section.
+- **The estimate is in the provider's tokens.** After each call that reports
+  its usage the turn calibrates its budget
+  ([section 5.2](#52-token-estimate)) and keeps the ratio with the model it
+  was measured on in `state["token_calibration"]`
+  (`{"model", "ratio"}`), next to the record. The next turn's budget starts
+  from it, so its first call is measured as its later ones are. A ratio kept
+  for another model is ignored.
+  - The field merges like the other top-level fields: the turn that owns
+    the state writes it. A turn that loses that merge loses its ratio and
+    the conversation keeps the other turn's.
+  - The record's `tokens_before`, `tokens_after` and `retry_above` are
+    calibrated estimates as well.
 - **The task in progress is never summarised.** `state["task_turn_ids"]`
   lists the turns of the task in progress. `begin_user_turn` sets it to the
   current turn (`task_tracking.current_turn()`). A resume (form answers,
@@ -796,7 +809,9 @@ result. In `sources` that result takes its assistant message's `msg_id` and
 ### 8.4 Missing usage
 
 Some providers omit `usage`. The estimate then covers the whole view every
-time. The anchor is only an optimisation.
+time, and nothing calibrates it: the trigger is then held in local counts,
+which the provider may count as half as much again or more
+([section 5.2](#52-token-estimate)).
 
 ### 8.5 A turn larger than the budget
 
@@ -894,7 +909,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | 6f | **Default trigger for large windows.** `threshold` is 70 % of `usable` or 400,000 tokens, whichever is lower. | sdk, client-agent docs | 6d | Decided 2026-12-18 (Q-7). |
 | 6g | **No message limit while the flag is on.** `trim_transcript` runs only with `ORCHESTRATOR_COMPACTION` off. The live runner's arm without the trim becomes its `on` arm. | client-agent | 6d | Decided 2026-12-18 ([section 7.4](#74-what-stays)). |
 | 6h | **Calibrated estimates, SDK.** A budget multiplies every local count by the ratio that the provider's count of the last request had to the local count of that request (`ContextBudget.calibration`, `calibrated`). `Compactor.chat` learns the ratio from each call. | sdk | 4 | Decided 2026-12-18 (Q-8). REQ-015-29 and 30. |
-| 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state, so a new turn starts with it. | client-agent | 6h, 6d | A live check at a 32,000-token trigger. |
+| 6i | **Calibrated estimates, client-agent.** `_ContextKeeper` learns the ratio from each call and keeps it in the conversation's state (`token_calibration`), so a new turn starts with it. | client-agent | 6h, 6d | A live check at a 32,000-token trigger. |
 | 7 | **On by default.** Flag default on; pass the record to `on_turn`; update `agent-loop-orchestration.md` §3.6 and the platform specs for the transcript; add compaction to the `TopLevelOrchestrator` bullet of [hierarchical-orchestration §4.1](hierarchical-orchestration.md#41-layering) that keeps the `conversation:{id}` store. | client-agent, docs | 6d, 6g, 6i, PR #554 | The platform specs land with PR #554. The message limit is already off with the flag (step 6g): with the limit at 80 the flag keeps no more facts than today ([live results](context-compaction-eval.md#106-what-the-run-shows)). |
 | 8 | **gmsh meshing agent.** `Compactor.chat`, pins, instructions, digest, compaction at kernel restart. Default profile moves off `registry`. | gmsh-meshing-agent | 5 | Separate repository; needs the published image. |
 | 9 | **build123d CAD agent.** `Compactor.chat`, pins (reference images), digest. | build123d-agent | 5 | Separate repository; needs the published image. |

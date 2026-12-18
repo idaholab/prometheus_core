@@ -59,7 +59,9 @@ TOO_LONG = LLMContextWindowError("prompt is too long", status_code=400, detail="
 
 class FakeLLM:
     """Stands in for ``runtime.create_llm()``. A loop call (``medium``) pops a scripted
-    step: a reply, a ``(reply, usage)`` pair or an error. ``chat`` is the summary call."""
+    step: a reply, a ``(reply, usage)`` pair or an error. A usage that is a number is a
+    provider that counts that many tokens for each token of the loop's own estimate of
+    the request, as a real one does with a steady ratio. ``chat`` is the summary call."""
 
     def __init__(self, script: List[Any], *, window: Optional[int], summary: Any = SUMMARY):
         self.script, self.window, self.summary = list(script), window, summary
@@ -96,6 +98,9 @@ class FakeLLM:
         if isinstance(step, Exception):
             raise step
         raw, usage = step if isinstance(step, tuple) else (step, None)
+        if isinstance(usage, float):
+            local = ContextBudget(window=None).estimate(messages, tools=kwargs["tools"])
+            usage = {"prompt_tokens": round(usage * local)}
         return ChatResponse(
             text=raw["choices"][0]["message"].get("content") or "",
             model_alias="medium",
@@ -414,27 +419,37 @@ async def test_a_compaction_that_gets_under_the_hard_limit_leaves_the_request_wh
 
 
 @pytest.mark.asyncio
-async def test_the_records_mark_is_compared_with_an_estimate_not_with_the_providers_count(loop):
-    _old_turn("a", answer="A long answer. " * 267, tool=False)
-    _old_turn("b", tool=False)
-    steps = [
-        _thermal_call(100),
-        _thermal_call(200),
-        # The provider counts about twice what the estimate does.
-        (reply(calls=[tool_call("teleport", {}, "x")]), {"prompt_tokens": 12_000}),
-        reply("Done."),
-    ]
-    llm = loop.script(steps, window=MEDIUM)
+async def test_the_records_mark_is_in_the_providers_tokens(loop):
+    """The last answer always stays verbatim. Here it is 6,000 tokens by the estimate,
+    which the provider counts twice: with the system prompt and the tools it is over
+    the threshold of 14,000 whatever is summarised."""
+    state = _begin("An early question. " * 60)
+    state["llm_messages"].append({"role": "assistant", "content": "An early answer. " * 60})
+    store_conversation(CONV, state)
+    _old_turn("b", answer="A long answer. " * 1_600, tool=False)
+    llm = loop.script(
+        [(reply("Answer c."), 2.0), (reply("Answer d. " * 800), 2.0), (reply("Answer e."), 2.0)], window=LARGE
+    )
+    document = _stored(loop)
+    document["token_calibration"] = {"model": "", "ratio": 2.0}
+    loop.valkey.store[KEY] = json.dumps(document)
 
-    await loop.send("Run SS316 at two temperatures")
+    await loop.send("question c")
+    first = _stored(loop)["compaction"]
+    # By the estimate alone the request is under 9,000 tokens, and nothing would compact.
+    plain = ContextBudget(window=None).estimate(llm.requests[0], tools=llm.tools[0])
+    assert plain < 9_000 and first["generation"] == 1
+    # The record counts what the provider counts, and so does its mark: 3,500 more.
+    assert first["tokens_after"] == 2 * plain > 14_000
+    assert first["retry_above"] == first["tokens_after"] + 3_500
 
-    # The third request is compacted and stays over the threshold, so the record's mark is
-    # 1,250 tokens above its estimate. The fourth holds one short error more: 12,000 and a
-    # little by the provider's count, far above the mark, but under it by the estimate
-    # that the mark was made from. No second compaction.
-    record = _stored(loop)["compaction"]
-    assert record["generation"] == 1 and record["retry_above"] < 12_000
-    assert len(loop.valkey.lock_calls) == 1 and len(llm.summaries) == 1
+    # A short answer and a question are not 3,500 of the provider's tokens.
+    await loop.send("question d")
+    assert (_stored(loop)["compaction"]["generation"], len(loop.valkey.lock_calls)) == (1, 1)
+
+    # Answer d is 2,000 tokens by the estimate and 4,000 for the provider: over the mark.
+    await loop.send("question e")
+    assert (_stored(loop)["compaction"]["generation"], len(loop.valkey.lock_calls)) == (2, 2)
 
 
 @pytest.mark.asyncio
@@ -724,6 +739,115 @@ def test_a_stores_merge_is_bounded_only_with_the_flag_off(monkeypatch, enabled):
 
     assert len(merged["llm_messages"]) == (121 if enabled else 79)
     assert merged["llm_messages"][-1]["content"] == "new"
+
+
+# --- calibration: the provider's tokens per token of the estimate -----------------
+
+
+@pytest.mark.asyncio
+async def test_the_first_call_of_a_turn_is_measured_in_the_providers_tokens(loop):
+    for name in "ab":
+        _old_turn(name)
+    llm = loop.script([(reply("Answer c."), 1.6), (reply("Answer d."), 1.6)], window=LARGE)
+
+    # Under 10,000 tokens by the estimate and nothing known about the provider yet: the
+    # request is under the threshold of 14,000 and is sent whole.
+    await loop.send("question c")
+    assert loop.valkey.lock_calls == [] and _results(llm.requests[0]) == ["whole"] * 2
+    assert _stored(loop)["token_calibration"] == {"model": "", "ratio": pytest.approx(1.6, abs=0.001)}
+
+    # The provider counted over 15,000 for it. The next turn starts with that ratio, so
+    # its first request is compacted before it is sent, not once a call has reported usage.
+    await loop.send("question d")
+    assert len(loop.valkey.lock_calls) == 1
+    assert _results(llm.requests[1]) == [_stub("a"), _stub("b")]
+    plain = ContextBudget(window=None).estimate(llm.requests[0], tools=llm.tools[0])
+    assert plain < 10_000 and 1.6 * plain > 15_000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kept, tries",
+    [
+        ({"model": "", "ratio": 1.6}, 1),
+        # Measured on another model, or not a ratio: the turn starts without one.
+        ({"model": "openai/another-model", "ratio": 1.6}, 0),
+        ({"model": "", "ratio": "1.6"}, 0),
+        ({"ratio": 1.6}, 0),
+        (None, 0),
+    ],
+)
+async def test_a_turn_starts_with_the_calibration_its_conversation_kept(loop, kept, tries):
+    for name in "ab":
+        _old_turn(name)
+    document = _stored(loop)
+    document["token_calibration"] = kept
+    loop.valkey.store[KEY] = json.dumps(document)
+    loop.script([reply("Answer c.")], window=LARGE)
+
+    await loop.send("question c")
+
+    assert len(loop.valkey.lock_calls) == tries
+    # A call that reports no usage leaves what the conversation kept.
+    assert _stored(loop)["token_calibration"] == kept
+
+
+@pytest.mark.parametrize(
+    "kept, ratio",
+    [
+        ({"model": "m", "ratio": 1.5}, 1.5),
+        ({"model": "m", "ratio": 2}, 2.0),
+        ({"model": "other", "ratio": 1.5}, None),
+        ({"model": "m"}, None),
+        ({"model": "m", "ratio": True}, None),
+        ({"model": "m", "ratio": 0}, None),
+        ({"model": "m", "ratio": -1.5}, None),
+        ({"model": "m", "ratio": float("inf")}, None),
+        ({"model": "m", "ratio": float("nan")}, None),
+        ([1.5], None),
+        (None, None),
+    ],
+)
+def test_a_kept_calibration_counts_only_for_its_model_and_as_a_positive_number(kept, ratio):
+    assert agent_loop._kept_calibration({"token_calibration": kept}, "m") == ratio
+    assert agent_loop._kept_calibration({}, "m") is None
+
+
+@pytest.mark.asyncio
+async def test_a_stubbed_request_calibrates_and_anchors_nothing(loop):
+    task_tracking.begin_turn(CONV, "question")
+    state = chat_flow._new_state(CONV, None)
+    state["llm_messages"] += [{"role": "user", "content": "question"}, *_call("a"), *_call("b")]
+    llm = loop.script([(reply("Answer."), 2.0)], window=SMALL)
+    keeper = agent_loop._ContextKeeper(llm)
+    system = {"role": "system", "content": "system"}
+
+    await keeper.chat(state, system, [], lambda m: llm.medium(m, tools=[], tool_choice="auto", max_tokens=4096))
+
+    # The task in progress is over the hard limit and may not be compacted: the request
+    # went out with its older result stubbed.
+    assert _results(llm.requests[0]) == [_stub("a"), "whole"] and keeper.anchor is None
+    # The provider counted the request that was sent, so the ratio is for that one.
+    assert state["token_calibration"] == {"model": "", "ratio": pytest.approx(2.0, abs=0.001)}
+    assert keeper.budget.calibration == state["token_calibration"]["ratio"]
+
+
+@pytest.mark.asyncio
+async def test_a_calibration_that_puts_the_floor_over_the_threshold_turns_compaction_off_once(loop, caplog):
+    for name in "ab":
+        _old_turn(name)
+    # The system prompt and the tools are under the threshold of 3,432 by the estimate,
+    # and over it for a provider that counts three times as much.
+    llm = loop.script([(_thermal_call(100), 3.0), (_thermal_call(200), 3.1), (reply("Done."), 3.2)], window=SMALL)
+
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        await loop.send("question c")
+
+    # The first request was compacted, the others not: one warning for the turn, although
+    # each call's ratio makes a new budget.
+    assert len(loop.valkey.lock_calls) == 1
+    assert caplog.text.count("Context compaction is off: the system prompt and tools take") == 1
+    assert len(llm.requests) == 3
 
 
 # --- a refused request -----------------------------------------------------------
