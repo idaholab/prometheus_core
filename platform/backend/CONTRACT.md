@@ -1141,8 +1141,9 @@ writes for the `admin` role. `POST` raises no `422` of its own, so its `422` is 
 **Who sees a project.** A project is visible to the users who hold a role in it, to the
 holders of its organization's Admin role and to platform admins. Belonging to the
 organization isn't enough, and an ordinary organization role doesn't reach into its
-projects. A project the caller can't see answers `404` with `Project not found`, the same
-as one that doesn't exist.
+projects. Only roles granted to the user directly count for now: roles held through a
+group will count once group grants exist (PPLT-692). A project the caller can't see
+answers `404` with `Project not found`, the same as one that doesn't exist.
 
 **Members.** A project has no member table: its members are the users who hold a role in
 it. A user whose last role there is revoked is no longer a member.
@@ -1342,8 +1343,8 @@ checks the role's scope from its own row rather than trusting one sent in the pa
 
 **Authentication, roles and errors** are as for [organizations](#organizations): the
 session cookie, reads for whoever can see the role's organization or project (the
-organization's members for an organization role; see "Who sees a project" for a project
-role), and writes for the `admin` role. A role the caller can't
+organization's members and platform admins for an organization role; see "Who sees a
+project" for a project role), and writes for the `admin` role. A role the caller can't
 see answers `404` with `Role not found`, the same as one that doesn't exist.
 
 **Unique names.** A role's `name` is unique within its organization or project, so two
@@ -1356,8 +1357,9 @@ same on every deployment.
 
 **The Admin role.** Every organization has exactly one Admin role, created with it. It
 is meant to grant everything in the organization and all of its projects, but not
-sensitivity tag eligibility. No access check reads it yet (PPLT-489 adds the
-enforcement), so every write still needs the platform `admin` role. An Admin still needs
+sensitivity tag eligibility. Today it lets its holders see every project in the
+organization, but every write still needs the platform `admin` role (PPLT-489 adds the
+write checks). An Admin still needs
 a tag grant to use a tagged agent (PPLT-705). It's recognized by its name for now, so
 the name is protected:
 

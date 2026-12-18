@@ -106,8 +106,8 @@ class RoleOut(BaseModel):
     is_admin: bool = Field(
         description=(
             "Whether this is the organization's Admin role, the role meant to grant everything in the "
-            "organization and its projects. Access checks don't read it yet: every write still needs the "
-            "platform `admin` role. Every organization has exactly one, created with it. Use this field rather "
+            "organization and its projects. Its holders can see every project in the organization, but every "
+            "write still needs the platform `admin` role. Every organization has exactly one, created with it. Use this field rather "
             "than comparing names."
         )
     )

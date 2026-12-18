@@ -162,9 +162,7 @@ class MemberOut(BaseModel):
     display_name: Optional[str] = Field(default=None, description="The member's display name, if set.")
     email: Optional[str] = Field(default=None, description="The member's email, if set.")
     joined_at: datetime = Field(description="When the user was added to the organization.")
-    roles: list[RoleRef] = Field(
-        default_factory=list, description="The organization roles the member holds, sorted by name."
-    )
+    roles: list[RoleRef] = Field(description="The organization roles the member holds, sorted by name.")
 
 
 class MemberList(BaseModel):
@@ -245,8 +243,8 @@ async def create_organization(
     The organization starts with no members; add them with
     `POST /api/organizations/{org_id}/members`. It also starts with one role, its Admin
     role, meant to grant everything in the organization and its projects; find it in
-    `GET /api/organizations/{org_id}/roles` by `is_admin`. Access checks don't read the
-    Admin role yet, so every write still needs the platform `admin` role.
+    `GET /api/organizations/{org_id}/roles` by `is_admin`. Its holders can see every
+    project in the organization, but every write still needs the platform `admin` role.
     """
     org = await rbac.create_organization(
         db,

@@ -484,7 +484,7 @@ def test_contract_timestamps_use_the_suffix_the_routes_send():
         OrganizationOut(id=uuid.uuid4(), name="x", oidc_provider_id=uuid.uuid4(), created_at=utc).model_dump(
             mode="json"
         )["created_at"],
-        MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc).model_dump(mode="json")["joined_at"],
+        MemberOut(user_id=uuid.uuid4(), username="x", joined_at=utc, roles=[]).model_dump(mode="json")["joined_at"],
         RoleOut(id=uuid.uuid4(), name="x", is_admin=False, created_at=utc).model_dump(mode="json")["created_at"],
     }
     assert all(value.endswith("Z") for value in written), written

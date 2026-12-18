@@ -14,8 +14,8 @@
 ``/api/projects/{project_id}`` (PPLT-536), plus the project's members and their role
 grants under ``/api/projects/{project_id}/members`` (PPLT-538). Part of PPLT-533.
 
-A project is a workspace inside one organization; project-scoped roles and grants, which
-later routers add, hang off it. The collection is nested under its organization, because
+A project is a workspace inside one organization; its roles and role grants hang off it.
+The collection is nested under its organization, because
 a project is created in and listed by one. A single project is reached by its id alone:
 the id is globally unique and the project's organization is stored on its row, so the
 server checks that organization itself rather than trusting one sent in the path.
