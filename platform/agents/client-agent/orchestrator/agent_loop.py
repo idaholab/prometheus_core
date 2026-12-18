@@ -496,8 +496,8 @@ def begin_user_turn(
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
     state["turn_tool_inputs"] = {}
-    if not task_plan.has_open_tasks(state.get("task_plan")):
-        # A finished plan must not steer the next request.
+    if not runtime.ENABLE_TASK_PLAN or not task_plan.has_open_tasks(state.get("task_plan")):
+        # A finished plan must not steer the next request, nor one kept from before the flag went off.
         state["task_plan"] = None
     unused = state.pop("start_inputs", None)
     if unused:

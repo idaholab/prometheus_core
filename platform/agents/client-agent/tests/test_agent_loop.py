@@ -2365,6 +2365,17 @@ def test_with_the_task_plan_off_a_plan_call_is_an_unknown_tool(harness, monkeypa
     assert harness.invocations == []
 
 
+def test_turning_the_task_plan_off_drops_the_stored_plan(planning, monkeypatch) -> None:
+    approved_plan(planning, reply("Planned."))
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+    planning.script([reply("Hello!")])
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None
+
+
 def test_proposed_plan_waits_for_approval_then_steers_every_step(planning) -> None:
     def sees_approved_plan(request):
         assert last_result(request)["status"] == "approved"
