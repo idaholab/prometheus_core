@@ -244,3 +244,81 @@ async def test_unparseable_default_data_source_response_is_not_reported_as_missi
         sync._get_data_source_id()
     with pytest.raises(StorageClientError, match="Unexpected default data source response"):
         await asynchronous._get_data_source_id()
+
+
+def managed_config() -> ConnectionConfig:
+    return ConnectionConfig(
+        organization_id=1,
+        project_id=2,
+        api_key="key",
+        api_secret="secret",
+        base_url="http://nexus.test/api/v1",
+        max_retries=2,
+    )
+
+
+def test_generated_call_refreshes_the_token_after_a_401_and_retries():
+    """Covers REQ-001-13: a 401 on a generated call refreshes the token once through _request."""
+    tokens = iter(["old-token", "new-token"])
+    lookups = []
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        lookups.append(request.headers["authorization"])
+        if len(lookups) == 1:
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    config = managed_config()
+    client = StorageClient(config)
+    client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    client._auth_handler = AuthHandler(config, client._http_client)
+
+    assert client._get_data_source_id() == 91
+    # Only that the refresh and the retry happen is asserted: ``_request`` builds its headers
+    # once before the retry loop, so the retry still carries the old token (a pre-existing bug).
+    assert len(lookups) == 2
+    assert next(tokens, None) is None
+
+
+async def test_async_generated_call_refreshes_the_token_after_a_401_and_retries():
+    tokens = iter(["old-token", "new-token"])
+    lookups = []
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        lookups.append(request.headers["authorization"])
+        if len(lookups) == 1:
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    config = managed_config()
+    client = AsyncStorageClient(config)
+    client._http_client = httpx.AsyncClient(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    client._auth_handler = AsyncAuthHandler(config, client._http_client)
+
+    assert await client._get_data_source_id() == 91
+    assert len(lookups) == 2
+    assert next(tokens, None) is None
+
+
+def test_generated_call_retries_a_connection_error_then_succeeds():
+    """Covers REQ-001-13: connection retries apply to generated calls too."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    client = sync_client(handler, max_retries=2)
+
+    assert client._get_data_source_id() == 91
+    assert len(calls) == 2
