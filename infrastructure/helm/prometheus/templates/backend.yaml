@@ -62,6 +62,9 @@ spec:
             # The origin the browser uses, for OIDC redirects and the cookie's Secure flag
             - name: BACKEND_PUBLIC_URL
               value: {{ include "prometheus.backendPublicUrl" . | quote }}
+            # Empty is the backend's default name, as in Compose
+            - name: BACKEND_COOKIE_NAME
+              value: {{ $b.cookieName | quote }}
             # PROMETHEUS_MESH_WORKERS is the VTK pool size per web worker, so the
             # peak child count is BACKEND_WORKERS x this, which the memory limit covers
             - name: PROMETHEUS_MESH_CACHE_DIR

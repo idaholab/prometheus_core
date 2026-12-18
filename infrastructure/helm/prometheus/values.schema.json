@@ -258,6 +258,7 @@
         "image": { "$ref": "#/definitions/image" },
         "replicas": { "type": "integer", "minimum": 0 },
         "publicUrl": { "type": "string", "pattern": "^(https?://.+)?$" },
+        "cookieName": { "type": "string", "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]*$" },
         "workers": { "type": "integer", "minimum": 1 },
         "identityTtl": { "type": "integer", "minimum": 1 },
         "mesh": {

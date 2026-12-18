@@ -122,6 +122,7 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | `PROMETHEUS_INTERACTION_MAX_TIMEOUT_SECONDS` | backend | no | tuning | `3600` | Never. Longest wait an agent may request for approval. |
 | `PROMETHEUS_INTERACTION_MAX_PENDING_PER_USER` | backend | no | tuning | `20` | Never. Cap on one user's unanswered approval requests. |
 | `BACKEND_WORKERS` | backend | no | tuning | `1` | Never. Above 1 is supported, but each worker gets its own VTK pool, so memory must cover the total. |
+| `BACKEND_COOKIE_NAME` | backend only | no | host | blank: `prometheus_session`, or `prometheus_session_<project>` from the Makefile under a `COMPOSE_PROJECT_NAME` other than `prometheus_platform` | Never. Two platforms on one host need different names, because browsers share cookies across ports. It must be an RFC 6265 token (letters, digits and a few symbols, no spaces, `;` or `=`); the backend refuses to start otherwise. The chart sets it from `backend.cookieName`. |
 | `BACKEND_MEM_LIMIT` | backend | no | host | `4g` | Never. Compose `mem_limit`; a cluster uses the container's memory limit instead. |
 | `PROMETHEUS_HEARTBEAT_INTERVAL` | thread-pattern-agent | no | tuning | `15` | Never. Streaming and heartbeat demo only. |
 

@@ -253,6 +253,11 @@ backend:
   # set (https:// when TLS ends at a load balancer in front, such as an ALB);
   # the render fails without it.
   publicUrl: ""
+  # The session cookie's name (BACKEND_COOKIE_NAME). Empty is the backend's
+  # default, prometheus_session. Browsers share cookies across ports, so two
+  # platforms on one host (two releases, or a release and a Compose stack on
+  # localhost) need different names or each sign-in signs the other out
+  cookieName: ""
   workers: 1
   identityTtl: 7200
   mesh:
