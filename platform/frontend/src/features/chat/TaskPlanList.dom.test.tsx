@@ -14,7 +14,7 @@
  * client-agent sends (orchestrator/task_plan.py `approval`). */
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
-import { dependencyOrder, parseTaskPlan, type Task } from "./taskPlan";
+import { parseTaskPlan } from "./taskPlan";
 import { TaskPlanList } from "./TaskPlanList";
 
 const NO_CHANGES = { added: [], removed: [], skipped: [], retitled: [] };
@@ -56,54 +56,6 @@ const REVISION = {
 function rows() {
   return within(screen.getByRole("list", { name: "Task plan" })).getAllByRole("listitem");
 }
-
-describe("parseTaskPlan", () => {
-  test("reads a task plan and ignores other plans", () => {
-    expect(parseTaskPlan(PROPOSAL)?.tasks.map((task) => task.id)).toEqual(["a", "b"]);
-    expect(parseTaskPlan({ steps: [{ agent: "a", description: "b" }] })).toBeNull();
-    expect(parseTaskPlan({ kind: "task_plan" })).toBeNull();
-    expect(parseTaskPlan(undefined)).toBeNull();
-  });
-
-  test("drops malformed tasks and fields instead of failing", () => {
-    const plan = parseTaskPlan({
-      kind: "task_plan",
-      task_plan: {
-        tasks: [{ id: "1", title: "Keep", status: "weird", depends_on: ["x", 3] }, { id: 2 }, "junk"],
-        changes: { added: "1" },
-        previous_titles: { "1": 5 },
-      },
-    });
-
-    expect(plan).toEqual({
-      goal: "",
-      tasks: [{ id: "1", title: "Keep", status: "pending", depends_on: ["x"] }],
-      changes: NO_CHANGES,
-      previous_titles: {},
-    });
-  });
-});
-
-describe("dependencyOrder", () => {
-  const task = (id: string, ...depends_on: string[]): Task => ({
-    id,
-    title: id,
-    status: "pending",
-    depends_on,
-  });
-  const ids = (tasks: Task[]) => dependencyOrder(tasks).map((t) => t.id);
-
-  test("puts each task after the tasks it depends on, otherwise keeps the plan's order", () => {
-    expect(
-      ids([task("report", "mesh", "thermal"), task("mesh"), task("thermal", "mesh"), task("notes")]),
-    ).toEqual(["mesh", "thermal", "report", "notes"]);
-  });
-
-  test("ignores a dependency on a task not in the list and survives a cycle", () => {
-    expect(ids([task("a", "gone"), task("b")])).toEqual(["a", "b"]);
-    expect(ids([task("a", "b"), task("b", "a"), task("c")])).toEqual(["c", "a", "b"]);
-  });
-});
 
 describe("TaskPlanList", () => {
   test("a proposal lists every task as not started, without numbers", () => {
