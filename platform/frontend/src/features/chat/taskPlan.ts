@@ -75,9 +75,9 @@ export function parseTaskPlan(plan: unknown): TaskPlan | null {
 }
 
 /**
- * The tasks so that each comes after the tasks it depends on, otherwise in the plan's
- * order. A dependency on a task not in the list is ignored; a cycle keeps the rest in
- * the plan's order.
+ * The tasks, ordered so that each comes after the tasks it depends on and otherwise
+ * kept in the plan's order. A dependency on a task not in the list is ignored; a cycle
+ * keeps the rest in the plan's order.
  */
 export function dependencyOrder(tasks: Task[]): Task[] {
   const ids = new Set(tasks.map((task) => task.id));
