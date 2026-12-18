@@ -232,3 +232,15 @@ async def test_missing_default_data_source_tells_the_user_to_configure_one(respo
         sync._get_data_source_id()
     with pytest.raises(StorageClientError, match="DEEPLYNX_DATA_SOURCE_ID"):
         await asynchronous._get_data_source_id()
+
+
+async def test_unparseable_default_data_source_response_is_not_reported_as_missing():
+    """A 2xx status the generated client doesn't parse is a malformed response, not "no default"."""
+    # A fresh response per request: a response body can be read only once.
+    sync = sync_client(lambda request: httpx.Response(202, json={"id": 91}))
+    asynchronous = async_client(lambda request: httpx.Response(202, json={"id": 91}))
+
+    with pytest.raises(StorageClientError, match="Unexpected default data source response"):
+        sync._get_data_source_id()
+    with pytest.raises(StorageClientError, match="Unexpected default data source response"):
+        await asynchronous._get_data_source_id()

@@ -219,6 +219,8 @@ class StorageClient:
             response = api_get_default_data_source_for_project.sync_detailed(
                 self.config.project_id, client=generated_client(self)
             )
+            if response.parsed is None:
+                raise StorageClientError("Unexpected default data source response")
             data_source_id = getattr(response.parsed, "id", None)
             self._default_data_source_id = (
                 int(data_source_id) if isinstance(data_source_id, (int, str)) else None
