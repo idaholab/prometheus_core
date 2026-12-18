@@ -2319,7 +2319,9 @@ def last_result(request: Dict[str, Any]) -> Dict[str, Any]:
     return json.loads(request["messages"][-1]["content"])
 
 
-def test_task_plan_is_off_by_default(harness) -> None:
+def test_task_plan_off_leaves_the_tools_and_prompt_alone(harness, monkeypatch) -> None:
+    # Set here, so an ORCHESTRATOR_TASK_PLAN in the shell running the suite doesn't matter
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
     llm = harness.script([reply("Hello!")])
 
     send(query="Hi")
