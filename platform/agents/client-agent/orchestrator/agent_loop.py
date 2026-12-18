@@ -231,9 +231,9 @@ UPDATE_PLAN_SPEC = ToolSpec(
     agent_name="orchestrator",
     description=(
         "Keep the approved plan current: send the whole task list with each task's status. Status "
-        "changes apply at once. Adding, removing, skipping or retitling a task is a change of plan "
-        "the user must approve; give the reason, and put the first call of the new approach in the "
-        "same message."
+        "and depends_on changes apply at once. Adding, removing, skipping, bringing back a skipped "
+        "task or retitling a task is a change of plan the user must approve; give the reason, and "
+        "put the first call of the new approach in the same message."
     ),
     parameters={
         "type": "object",
