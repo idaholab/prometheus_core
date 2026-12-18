@@ -22,6 +22,7 @@ React app's ``fetch("/user")`` probe. ``/login/{provider_id}`` and
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -46,11 +47,81 @@ from app.security import (
     verify_token,
 )
 from app.redis_client import get_redis
+from app.services import rbac
 from app.sessions import get_store
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=[TAG_AUTH])
+
+
+class MePermission(BaseModel):
+    """One permission a role grants, by name."""
+
+    resource: str = Field(description="The resource's name, such as `project`.")
+    action: str = Field(description="The action's name, such as `read`.")
+
+
+class MeRole(BaseModel):
+    """A role the user holds, with the permissions it grants."""
+
+    id: uuid.UUID = Field(description="The role's id.")
+    name: str = Field(description="The role's name.")
+    is_admin: bool = Field(description="Whether this is the organization's Admin role.")
+    permissions: list[MePermission] = Field(
+        description=("What the role grants, in the permission catalog's order. The Admin role lists the whole catalog.")
+    )
+
+
+class MeProject(BaseModel):
+    """A project where the user holds at least one role."""
+
+    id: uuid.UUID = Field(description="The project's id.")
+    name: str = Field(description="The project's name.")
+    roles: list[MeRole] = Field(description="The roles the user holds in the project, sorted by name.")
+
+
+class MeOrganization(BaseModel):
+    """An organization the user belongs to."""
+
+    id: uuid.UUID = Field(description="The organization's id.")
+    name: str = Field(description="The organization's name.")
+    is_admin: bool = Field(
+        description=(
+            "Whether the user holds the organization's Admin role, which lets them see every project in it. "
+            "Every write still needs the platform `admin` role."
+        )
+    )
+    roles: list[MeRole] = Field(description="The organization roles the user holds, sorted by name.")
+    projects: list[MeProject] = Field(
+        description=(
+            "The organization's projects where the user holds a role, sorted by name. A project the user "
+            "sees only as an Admin isn't listed: `GET /api/organizations/{org_id}/projects` lists those."
+        )
+    )
+
+
+class MeResponse(BaseModel):
+    """The signed-in user, with their organization memberships and role grants."""
+
+    identifier: str = Field(description="The user's username.")
+    role: str = Field(description="The user's platform role: `admin` for a platform admin, otherwise `user`.")
+    provider: str = Field(description="How the user signed in: `credentials`, or an OIDC provider's id.")
+    organizations: list[MeOrganization] = Field(
+        description=(
+            "The organizations the user belongs to, sorted by name. Empty for a user with no memberships, or "
+            "one deactivated since signing in."
+        )
+    )
+
+
+def _me_role(granted: rbac.GrantedRole) -> MeRole:
+    return MeRole(
+        id=granted.role.id,
+        name=granted.role.name,
+        is_admin=rbac.is_admin_role(granted.role),
+        permissions=[MePermission(resource=resource, action=action) for resource, action in granted.permissions],
+    )
 
 
 class LoginResult(BaseModel):
@@ -180,10 +251,35 @@ async def logout(request: Request, response: Response) -> dict[str, bool]:
     return {"ok": True}
 
 
-@router.get("/me", response_model=User, responses=AUTH_RESPONSES)
-async def me(user: User = Depends(current_user)) -> User:
-    """Return the authenticated user, or 401. Replaces the React ``/user`` probe."""
-    return user
+@router.get("/me", summary="Get the signed-in user", response_model=MeResponse, responses=AUTH_RESPONSES)
+async def me(user: User = Depends(current_user), db: AsyncSession = Depends(get_db_session)) -> MeResponse:
+    """The signed-in user, with the organizations they belong to and the roles they hold
+    there and in those organizations' projects, each with its permissions. 401 without a
+    valid session.
+
+    `identifier`, `role` and `provider` are unchanged; `organizations` is added. Only
+    roles granted to the user directly are listed. The response takes a fixed number of
+    database queries, however many memberships the user has.
+    \f
+    Replaces the React app's old ``/user`` probe.
+    """
+    memberships = await rbac.memberships(db, user.identifier)
+    return MeResponse(
+        **user.model_dump(),
+        organizations=[
+            MeOrganization(
+                id=m.organization.id,
+                name=m.organization.name,
+                is_admin=m.is_admin,
+                roles=[_me_role(granted) for granted in m.roles],
+                projects=[
+                    MeProject(id=p.project.id, name=p.project.name, roles=[_me_role(granted) for granted in p.roles])
+                    for p in m.projects
+                ],
+            )
+            for m in memberships
+        ],
+    )
 
 
 @router.get("/providers", response_model=list[ProviderInfo])

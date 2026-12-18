@@ -316,8 +316,8 @@
         "tags": [
           "auth"
         ],
-        "summary": "Me",
-        "description": "Return the authenticated user, or 401. Replaces the React ``/user`` probe.",
+        "summary": "Get the signed-in user",
+        "description": "The signed-in user, with the organizations they belong to and the roles they hold\nthere and in those organizations' projects, each with its permissions. 401 without a\nvalid session.\n\n`identifier`, `role` and `provider` are unchanged; `organizations` is added. Only\nroles granted to the user directly are listed. The response takes a fixed number of\ndatabase queries, however many memberships the user has.",
         "operationId": "me",
         "parameters": [
           {
@@ -345,7 +345,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/User"
+                  "$ref": "#/components/schemas/MeResponse"
                 }
               }
             }
@@ -11121,6 +11121,177 @@
           "user"
         ],
         "title": "LoginResult"
+      },
+      "MeOrganization": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The organization's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The organization's name."
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "description": "Whether the user holds the organization's Admin role, which lets them see every project in it. Every write still needs the platform `admin` role."
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/MeRole"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The organization roles the user holds, sorted by name."
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/MeProject"
+            },
+            "type": "array",
+            "title": "Projects",
+            "description": "The organization's projects where the user holds a role, sorted by name. A project the user sees only as an Admin isn't listed: `GET /api/organizations/{org_id}/projects` lists those."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_admin",
+          "roles",
+          "projects"
+        ],
+        "title": "MeOrganization",
+        "description": "An organization the user belongs to."
+      },
+      "MePermission": {
+        "properties": {
+          "resource": {
+            "type": "string",
+            "title": "Resource",
+            "description": "The resource's name, such as `project`."
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "The action's name, such as `read`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource",
+          "action"
+        ],
+        "title": "MePermission",
+        "description": "One permission a role grants, by name."
+      },
+      "MeProject": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The project's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The project's name."
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/MeRole"
+            },
+            "type": "array",
+            "title": "Roles",
+            "description": "The roles the user holds in the project, sorted by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "roles"
+        ],
+        "title": "MeProject",
+        "description": "A project where the user holds at least one role."
+      },
+      "MeResponse": {
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "title": "Identifier",
+            "description": "The user's username."
+          },
+          "role": {
+            "type": "string",
+            "title": "Role",
+            "description": "The user's platform role: `admin` for a platform admin, otherwise `user`."
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "description": "How the user signed in: `credentials`, or an OIDC provider's id."
+          },
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/MeOrganization"
+            },
+            "type": "array",
+            "title": "Organizations",
+            "description": "The organizations the user belongs to, sorted by name. Empty for a user with no memberships, or one deactivated since signing in."
+          }
+        },
+        "type": "object",
+        "required": [
+          "identifier",
+          "role",
+          "provider",
+          "organizations"
+        ],
+        "title": "MeResponse",
+        "description": "The signed-in user, with their organization memberships and role grants."
+      },
+      "MeRole": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The role's id."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The role's name."
+          },
+          "is_admin": {
+            "type": "boolean",
+            "title": "Is Admin",
+            "description": "Whether this is the organization's Admin role."
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/MePermission"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "description": "What the role grants, in the permission catalog's order. The Admin role lists the whole catalog."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_admin",
+          "permissions"
+        ],
+        "title": "MeRole",
+        "description": "A role the user holds, with the permissions it grants."
       },
       "MemberAdd": {
         "properties": {

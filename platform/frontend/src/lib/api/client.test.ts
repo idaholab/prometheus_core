@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
 import { ApiError, api, artifactContentUrl, loginUrl, logout } from "./client.ts";
+import type { Me } from "./types.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,6 +51,47 @@ test("listAuthProviders reads GET /api/auth/providers and passes the abort signa
   assert.equal(calls[0][0], "/api/auth/providers");
   assert.equal(calls[0][1]?.credentials, "include");
   assert.equal(calls[0][1]?.signal, signal);
+});
+
+test("me reads GET /api/auth/me, memberships included, with the auth cookie", async () => {
+  const me: Me = {
+    identifier: "alice",
+    role: "user",
+    provider: "credentials",
+    organizations: [
+      {
+        id: "org-1",
+        name: "Reactor Design",
+        is_admin: false,
+        roles: [],
+        projects: [
+          {
+            id: "project-1",
+            name: "Core Design",
+            roles: [
+              {
+                id: "role-1",
+                name: "Design Engineer",
+                is_admin: false,
+                permissions: [{ resource: "artifact", action: "read" }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const calls = stubFetch(200, me);
+  assert.deepEqual(await api.me(), me);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "/api/auth/me");
+  assert.equal(calls[0][1]?.method ?? "GET", "GET");
+  assert.equal(calls[0][1]?.credentials, "include");
+});
+
+test("me's 401 is an ApiError, so callers can tell a signed-out session", async () => {
+  stubFetch(401, { detail: "Not authenticated" });
+  await assert.rejects(api.me(), (err: unknown) => err instanceof ApiError && err.status === 401);
 });
 
 test("logout POSTs /api/auth/logout with the auth cookie", async () => {
