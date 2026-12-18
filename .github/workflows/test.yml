@@ -438,6 +438,9 @@ jobs:
           check -f "$CHART/values-dev.yaml" --set secrets.mode=existing \
             --set secrets.existing.shared=ext-shared --set secrets.existing.private=ext-private
           check -f "$CHART/values-dev.yaml" --set podSecurity.enabled=true
+          # The NetworkPolicies, egress included, and an LLM config file mounted into the agents
+          check -f "$CHART/values-dev.yaml" "${agents[@]}" --set networkPolicy.enabled=true \
+            --set networkPolicy.egress.enabled=true --set-string 'config.llm.configFile=model_list: []'
           check -f "$CHART/values-dev.yaml" --set adminDb.enabled=false --set redis.enabled=false \
             --set externalDatabase.host=db.example.com --set externalRedis.url=rediss://cache.example.com:6379
           # A host behind a load balancer that ends TLS: no tls entries, so publicUrl is required
