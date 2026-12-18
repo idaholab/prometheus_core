@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from app import task_events
 from app.config import settings
@@ -502,10 +503,11 @@ async def test_a_disconnect_during_a_write_cancels_the_pending_request_at_once(f
                 raise BrokenPipeError("the caller went away")
             await asyncio.sleep(3600)  # the caller stopped reading
 
-    try:
+    if spec_version == "2.4":
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    else:
         await asyncio.wait_for(app(scope, receive, send), timeout=5)
-    except Exception as exc:  # 2.4: Starlette reports the disconnect as ClientDisconnect
-        assert spec_version == "2.4" and type(exc).__name__ == "ClientDisconnect"
 
     stored = await store.get(created.record.id)
     assert stored is not None

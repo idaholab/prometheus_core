@@ -252,8 +252,10 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
         raise HTTPException(status_code=502, detail=f"Agent '{agent_name}' is unreachable") from exc
 
     async def _close() -> None:
-        await upstream.aclose()
-        await client.aclose()
+        try:
+            await upstream.aclose()
+        finally:
+            await client.aclose()
 
     content_type = (upstream.headers.get("content-type") or "").lower()
     response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _DROP_RESPONSE_HEADERS}
@@ -281,7 +283,7 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
 class _RelayResponse(StreamingResponse):
     """Streams the relay, then closes it and the upstream however the response ended.
 
-    Starlette runs ``background`` only after a clean send, and does not close a body
+    Starlette skips ``background`` when streaming raises, and does not close a body
     iterator a disconnect left suspended at its ``yield``, where its cleanup never runs.
     """
 
