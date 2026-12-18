@@ -23,6 +23,7 @@ import type {
   AuthProvider,
   ChatMessageRequest,
   ChatMessageResponse,
+  Me,
   SetupStatus,
   User,
   TurnStateResponse,
@@ -112,9 +113,9 @@ export const api = {
     return body.user;
   },
 
-  /** GET /api/auth/me — resolves to the user, or throws ApiError(401) if not authed. */
-  me(): Promise<User> {
-    return request<User>("/auth/me");
+  /** GET /api/auth/me — resolves to the user with their memberships, or throws ApiError(401) if not authed. */
+  me(): Promise<Me> {
+    return request<Me>("/auth/me");
   },
 
   /** GET /api/auth/providers — public; enabled OIDC providers for <Login> to render. */
