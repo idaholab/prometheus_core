@@ -1128,3 +1128,68 @@ def test_egress_policies_let_out_dns_the_release_paths_and_the_extra_rules(proje
         assert policy["spec"]["policyTypes"] == ["Ingress", "Egress"], name
         assert policy["spec"]["egress"][0] == dns, name
         assert (EXTERNAL_EGRESS in policy["spec"]["egress"]) is (name in {"backend", "agents"}), name
+
+
+OTEL_OPT_OUT = "instrumentation.opentelemetry.io/inject-python"
+# --set splits keys on dots, so the dots in an annotation's name are escaped
+OTEL_OPT_OUT_KEY = OTEL_OPT_OUT.replace(".", "\\.")
+
+
+def test_pod_annotations_reach_every_pod(project_root, chart_path):
+    """A mutating webhook's opt-out (the OpenTelemetry operator's) has to be on every pod,
+    or restricted Pod Security rejects the init container it injects."""
+    docs = _render(project_root, chart_path, "--set-string", f"podAnnotations.{OTEL_OPT_OUT_KEY}=false")
+    workloads = _workloads(docs)
+    assert {"backend", "frontend", "client-agent", "admin-db", "redis", *AGENTS} <= set(workloads)
+    for name in workloads:
+        assert _pod_annotations(docs, name)[OTEL_OPT_OUT] == "false", name
+
+
+@pytest.mark.parametrize(
+    "component, workload",
+    [
+        ("backend", "backend"),
+        ("frontend", "frontend"),
+        ("clientAgent", "client-agent"),
+        ("adminDb", "admin-db"),
+        ("redis", "redis"),
+        ("agents.synthesis-agent", "synthesis-agent"),
+    ],
+)
+def test_a_component_pod_annotation_wins_over_the_global_one(project_root, chart_path, component, workload):
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set-string",
+        "podAnnotations.example\\.com/team=platform",
+        "--set-string",
+        f"{component}.podAnnotations.example\\.com/team=mine",
+    )
+    for name in _workloads(docs):
+        assert _pod_annotations(docs, name)["example.com/team"] == ("mine" if name == workload else "platform"), name
+
+
+def test_the_charts_checksums_win_over_pod_annotations(project_root, chart_path, rendered):
+    """A checksum set by hand would stop the pods rolling when their config changes."""
+    docs = _render(
+        project_root,
+        chart_path,
+        "--set-string",
+        "podAnnotations.checksum/config=mine",
+        "--set-string",
+        "backend.podAnnotations.checksum/config=mine",
+    )
+    for name in ["backend", "client-agent", *AGENTS]:
+        assert _pod_annotations(docs, name)["checksum/config"] == _pod_annotations(rendered, name)["checksum/config"]
+
+
+def test_no_pod_annotations_by_default(rendered):
+    for name in ["frontend", "admin-db"]:
+        assert "annotations" not in _workloads(rendered)[name]["spec"]["template"]["metadata"], name
+    assert set(_pod_annotations(rendered, "backend")) == {"checksum/config"}
+
+
+def test_a_pod_annotation_must_be_a_string(project_root, chart_path):
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, "--set", "podAnnotations.example\\.com/off=false")
+    assert "at '/podAnnotations/example.com~1off': got boolean, want string" in error.value.stderr

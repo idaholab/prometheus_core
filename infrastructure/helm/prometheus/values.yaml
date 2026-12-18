@@ -126,6 +126,17 @@ podSecurity:
   runAsUser: 10001
   readOnlyRootFilesystem: true
 
+# Annotations for every pod the chart runs. Each component's podAnnotations
+# (backend, frontend, clientAgent, adminDb, redis, agents.<name>) win per key;
+# the chart's own checksum/* annotations win over both. For a cluster whose
+# OpenTelemetry operator injects an init container restricted Pod Security
+# rejects (the EKS CloudWatch Observability add-on):
+#   podAnnotations:
+#     instrumentation.opentelemetry.io/inject-python: "false"
+#     instrumentation.opentelemetry.io/inject-nodejs: "false"
+# Values are strings: quote "false" and numbers.
+podAnnotations: {}
+
 # NetworkPolicies for the release's own traffic. Off by default.
 #
 # enabled renders ingress policies: each pod accepts connections only from the

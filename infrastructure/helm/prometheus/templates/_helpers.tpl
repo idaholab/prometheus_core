@@ -372,6 +372,24 @@ above and a hash of the common ConfigMap
 checksum/config: {{ include (print $.Template.BasePath "/configmap-common.yaml") . | sha256sum | quote }}
 {{- end }}
 
+{{/*
+A pod template's annotations: podAnnotations, then the component's own
+podAnnotations, then "own", the chart's annotations as YAML (the checksums),
+which always win so a value can't stop pods rolling on a config change. Renders
+nothing when all three are empty. Takes root, component (the component's
+values) and optionally own.
+*/}}
+{{- define "prometheus.podAnnotations" -}}
+{{- $a := dict -}}
+{{- range $k, $v := (.root.Values.podAnnotations | default dict) }}{{ $_ := set $a $k $v }}{{ end -}}
+{{- range $k, $v := (.component.podAnnotations | default dict) }}{{ $_ := set $a $k $v }}{{ end -}}
+{{- range $k, $v := (.own | default "" | fromYaml) }}{{ $_ := set $a $k $v }}{{ end -}}
+{{- with $a }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
 {{/* The admin-db host and port a pod connects to: in-chart, or externalDatabase */}}
 {{- define "prometheus.dbHost" -}}
 {{- if .Values.adminDb.enabled -}}admin-db{{- else -}}{{ required "externalDatabase.host is required when adminDb.enabled is false" .Values.externalDatabase.host }}{{- end -}}

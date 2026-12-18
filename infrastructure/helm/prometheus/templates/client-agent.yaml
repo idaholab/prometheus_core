@@ -24,8 +24,7 @@ spec:
     metadata:
       labels:
         {{- include "prometheus.labels" $ctx | nindent 8 }}
-      annotations:
-        {{- include "prometheus.rollAnnotations" . | trim | nindent 8 }}
+      {{- include "prometheus.podAnnotations" (dict "root" . "component" $c "own" (include "prometheus.rollAnnotations" .)) | trim | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       {{- include "prometheus.pullSecrets" . | trim | nindent 6 }}
