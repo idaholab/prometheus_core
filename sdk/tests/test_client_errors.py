@@ -279,7 +279,8 @@ def test_generated_call_refreshes_the_token_after_a_401_and_retries():
 
     assert client._get_data_source_id() == 91
     # Only that the refresh and the retry happen is asserted: ``_request`` builds its headers
-    # once before the retry loop, so the retry still carries the old token (a pre-existing bug).
+    # once before the retry loop, so the retry still carries the old token. That is a bug in
+    # ``_request`` that PR #706 fixes; once it merges, assert the second lookup sent "new-token".
     assert len(lookups) == 2
     assert next(tokens, None) is None
 
