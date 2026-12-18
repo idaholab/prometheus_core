@@ -33,8 +33,17 @@ logger = logging.getLogger(__name__)
 AGENT_PORT = int(os.getenv("AGENT_PORT", "8000"))
 DISCOVERY_REFRESH_SECONDS = int(os.getenv("DISCOVERY_REFRESH_SECONDS", "300"))
 ENABLE_WORKFLOW_LIBRARY = os.getenv("ENABLE_WORKFLOW_LIBRARY", "true").lower() in {"1", "true", "yes"}
-# Draft a task plan for multi-step requests (docs/design/orchestrator-task-plan.md).
-ENABLE_TASK_PLAN = os.getenv("ORCHESTRATOR_TASK_PLAN", "false").lower() in {"1", "true", "yes"}
+
+
+def task_plan_enabled() -> bool:
+    """ORCHESTRATOR_TASK_PLAN: draft a task plan for multi-step requests; off unless 1, true or yes.
+
+    Design: docs/design/orchestrator-task-plan.md.
+    """
+    return os.getenv("ORCHESTRATOR_TASK_PLAN", "false").lower() in {"1", "true", "yes"}
+
+
+ENABLE_TASK_PLAN = task_plan_enabled()
 
 _tools_cache = None
 _refresh_task: Optional[asyncio.Task] = None
