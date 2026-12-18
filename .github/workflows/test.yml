@@ -439,6 +439,15 @@ jobs:
             --set externalDatabase.host=db.example.com --set externalRedis.url=rediss://cache.example.com:6379
           # A host behind a load balancer that ends TLS: no tls entries, so publicUrl is required
           check --set ingress.host=prometheus.example.com --set backend.publicUrl=https://prometheus.example.com
+          # The extra CA bundle (make cluster-deploy with EXTRA_CA_CERT) on every pod that takes
+          # it, with its init container under the read-only, non-root pod settings
+          check -f "$CHART/values-dev.yaml" "${agents[@]}" \
+            --set extraCaCert.configMap=prometheus-extra-ca --set podSecurity.enabled=true
+          # The backend's HPA, which needs a CPU request, and both forms of its PDB
+          check -f "$CHART/values-dev.yaml" --set backend.autoscaling.enabled=true \
+            --set backend.resources.requests.cpu=250m --set backend.podDisruptionBudget.enabled=true
+          check -f "$CHART/values-dev.yaml" --set backend.podDisruptionBudget.enabled=true \
+            --set backend.podDisruptionBudget.minAvailable=1
 
   helm-smoke:
     name: "helm: k3d smoke test"

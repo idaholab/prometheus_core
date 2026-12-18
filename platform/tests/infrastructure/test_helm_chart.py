@@ -528,6 +528,51 @@ def test_every_read_only_container_has_a_writable_tmp(project_root, chart_path):
     assert {"backend", "frontend"} <= set(read_only)
 
 
+CA_BUNDLE = "/ca-bundle/ca-bundle.pem"
+
+
+def _ca_wiring(workload: dict) -> dict:
+    """What an extra CA adds to a pod: its init container, volumes, the main container's mount and env."""
+    pod = workload["spec"]["template"]["spec"]
+    container = _container(workload)
+    return {
+        "init": [c for c in pod.get("initContainers", []) if c["name"] == "ca-bundle"],
+        "volumes": {v["name"]: v for v in pod.get("volumes", []) if v["name"] in ("extra-ca", "ca-bundle")},
+        "mounts": [m for m in container.get("volumeMounts", []) if m["name"] in ("extra-ca", "ca-bundle")],
+        "env": {
+            e["name"]: e.get("value")
+            for e in container.get("env", [])
+            if e["name"] in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
+        },
+    }
+
+
+def test_an_extra_ca_reaches_every_pod_that_calls_out(project_root, chart_path, rendered):
+    """extraCaCert (make cluster-deploy with EXTRA_CA_CERT) adds the CA to the backend's and each agent's trust.
+
+    Each pod's init container runs the pod's own image, so it appends the CA to that
+    image's bundle, and writes the result to an emptyDir that the main container reads
+    through SSL_CERT_FILE and REQUESTS_CA_BUNDLE. The frontend and the datastores make
+    no outbound HTTPS calls and get none of it, and nothing is added without the option.
+    """
+    docs = _render(project_root, chart_path, "--set", "extraCaCert.configMap=prometheus-extra-ca")
+    workloads = _workloads(docs)
+    callers = {"backend", "client-agent", *AGENTS}
+    assert callers < set(workloads)
+    for name in callers:
+        wiring = _ca_wiring(workloads[name])
+        assert [c["image"] for c in wiring["init"]] == [_container(workloads[name])["image"]], name
+        assert wiring["volumes"]["extra-ca"]["configMap"]["name"] == "prometheus-extra-ca", name
+        assert "emptyDir" in wiring["volumes"]["ca-bundle"], name
+        assert wiring["mounts"] == [{"name": "ca-bundle", "mountPath": "/ca-bundle", "readOnly": True}], name
+        assert wiring["env"] == {"SSL_CERT_FILE": CA_BUNDLE, "REQUESTS_CA_BUNDLE": CA_BUNDLE}, name
+    empty = {"init": [], "volumes": {}, "mounts": [], "env": {}}
+    for name in set(workloads) - callers:
+        assert _ca_wiring(workloads[name]) == empty, f"{name} makes no outbound calls and needs no extra CA"
+    for name, workload in _workloads(rendered).items():
+        assert _ca_wiring(workload) == empty, f"{name} gets CA wiring with no extraCaCert.configMap"
+
+
 def test_no_pod_mounts_a_service_account_token(rendered):
     """Nothing in the platform calls the Kubernetes API, so no pod gets a token to call it with."""
     workloads = _workloads(rendered)
