@@ -243,6 +243,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "majorVersion": {
+          "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "string", "pattern": "^([0-9]+)?$" }]
+        },
         "image": { "$ref": "#/definitions/image" }
       }
     },

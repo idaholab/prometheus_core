@@ -337,6 +337,43 @@ def test_datastores_persist(rendered):
         assert claims, f"{name} has no volume claim"
 
 
+def _pgdata(docs: list[dict]) -> str:
+    admin_db = _objects(docs, "StatefulSet")["admin-db"]
+    env = {e["name"]: e.get("value") for e in _container(admin_db)["env"]}
+    [data] = [m["mountPath"] for m in _container(admin_db)["volumeMounts"] if m["name"] == "data"]
+    assert env["PGDATA"].startswith(data + "/"), "PGDATA must be on the volume"
+    return env["PGDATA"]
+
+
+@pytest.mark.parametrize(
+    "tag, pgdata",
+    [
+        # 18's own default, so an existing install keeps its data where it is
+        ("18.7-alpine", "/var/lib/postgresql/18/docker"),
+        # Not the image's /var/lib/postgresql/data, which it declares as a VOLUME of its own
+        ("16.4-alpine", "/var/lib/postgresql/16/docker"),
+        ("17", "/var/lib/postgresql/17/docker"),
+    ],
+)
+def test_postgres_keeps_its_data_on_the_volume_for_every_major_version(project_root, chart_path, tag, pgdata):
+    """Before 18 the image's PGDATA is under a VOLUME it declares, which hides the PVC there."""
+    docs = _render(
+        project_root, chart_path, "--set-string", f"postgres.image.tag={tag}", "--set", "postgres.image.digest="
+    )
+    assert _pgdata(docs) == pgdata
+    assert not pgdata.startswith("/var/lib/postgresql/data")
+
+
+def test_a_postgres_tag_without_a_version_needs_the_major_version(project_root, chart_path):
+    args = ["--set", "postgres.image.tag=latest", "--set", "postgres.image.digest="]
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render(project_root, chart_path, *args)
+    assert 'postgres.image.tag "latest"' in error.value.stderr and "set postgres.majorVersion" in error.value.stderr
+    assert _pgdata(_render(project_root, chart_path, *args, "--set", "postgres.majorVersion=17")) == (
+        "/var/lib/postgresql/17/docker"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Secrets modes, external datastores and the per-component options
 # ---------------------------------------------------------------------------

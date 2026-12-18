@@ -8,6 +8,11 @@ redis.security), with emptyDirs for what they write outside their volumes.
 {{- $root := .root -}}
 {{- $ctx := dict "root" $root "name" .name -}}
 {{- $sec := dict "root" $root "component" .config -}}
+{{- $pg := $root.Values.postgres -}}
+{{- $major := $pg.majorVersion | default (regexFind "^[0-9]+" ($pg.image.tag | toString)) -}}
+{{- if not $major -}}
+{{- fail (printf "can't tell the Postgres major version from postgres.image.tag %q, which PGDATA is named after: set postgres.majorVersion" ($pg.image.tag | toString)) -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -42,9 +47,14 @@ spec:
             {{- include "prometheus.privateEnv" (dict "root" $root "key" .passwordKey) | trim | nindent 12 }}
             - name: POSTGRES_PASSWORD
               value: $({{ .passwordKey }})
-          # Postgres 18+ keeps its data in a versioned subdirectory (PGDATA
-          # /var/lib/postgresql/18/docker) and expects the volume one level up, as in
-          # docker-compose.yml. That subdirectory also keeps lost+found out of initdb's way.
+            # The volume is /var/lib/postgresql, as in docker-compose.yml, and the data a
+            # versioned directory in it: 18's own default, set for every major. Before 18
+            # the image puts PGDATA at /var/lib/postgresql/data and declares a VOLUME
+            # there, which the runtime backs with an ephemeral directory over the PVC's,
+            # so the data would not survive the pod. One directory per major also lets
+            # pg_upgrade --link run beside the old one, and keeps lost+found out of initdb's way.
+            - name: PGDATA
+              value: /var/lib/postgresql/{{ $major }}/docker
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql
