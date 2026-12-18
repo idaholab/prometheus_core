@@ -148,6 +148,30 @@ result = client.timeseries.query(
 print(result.columns, result.data[:3])
 ```
 
+### The Storage Client Needs the Generated Nexus Client Package
+
+`prometheus_api.storage_client` now imports `deeplynx_nexus_client` (the generated Nexus Python
+client) when it loads, and sends the default-data-source lookup through it. Later changes move
+the other storage client resources onto it. Importing the storage client
+without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
+suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
+collection error. To fix it, re-run your install step. The package is on PyPI as `deeplynx-nexus-client` (version
+`0.8.0.1` or later, below `0.9`) and is now one of this package's dependencies, so reinstalling the SDK at the new base-image hash
+(the `uv pip install "git+...@<hash>#subdirectory=sdk"` step in the agent template's README, "Run locally")
+brings it in. An install that skips dependencies must name it: `pip install "deeplynx-nexus-client>=0.8.0.1,<0.9"`. This affects every
+agent image, test environment and script that imports `prometheus_api` (including `prometheus_api.agent`, which uses the storage client).
+
+Requests still go through the storage client's own `_request`, so authentication, retries and
+error mapping are unchanged.
+
+Migration steps:
+
+1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. A `git+...#subdirectory=sdk`
+   install resolves from the SDK's `pyproject.toml`, not from a lock file, so it needs access to PyPI
+   (an offline or proxied environment must mirror `deeplynx-nexus-client`, `attrs` and `python-dateutil`). If you install without
+   dependencies, install `deeplynx-nexus-client>=0.8.0.1,<0.9` yourself (it needs `attrs` and
+   `python-dateutil`).
+
 ### `items.list` Filters Are Query Parameters of the Paginated Route
 
 `items.list` and `items.iter_all` now call `GET .../records/paginated` and take `total_count`,
