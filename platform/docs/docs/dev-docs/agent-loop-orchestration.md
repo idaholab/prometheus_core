@@ -268,7 +268,7 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
     * above 70 %, or above 400,000 tokens where that is lower, it compacts the
       conversation's closed turns (`compact_transcript`, §3.4a) and reports "Condensing
       earlier turns.". `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` is a number of tokens
-      that takes the place of the 400,000; it never goes above the 70 %. A deployment
+      that has priority over the 400,000; it never goes above the 70 %. A deployment
       uses it to compact earlier, or later on a very large window;
     * still above 90 %, it stubs old tool results in the request only, which may include
       the task in progress;

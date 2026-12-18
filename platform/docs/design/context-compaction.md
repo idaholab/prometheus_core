@@ -1005,11 +1005,11 @@ picks the compaction calls up with the loop (C-2).
     conversations end at 94,000 to 167,000 provider tokens. So nothing
     measured says what a later trigger costs in tokens and latency or what
     an earlier one loses.
-  - Built with step 6f and not confirmed: a `threshold_tokens` that a loop
-    or a deployment sets takes the place of the 400,000, and still never
-    raises the trigger above the window's share. The other reading, in
-    which the 400,000 also caps what a deployment sets, is a one-line
-    change.
+  - A `threshold_tokens` that a loop or a deployment sets has priority over
+    the 400,000 (confirmed 2026-12-18): it takes its place, so a deployment
+    can compact a 1,000,000-token model at 600,000. It still never raises
+    the trigger above the window's share, where a request would no longer
+    fit.
 - **Q-8 Two units behind one trigger. Decided 2026-12-18:** the first
   option below; steps 6h and 6i build it, and the built loop held a
   32,000-token trigger in 786 of 793 requests
