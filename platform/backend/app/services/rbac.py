@@ -30,12 +30,14 @@ functions and let the errors propagate.
 
 Visibility rules also live here (:func:`visible_organization`, :func:`visible_project`,
 :func:`visible_role`, :func:`member_scope`), not in the routers: platform admins see
-everything, other users see only the organizations they belong to and those
-organizations' projects and roles, and anything hidden is reported as not found.
+everything. Other users see only the organizations they belong to and those
+organizations' own roles, and only the projects (and project roles) where they hold a
+role or hold the organization's Admin role. Anything hidden is reported as not found.
 """
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from typing import Any, Callable, Optional, Sequence
 
@@ -124,6 +126,15 @@ organization and its projects (enforced by PPLT-489). The role is recognized by 
 name until a flag replaces it, so the name is reserved: see :func:`is_admin_name`."""
 
 ADMIN_ROLE_DESCRIPTION = "Every permission in this organization and all of its projects."
+
+_ADMIN_NAME_SPELLINGS = frozenset(
+    "".join(letters) for letters in itertools.product(*((c.lower(), c.upper()) for c in ADMIN_ROLE_NAME))
+)
+"""Every ASCII upper- and lowercase spelling of the Admin name ("admin", "ADMIN",
+"aDmIn" and so on: 32 in all). Both Admin checks compare against this list rather than
+lowercasing, because lowercasing depends on the database's locale: Postgres can lower
+the Turkish "İ" to a plain "i" where Python doesn't, so the two checks would disagree on
+a name like "ADMİN"."""
 
 # Organization fields whose columns are NOT NULL, so a partial update can't clear them
 _REQUIRED_ORG_FIELDS = ("name", "oidc_provider_id")
@@ -472,11 +483,11 @@ async def get_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
 
 def _is_admin_role_clause() -> ColumnElement[bool]:
     """SQL for :func:`is_admin_role`: an organization's own role with the reserved name,
-    ignoring case and surrounding spaces."""
+    ignoring case and surrounding spaces, by the same rule as :func:`is_admin_name`."""
     return (
         Role.organization_id.is_not(None)
         & Role.project_id.is_(None)
-        & (func.lower(func.trim(Role.name)) == ADMIN_ROLE_NAME.casefold())
+        & func.trim(Role.name).in_(sorted(_ADMIN_NAME_SPELLINGS))
     )
 
 
@@ -503,6 +514,11 @@ async def _holds_project_role(db: AsyncSession, project_id: uuid.UUID, user_id: 
 async def visible_project(db: AsyncSession, project_id: uuid.UUID, caller: Caller) -> Project:
     """The project, if *caller* is a platform admin, holds the Admin role of the
     project's organization, or holds a role in the project.
+
+    Only roles granted to the user directly count. Roles held through a group
+    (``project_group_roles``) don't yet: nothing can create groups or group grants, and
+    the group grants work (PPLT-692) adds them here, in :func:`list_projects` and in
+    :func:`list_project_members`.
 
     Belonging to the organization isn't enough: a project's work is for the people
     granted a role in it. The organization comes from the project's own row, not from
@@ -675,8 +691,15 @@ async def _lock_role(db: AsyncSession, role_id: uuid.UUID) -> Role:
 
 def is_admin_name(name: str) -> bool:
     """Whether *name* is the reserved Admin name, ignoring case and surrounding spaces,
-    so "admin" and " ADMIN " can't be created beside it."""
-    return name.strip().casefold() == ADMIN_ROLE_NAME.casefold()
+    so "admin" and " ADMIN " can't be created beside it.
+
+    The rule is exactly the SQL one in :func:`_is_admin_role_clause`: only spaces are
+    trimmed, and the rest must be one of the ASCII spellings in
+    :data:`_ADMIN_NAME_SPELLINGS`, so the two checks agree on every database and
+    locale. Names from the API have all surrounding whitespace stripped already
+    (``app.api_types.Name``).
+    """
+    return name.strip(" ") in _ADMIN_NAME_SPELLINGS
 
 
 def is_admin_role(role: Role) -> bool:

@@ -607,3 +607,21 @@ def test_replacing_or_deleting_locks_the_role_row():
 
     sql = str(rbac.lock_role_statement(uuid.uuid4()).compile(dialect=postgresql.dialect()))
     assert sql.rstrip().endswith("FOR UPDATE")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Admin", "admin", "ADMIN", "  Admin  ", "\tAdmin", "Admin\n", "Admins", "Ad min", "ADMİN", "Administrator"],
+)
+async def test_the_python_and_sql_admin_checks_agree(wire_db_session, name):
+    """is_admin_role decides the Admin role in Python, and holds_org_admin in SQL, for
+    project visibility. Rows written outside the API can hold any name, so the two must
+    agree on every one."""
+    db = wire_db_session
+    org = await _org(db)
+    role = await make_role(db, org=org, name=name)
+
+    in_sql = await db.scalar(
+        select(func.count()).select_from(Role).where(Role.id == role.id, rbac._is_admin_role_clause())
+    )
+    assert bool(in_sql) == rbac.is_admin_role(role), repr(name)
