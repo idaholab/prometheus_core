@@ -93,7 +93,11 @@ def _new_state(conv_id: str, existing: Optional[Dict[str, Any]]) -> AgentState:
     state.setdefault("conversation_history", [])
     state.setdefault("context", {})
     state.setdefault("llm_messages", [])
+    state.setdefault("compaction", None)
+    state.setdefault("token_calibration", None)
+    state.setdefault("compaction_trigger", None)
     state.setdefault("pending_calls", [])
+    state.setdefault("task_turn_ids", [])
     state.setdefault("pending_note", "")
     state.setdefault("turn_tool_results", {})
     state.setdefault("turn_tool_inputs", {})
@@ -267,6 +271,10 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
 
     try:
         catalog = await agent_loop.build_tool_catalog()
+        if has_pending:
+            # Whatever this request does with the pending calls, it continues their
+            # task, under a turn id of its own.
+            agent_loop.join_task(state)
 
         if request.plan_rejected and has_pending:
             agent_loop.reject_pending(state)
