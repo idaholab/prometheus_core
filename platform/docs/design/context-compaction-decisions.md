@@ -280,7 +280,8 @@ unchanged.
 - **Decision** (approver, 2026-12-17). The system prompt keeps listing every
   artifact of the conversation. Long conversations rely on large windows and
   the trigger. Finding an artifact that the context no longer names is a
-  plan, and nothing of it is built.
+  plan ([Artifact Retrieval After Compaction](artifact-retrieval.md)), and
+  nothing of it is built.
 - **Measured.** No artifact id was lost in any arm of the live runs, and
   none by a summary in the replay at 16K, because the prompt lists them.
   The price shows only at a small window: with 137
