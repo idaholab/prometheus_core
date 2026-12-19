@@ -113,6 +113,8 @@ Flavors are deployment configuration and live in YAML; per-call capabilities liv
 
 Streaming is not supported: a truthy `stream` raises `LLMClientError` before any backend is contacted.
 
+Context compaction (spec 015) is `llm_client/budget.py` and `llm_client/compaction.py`; like `tools.py`, neither may import `client.py` at runtime. `ContextBudget.afor_alias(llm, alias)` reads the alias's window (`context_window(alias)`: `model_info.max_input_tokens` in the profile YAML, else LiteLLM's model map; `None` when unknown). A loop that owns its message list swaps its `llm.chat(...)` call for `Compactor(llm, model=alias, pinned=...).chat(messages, budget=budget, tools=...)`, which stubs old tool results, summarises when that is not enough, and retries once on `LLMContextWindowError`. It changes the list in place and keeps untouched messages as the same objects. After each call that reports its usage it also learns how many tokens the provider counts per locally counted token (`Compactor.calibration`, `ContextBudget.calibrated`), and every later estimate is scaled by that, so a threshold is held in the provider's tokens. A caller that stores its transcript elsewhere uses `Compactor.compact(...)`, which returns a `CompactionRecord` and changes nothing. The summary's `## Anchors` and `## State` sections are written by code (`summary_message`), never by the model. One `Compactor` serves one message list.
+
 ### Tests
 - `test_*.py` files at the top level of `tests/` are unit tests.
 - `test_integration.py` requires a `.env` with valid `DEEPLYNX_KEY`/`SECRET`/`ORG_ID`/`PROJECT_ID` and optionally `DEEPLYNX_DATA_SOURCE_ID` (without it, code that creates records will hit "DataSource with id 0 not found").
