@@ -126,6 +126,13 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | `BACKEND_MEM_LIMIT` | backend | no | host | `4g` | Never. Compose `mem_limit`; a cluster uses the container's memory limit instead. |
 | `PROMETHEUS_HEARTBEAT_INTERVAL` | thread-pattern-agent | no | tuning | `15` | Never. Streaming and heartbeat demo only. |
 
+## Client-agent tuning
+
+| Variable | Consumers | Secret? | Class | Default | Required when |
+|---|---|---|---|---|---|
+| `ORCHESTRATOR_COMPACTION` | client-agent | no | tuning | `false` | Never. `true` lets the orchestrator loop condense a long conversation's transcript instead of dropping its oldest turns above 80 messages. Where the model's context window is unknown and no threshold is set, nothing triggers that, and the oldest turns are still dropped. |
+| `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` | client-agent | no | tuning | blank: 70 % of the model's context window, or 400,000 tokens where that is lower | Never. A number of tokens is the trigger in place of the 400,000. It never goes above the 70 %, and it has no effect while `ORCHESTRATOR_COMPACTION` is off. |
+
 ## Development frontend
 
 | Variable | Consumers | Secret? | Class | Default | Required when |

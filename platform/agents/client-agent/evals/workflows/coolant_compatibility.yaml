@@ -1,0 +1,71 @@
+# Workflow template of the compaction benchmark: one material against one coolant.
+#
+# Offered to the loop of a script that says `workflows: true` (evals/record.py) and run
+# through the simulated skills (evals/skills.py), so every value is made up. The
+# template needs the user's approval, once for both steps: its corrosion step does not
+# ask again, although the corrosion skill alone needs an approval. The loop shows the
+# model the result of the final step only, the corrosion analysis. See
+# docs/design/context-compaction-eval.md, section 5, case 9.
+
+id: coolant_compatibility
+name: Coolant compatibility
+version: "1.0.0"
+description: >-
+  Checks one material against one coolant: its regulatory limits, then its corrosion
+  rate and wall loss in that environment at the operating temperature over the
+  exposure time.
+
+inputs:
+  required:
+    - material_id
+    - environment
+    - temperature_c
+    - exposure_hours
+
+execution:
+  mode: sequential
+  on_error: fail_fast
+
+steps:
+  - id: limits
+    skill_id: get_regulatory_limits
+    params:
+      material_id:
+        from: input.material_id
+
+  - id: corrosion
+    skill_id: analyze_corrosion
+    depends_on: [limits]
+    is_final: true
+    params:
+      material_id:
+        from: input.material_id
+      environment:
+        from: input.environment
+      temperature_c:
+        from: input.temperature_c
+      exposure_hours:
+        from: input.exposure_hours
+
+outputs:
+  final:
+    from: step.corrosion.result
+
+metadata:
+  requires_approval: true
+  estimated_duration_seconds: 90
+  owner: compaction-benchmark
+
+ui:
+  category: Qualification
+  display_name: Coolant compatibility
+  summary: Regulatory limits and corrosion of one material in one coolant.
+  input_overrides:
+    temperature_c:
+      label: Operating temperature
+      description: Operating temperature in degrees Celsius.
+      unit: C
+    exposure_hours:
+      label: Exposure time
+      description: Exposure time in hours.
+      unit: h

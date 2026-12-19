@@ -1,5 +1,7 @@
 # Anthropic inference scaffold. Replace model IDs for the target account.
 # Anthropic does not supply embeddings; map that flavor to the chosen embedding provider.
+# model_info.max_input_tokens is the context window from Anthropic's model table; update it
+# together with the model ID.
 
 model_list:
   - model_name: default
@@ -7,30 +9,40 @@ model_list:
       model: claude-opus-5-5
       api_key: os.environ/LLM_API_KEY
       api_base: https://api.anthropic.com/v1
+    model_info:
+      max_input_tokens: 1000000
 
   - model_name: small
     litellm_params:
       model: claude-haiku-5-5
       api_key: os.environ/LLM_API_KEY
       api_base: https://api.anthropic.com/v1
+    model_info:
+      max_input_tokens: 1000000
 
   - model_name: medium
     litellm_params:
       model: claude-sonnet-5-5
       api_key: os.environ/LLM_API_KEY
       api_base: https://api.anthropic.com/v1
+    model_info:
+      max_input_tokens: 1000000
 
   - model_name: large
     litellm_params:
       model: claude-opus-5-5
       api_key: os.environ/LLM_API_KEY
       api_base: https://api.anthropic.com/v1
+    model_info:
+      max_input_tokens: 1000000
 
   - model_name: vision
     litellm_params:
       model: claude-opus-5-5
       api_key: os.environ/LLM_API_KEY
       api_base: https://api.anthropic.com/v1
+    model_info:
+      max_input_tokens: 1000000
 
   - model_name: embedding
     litellm_params:
