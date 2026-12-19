@@ -449,6 +449,48 @@ Declare the window of a model that LiteLLM does not know in the profile YAML:
 A caller that stores its transcript somewhere else uses `Compactor.compact(...)`, which
 returns a `CompactionRecord` and changes nothing. See spec 015.
 
+### Measuring What Compaction Loses
+
+`prometheus_api.llm_client.compaction_eval` records a loop once and replays the
+recording under different strategies, so a loop's pins, instructions and state digest
+can be compared on the same conversation. It is for evaluation runs only: import it by
+its module name, record made-up data, and never wrap a production loop.
+
+```python
+from prometheus_api.llm_client import Compactor, ContextBudget
+from prometheus_api.llm_client import compaction_eval as ce
+
+# 1. Record the loop once, without compaction. The loop calls recorder.chat(...).
+recorder = ce.RecordingClient(llm, name="bracket")
+await run_my_loop(recorder)
+recorder.recording.save("recordings/bracket.json.gz")
+
+# 2. Replay it under every strategy at a small window, and ask the probes.
+recording = ce.Recording.load("recordings/bracket.json.gz")
+calls = recording.loop_calls()
+facts = ce.bind([ce.Probe.from_dict(entry) for entry in PROBES], recording.transcript())
+budget = ContextBudget(window=32_000)
+rows = []
+for strategy in ce.STRATEGIES:
+    summariser = ce.RecordingClient(llm)       # sees the summary calls, for the cost
+    compactor = Compactor(summariser, model="large", pinned=lambda index, message: index < 2)
+    result = await ce.replay(calls, strategy, budget=budget, compactor=compactor)
+    answers = await ce.ask(llm, facts, result.context, model="large", tools=calls[-1].tools)
+    rows.append(
+        ce.score(result, facts, answers, budget=budget, summary_calls=summariser.recording.calls)
+    )
+print(ce.markdown(ce.report(rows)))
+```
+
+- A probe is a question with a rule-gradable answer (an id, a number with its unit, a
+  name) and a pointer to where the recording states it, so the answer key is read from
+  the recording: `{"id": "peak", "category": "result_value", "question": "...",
+  "kind": "number", "unit": "K", "source": {"tool": "thermal", "result": "peak_k"}}`.
+- `full` should score near 100 % and `tail-only` near 0 on facts that only the
+  transcript holds. If they do not, fix the probes before reading the other rows.
+- Replay makes no call of the loop again. The model calls are the summaries of the
+  `compact` strategy and the probe batches. See spec 016.
+
 ## Logging And Security
 
 Use the package logger:

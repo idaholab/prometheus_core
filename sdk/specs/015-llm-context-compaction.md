@@ -102,7 +102,7 @@ Let any LLM tool-calling loop measure its message list against the model's conte
 
 ## Out of scope / Non-goals
 - Enforcing the summary's length. The prompt asks for it and the output limit only stops a reply that runs away; a summary that overruns the length asked for is still used.
-- Checking that the summary's content is faithful. The checks of REQ-015-20 are structural; recall is measured by a benchmark outside this spec.
+- Checking that the summary's content is faithful. The checks of REQ-015-20 are structural; recall is measured with the evaluation kit (016).
 - A synchronous compactor. Every loop that compacts today is asynchronous.
 - Persisting a compaction. The client-agent stores its record in `conversation:{id}`; that is a platform concern.
 - Normalising `usage` across providers. `UsageAnchor.from_response` reads `prompt_tokens` only.
