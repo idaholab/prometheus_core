@@ -59,3 +59,16 @@ async def test_commands_endpoint_requires_agent_bearer(monkeypatch):
     assert anonymous.status_code == 401
     assert authorized.status_code == 200
     assert "help" in [command["name"] for command in authorized.json()["commands"]]
+
+
+@pytest.mark.asyncio
+async def test_startup_refuses_a_compaction_threshold_that_is_not_a_number(monkeypatch):
+    # At startup, so a mistyped setting stops the service instead of failing every turn.
+    monkeypatch.setenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "32k")
+    refreshed = []
+    monkeypatch.setattr(runtime, "refresh_dynamic_components", lambda trigger: refreshed.append(trigger))
+
+    with pytest.raises(ValueError, match="ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS"):
+        await OrchestratorAgent()._on_startup()
+
+    assert refreshed == []
