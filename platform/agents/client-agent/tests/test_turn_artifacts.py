@@ -235,6 +235,95 @@ def test_merged_llm_messages_stay_bounded():
     assert [m["content"] for m in merged["llm_messages"][-2:]] == ["new question", "new answer"]
 
 
+# --- compaction record merge ------------------------------------------------------
+
+
+def _id_msg(msg_id, turn, started_at, role="user"):
+    return {**_msg(msg_id, turn, started_at, role), "msg_id": msg_id}
+
+
+def _compaction(generation, covered_ids=()):
+    return {"generation": generation, "based_on": generation - 1, "summary": "s", "covered_ids": list(covered_ids)}
+
+
+@pytest.mark.parametrize(
+    "stored_generation, local_generation, kept",
+    [(2, 1, 2), (1, 2, 2), (3, None, 3), (None, 3, 3), (2, 2, 2)],
+)
+@pytest.mark.parametrize("stored_owns", [True, False], ids=["stored-owns-fields", "local-owns-fields"])
+def test_the_higher_generation_record_wins_whoever_owns_the_other_fields(
+    stored_generation, local_generation, kept, stored_owns
+):
+    stored = {
+        "conversation_history": [],
+        "llm_messages": [],
+        "state_turn_id": "F",
+        "state_turn_started_at": 200.0 if stored_owns else 50.0,
+        "title": "stored title",
+    }
+    local = {"conversation_history": [], "llm_messages": [], "title": "local title"}
+    if stored_generation:
+        stored["compaction"] = _compaction(stored_generation)
+    else:
+        # A document written before records existed, and a state that never compacted.
+        local["compaction"] = _compaction(local_generation)
+        stored.pop("compaction", None)
+    if local_generation and stored_generation:
+        local["compaction"] = _compaction(local_generation)
+    elif stored_generation:
+        local["compaction"] = None
+
+    merged = merge_conversation(stored, local, turn_id="A", started_at=100.0)
+
+    assert merged["title"] == ("stored title" if stored_owns else "local title")
+    assert merged["compaction"]["generation"] == kept
+
+
+def test_a_merge_without_any_record_adds_none():
+    stored = {"conversation_history": [], "llm_messages": [], "state_turn_id": "F", "state_turn_started_at": 200.0}
+    local = {"conversation_history": [], "llm_messages": [], "compaction": None}
+
+    assert "compaction" not in merge_conversation(stored, local, turn_id="A", started_at=100.0)
+    # The local side owning the fields keeps its own empty value.
+    assert merge_conversation(stored, local, turn_id="A", started_at=300.0)["compaction"] is None
+
+
+def test_the_merge_drops_what_the_winning_record_covers():
+    """Turn A loaded the conversation before turn F compacted it. A's copy still holds
+    the old turn's messages and A's own first message, which F's record covers."""
+    stored = {
+        "conversation_history": [],
+        "state_turn_id": "F",
+        "state_turn_started_at": 200.0,
+        "compaction": _compaction(1, ["old-q", "old-a", "a-early"]),
+        "llm_messages": [_id_msg("f-q", "F", 200.0), _id_msg("f-a", "F", 200.0, "assistant")],
+    }
+    a_local = {
+        "conversation_history": [],
+        "compaction": None,
+        "llm_messages": [
+            _id_msg("old-q", "T0", 10.0),
+            _id_msg("old-a", "T0", 10.0, "assistant"),
+            _id_msg("a-early", "A", 100.0),
+            _id_msg("a-late", "A", 100.0, "assistant"),
+        ],
+    }
+
+    merged = merge_conversation(stored, a_local, turn_id="A", started_at=100.0)
+
+    assert [m["msg_id"] for m in merged["llm_messages"]] == ["a-late", "f-q", "f-a"]
+    assert merged["compaction"] == stored["compaction"]
+
+
+def test_a_message_without_an_id_is_never_dropped_as_covered():
+    stored = {"conversation_history": [], "compaction": _compaction(1, ["m1"]), "llm_messages": []}
+    local = {"conversation_history": [], "llm_messages": [_msg("legacy question", "A", 100.0)]}
+
+    merged = merge_conversation(stored, local, turn_id="A", started_at=100.0)
+
+    assert [m["content"] for m in merged["llm_messages"]] == ["legacy question"]
+
+
 def test_when_both_turns_leave_pending_input_the_newer_one_wins():
     stored = {
         "conversation_history": [],
@@ -370,6 +459,53 @@ def test_store_tags_this_turns_llm_messages_and_reads_untagged_ones_as_legacy(cl
     stored = json.loads(client.store["conversation:c1"])["llm_messages"]
     assert [m["turn_id"] for m in stored] == [LEGACY_TURN_ID, turn.turn_id]
     assert stored[1]["turn_started_at"] == turn.started_at
+
+
+def test_store_gives_only_this_turns_messages_an_id_and_keeps_it(client):
+    client.store["conversation:c1"] = json.dumps(
+        {
+            "conversation_history": [],
+            "llm_messages": [
+                {"role": "user", "content": "legacy"},
+                {"role": "user", "content": "other turn", "turn_id": "turn_other", "turn_started_at": 1.0},
+            ],
+        }
+    )
+    state = conversation_store.get_conversation("c1")
+    task_tracking.begin_turn("c1", "next")
+    state["llm_messages"].append({"role": "user", "content": "new"})
+    store_conversation("c1", state)
+
+    # An id given to another turn's message would exist in this copy only.
+    assert ["msg_id" in m for m in state["llm_messages"]] == [False, False, True]
+    first_id = state["llm_messages"][2]["msg_id"]
+    assert first_id.startswith("m_") and len(first_id) == 14
+
+    state["llm_messages"].append({"role": "assistant", "content": "answer"})
+    store_conversation("c1", state)
+
+    stored = json.loads(client.store["conversation:c1"])["llm_messages"]
+    assert [m.get("msg_id") for m in stored[:3]] == [None, None, first_id]
+    assert stored[3]["msg_id"] not in (None, first_id)
+
+
+def test_store_keeps_a_newer_stored_record_and_drops_what_it_covers(client):
+    task_tracking.begin_turn("c1", "q")
+    state = {"conversation_history": [], "compaction": None, "llm_messages": [{"role": "user", "content": "q"}]}
+    store_conversation("c1", state)
+    covered_id = state["llm_messages"][0]["msg_id"]
+    # Another turn compacts and commits while this one runs.
+    document = json.loads(client.store["conversation:c1"])
+    document["compaction"] = _compaction(1, [covered_id])
+    document["llm_messages"] = []
+    client.store["conversation:c1"] = json.dumps(document)
+
+    state["llm_messages"].append({"role": "assistant", "content": "answer"})
+    store_conversation("c1", state)
+
+    saved = json.loads(client.store["conversation:c1"])
+    assert saved["compaction"]["generation"] == 1
+    assert [m["content"] for m in saved["llm_messages"]] == ["answer"]
 
 
 def test_record_turn_artifacts_stamps_the_stored_reply(client):

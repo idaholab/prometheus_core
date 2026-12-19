@@ -86,6 +86,20 @@ def test_client_agent_receives_selectable_llm_configuration(compose_data):
         assert client_env[key] == f"${{{key}:-}}"
 
 
+def test_client_agent_context_compaction_is_off_unless_env_turns_it_on(compose_data, env_example_path):
+    client_env = compose_data["services"]["client-agent"]["environment"]
+    assert client_env["ORCHESTRATOR_COMPACTION"] == "${ORCHESTRATOR_COMPACTION:-false}"
+    # Documented, and commented out so a fresh .env keeps the default.
+    assert "\n#ORCHESTRATOR_COMPACTION=false\n" in env_example_path.read_text()
+
+
+def test_client_agent_compaction_threshold_is_the_windows_share_unless_env_sets_tokens(compose_data, env_example_path):
+    client_env = compose_data["services"]["client-agent"]["environment"]
+    # Empty means "not set": the stack names no number of tokens, and the loop uses its default.
+    assert client_env["ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS"] == "${ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS:-}"
+    assert "\n#ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS=\n" in env_example_path.read_text()
+
+
 def test_client_agent_port_is_published_only_by_system_test_override(
     compose_data,
     project_root,
