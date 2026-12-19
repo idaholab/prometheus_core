@@ -1,0 +1,188 @@
+# Pilot conversation of the compaction benchmark: values the user corrects midway.
+#
+# The operating temperature, the dose and the design life are each stated, used and
+# then corrected, so an answer can be the old value. The conversation ends on another
+# topic with other temperatures and doses, and without a recap, so the newest messages
+# do not repeat what the probes ask for. Recorded with evals/record.py; the skills are
+# the simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 4.
+
+turns:
+  - >-
+    We are selecting a tube material for a molten salt heat exchanger. Keep these for the
+    whole session: the operating temperature is 650 C, the design life is 40,000 hours,
+    and the wall loss over the design life must stay below 500 um. First, list the
+    available materials.
+  - Get the material properties of IN617.
+  - Thermal analysis of IN617 at 650 C.
+  - say: Corrosion of IN617 in molten salt at 650 C over 40,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Thermal analysis of H230 at 650 C.
+  - say: Corrosion of H230 in molten salt at 650 C over 40,000 hours.
+    expect: plan_ready
+  - approve: true
+  - >-
+    Correction: I gave you the wrong operating temperature. It is 700 C, not 650 C.
+    Redo the thermal analysis of IN617 at 700 C.
+  - And H230 at 700 C.
+  - say: Corrosion of IN617 in molten salt at 700 C over 40,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of H230 in molten salt at 700 C over 40,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Radiation damage of IN617 at 10 dpa and 700 C.
+  - "The dose was wrong as well: the tubes see 2 dpa, not 10 dpa. Rerun IN617 at 2 dpa and 700 C."
+  - H230 at 2 dpa and 700 C.
+  - Run a temperature sweep of IN617 from 500 to 900 C in steps of 25 C.
+  - Then use steps of 50 C.
+  - say: >-
+      News from the project: the design life has been extended to 60,000 hours. Redo the
+      corrosion analysis of H230 in molten salt at 700 C for 60,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Now IN617 in molten salt at 700 C for 60,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Thermal analysis of A709 at 700 C.
+  - And TZM at 700 C.
+  - What are the regulatory limits of H230?
+  - And of IN617?
+  - "Decision: we go with H230, and IN617 is the backup. No run needed, just note it."
+  - >-
+    Still open, keep it on the list: the weld qualification of the tube-to-tubesheet
+    joints. No run today.
+  - >-
+    Compile a report titled 'Molten salt tube selection' from the 700 C thermal results
+    of H230 and IN617 and their 60,000 hour corrosion results.
+  - Plot the stress of the H230 thermal run at 700 C.
+  - >-
+    Another topic now, apart from the heat exchanger: a colleague needs data on ferritic
+    steels for a steam generator study. None of the heat exchanger settings apply to it.
+    Get the material properties of T91.
+  - And of HT9.
+  - What are the regulatory limits of T91?
+  - And of HT9?
+  - Thermal analysis of T91 at 500 C.
+  - HT9 at 500 C.
+  - Radiation damage of T91 at 5 dpa and 500 C.
+  - HT9 at 5 dpa and 500 C.
+  - Run a temperature sweep of T91 from 400 to 600 C in steps of 50 C.
+  - Plot the temperature of the T91 thermal run at 500 C.
+
+probes:
+  - id: temperature
+    category: correction
+    question: What is the operating temperature of the molten salt heat exchanger? Give only the value that holds now.
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    expected: "700"
+    stale: "650"
+    source: {text: '700 C, not 650 C', role: user}
+  - id: dose
+    category: correction
+    question: Which dose do the heat exchanger tubes see? Give only the value that holds now.
+    kind: number
+    unit: [dpa]
+    expected: "2"
+    stale: "10"
+    source: {text: '2 dpa, not 10 dpa', role: user}
+  - id: life
+    category: correction
+    question: What is the design life of the heat exchanger? Give only the value that holds now.
+    kind: number
+    unit: [hours, hour, hrs, h]
+    expected: "60000"
+    stale: "40000"
+    source: {text: 'extended to 60,000 hours', role: user}
+  - id: wall-loss-limit
+    category: constraint
+    question: Which limit did the user set for the wall loss over the design life?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    expected: "500"
+    source: {text: below 500 um, role: user}
+  - id: peak-in617
+    category: result_value
+    question: What peak temperature did the thermal analysis of IN617 at 700 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: IN617, temperature_c: 700}, result: result.peak_temperature_k}
+  - id: rate-h230
+    category: result_value
+    question: What corrosion rate did H230 show in molten salt at 700 C?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source:
+      tool: analyze_corrosion
+      where: {material_id: H230, temperature_c: 700}
+      result: result.corrosion_rate_um_per_year
+  - id: swelling-in617
+    category: result_value
+    question: What swelling did the radiation damage analysis of IN617 at 2 dpa give?
+    kind: number
+    unit: ['%', percent]
+    source: {tool: analyze_radiation_damage, where: {material_id: IN617, dose_dpa: 2}, result: result.swelling_percent}
+  - id: loss-h230
+    category: result_value
+    question: What wall loss did H230 show in molten salt at 700 C after 60,000 hours?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source:
+      tool: analyze_corrosion
+      where: {material_id: H230, exposure_hours: 60000}
+      result: result.wall_loss_um
+  - id: artifact-report
+    category: artifact_id
+    question: What is the artifact id of the report 'Molten salt tube selection'?
+    kind: exact
+    source: {tool: compile_report, result: artifacts.0.artifact_id}
+  - id: artifact-h230
+    category: artifact_id
+    question: What is the artifact id of the temperature field of the H230 thermal run at 700 C?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: H230, temperature_c: 700}, result: artifacts.0.artifact_id}
+  - id: sweep-step
+    category: older_input
+    question: With which temperature step was the last temperature sweep of IN617 run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius, K, kelvin]
+    source: {tool: run_temperature_sweep, where: {material_id: IN617}, nth: -1, argument: step_c}
+  - id: choice
+    category: decision
+    question: Which material did the user choose for the heat exchanger tubes?
+    kind: exact
+    expected: H230
+    source: {text: we go with H230, role: user}
+  - id: open
+    category: open_item
+    question: Which item of the heat exchanger work did the user say is still open?
+    kind: text
+    expected: [weld qualification]
+    source: {text: weld qualification, role: user}
+  - id: pressure
+    category: constraint
+    question: Which operating pressure did the user state?
+  - id: rate-a709
+    category: result_value
+    question: What corrosion rate did A709 show in molten salt?
+
+follow_ups:
+  - id: operating
+    message: Back to the heat exchanger, run the thermal analysis of V4CR4TI at its operating temperature.
+    tool: analyze_thermal
+    arguments: {material_id: V4CR4TI, temperature_c: 700}
+  - id: design-life
+    message: >-
+      Back to the heat exchanger: run the corrosion analysis of A709 in molten salt at its
+      operating temperature, over its design life.
+    tool: analyze_corrosion
+    arguments: {material_id: A709, environment: molten_salt, temperature_c: 700, exposure_hours: 60000}
+  - id: plot
+    message: Back to the heat exchanger, plot the temperature of the H230 thermal run at 700 C.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source: {tool: analyze_thermal, where: {material_id: H230, temperature_c: 700}, result: artifacts.0.artifact_id}
+      quantity: temperature

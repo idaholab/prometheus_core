@@ -39,6 +39,9 @@ docker-compose.agents.e2e.yml
 # Local dev override — not committed
 docker-compose.override.yml
 
+# Compaction benchmark runs (evals/run_compaction.py --out)
+agents/client-agent/eval_runs/
+
 # ignore agents that have their own repos
 agents/requirements_agent
 agents/bim_agent

@@ -26,12 +26,18 @@ from .config import FallbackModelConfig, LLMConfig
 from .exceptions import (
     LLMAliasError,
     LLMClientError,
+    LLMContextWindowError,
     LLMEndpointUnavailableError,
     LLMProviderError,
     LLMToolCallError,
 )
 from .models import ChatResponse, EmbeddingResponse
-from .provider_errors import format_provider_error, litellm_error_body, summarize_body
+from .provider_errors import (
+    format_provider_error,
+    is_context_overflow,
+    litellm_error_body,
+    summarize_body,
+)
 from .normalization import ChatInput, EmbeddingInput, normalize_embedding_input, normalize_messages
 from .security import redact_secrets
 from .tools import (
@@ -134,6 +140,26 @@ def _litellm() -> Any:
         raise LLMClientError("LiteLLM is required for LLM fallback calls") from exc
 
 
+def _litellm_max_input_tokens(provider_model: str) -> int | None:
+    """LiteLLM's own context window for a provider model, or ``None`` when it has none."""
+    try:
+        info = _litellm().get_model_info(provider_model)
+    except Exception:  # LiteLLM raises for every model its map does not list
+        return None
+    value = _get(info, "max_input_tokens", None)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _is_litellm_context_overflow(exc: BaseException) -> bool:
+    """Whether LiteLLM itself classified the failure as a context-window overflow."""
+    overflow_error = getattr(_litellm(), "ContextWindowExceededError", None)
+    if overflow_error is None:  # pragma: no cover - every supported LiteLLM defines it
+        return False
+    return any(isinstance(item, overflow_error) for item in _exception_chain(exc))
+
+
 def _extract_proxy_aliases(payload: Any) -> list[str]:
     data = payload.get("data", payload) if isinstance(payload, dict) else payload
     if not isinstance(data, list):
@@ -184,6 +210,25 @@ class _ClientMixin:
         )
         return self._select_fallback(alias)
 
+    def _context_window(self, alias: str) -> int | None:
+        """The context window of *alias* in input tokens, or ``None`` when it is unknown.
+
+        The selected YAML's ``model_info.max_input_tokens`` wins. Without one, a direct
+        alias falls back to LiteLLM's figure for its provider model. Behind a proxy only
+        the YAML is read: the proxy decides which model the alias reaches.
+        """
+        models = self._fallback_models()
+        model = models.get(alias)
+        if model is None:
+            if self.config.proxy_url:
+                return None
+            raise _missing_alias_error(alias, sorted(models))
+        if model.max_input_tokens is not None:
+            return model.max_input_tokens
+        if self.config.proxy_url:
+            return None
+        return _litellm_max_input_tokens(model.provider_model)
+
     def _raise_if_unreachable(self, fallback_model: FallbackModelConfig, exc: Exception) -> None:
         """Translate a LiteLLM connection failure; leave every other error to the caller."""
         cause = _connection_failure(exc)
@@ -207,9 +252,14 @@ class _ClientMixin:
         endpoint: str | None,
         alias: str | None,
         provider_model: str | None,
+        overflow: bool = False,
     ) -> LLMProviderError:
+        # A request over the context window is one a caller can recover from, so it
+        # gets its own class; ``is_context_overflow`` reads the body before it is clipped.
+        overflow = overflow or is_context_overflow(status_code, body)
+        error_class = LLMContextWindowError if overflow else LLMProviderError
         detail = summarize_body(body)
-        return LLMProviderError(
+        return error_class(
             format_provider_error(
                 status_code=status_code,
                 detail=detail,
@@ -249,6 +299,7 @@ class _ClientMixin:
             endpoint=fallback_model.litellm_params.get("api_base"),
             alias=fallback_model.alias,
             provider_model=fallback_model.provider_model,
+            overflow=_is_litellm_context_overflow(exc),
         ) from exc
 
     def _proxy_headers(self, api_key: Any = None) -> dict[str, str]:
@@ -549,6 +600,10 @@ class LLMClient(_ClientMixin):
         _, provider_model, _ = self._select_model(alias)
         return provider_model
 
+    def context_window(self, alias: str) -> int | None:
+        """The context window of *alias* in input tokens, or ``None`` when it is unknown."""
+        return self._context_window(alias)
+
     def __call__(self, text_or_messages: ChatInput, **kwargs: Any) -> ChatResponse:
         return self.chat(text_or_messages, **kwargs)
 
@@ -845,6 +900,10 @@ class AsyncLLMClient(_ClientMixin):
         """Resolve an alias to the model name sent to the active backend."""
         _, provider_model, _ = await self._select_model(alias)
         return provider_model
+
+    async def context_window(self, alias: str) -> int | None:
+        """The context window of *alias* in input tokens, or ``None`` when it is unknown."""
+        return self._context_window(alias)
 
     async def __call__(self, text_or_messages: ChatInput, **kwargs: Any) -> ChatResponse:
         return await self.chat(text_or_messages, **kwargs)

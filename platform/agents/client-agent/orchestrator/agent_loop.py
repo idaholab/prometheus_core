@@ -33,19 +33,32 @@ import json
 import logging
 import math
 import re
+import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple, cast
 
 from jsonschema import Draft202012Validator
 from prometheus_api import load_prompt
 from prometheus_api.llm_client import (
+    CompactionRecord,
+    Compactor,
+    ContextBudget,
+    LLMClientError,
+    LLMContextWindowError,
     ToolCall,
     ToolDefinition,
+    UsageAnchor,
     assistant_message,
+    message_groups,
+    select_tail,
+    stub_tool_results,
+    summary_message,
     tool_result_message,
 )
+
+import conversation_store
 
 from artifact_handling import (
     extract_artifact_field_paths,
@@ -68,7 +81,7 @@ from workflow_library import (
     workflow_tool_name,
 )
 
-from . import runtime
+from . import runtime, task_tracking
 from .skills import invoke_skill
 from .utils import extract_result_text
 
@@ -78,9 +91,17 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 SYSTEM_PROMPT_TEMPLATE = load_prompt("orchestrator_system.txt", prompts_dir=PROMPTS_DIR)
 
 MAX_LLM_TURNS = 12
+#: ``max_tokens`` of a loop call, and what a context budget reserves for the answer.
+MAX_OUTPUT_TOKENS = 4096
+CONTEXT_LIMIT_MESSAGE = (
+    "This conversation no longer fits the model's context window, even after condensing "
+    "its earlier turns. Start a new conversation, or ask for a smaller step."
+)
 MAX_TRANSCRIPT_MESSAGES = 80
 SUMMARY_CHARS = 2000
 RESULT_CHARS = 6000
+# What the stub of a summarised tool result keeps of its summary or error line.
+STUB_CHARS = 200
 # Newest-inputs digest in the system prompt: skills listed, chars per skill.
 MAX_DIGEST_SKILLS = 20
 DIGEST_INPUT_CHARS = 400
@@ -406,7 +427,10 @@ def begin_user_turn(
     content = str(query or "").strip() + upload_note(state, uploaded_artifact_ids, received_files)
     messages = state.setdefault("llm_messages", [])
     messages.append({"role": "user", "content": content or "(empty message)"})
-    state["llm_messages"] = trim_transcript(messages)
+    state["llm_messages"] = bounded_transcript(messages, state)
+    # A new task: the turns of the previous one are closed.
+    state["task_turn_ids"] = []
+    join_task(state)
     state["pending_calls"] = []
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
@@ -419,6 +443,35 @@ def begin_user_turn(
             unused["tool"],
             ", ".join(sorted(unused["values"])),
         )
+
+
+def join_task(state: Dict[str, Any]) -> None:
+    """Add the current turn to the task in progress (``state["task_turn_ids"]``).
+
+    A task is one user request with every reply that resumes it: each resume runs
+    under a turn id of its own. The list names the turns whose messages a compaction
+    must leave verbatim (``may_summarise``). Outside a turn nothing is added.
+    """
+    turn_id = task_tracking.current_turn_id()
+    turn_ids = state.setdefault("task_turn_ids", [])
+    if turn_id and turn_id not in turn_ids:
+        turn_ids.append(turn_id)
+
+
+def bounded_transcript(messages: List[Dict[str, Any]], state: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """*messages* as the loop keeps them for the conversation *state*: trimmed, unless
+    compaction is what bounds them.
+
+    With ``runtime.compaction_enabled()`` nothing is dropped here. The trim counts
+    messages and drops whole turns without a summary. A compaction lowers tokens, not
+    the number of messages, so the trim would take a turn before any summary held it.
+
+    Not where nothing triggers a compaction: the model's context window is unknown and
+    the deployment set no threshold (``state["compaction_trigger"]`` is ``False``).
+    There the transcript would only grow, so the trim runs as it does without compaction.
+    """
+    compacting = runtime.compaction_enabled() and state.get("compaction_trigger") is not False
+    return messages if compacting else trim_transcript(messages)
 
 
 def trim_transcript(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -518,14 +571,36 @@ def _fill_start_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
 
 
 # Bookkeeping keys conversation_store adds to persisted messages; never sent to the LLM.
-_MESSAGE_TAGS = ("turn_id", "turn_started_at")
+_MESSAGE_TAGS = ("turn_id", "turn_started_at", "msg_id")
 _SUPERSEDED_RESULT = json.dumps(
     {"status": "not_executed", "message": "This call was superseded by a later turn and never ran."}
 )
 
 
-def llm_view(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The persisted transcript as a provider-valid message list.
+class MessageSource(NamedTuple):
+    """The stored message behind one message of ``llm_view``: its id and its turn.
+
+    Both are ``None`` for the summary message, which has no stored message, and
+    ``msg_id`` is ``None`` for a message stored before messages had ids.
+    """
+
+    msg_id: Optional[str]
+    turn_id: Optional[str]
+
+
+def _source(message: Mapping[str, Any]) -> MessageSource:
+    return MessageSource(message.get("msg_id"), message.get("turn_id"))
+
+
+def _untagged(message: Mapping[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in message.items() if key not in _MESSAGE_TAGS}
+
+
+def llm_view(
+    messages: List[Dict[str, Any]], record: Optional[Mapping[str, Any]] = None
+) -> Tuple[List[Dict[str, Any]], List[MessageSource]]:
+    """The persisted transcript as a provider-valid message list, and where each
+    of its messages came from.
 
     Turns of one conversation can run concurrently and are stored as per-turn blocks
     (``conversation_store``), so a tool result can be separated from its call (a
@@ -533,24 +608,451 @@ def llm_view(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     pending call). Each call gets exactly one result, directly after its assistant
     message: the stored one when it exists, otherwise a "not executed" result.
     Results with no call are dropped. Bookkeeping tags are stripped.
+
+    *record* is the conversation's compaction record (``state["compaction"]``). The
+    messages it covers are left out, which this turn's copy can still hold, and its
+    summary comes first as a user message of its own.
+
+    The second list is parallel to the first. A "not executed" result has no stored
+    message and takes the entry of its assistant message, so the pair stays together.
     """
+    covered = set((record or {}).get("covered_ids") or [])
+    kept = [message for message in messages if message.get("msg_id") not in covered]
     results: Dict[str, Dict[str, Any]] = {}
-    for message in messages:
+    for message in kept:
         if message.get("role") == "tool":
             results.setdefault(str(message.get("tool_call_id") or ""), message)
     view: List[Dict[str, Any]] = []
-    for message in messages:
+    sources: List[MessageSource] = []
+    if record and record.get("summary"):
+        view.append(summary_message(record["summary"], anchors=record.get("anchors"), state=record.get("state")))
+        sources.append(MessageSource(None, None))
+    for message in kept:
         if message.get("role") == "tool":
             continue
-        view.append({key: value for key, value in message.items() if key not in _MESSAGE_TAGS})
+        view.append(_untagged(message))
+        sources.append(_source(message))
         for tool_call in message.get("tool_calls") or []:
             call_id = str(tool_call.get("id") or "")
             stored = results.pop(call_id, None)
             if stored is None:
                 view.append(tool_result_message(call_id, _SUPERSEDED_RESULT))
+                sources.append(_source(message))
             else:
-                view.append({key: value for key, value in stored.items() if key not in _MESSAGE_TAGS})
-    return view
+                view.append(_untagged(stored))
+                sources.append(_source(stored))
+    return view, sources
+
+
+def may_summarise(
+    sources: Sequence[MessageSource],
+    state: Mapping[str, Any],
+    stored: Optional[Mapping[str, Any]] = None,
+) -> Callable[[int, Mapping[str, Any]], bool]:
+    """The compactor's ``eligible`` callback for a message list parallel to *sources*.
+
+    *state* is the current turn's. *stored* is the stored document, when the list was
+    built from it: it can hold a pause this turn's copy has never seen. A message may
+    be summarised when all of these hold:
+
+    - It has a stored message with an id. The summary has none, and neither has a
+      message stored before messages had ids; a record could not name it.
+    - Its turn is not the current turn, not part of this turn's task
+      (``task_turn_ids``), and not part of a task that is paused in storage. A paused
+      turn's request and earlier steps stay verbatim while the task continues.
+    - It neither makes nor answers an open call (``pending_calls`` of either). A turn
+      paused for a form, an approval or a specialist's question keeps its calls
+      there, and ``llm_view`` gives each of them a made-up result.
+
+    The stored task list counts only while the stored document has pending calls.
+    Without them it names a task that has ended, which the next turn may summarise.
+
+    The compactor summarises an assistant message and its tool results together, and
+    only when all of them are eligible.
+    """
+    task_turns = {task_tracking.current_turn_id(), *(state.get("task_turn_ids") or [])}
+    open_calls = {str(call.get("id") or "") for call in state.get("pending_calls") or []}
+    if stored and stored.get("pending_calls"):
+        task_turns.update(stored.get("task_turn_ids") or [])
+        open_calls.update(str(call.get("id") or "") for call in stored["pending_calls"])
+
+    def eligible(index: int, message: Mapping[str, Any]) -> bool:
+        source = sources[index]
+        if source.msg_id is None or source.turn_id in task_turns:
+            return False
+        call_ids = [call.get("id") for call in message.get("tool_calls") or []]
+        return not any(str(call_id or "") in open_calls for call_id in (*call_ids, message.get("tool_call_id")))
+
+    return eligible
+
+
+async def compact_transcript(
+    state: Dict[str, Any],
+    *,
+    system: Dict[str, Any],
+    compactor: Compactor,
+    budget: ContextBudget,
+    tools: Sequence[ToolDefinition] = (),
+    force_summary: bool = False,
+) -> bool:
+    """Compact this conversation's transcript and store the result.
+
+    Returns whether *state*'s record or transcript changed.
+
+    *system* is the system message of the next LLM call, so the estimates count it.
+    *force_summary* summarises even when stubbing the tool results would fit the
+    budget, for a provider that has just refused a request the budget allowed.
+    Under the conversation's compaction lock:
+
+    1. Read the stored document and merge *state* into it, as a store would. The
+       record is built on what is stored now, and on the stored record, not on the
+       copy this turn loaded when it started. This turn's own messages go last
+       (``_own_turn_last``).
+    2. Compact that view (``Compactor.compact``). Only closed turns are touched
+       (``may_summarise``).
+    3. Commit the record by compare-and-set (``conversation_store.commit_compaction``),
+       before the turn's own store, so a crash in between does not lose the summary.
+
+    On success *state* takes the record and the compacted transcript. No record is
+    committed when another turn holds the lock, no closed turn is left to compact, the
+    compaction fails (``CompactionFailed`` or an error of the summary call), or another
+    turn committed a record first.
+
+    A turn that loaded the conversation before another turn compacted it still holds
+    the messages that record covers. Step 1 shows that, and *state* then takes the
+    stored record and the merged transcript, whatever becomes of its own compaction.
+    """
+    if task_tracking.current_turn() is None:
+        # Outside a turn nothing names this request's own messages, so none is safe.
+        return False
+    conv_id = str(state.get("conversation_id") or "")
+    with conversation_store.compaction_lock(conv_id) as acquired:
+        if not acquired:
+            logger.info("Conversation %s is being compacted by another turn", conv_id)
+            return False
+        merged, stored = conversation_store.merged_with_stored(conv_id, state)
+        if stored is None:
+            # Nothing is stored (any more), so there is nothing to commit a record to.
+            return False
+        previous = merged.get("compaction")
+        transcript = _own_turn_last(merged["llm_messages"])
+        # Another turn compacted after this one loaded: take what it committed.
+        adopted = _generation(previous) > _generation(state.get("compaction"))
+        if adopted:
+            state["compaction"], state["llm_messages"] = previous, transcript
+        view, sources = llm_view(transcript, previous)
+        messages = [system, *view]
+        # Index 0 is the system message, which has no stored message behind it.
+        sources = [MessageSource(None, None), *sources]
+        eligible = may_summarise(sources, state, stored)
+        if not compactor.head_groups(messages, budget, eligible, tools=tools):
+            return adopted
+        runtime.store_status_update(conv_id, "Condensing earlier turns.")
+        try:
+            record = await compactor.compact(
+                messages,
+                budget=budget,
+                previous=_compaction_record(previous) if previous else None,
+                eligible=eligible,
+                tools=tools,
+                force_summary=force_summary,
+            )
+        except LLMClientError as exc:
+            logger.warning("Compaction of conversation %s failed: %s", conv_id, exc)
+            return adopted
+        document = {
+            "generation": record.generation,
+            "based_on": record.based_on,
+            "summary": record.summary,
+            # A made-up result shares its assistant message's id: name each message once.
+            "covered_ids": list(dict.fromkeys(sources[index].msg_id for index in record.covered)),
+            "anchors": record.anchors,
+            "state": record.state,
+            "tokens_before": record.tokens_before,
+            "tokens_after": record.tokens_after,
+            "model": record.model,
+            # Still over the threshold: the next call would compact again and gain nothing,
+            # so no turn compacts before the list is estimated above this.
+            "retry_above": (
+                record.tokens_after + budget.retry_tokens if budget.over_threshold(record.tokens_after) else None
+            ),
+            "created_at": time.time(),
+            "turn_id": task_tracking.current_turn_id(),
+        }
+        stubs = {sources[index].msg_id: content for index, content in record.stubs.items()}
+        if not conversation_store.commit_compaction(conv_id, document, stubs):
+            logger.warning("Compaction of conversation %s was discarded: another turn compacted it first", conv_id)
+            return adopted
+    state["compaction"] = document
+    state["llm_messages"] = conversation_store.compacted_messages(transcript, document, stubs)
+    logger.info(
+        "Compacted conversation %s (generation %d): %d -> %d tokens, %d messages summarised, %d results stubbed",
+        conv_id,
+        record.generation,
+        record.tokens_before,
+        record.tokens_after,
+        len(document["covered_ids"]),
+        len(stubs),
+    )
+    return True
+
+
+def _own_turn_last(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """*messages* with the current turn's block moved to the end.
+
+    Storage orders the turns' blocks by turn start. A turn that started after this one
+    and has stored already therefore comes after this one's block. The next LLM call
+    must still end with this turn's own messages, as it did before the compaction. A
+    store is not affected: it takes other turns' messages from storage.
+    """
+    turn_id = task_tracking.current_turn_id()
+    others = [message for message in messages if message.get("turn_id") != turn_id]
+    return others + [message for message in messages if message.get("turn_id") == turn_id]
+
+
+def _generation(document: Optional[Mapping[str, Any]]) -> int:
+    return int((document or {}).get("generation") or 0)
+
+
+def _compaction_record(document: Mapping[str, Any]) -> CompactionRecord:
+    """The stored record as the compactor's ``previous``: what the next one builds on."""
+    return CompactionRecord(
+        generation=_generation(document),
+        based_on=int(document.get("based_on") or 0),
+        summary=document.get("summary"),
+        anchors={kind: list(values) for kind, values in (document.get("anchors") or {}).items()},
+        model=document.get("model"),
+    )
+
+
+class _ContextKeeper:
+    """Keeps the LLM calls of one ``_advance`` inside the model's context window.
+
+    Used when ``runtime.compaction_enabled()``. Before a call:
+
+    - over ``budget.threshold``: compact the conversation (``compact_transcript``);
+    - still over ``budget.hard_limit``: send a copy with the older tool results
+      stubbed. The copy is never stored, so it may stub the task in progress too.
+
+    When the provider refuses the request for its size, it summarises whatever the
+    budget allowed to stay, stubs the copy, and retries once. An unknown context
+    window (``budget.window is None``) leaves only that recovery, unless the deployment
+    sets a threshold in tokens (``runtime.compaction_threshold_tokens``). Without
+    either nothing triggers a compaction, and the transcript keeps its message limit
+    (``state["compaction_trigger"]``, ``bounded_transcript``).
+
+    Every estimate is in the provider's tokens: the budget is calibrated on each call
+    that reports its usage (``ContextBudget.calibrated``). The calibration is kept in
+    the conversation (``state["token_calibration"]``), so the first call of the next
+    turn is measured with it too.
+    """
+
+    def __init__(self, llm: Any):
+        self._llm = llm
+        self.compactor = Compactor(llm, model="medium", keep_last_exchange=True, describe_result=describe_result)
+        self.budget: Optional[ContextBudget] = None
+        # The provider's token count of the previous call, and the messages it counted.
+        self.anchor: Optional[Tuple[UsageAnchor, List[Dict[str, Any]]]] = None
+        # Set by an attempt that changed nothing (nothing was eligible, another turn held
+        # the lock, or the summary failed): no other before the list is estimated above this.
+        self.retry_above: Optional[int] = None
+        # Whether the system prompt and the tools fit under the threshold, and the
+        # budget that said so.
+        self._floor: Optional[Tuple[ContextBudget, bool]] = None
+
+    def _usage_anchor(self, messages: List[Dict[str, Any]]) -> Optional[UsageAnchor]:
+        """The previous call's count, while the messages it counted still start the view.
+
+        The system prompt is not compared. It gains a line per new artifact, which the
+        next call's count picks up.
+        """
+        if self.anchor is None:
+            return None
+        usage, counted = self.anchor
+        return usage if messages[1 : usage.message_count] == counted[1:] else None
+
+    def _may_compact(
+        self, state: Mapping[str, Any], messages: List[Dict[str, Any]], tools: Sequence[ToolDefinition], tokens: int
+    ) -> bool:
+        """Whether a compaction before the call of *messages*, estimated at *tokens*, can help."""
+        budget = cast(ContextBudget, self.budget)
+        if self._floor is None or self._floor[0] != budget:
+            floor = budget.estimate(messages[:1], tools=tools)
+            fits = budget.floor_fits(floor)
+            # Each call's calibration makes a new budget: warn when compaction goes off,
+            # not on every call while it is.
+            if not fits and (self._floor is None or self._floor[1]):
+                logger.warning(
+                    "Context compaction is off: the system prompt and tools take %d tokens, the threshold is %s",
+                    floor,
+                    budget.threshold,
+                )
+            self._floor = (budget, fits)
+        if not self._floor[1] or (self.retry_above is not None and tokens <= self.retry_above):
+            return False
+        # The conversation's last compaction left it over the threshold: wait until there
+        # is more to take out. The record's mark is an estimate of the whole list, so
+        # this one is too.
+        mark = (state.get("compaction") or {}).get("retry_above")
+        return mark is None or budget.estimate(messages, tools=tools) > int(mark)
+
+    def _stubbed(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """A copy with the tool results before the tail stubbed; *messages* when none are.
+
+        The tail does not reach back to the user's request as a compaction's does: a
+        stub rewrites tool results only, and the request of a long task is its first
+        message.
+        """
+        groups = message_groups(messages)
+        tail = select_tail(messages, groups, cast(ContextBudget, self.budget))
+        stubs = stub_tool_results(messages, groups[:tail], describe_result=describe_result)
+        if not stubs:
+            return messages
+        return [
+            {**message, "content": stubs[index]} if index in stubs else message
+            for index, message in enumerate(messages)
+        ]
+
+    async def ready(self, state: Dict[str, Any]) -> ContextBudget:
+        """The budget of this ``_advance``, built before its first call.
+
+        Notes in *state* whether the budget has a trigger, for ``bounded_transcript``.
+        """
+        if self.budget is None:
+            self.budget = await ContextBudget.afor_alias(
+                self._llm,
+                "medium",
+                reserve_output=MAX_OUTPUT_TOKENS,
+                threshold_tokens=runtime.compaction_threshold_tokens(),
+            )
+            kept = _kept_calibration(state, self.budget.model)
+            if kept is not None:
+                self.budget = replace(self.budget, calibration=kept)
+            # Once for a conversation, not on every turn of it.
+            warned = state.get("compaction_trigger") is False
+            state["compaction_trigger"] = self.budget.threshold is not None
+            if self.budget.threshold is None and not warned:
+                logger.warning(
+                    "Nothing triggers a context compaction: the context window of %r is unknown and "
+                    "ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS is not set. The transcript keeps its limit of %d messages",
+                    self.budget.model,
+                    MAX_TRANSCRIPT_MESSAGES,
+                )
+        return self.budget
+
+    async def chat(
+        self,
+        state: Dict[str, Any],
+        system: Dict[str, Any],
+        tools: Sequence[ToolDefinition],
+        send: Callable[[List[Dict[str, Any]]], Any],
+    ) -> Any:
+        """One loop call for *state*: ``await send(messages)`` with messages that fit."""
+        budget = await self.ready(state)
+
+        def view() -> List[Dict[str, Any]]:
+            return [system, *llm_view(state["llm_messages"], state.get("compaction"))[0]]
+
+        async def compact(force_summary: bool = False) -> bool:
+            return await compact_transcript(
+                state, system=system, compactor=self.compactor, budget=budget, tools=tools, force_summary=force_summary
+            )
+
+        messages = view()
+        tokens = budget.estimate(messages, tools=tools, anchor=self._usage_anchor(messages))
+        if budget.over_threshold(tokens) and self._may_compact(state, messages, tools, tokens):
+            if await compact():
+                messages = view()
+                tokens = budget.estimate(messages, tools=tools)
+                # What this compaction left is the record's to judge (``retry_above`` there).
+                self.retry_above = None
+            else:
+                self.retry_above = tokens + budget.retry_tokens
+        sent = self._stubbed(messages) if budget.over_hard_limit(tokens) else messages
+        try:
+            response = await send(sent)
+        except LLMContextWindowError:
+            # The estimate or the configured window was wrong, so being under the
+            # threshold means nothing here: take out everything that may go.
+            if await compact(force_summary=True):
+                messages = view()
+            retry = self._stubbed(messages)
+            if retry == sent:
+                raise
+            sent = retry
+            response = await send(sent)
+        # A stubbed copy is not what the next call starts from, so it anchors nothing.
+        usage = UsageAnchor.from_response(response, len(messages)) if sent is messages else None
+        self.anchor = (usage, messages) if usage is not None else None
+        # It does calibrate: the provider counted exactly what was sent.
+        learned = budget.calibrated(response, sent, tools=tools)
+        if learned is not budget:
+            self.budget = learned
+            state["token_calibration"] = {"model": learned.model, "ratio": learned.calibration}
+        return response
+
+
+def _kept_calibration(state: Mapping[str, Any], model: Optional[str]) -> Optional[float]:
+    """The calibration the conversation kept from its last call, when it is for *model*.
+
+    A ratio that was measured on another model says nothing about this one, and one
+    that is not a positive number is not a ratio.
+    """
+    kept = state.get("token_calibration")
+    if not isinstance(kept, Mapping) or kept.get("model") != model:
+        return None
+    ratio = kept.get("ratio")
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+        return None
+    return float(ratio) if math.isfinite(ratio) and ratio > 0 else None
+
+
+def describe_result(tool_name: str, message: Mapping[str, Any]) -> str:
+    """What a stub keeps of one tool result of this loop, for the compactor.
+
+    The results are the JSON this module stored (``_finish``): the status, which a
+    summary must never turn into a success it was not, every artifact id with its
+    MIME type, the first line of the summary or the error, and the inputs the model
+    did not supply itself.
+    """
+    content = message.get("content")
+    try:
+        payload = json.loads(content) if isinstance(content, str) else None
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        return _first_line(str(content or ""))
+    status = str(payload.get("status") or "")
+    if status == "failed":
+        detail = (
+            payload.get("error") or "; ".join(str(e) for e in payload.get("errors") or []) or payload.get("summary")
+        )
+        return f"FAILED: {_first_line(str(detail or 'no error message'))}"
+    if status == "rejected":
+        return "REJECTED by the user, not run; do not retry without asking"
+    if status == "not_executed":
+        return f"not executed: {_first_line(str(payload.get('message') or 'superseded'))}"
+    if status == "answered":
+        answer = payload.get("reply") if "reply" in payload else json.dumps(payload.get("answers"), default=str)
+        return f"the user answered: {_first_line(str(answer))}"
+    parts = [status or "done"]
+    artifacts = [a for a in payload.get("artifacts") or [] if isinstance(a, dict) and a.get("artifact_id")]
+    if artifacts:
+        listed = ", ".join(f"{a['artifact_id']} ({a.get('mime_type') or 'unknown type'})" for a in artifacts)
+        parts.append(f"→ artifacts {listed}")
+    summary = _first_line(str(payload.get("summary") or ""))
+    if summary:
+        parts.append(json.dumps(summary, ensure_ascii=False))
+    if payload.get("inputs"):
+        # Supplied by the user or the context after the model's call, so they are in
+        # no tool-call argument: the stub is the only place left that names them.
+        parts.append(f"(inputs added after the call: {_first_line(json.dumps(payload['inputs'], default=str))})")
+    return " ".join(parts)
+
+
+def _first_line(text: str) -> str:
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return _truncate(line, STUB_CHARS)
 
 
 def _system_prompt(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> str:
@@ -581,7 +1083,7 @@ def _restrict_to_schema(value: Any, schema: Any) -> Any:
 def recent_skill_inputs(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> List[str]:
     """The newest successful inputs of each skill across the whole conversation.
 
-    The transcript is trimmed (``trim_transcript``), so a follow-up such as "redo
+    The transcript is trimmed or compacted (``bounded_transcript``), so a follow-up such as "redo
     it with 6 holes" can refer to a call the model no longer sees. The history
     keeps every turn's ``tool_inputs``; the newest entry per skill wins. Entries
     are cut to the skill's current input schema, and skills no longer in the
@@ -1446,6 +1948,7 @@ async def _advance(
 ) -> LoopOutcome:
     conversation_id = str(state.get("conversation_id") or "")
     llm: Any = None  # created on the first LLM turn, reused for the rest of this advance
+    keeper: Optional[_ContextKeeper] = None
     turns = 0
     while True:
         if state.get("pending_calls"):
@@ -1459,17 +1962,29 @@ async def _advance(
                 message=f"Stopped after {MAX_LLM_TURNS} orchestration steps without reaching an answer.",
             )
         turns += 1
-        runtime.store_status_update(conversation_id, "Deciding the next step.")
-        state["llm_messages"] = trim_transcript(state["llm_messages"])
-        messages = [{"role": "system", "content": _system_prompt(state, catalog)}, *llm_view(state["llm_messages"])]
         if llm is None:
             llm = await stack.enter_async_context(runtime.create_llm())
-        response = await llm.medium(
-            messages,
-            tools=[spec.definition() for spec in catalog.values()],
-            tool_choice="auto",
-            max_tokens=4096,
-        )
+            keeper = _ContextKeeper(llm) if runtime.compaction_enabled() else None
+            if keeper is not None:
+                # Before the bound below, which asks whether anything triggers a compaction.
+                await keeper.ready(state)
+        state["llm_messages"] = bounded_transcript(state["llm_messages"], state)
+        system = {"role": "system", "content": _system_prompt(state, catalog)}
+        tools = [spec.definition() for spec in catalog.values()]
+
+        async def send(messages: List[Dict[str, Any]]) -> Any:
+            # Here, not before the loop step: a compaction reports a status of its own.
+            runtime.store_status_update(conversation_id, "Deciding the next step.")
+            return await llm.medium(messages, tools=tools, tool_choice="auto", max_tokens=MAX_OUTPUT_TOKENS)
+
+        if keeper is None:
+            response = await send([system, *llm_view(state["llm_messages"], state.get("compaction"))[0]])
+        else:
+            try:
+                response = await keeper.chat(state, system, tools, send)
+            except LLMContextWindowError as exc:
+                logger.warning("Conversation %s is over the context window: %s", conversation_id, exc)
+                return LoopOutcome("error", message=CONTEXT_LIMIT_MESSAGE)
         # The absence of tool calls is the only terminator (never finish_reason).
         if not response.tool_calls:
             answer = response.text.strip()

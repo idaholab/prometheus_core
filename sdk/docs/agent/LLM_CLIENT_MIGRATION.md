@@ -392,6 +392,105 @@ continue the loop. The model gets a recovery turn; a raise discards a conversati
 that could still succeed. A runnable version of all of this is in
 `examples/llm_tool_calling_usage.py`.
 
+### Keeping a Long Loop Inside the Context Window
+
+A loop that runs for many turns outgrows the model's context window. `Compactor.chat`
+stands in for the loop's `llm.chat` call and keeps the list inside a budget:
+
+```python
+from prometheus_api.llm_client import Compactor, ContextBudget
+
+budget = await ContextBudget.afor_alias(llm, "large")
+compactor = Compactor(
+    llm,
+    model="large",                             # the loop's alias; it also writes the summary
+    pinned=lambda index, message: index < 2,   # never summarised: system prompt and task
+    instructions="Keep every file name the user gave.",
+    state_digest=lambda: f"Files written: {sorted(written)}",
+)
+
+history = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}]
+for turn in range(1, MAX_TOOL_TURNS + 1):
+    response = await compactor.chat(history, budget=budget, tools=TOOLS)
+    if not response.tool_calls:
+        return response.text
+    history.append(assistant_message(response))
+    for call in response.tool_calls:
+        history.append(tool_result_message(call, await run_tool(call)))
+```
+
+- Above 70 % of the window (less the tokens reserved for the answer), older tool
+  results become one-line stubs. When that is not enough, one summary call replaces
+  the older messages with a summary message. The summariser is asked to stay within
+  `budget.summary_tokens` (2.5 % of the window, between 1,500 and 3,000 tokens), also
+  when it updates an earlier summary, so the summary does not grow with every compaction.
+- `history` is changed in place. Pinned messages and the newest messages stay the same
+  objects, so code that holds on to a message still finds it.
+- A compaction that fails, or that leaves the list above the threshold, is not repeated
+  on every call. The next one waits until the list has grown by `budget.retry_tokens`
+  (half of the tail), when there is more to take out.
+- When the provider rejects a request for its size (`LLMContextWindowError`), the helper
+  summarises and retries once. This also covers an alias whose window is unknown
+  (`llm.context_window(alias)` returns `None`), which is never compacted ahead of a call.
+- Only append to `history` between calls, and use one `Compactor` per list.
+- `state_digest()` is pasted into the summary message as it is. Use it for facts the
+  loop tracks in code, so they do not depend on the summariser.
+
+Declare the window of a model that LiteLLM does not know in the profile YAML:
+
+```yaml
+- model_name: large
+  litellm_params:
+    model: openai/my-model
+  model_info:
+    max_input_tokens: 200000
+```
+
+A caller that stores its transcript somewhere else uses `Compactor.compact(...)`, which
+returns a `CompactionRecord` and changes nothing. See spec 015.
+
+### Measuring What Compaction Loses
+
+`prometheus_api.llm_client.compaction_eval` records a loop once and replays the
+recording under different strategies, so a loop's pins, instructions and state digest
+can be compared on the same conversation. It is for evaluation runs only: import it by
+its module name, record made-up data, and never wrap a production loop.
+
+```python
+from prometheus_api.llm_client import Compactor, ContextBudget
+from prometheus_api.llm_client import compaction_eval as ce
+
+# 1. Record the loop once, without compaction. The loop calls recorder.chat(...).
+recorder = ce.RecordingClient(llm, name="bracket")
+await run_my_loop(recorder)
+recorder.recording.save("recordings/bracket.json.gz")
+
+# 2. Replay it under every strategy at a small window, and ask the probes.
+recording = ce.Recording.load("recordings/bracket.json.gz")
+calls = recording.loop_calls()
+facts = ce.bind([ce.Probe.from_dict(entry) for entry in PROBES], recording.transcript())
+budget = ContextBudget(window=32_000)
+rows = []
+for strategy in ce.STRATEGIES:
+    summariser = ce.RecordingClient(llm)       # sees the summary calls, for the cost
+    compactor = Compactor(summariser, model="large", pinned=lambda index, message: index < 2)
+    result = await ce.replay(calls, strategy, budget=budget, compactor=compactor)
+    answers = await ce.ask(llm, facts, result.context, model="large", tools=calls[-1].tools)
+    rows.append(
+        ce.score(result, facts, answers, budget=budget, summary_calls=summariser.recording.calls)
+    )
+print(ce.markdown(ce.report(rows)))
+```
+
+- A probe is a question with a rule-gradable answer (an id, a number with its unit, a
+  name) and a pointer to where the recording states it, so the answer key is read from
+  the recording: `{"id": "peak", "category": "result_value", "question": "...",
+  "kind": "number", "unit": "K", "source": {"tool": "thermal", "result": "peak_k"}}`.
+- `full` should score near 100 % and `tail-only` near 0 on facts that only the
+  transcript holds. If they do not, fix the probes before reading the other rows.
+- Replay makes no call of the loop again. The model calls are the summaries of the
+  `compact` strategy and the probe batches. See spec 016.
+
 ## Logging And Security
 
 Use the package logger:
