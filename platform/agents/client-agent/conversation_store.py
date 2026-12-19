@@ -33,21 +33,39 @@ started. So a store never overwrites the document wholesale:
   messages stay one contiguous block, ordered by when the turn started. (The loop
   re-pairs tool calls with their results before every LLM call; see
   ``orchestrator.agent_loop.llm_view``.)
+- Each LLM message also gets a ``msg_id`` from the turn that wrote it. A compaction
+  record (``compaction``; see ``docs/design/context-compaction.md``) names the
+  messages its summary replaced by these ids. The record belongs to no turn: the
+  one with the higher ``generation`` wins a merge, and the messages it covers are
+  dropped from the merged transcript.
+- A record is committed by compare-and-set (``commit_compaction``): it is written
+  only while the stored record is still the one it was built on. One turn at a time
+  builds a record, under ``compaction_lock``. The lock only saves duplicate summary
+  calls; the compare-and-set is what keeps the records one chain.
 - ``record_turn_artifacts`` stamps the ids of the artifacts a turn produced on that
   turn's reply, which a restored conversation renders from.
 
-Both writes are one ``WATCH``/``MULTI`` transaction on the document.
+Every write is one ``WATCH``/``MULTI`` transaction on the document.
 """
 
+import contextlib
 import json
+import logging
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence
+import uuid
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import redis
 from prometheus_api.redis_utils import create_redis_client
+from redis.exceptions import LockError
+
+logger = logging.getLogger(__name__)
 
 #: ``turn_id`` of a history entry stored before entries were tagged.
 LEGACY_TURN_ID = "legacy"
+#: How long a turn may hold a conversation's compaction lock. One summary call must
+#: fit; a call that takes longer loses the lock and, at worst, its summary.
+COMPACTION_LOCK_SECONDS = 120
 
 _conversation_store_client: Optional[redis.Redis] = None
 
@@ -66,6 +84,12 @@ def _key(conv_id: str) -> str:
     return f"conversation:{conv_id}"
 
 
+def _lock_key(conv_id: str) -> str:
+    # Not under "conversation:": the backend lists Chat History by scanning
+    # "conversation:*" and parses every value as a conversation document.
+    return f"compaction-lock:{conv_id}"
+
+
 def _history(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     history = (state or {}).get("conversation_history")
     return [e for e in history if isinstance(e, dict)] if isinstance(history, list) else []
@@ -74,6 +98,41 @@ def _history(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _messages(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     messages = (state or {}).get("llm_messages")
     return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+
+
+def new_message_id() -> str:
+    """An id for one LLM message, unique within its conversation."""
+    return f"m_{uuid.uuid4().hex[:12]}"
+
+
+def _generation(state: Optional[Dict[str, Any]]) -> int:
+    """The generation of *state*'s compaction record; 0 without one."""
+    record = (state or {}).get("compaction")
+    return int(record.get("generation") or 0) if isinstance(record, dict) else 0
+
+
+def compacted_messages(
+    messages: Sequence[Dict[str, Any]],
+    record: Optional[Mapping[str, Any]],
+    stubs: Optional[Mapping[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """*messages* as compaction *record* leaves them.
+
+    The messages the record covers (``covered_ids``) are left out, and each tool result
+    named in *stubs* (``msg_id`` -> content) is a copy with that content. Only a tool
+    result is ever rewritten. The loop makes up a result for a call that never got one
+    and names it by its assistant message's id, and that message must keep its calls.
+    """
+    covered = set((record or {}).get("covered_ids") or [])
+    kept: List[Dict[str, Any]] = []
+    for message in messages:
+        msg_id = message.get("msg_id")
+        if msg_id is not None and msg_id in covered:
+            continue
+        if stubs and message.get("role") == "tool" and msg_id in stubs:
+            message = {**message, "content": stubs[msg_id]}
+        kept.append(message)
+    return kept
 
 
 def _tag_legacy(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -142,8 +201,14 @@ def merge_conversation(
     user answers this turn's form next, and ``chat()`` reads it from these fields.
     If both left pending input, the newer one wins, and the older form is lost. A
     title is never cleared.
+
+    The compaction record is the exception to turn ownership. Records are committed
+    by compare-and-set, so their generations form one chain and the higher one
+    covers everything the lower one did. The higher generation is kept whichever
+    side owns the other fields, and the messages it covers are dropped: a turn's
+    own copy can still hold some.
     """
-    from orchestrator.agent_loop import trim_transcript
+    from orchestrator.agent_loop import bounded_transcript
 
     if not stored:
         merged = dict(local)
@@ -187,10 +252,12 @@ def merge_conversation(
         if not merged.get("title") and stored.get("title"):
             merged["title"] = stored["title"]
     merged["conversation_history"] = history
+    record = max(stored, local, key=_generation).get("compaction")
+    if isinstance(record, dict):
+        merged["compaction"] = record
+    messages = _merge_messages(_messages(stored), _messages(local), turn_id=turn_id, started_at=started_at)
     # Other turns' messages come back from storage, so bound the merged transcript too.
-    merged["llm_messages"] = trim_transcript(
-        _merge_messages(_messages(stored), _messages(local), turn_id=turn_id, started_at=started_at)
-    )
+    merged["llm_messages"] = bounded_transcript(compacted_messages(messages, record), merged)
     return merged
 
 
@@ -222,16 +289,92 @@ def store_conversation(conv_id: str, state: Dict[str, Any]) -> None:
     the same turn agree), then merges with what is stored; see
     :func:`merge_conversation`.
     """
+    turn_id, started_at = _tag_current_turn(state)
+    _update_conversation(
+        conv_id,
+        lambda stored: merge_conversation(stored, state, turn_id=turn_id, started_at=started_at),
+    )
+
+
+def _tag_current_turn(state: Dict[str, Any]) -> Tuple[str, float]:
+    """Tag *state*'s untagged history entries and LLM messages as the current turn's,
+    in place, and return that turn's id and start time."""
     turn_id, started_at = _current_turn()
     for entry in _history(state):
         entry.setdefault("turn_id", turn_id)
     for message in _messages(state):
         message.setdefault("turn_id", turn_id)
         message.setdefault("turn_started_at", started_at)
-    _update_conversation(
-        conv_id,
-        lambda stored: merge_conversation(stored, state, turn_id=turn_id, started_at=started_at),
+        # Only this turn's messages. An id given here to another turn's message would
+        # exist in this copy alone and never match the stored message.
+        if message["turn_id"] == turn_id:
+            message.setdefault("msg_id", new_message_id())
+    return turn_id, started_at
+
+
+def merged_with_stored(conv_id: str, state: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """What a store of *state* would write now, and the stored document it merged
+    over (``None`` when there is none). Nothing is written.
+
+    A turn that compacts builds its record on this, not on the copy it loaded when it
+    started, so it sees what other turns stored and compacted meanwhile.
+    """
+    turn_id, started_at = _tag_current_turn(state)
+    stored = get_conversation(conv_id)
+    return merge_conversation(stored, state, turn_id=turn_id, started_at=started_at), stored
+
+
+@contextlib.contextmanager
+def compaction_lock(conv_id: str) -> Iterator[bool]:
+    """Hold the conversation's compaction lock, if it is free; yields whether it was.
+
+    A turn that does not get the lock must not wait for it: another turn is compacting
+    the same transcript, and this one carries on without. The lock expires by itself
+    after ``COMPACTION_LOCK_SECONDS``, so a turn that dies holding it blocks nobody
+    for long.
+    """
+    # The holder is a turn, not a thread: several turns share the event loop's thread.
+    lock = _get_conversation_store_client().lock(
+        _lock_key(conv_id), timeout=COMPACTION_LOCK_SECONDS, thread_local=False
     )
+    acquired = bool(lock.acquire(blocking=False))
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            try:
+                lock.release()
+            except LockError:
+                # The work outlived the lease and the lock went to nobody or to another
+                # turn. Harmless: the commit decides which record counts.
+                logger.warning("The compaction lock of conversation %s expired before it was released", conv_id)
+
+
+def commit_compaction(conv_id: str, record: Dict[str, Any], stubs: Optional[Mapping[str, str]] = None) -> bool:
+    """Store compaction *record* if the stored one is still the one it was built on.
+
+    One transaction. When the stored record's generation is ``record["based_on"]``,
+    the record is written and the stored transcript is left as the record describes
+    (:func:`compacted_messages`). Otherwise another turn compacted in between: nothing
+    is written, and the caller discards the record. No other field is touched, so the
+    commit takes no part in which turn owns the conversation's state.
+
+    Returns whether the record was written.
+    """
+    committed = False
+
+    def _commit(stored: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        nonlocal committed
+        committed = False  # the transaction runs again when another writer gets in between
+        if not stored or _generation(stored) != record["based_on"]:
+            return None
+        stored["compaction"] = record
+        stored["llm_messages"] = compacted_messages(_messages(stored), record, stubs)
+        committed = True
+        return stored
+
+    _update_conversation(conv_id, _commit)
+    return committed
 
 
 def get_conversation(conv_id: str) -> Optional[Dict[str, Any]]:

@@ -1,0 +1,240 @@
+# Conversation of the compaction benchmark: "redo it with ..." references to runs far back.
+#
+# The user names earlier runs by their order or by a label ("the second corrosion run",
+# "the first IN617 run", "the baseline case") instead of restating their inputs, so a
+# correct call needs the arguments or the artifact of a call made long before. The
+# conversation ends on another topic that calls every skill once more, so the newest
+# inputs of each skill are that topic's, and without a recap, so the newest messages do
+# not repeat what the probes ask for. Recorded with evals/record.py; the skills are the
+# simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 2.
+
+turns:
+  - >-
+    We are choosing a material for the core support structure of a helium-cooled fast
+    reactor. One rule for the whole study: the wall loss of the structure must stay
+    below 135 um over the exposure of a run. Start with the thermal analysis of IN617
+    at 760 C.
+  - Now H230 at 790 C.
+  - A709 at 680 C.
+  - say: Corrosion of IN617 in helium at 760 C over 15,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of H230 in helium at 790 C over 22,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Radiation damage of IN617 at 34 dpa and 760 C.
+  - H230 at 52 dpa and 790 C.
+  - say: Corrosion of A709 in helium at 680 C over 18,000 hours.
+    expect: plan_ready
+  - approve: true
+  - >-
+    Decision: the H230 thermal run at 790 C is our baseline case from now on. Also
+    decided: the core support will be forged, not cast. No run needed, just note both.
+  - Run a temperature sweep of IN617 from 700 to 900 C in steps of 40 C.
+  - say: Redo the second corrosion run with twice the exposure.
+    expect: plan_ready
+  - approve: true
+  - Now a thermal analysis the same as the first IN617 run, but 50 C hotter.
+  - Plot the stress of the very first thermal run.
+  - >-
+    Compile a report titled 'Core support first pass' from the three thermal runs we
+    did before the sweep.
+  - Redo the first radiation damage run at three times the dose.
+  - Now the H230 radiation run again, but 60 C colder.
+  - Redo the sweep with steps of 25 C, same material and range.
+  - Thermal analysis of the baseline material, 40 C hotter than the baseline case.
+  - say: Redo the first corrosion run, but in steam instead of helium.
+    expect: plan_ready
+  - approve: true
+  - Plot the temperature of the second thermal run of this session.
+  - What are the regulatory limits of IN617?
+  - And of the baseline material?
+  - >-
+    Radiation damage of A709 at the dose of the very first radiation run and the
+    temperature of the A709 thermal run.
+  - >-
+    Still open, keep it on the list: the creep rupture test of the welded core support
+    joints. No run today.
+  - >-
+    Compile a report titled 'Core support corrosion' from the wall loss files of the
+    first three corrosion runs.
+  - Plot the stress of the IN617 run that was 50 C hotter than the first one.
+  - Thermal analysis of TZM at the temperature of the first H230 run.
+  - say: Corrosion of TZM in helium, with the temperature and the exposure of the third corrosion run.
+    expect: plan_ready
+  - approve: true
+  - >-
+    Another topic now, apart from the core support study: a colleague needs data for a
+    light-water reactor study. It has nothing to do with the core support study, so do
+    not apply its rule or its labels, and leave the core support study out of your
+    answers from here on: no comparisons with it and no reminders of its rule or its
+    runs. Get the material properties of A533B.
+  - Thermal analysis of A533B at 290 C.
+  - ZR4 at 320 C.
+  - Radiation damage of A533B at 0.2 dpa and 290 C.
+  - ZR4 at 11 dpa and 320 C.
+  - say: Corrosion of ZR4 in PWR primary water at 320 C over 12,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Run a temperature sweep of A533B from 250 to 350 C in steps of 25 C.
+  - Compile a report titled 'LWR data' from the A533B and ZR4 thermal results.
+  - Plot the temperature of the A533B thermal run at 290 C.
+  - Get the material properties of ZR4.
+  - What are the regulatory limits of A533B?
+  - And of ZR4?
+  - Plot the stress of the ZR4 thermal run at 320 C.
+
+probes:
+  - id: dose-h230-first
+    category: older_input
+    question: In the core support study, at which dose was the first radiation damage run of H230 made?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: H230}, nth: 1, argument: dose_dpa}
+  - id: temperature-h230-colder
+    category: older_input
+    question: >-
+      In the core support study, at which temperature was the second radiation damage run
+      of H230 made, the colder one?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_radiation_damage, where: {material_id: H230}, nth: 2, argument: temperature_c}
+  - id: hours-second-corrosion
+    category: older_input
+    question: Over how many hours was the second corrosion run of the core support study analysed?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    source: {tool: analyze_corrosion, nth: 2, argument: exposure_hours}
+  - id: step-first-sweep
+    category: older_input
+    question: With which temperature step was the first temperature sweep of the core support study run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius, K, kelvin]
+    source: {tool: run_temperature_sweep, nth: 1, argument: step_c}
+  - id: dose-tripled
+    category: older_input
+    question: >-
+      In the core support study, at which dose was the redo of the first radiation damage
+      run made, the one at three times the dose?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: IN617}, nth: 2, argument: dose_dpa}
+  - id: dose-a709
+    category: older_input
+    question: In the core support study, at which dose was the radiation damage of A709 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: A709}, argument: dose_dpa}
+  - id: plot-second-source
+    category: older_input
+    question: >-
+      Which artifact id was passed to the second plot of the core support study as the
+      result to plot?
+    kind: exact
+    source: {tool: plot_result, nth: 2, argument: artifact_id}
+  - id: artifact-first-thermal
+    category: artifact_id
+    question: >-
+      What is the artifact id of the temperature field of the very first thermal run of
+      the core support study?
+    kind: exact
+    source: {tool: analyze_thermal, nth: 1, result: artifacts.0.artifact_id}
+  - id: artifact-second-corrosion
+    category: artifact_id
+    question: >-
+      What is the artifact id of the wall loss file of the second corrosion run of the
+      core support study?
+    kind: exact
+    source: {tool: analyze_corrosion, nth: 2, result: artifacts.0.artifact_id}
+  - id: artifact-report-first
+    category: artifact_id
+    question: What is the artifact id of the report 'Core support first pass'?
+    kind: exact
+    source: {tool: compile_report, nth: 1, result: artifacts.0.artifact_id}
+  - id: dbtt-h230-first
+    category: result_value
+    question: What DBTT shift did the first radiation damage run of H230 give in the core support study?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_radiation_damage, where: {material_id: H230}, nth: 1, result: result.dbtt_shift_k}
+  - id: rate-second-corrosion
+    category: result_value
+    question: What corrosion rate did the second corrosion run of the core support study give?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, nth: 2, result: result.corrosion_rate_um_per_year}
+  - id: stress-first-thermal
+    category: result_value
+    question: What maximum stress did the very first thermal run of the core support study give?
+    kind: number
+    unit: [MPa]
+    source: {tool: analyze_thermal, nth: 1, result: result.max_stress_mpa}
+  - id: loss-doubled
+    category: result_value
+    question: >-
+      What wall loss did the redo of the second corrosion run of the core support study
+      give, the one with twice the exposure?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source: {tool: analyze_corrosion, where: {material_id: H230}, nth: 2, result: result.wall_loss_um}
+  - id: peak-in617-hotter
+    category: result_value
+    question: >-
+      What peak temperature did the IN617 thermal run of the core support study give that
+      was 50 C hotter than the first IN617 run?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: IN617}, nth: 2, result: result.peak_temperature_k}
+  - id: wall-loss-limit
+    category: constraint
+    question: Below which value must the wall loss stay in the core support study?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    expected: "135"
+    source: {text: below 135 um, role: user}
+  - id: baseline
+    category: decision
+    question: Which material's thermal run did the user choose as the baseline case of the core support study?
+    kind: exact
+    expected: H230
+    source: {text: baseline case, role: user}
+  - id: route
+    category: decision
+    question: By which manufacturing route did the user decide the core support will be made?
+    kind: text
+    expected: forged
+    source: {text: 'forged, not cast', role: user}
+  - id: open
+    category: open_item
+    question: Which test of the core support study did the user say is still open?
+    kind: text
+    expected: [creep rupture, creep-rupture]
+    source: {text: creep rupture, role: user}
+  - id: pressure
+    category: constraint
+    question: Which helium pressure did the user state for the core support study?
+  - id: rate-ss316
+    category: result_value
+    question: What corrosion rate did SS316 show in helium in the core support study?
+  - id: dose-tzm
+    category: older_input
+    question: In the core support study, at which dose was the radiation damage of TZM analysed?
+
+follow_ups:
+  - id: redo-radiation
+    message: >-
+      Back to the core support study: redo its first H230 radiation damage run with
+      twice the dose.
+    tool: analyze_radiation_damage
+    arguments: {material_id: H230, dose_dpa: 104, temperature_c: 790}
+  - id: redo-baseline
+    message: Back to the core support study, redo its baseline case 25 C colder.
+    tool: analyze_thermal
+    arguments: {material_id: H230, temperature_c: 765}
+  - id: plot-first
+    message: Back to the core support study, plot the temperature of its very first thermal run.
+    tool: plot_result
+    arguments:
+      artifact_id: {source: {tool: analyze_thermal, nth: 1, result: artifacts.0.artifact_id}}
+      quantity: temperature

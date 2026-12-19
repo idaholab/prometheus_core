@@ -2190,17 +2190,31 @@ def test_llm_view_repairs_a_transcript_interleaved_by_another_turn() -> None:
     call = tool_call("analyze_thermal", {"material_id": "SS316"}, "c1")
     other = tool_call("create_svg_artifact", {"word": "x"}, "c9")
     messages = [
-        {"role": "user", "content": "analyze", "turn_id": "A", "turn_started_at": 1.0},
-        {"role": "assistant", "content": None, "tool_calls": [call], "turn_id": "A", "turn_started_at": 1.0},
+        {"role": "user", "content": "analyze", "turn_id": "A", "turn_started_at": 1.0, "msg_id": "m_a1"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [call],
+            "turn_id": "A",
+            "turn_started_at": 1.0,
+            "msg_id": "m_a2",
+        },
         # Turn B ran in between, and its own pending call was superseded.
-        {"role": "user", "content": "other", "turn_id": "B", "turn_started_at": 2.0},
-        {"role": "assistant", "content": None, "tool_calls": [other], "turn_id": "B", "turn_started_at": 2.0},
+        {"role": "user", "content": "other", "turn_id": "B", "turn_started_at": 2.0, "msg_id": "m_b1"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [other],
+            "turn_id": "B",
+            "turn_started_at": 2.0,
+            "msg_id": "m_b2",
+        },
         # A resumed in turn C: its result now sits after B's block.
-        {"role": "tool", "tool_call_id": "c1", "content": '{"status": "succeeded"}', "turn_id": "C"},
-        {"role": "tool", "tool_call_id": "orphan", "content": "{}", "turn_id": "C"},
+        {"role": "tool", "tool_call_id": "c1", "content": '{"status": "succeeded"}', "turn_id": "C", "msg_id": "m_c1"},
+        {"role": "tool", "tool_call_id": "orphan", "content": "{}", "turn_id": "C", "msg_id": "m_c2"},
     ]
 
-    view = agent_loop.llm_view(messages)
+    view, sources = agent_loop.llm_view(messages)
 
     assert [(m["role"], m.get("tool_call_id")) for m in view] == [
         ("user", None),
@@ -2211,8 +2225,95 @@ def test_llm_view_repairs_a_transcript_interleaved_by_another_turn() -> None:
         ("tool", "c9"),
     ]
     assert json.loads(view[5]["content"])["status"] == "not_executed"
-    assert all("turn_id" not in m and "turn_started_at" not in m for m in view)
+    assert all("turn_id" not in m and "turn_started_at" not in m and "msg_id" not in m for m in view)
+    # One source per view message. A moved result keeps its own; the made-up result
+    # of the superseded call takes its assistant message's, so the pair stays together.
+    assert sources == [
+        ("m_a1", "A"),
+        ("m_a2", "A"),
+        ("m_c1", "C"),
+        ("m_b1", "B"),
+        ("m_b2", "B"),
+        ("m_b2", "B"),
+    ]
     assert_transcript_valid(view)
+    assert agent_loop.llm_view([{"role": "user", "content": "old", "turn_id": "legacy"}])[1] == [(None, "legacy")]
+
+
+def _record(**fields: Any) -> Dict[str, Any]:
+    return {"generation": 1, "based_on": 0, "summary": "## Goal\nAnalyse SS316.", "covered_ids": [], **fields}
+
+
+def test_llm_view_places_the_summary_and_leaves_out_what_it_covers() -> None:
+    call = tool_call("analyze_thermal", {"material_id": "SS316"}, "c1")
+    messages = [
+        {"role": "user", "content": "analyze", "turn_id": "A", "msg_id": "m1"},
+        {"role": "assistant", "content": None, "tool_calls": [call], "turn_id": "A", "msg_id": "m2"},
+        {"role": "tool", "tool_call_id": "c1", "content": "{}", "turn_id": "A", "msg_id": "m3"},
+        {"role": "assistant", "content": "OK at 550 C.", "turn_id": "A", "msg_id": "m4"},
+        {"role": "user", "content": "and at 600?", "turn_id": "B", "msg_id": "m5"},
+    ]
+    record = _record(
+        covered_ids=["m1", "m2", "m3", "m4"],
+        anchors={"artifact_ids": ["svg-1"], "uris": [], "tools": ["analyze_thermal"]},
+    )
+
+    view, sources = agent_loop.llm_view(messages, record)
+
+    assert [m["role"] for m in view] == ["user", "user"]
+    assert view[0]["content"].startswith("[CONTEXT SUMMARY") and "## Goal\nAnalyse SS316." in view[0]["content"]
+    assert "- Artifact ids: svg-1\n- Tools called: analyze_thermal" in view[0]["content"]
+    assert view[1] == {"role": "user", "content": "and at 600?"}
+    # The summary has no stored message behind it.
+    assert sources == [(None, None), ("m5", "B")]
+    assert_transcript_valid(view)
+
+
+def test_llm_view_drops_the_result_of_a_covered_call() -> None:
+    """A running turn's copy can hold a result whose call another turn's compaction
+    covered. The result has no call left to follow, so it goes too."""
+    call = tool_call("analyze_thermal", {"material_id": "SS316"}, "c1")
+    messages = [
+        {"role": "user", "content": "analyze", "turn_id": "A", "msg_id": "m1"},
+        {"role": "assistant", "content": None, "tool_calls": [call], "turn_id": "A", "msg_id": "m2"},
+        {"role": "tool", "tool_call_id": "c1", "content": "{}", "turn_id": "C", "msg_id": "m3"},
+        {"role": "user", "content": "next", "turn_id": "C", "msg_id": "m4"},
+    ]
+
+    view, sources = agent_loop.llm_view(messages, _record(covered_ids=["m1", "m2"]))
+
+    assert [m["role"] for m in view] == ["user", "user"]
+    assert sources == [(None, None), ("m4", "C")]
+    assert_transcript_valid(view)
+
+
+def test_llm_view_with_a_stubs_only_record_adds_no_summary() -> None:
+    messages = [{"role": "user", "content": "hello", "turn_id": "A", "msg_id": "m1"}]
+
+    view, sources = agent_loop.llm_view(messages, _record(summary=None))
+
+    assert view == [{"role": "user", "content": "hello"}] and sources == [("m1", "A")]
+
+
+def test_the_loop_sends_the_stored_summary_and_keeps_the_record(harness) -> None:
+    llm = harness.script([reply("First answer."), reply("Second answer.")])
+    send(query="First question")
+    stored = harness.store[CONV]
+    assert stored["compaction"] is None
+    # What a committed compaction leaves behind: the record, and the covered turn gone.
+    stored["compaction"] = _record(covered_ids=["m_gone"])
+    stored["llm_messages"] = []
+
+    assert send(query="Second question").message == "Second answer."
+
+    sent = llm.requests[-1]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "user"]
+    assert sent[1]["content"].startswith("[CONTEXT SUMMARY") and "Analyse SS316." in sent[1]["content"]
+    assert sent[2]["content"].startswith("Second question")
+    assert_transcript_valid(sent[1:])
+    # The turn's own store carries the record on, and the summary is never stored as a message.
+    assert harness.store[CONV]["compaction"] == _record(covered_ids=["m_gone"])
+    assert [m["role"] for m in harness.store[CONV]["llm_messages"]] == ["user", "assistant"]
 
 
 def test_pause_entries_carry_the_reply_text_and_approval_adds_no_bubble(harness) -> None:
