@@ -32,6 +32,15 @@
 # useful for local OpenAI-compatible servers, private gateways, or Azure/OpenAI
 # compatibility layers. Leave api_base commented out when using the provider
 # default endpoint.
+#
+# Optional context window:
+# Add a model_info block next to litellm_params to state the model's context
+# window in input tokens. LLMClient.context_window(alias) returns it; without
+# one the client asks LiteLLM's model map, which does not know gateway or
+# locally served model names.
+#
+#     model_info:
+#       max_input_tokens: 200000
 
 model_list:
   - model_name: default
