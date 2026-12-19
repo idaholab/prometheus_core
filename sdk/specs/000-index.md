@@ -39,6 +39,7 @@ Test coverage and `⚠ untested` handling should follow
 | 012 | Redis-backed state and degradation | implemented | Shared Redis client creation and Redis-backed A2A task storage with memory fallback. |
 | 013 | Package distribution and developer commands | implemented | Package metadata, version export, Makefile quality gates, install smoke tests, and container build contract. |
 | 014 | LLM tool calling | implemented | Tool-call parsing, tool definitions, replayable tool history, and forced single-call tool selection. |
+| 015 | LLM context compaction | draft | Token estimates, context budgets, message groups, and tail selection for tool-calling loops. The compactor is added by the change that builds it. |
 
 ## Interface Ownership
 
@@ -47,6 +48,7 @@ Each public interface should be claimed by exactly one spec:
 - Storage exports and resources: 001-004.
 - LLM chat, embedding, configuration, security, and tracing exports: 005-007.
 - LLM tool-calling exports (`llm_client/tools.py` and `LLMToolCallError`): 014.
+- LLM context-budget exports (`llm_client/budget.py`): 015.
 - Agent exports and routes: 008-010, 012.
 - Top-level contract, stream helpers, and Redis helpers: 011-012.
 - Package metadata, Makefile commands, and container packaging: 013.
