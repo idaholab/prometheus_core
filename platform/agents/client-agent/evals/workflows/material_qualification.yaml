@@ -1,0 +1,87 @@
+# Workflow template of the compaction benchmark: the qualification of one material.
+#
+# Offered to the loop of a script that says `workflows: true` (evals/record.py) and run
+# through the simulated skills (evals/skills.py), so every value is made up. The loop
+# shows the model the result of the final step only: the report, which names the
+# temperature field it was compiled from. The properties and the results of the
+# thermal and the radiation step reach the model in no message. See
+# docs/design/context-compaction-eval.md, section 5, case 9.
+
+id: material_qualification
+name: Material qualification
+version: "1.0.0"
+description: >-
+  Qualifies one material for one operating point: its properties, the thermal analysis
+  at the operating temperature, the radiation damage at the design dose, and a
+  qualification report compiled from the temperature field.
+
+inputs:
+  required:
+    - material_id
+    - temperature_c
+    - dose_dpa
+
+execution:
+  mode: sequential
+  on_error: fail_fast
+
+steps:
+  - id: properties
+    skill_id: get_material_properties
+    params:
+      material_id:
+        from: input.material_id
+
+  - id: thermal
+    skill_id: analyze_thermal
+    depends_on: [properties]
+    params:
+      material_id:
+        from: input.material_id
+      temperature_c:
+        from: input.temperature_c
+
+  - id: radiation
+    skill_id: analyze_radiation_damage
+    depends_on: [properties]
+    params:
+      material_id:
+        from: input.material_id
+      dose_dpa:
+        from: input.dose_dpa
+      temperature_c:
+        from: input.temperature_c
+
+  - id: report
+    skill_id: compile_report
+    depends_on: [thermal, radiation]
+    is_final: true
+    params:
+      # The report is named after its material: "T91.pdf".
+      title:
+        from: input.material_id
+      artifact_ids:
+        - from: step.thermal.result.artifacts.0.artifact_id
+
+outputs:
+  final:
+    from: step.report.result
+
+metadata:
+  requires_approval: false
+  estimated_duration_seconds: 120
+  owner: compaction-benchmark
+
+ui:
+  category: Qualification
+  display_name: Material qualification
+  summary: Properties, thermal analysis, radiation damage and a report for one material.
+  input_overrides:
+    temperature_c:
+      label: Operating temperature
+      description: Operating temperature in degrees Celsius.
+      unit: C
+    dose_dpa:
+      label: Design dose
+      description: Design dose in displacements per atom.
+      unit: dpa
