@@ -240,6 +240,9 @@ model_list:
       api_key: os.environ/LLM_API_KEY
       # Optional: override the direct provider endpoint
       # api_base: http://localhost:8000/v1
+    # Optional: the model's context window, returned by context_window("default")
+    # model_info:
+    #   max_input_tokens: 272000
 
   - model_name: small
     litellm_params:

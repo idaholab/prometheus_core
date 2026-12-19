@@ -12,12 +12,23 @@
 
 """Provider-agnostic LLM client utilities built on LiteLLM."""
 
+from .budget import ContextBudget, UsageAnchor, estimate_tokens, message_groups, select_tail
 from .client import AsyncLLMClient, LLMClient
+from .compaction import (
+    CompactionFailed,
+    CompactionRecord,
+    Compactor,
+    is_summary_message,
+    project,
+    stub_tool_results,
+    summary_message,
+)
 from .config import FallbackModelConfig, LLMConfig
 from .exceptions import (
     LLMAliasError,
     LLMClientError,
     LLMConfigError,
+    LLMContextWindowError,
     LLMEndpointUnavailableError,
     LLMProviderError,
     LLMToolCallError,
@@ -42,29 +53,42 @@ from .tracing import MLFLOW_API_KEY_ENV, enable_mlflow_x_api_key
 __all__ = [
     "AsyncLLMClient",
     "ChatResponse",
+    "CompactionFailed",
+    "CompactionRecord",
+    "Compactor",
+    "ContextBudget",
     "EmbeddingResponse",
     "FallbackModelConfig",
     "LLMAliasError",
     "LLMClient",
     "LLMClientError",
     "LLMConfigError",
+    "LLMContextWindowError",
     "LLMEndpointUnavailableError",
     "LLMProviderError",
     "LLMConfig",
     "LLMToolCallError",
     "ToolCall",
     "ToolDefinition",
+    "UsageAnchor",
     "MLFLOW_API_KEY_ENV",
     "acall_tool",
     "assistant_message",
     "call_tool",
     "enable_mlflow_x_api_key",
+    "estimate_tokens",
+    "is_summary_message",
+    "message_groups",
     "normalize_embedding_input",
     "normalize_messages",
     "parse_finish_reason",
     "parse_tool_calls",
+    "project",
     "redact_secrets",
     "require_tool_calls",
+    "select_tail",
+    "stub_tool_results",
+    "summary_message",
     "tool_result_message",
     "tool_schemas",
 ]
