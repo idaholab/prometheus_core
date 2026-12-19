@@ -41,7 +41,7 @@ Provide provider-agnostic sync and async chat/embedding APIs that hide LiteLLM p
 - `EmbeddingResponse(embeddings: list[list[float]], model_alias: str, provider_model: str | None, usage: dict[str, Any] | None, raw: Any)`
 - `LLMClient(config: LLMConfig | None = None, http_client: httpx.Client | None = None, *, app_name: str | None = None, trace_tags: Mapping[str, Any] | None = None)`
 - `LLMClient.__enter__() -> LLMClient`, `__exit__(...) -> None`, `close() -> None`
-- `LLMClient.list_models() -> list[str]`, `resolve_model(alias: str) -> str`
+- `LLMClient.list_models() -> list[str]`, `resolve_model(alias: str) -> str`, `context_window(alias: str) -> int | None` (see REQ-005-22)
 - `LLMClient.__call__(text_or_messages, **kwargs) -> ChatResponse`
 - `LLMClient.chat(text_or_messages, model: str | None = None, trace_tags: Mapping[str, Any] | None = None, *, tools: Sequence[ToolDefinition | Mapping[str, Any]] | None = None, tool_choice: str | Mapping[str, Any] | None = None, **kwargs) -> ChatResponse`
 - `LLMClient.small/medium/large/vision(text_or_messages, **kwargs) -> ChatResponse`
@@ -49,7 +49,7 @@ Provide provider-agnostic sync and async chat/embedding APIs that hide LiteLLM p
 - `LLMClient.embed(text_or_texts, model: str = "embedding", **kwargs) -> EmbeddingResponse`
 - `AsyncLLMClient(config: LLMConfig | None = None, http_client: httpx.AsyncClient | None = None, *, app_name: str | None = None, trace_tags: Mapping[str, Any] | None = None)`
 - `AsyncLLMClient.__aenter__() -> AsyncLLMClient`, `__aexit__(...) -> None`, `aclose() -> None`
-- `AsyncLLMClient.list_models/resolve_model/__call__/chat/small/medium/large/vision/embedding/embed`
+- `AsyncLLMClient.list_models/resolve_model/context_window/__call__/chat/small/medium/large/vision/embedding/embed`
 
 ## Constraints
 - Sync and async LLM clients MUST stay aligned for alias selection, fallback behavior, request payloads, response fields, and logging hooks.

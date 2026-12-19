@@ -113,6 +113,8 @@ Flavors are deployment configuration and live in YAML; per-call capabilities liv
 
 Streaming is not supported: a truthy `stream` raises `LLMClientError` before any backend is contacted.
 
+Context budgets (spec 015, draft) are `llm_client/budget.py`; like `tools.py`, it may not import `client.py` at runtime. `ContextBudget.afor_alias(llm, alias)` reads the alias's window (`context_window(alias)`: `model_info.max_input_tokens` in the profile YAML, else LiteLLM's model map; `None` when unknown). `budget.estimate(messages, tools=...)` counts a request locally and `budget.over_threshold(tokens)` says whether a loop should shrink its list: above 70 % of the window or 400,000 tokens, whichever is lower, or above `threshold_tokens` when the caller gives one. `budget.calibrated(response, messages, tools=...)` scales every later estimate to the provider's own count. Nothing in the SDK shrinks a list yet.
+
 ### Tests
 - `test_*.py` files at the top level of `tests/` are unit tests.
 - `test_integration.py` requires a `.env` with valid `DEEPLYNX_KEY`/`SECRET`/`ORG_ID`/`PROJECT_ID` and optionally `DEEPLYNX_DATA_SOURCE_ID` (without it, code that creates records will hit "DataSource with id 0 not found").
