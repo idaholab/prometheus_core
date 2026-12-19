@@ -1670,5 +1670,6 @@ async def _advance(
         _hold_for_plan(state["pending_calls"])
         _fill_start_inputs(state, catalog)
         for call in state["pending_calls"]:
-            if call["status"] in {"ready", "needs_args", "needs_approval"}:
+            # Not the plan tools: they are the orchestrator's own, and a plan card or the progress line shows them.
+            if call["kind"] != "plan" and call["status"] in {"ready", "needs_args", "needs_approval"}:
                 runtime.store_status_update(conversation_id, f"Next step: '{call['target']}'.")

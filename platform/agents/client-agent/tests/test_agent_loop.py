@@ -2554,6 +2554,11 @@ def test_progress_updates_ride_with_skill_calls_and_never_pause(planning, monkey
     assert plan["version"] == 1
     assert [task["status"] for task in plan["tasks"]] == ["completed", "completed"]
     assert "Plan: 1 of 2 tasks done." in lines and "Plan: 2 of 2 tasks done." in lines
+    # The plan tools are the orchestrator's own: only skill calls are announced as next steps
+    assert [line for line in lines if line.startswith("Next step:")] == [
+        "Next step: 'create_svg_artifact'.",
+        "Next step: 'convert_svg_to_png'.",
+    ]
 
 
 def test_progress_waits_for_its_batch_and_a_rejected_batch_drops_it(planning) -> None:
