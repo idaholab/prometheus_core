@@ -16,7 +16,7 @@ from typing import List
 
 from deeplynx_nexus_client.api.project_tag import api_create_a_tag_project
 from deeplynx_nexus_client.api.project_tag import api_get_all_tags_project
-from deeplynx_nexus_client.models import CreateTagRequestDto
+from deeplynx_nexus_client.models import CreateTagRequestDto, TagResponseDto
 from ..models.tag import TagModel
 from ..exceptions import StorageClientError
 from .base import BaseResource
@@ -46,7 +46,7 @@ class TagsResource(BaseResource):
         response = api_create_a_tag_project.sync_detailed(
             self._client.config.project_id, client=self._generated(), body=body
         )
-        if response.parsed is None or not hasattr(response.parsed, "name"):
+        if not isinstance(response.parsed, TagResponseDto):
             raise StorageClientError(
                 f"Unexpected tag create response (HTTP {int(response.status_code)})"
             )

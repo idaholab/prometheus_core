@@ -24,6 +24,8 @@ from deeplynx_nexus_client.models import (
 from deeplynx_nexus_client.types import Unset
 from pydantic import BaseModel, Field
 
+from ..exceptions import StorageClientError
+
 
 class Tag(BaseModel):
     """Represents a tag associated with an item."""
@@ -136,19 +138,34 @@ class Item(ItemBase):
         data_source_id = value_of(dto, "data_source_id")
         tags = _tags_from_generated(value_of(dto, "tags"))
         return cls(
-            id=int(dto.id),
+            id=_int(dto.id, "id"),
             name=value_of(dto, "name") or "",
             description=value_of(dto, "description"),
             properties=properties,
-            class_id=None if class_id is None else int(class_id),
+            class_id=_optional_int(class_id, "class id"),
             original_id=value_of(dto, "original_id"),
             created_at=timestamp,
             updated_at=timestamp,
             tags=tags,
-            metatype_id=None if class_id is None else int(class_id),
+            metatype_id=_optional_int(class_id, "class id"),
             metatype_name=(getattr(dto, "additional_properties", None) or {}).get("className"),
-            data_source_id=None if data_source_id is None else int(data_source_id),
+            data_source_id=_optional_int(data_source_id, "data source id"),
         )
+
+
+def _int(value: Any, what: str) -> int:
+    """Convert a generated id field to ``int``, or raise ``StorageClientError`` naming the field.
+
+    The message names only the field, never the value, so a bad answer can't leak into logs.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise StorageClientError(f"Record answer has no usable {what}") from None
+
+
+def _optional_int(value: Any, what: str) -> Optional[int]:
+    return None if value is None else _int(value, what)
 
 
 # Longest JSON string decoded from a server answer; a longer one is treated as malformed.

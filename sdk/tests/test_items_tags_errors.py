@@ -227,3 +227,14 @@ def test_tag_with_an_unset_name_gets_an_empty_name_not_the_word_unset():
 
     tag = TagModel.from_generated(TagResponseDto(id=5, name=UNSET))
     assert (tag.id, tag.name) == (5, "")
+
+
+async def test_record_answer_with_a_non_numeric_id_raises_storage_client_error():
+    """Covers REQ-002-19: an id that is not a number is a StorageClientError, not a ValueError."""
+    sync = ScriptedClient([ok(record(id="abc"))])
+    asynchronous = AsyncScriptedClient([ok(record(id="abc"))])
+
+    with pytest.raises(StorageClientError, match="usable id"):
+        sync.items.get(123)
+    with pytest.raises(StorageClientError, match="usable id"):
+        await asynchronous.items.get(123)

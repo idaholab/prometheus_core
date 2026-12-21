@@ -20,6 +20,7 @@ from deeplynx_nexus_client.api.record import api_delete_a_record
 from deeplynx_nexus_client.api.record import api_get_a_record
 from deeplynx_nexus_client.api.record import api_unattach_a_tag
 from deeplynx_nexus_client.api.record import api_update_a_record
+from deeplynx_nexus_client.models import RecordResponseDto
 from ..models.item import Item, ItemCreate, ItemUpdate, record_from_raw
 from ..models.pagination import Page
 from ..exceptions import StorageClientError
@@ -297,7 +298,7 @@ class ItemsResource(BaseResource):
 
     @staticmethod
     def _record(response: Any, action: str) -> Item:
-        if response.parsed is None or not hasattr(response.parsed, "id"):
+        if not isinstance(response.parsed, RecordResponseDto):
             raise StorageClientError(
                 f"Unexpected response to {action} (HTTP {int(response.status_code)})"
             )
