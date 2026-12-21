@@ -645,6 +645,47 @@ class TestRelationships:
                 except Exception as cleanup_error:
                     print(f"Warning: Failed to cleanup relationship {rel_id}: {cleanup_error}")
 
+    def test_listed_relationship_shape_and_get_by_id(self, client):
+        """A listed relationship has the endpoints and name but id 0; get(id) has the properties."""
+        items = [
+            client.items.create(
+                ItemCreate(
+                    name=f"Shape probe {n}",
+                    description="relationship shape",
+                    properties={"_test_suite_marker": TEST_MARKER, "_test_run_id": TEST_RUN_ID},
+                )
+            )
+            for n in ("a", "b")
+        ]
+        origin, destination = items
+        rel_id = None
+        try:
+            rel = client.relationships.create(
+                RelationshipCreate(
+                    from_item_id=origin.id,
+                    to_item_id=destination.id,
+                    relationship_type="test_shape",
+                    properties={"weight": 7},
+                )
+            )
+            rel_id = rel.id
+
+            listed = client.relationships.get_item_relationships(origin.id, "outgoing")
+            assert [(r.from_item_id, r.to_item_id, r.relationship_type) for r in listed] == [
+                (origin.id, destination.id, "test_shape")
+            ]
+            # The list route sends no edge id or properties; get(id) has both.
+            assert listed[0].id == 0
+            assert listed[0].properties == {}
+            fetched = client.relationships.get(rel_id)
+            assert fetched.id == rel_id
+            assert fetched.properties == {"weight": 7}
+        finally:
+            if rel_id:
+                client.relationships.delete(rel_id)
+            for item in items:
+                client.items.delete(item.id)
+
 
 class TestFileUpload:
     """Test file upload functionality."""
