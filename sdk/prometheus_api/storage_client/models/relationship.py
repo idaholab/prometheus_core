@@ -114,13 +114,7 @@ class Relationship(RelationshipBase):
         parsed = response.parsed
         if parsed is not None and value_of(parsed, "origin_id") is None:
             # The generated parser only returns a result when the body was valid JSON.
-            try:
-                body = json.loads(response.content)
-            except ValueError as exc:
-                raise StorageClientError(
-                    f"Unexpected response to {action} (HTTP {int(response.status_code)}): "
-                    "the body is not JSON"
-                ) from exc
+            body = json.loads(response.content)
             if isinstance(body, dict) and isinstance(body.get("value"), dict):
                 return cls.from_generated(EdgeResponseDto.from_dict(body["value"]))
         if parsed is None or not hasattr(parsed, "id"):
