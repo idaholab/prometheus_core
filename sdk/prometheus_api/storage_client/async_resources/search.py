@@ -13,7 +13,9 @@
 """Async search resource."""
 
 from typing import Any, Dict, List, Optional
+from deeplynx_nexus_client.api.record import api_get_records_by_tags
 from deeplynx_nexus_client.models import QueryRecordViewResponseDto
+from ..exceptions import StorageClientError
 from ..models.item import Item
 from ..models.pagination import Page, PageInfo
 from .. import paging
@@ -78,19 +80,38 @@ class AsyncSearchResource(AsyncBaseResource):
     async def by_tags(
         self, tags: List[str], match_all: bool = False, page: int = 1, page_size: int = 100
     ) -> Page[Item]:
-        """Search for items by tags asynchronously."""
-        params = {
-            "tags": ",".join(tags),
-            "match_all": "true" if match_all else "false",
-            "page": page,
-            "limit": page_size,
-        }
+        """Search for items by tags asynchronously.
 
-        response = await self._client._request(
-            "GET", f"{self._base_path}/records/search/tags", params=params
-        )
+        Mirrors ``SearchResource.by_tags``: tag names are looked up among the project's tags (none
+        is created), the ``GET .../records/by-tags`` route returns every match, and the pages are
+        cut here, ordered by item ID. A name that is not a project tag matches nothing, and an
+        empty ``tags`` list gives an empty page.
 
-        return self._parse_search_results(response.json(), page, page_size)
+        Raises:
+            ValueError: If ``page`` or ``page_size`` is less than 1
+        """
+        paging.check_client_paging(page, page_size)
+        names = paging.clean_tag_names(tags)
+        ids: List[int] = []
+        if names:
+            project_tags = await self._client.tags.list()
+            ids = paging.tag_ids_to_query(names, project_tags, match_all)
+
+        records: List[Any] = []
+        for group in paging.tag_id_groups(ids, match_all):
+            response = await api_get_records_by_tags.asyncio_detailed(
+                self._client.config.organization_id,
+                self._client.config.project_id,
+                client=self._generated(),
+                tag_ids=list(group),
+            )
+            if not isinstance(response.parsed, list):
+                raise StorageClientError(
+                    f"Unexpected tag search response (HTTP {int(response.status_code)})"
+                )
+            records.extend(response.parsed)
+
+        return paging.records_page(records, page, page_size)
 
     async def recent(self, limit: int = 100) -> List[Item]:
         """Get the most recently updated items in the active project, newest first.
@@ -128,14 +149,11 @@ class AsyncSearchResource(AsyncBaseResource):
 
         return items[:limit]
 
-    def _parse_search_results(self, data: Any, page: int, page_size: int) -> Page[Item]:
-        """Parse search results into a Page object."""
-        if isinstance(data, list):
-            item_list = data
-            total_count = len(data)
-        else:
-            item_list = data.get("records", [])
-            total_count = data.get("total", len(item_list))
+    def _parse_search_results(
+        self, item_list: List[Dict[str, Any]], page: int, page_size: int
+    ) -> Page[Item]:
+        """Parse a list of search results into a Page (the total is the list's length)."""
+        total_count = len(item_list)
 
         items = [self._parse_item(item_data) for item_data in item_list]
 

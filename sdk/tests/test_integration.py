@@ -30,7 +30,7 @@ from prometheus_api.storage_client import (
     ItemUpdate,
     RelationshipCreate,
 )
-from prometheus_api.storage_client.exceptions import ItemNotFoundError, ValidationError
+from prometheus_api.storage_client.exceptions import ItemNotFoundError
 
 # Test marker to identify test items for safe cleanup
 TEST_MARKER = "storage-client-test-suite"
@@ -521,33 +521,53 @@ class TestTags:
         assert tag_names(client.items.add_tags(item.id, [" "])) == [TAG_A]
         assert tag_names(client.items.remove_tags(item.id, [])) == [TAG_A]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=ValidationError,
-        reason=(
-            "search.by_tags requests /records/search/tags, a route DeepLynx does not have (it "
-            "answers HTTP 400). The real route is GET /records/by-tags, which takes tag IDs and "
-            "has no match_all or paging. Remove this mark when by_tags is fixed."
-        ),
-    )
     def test_search_by_tags_finds_the_tagged_items(self, client, make_item):
-        """Covers REQ-002-16: by_tags finds items with any tag, and match_all needs every tag."""
+        """Covers REQ-002-20: by_tags finds items with any tag, and match_all needs every tag."""
         only_a = make_item("by-tags-only-a", tags=[TAG_A])
         both = make_item("by-tags-both", tags=[TAG_A, TAG_B])
         untagged = make_item("by-tags-untagged")
 
-        try:
-            any_tag = {item.id for item in client.search.by_tags([TAG_A]).items}
-            all_tags = {item.id for item in client.search.by_tags([TAG_A, TAG_B], True).items}
-        except ItemNotFoundError as e:
-            # Only a 404 means the route is absent on this server. Any other error, or a failed
-            # assertion below, is a real failure and must not be skipped.
-            pytest.skip(f"Search by tags is not available on this DeepLynx instance: {e}")
+        any_tag = {item.id for item in client.search.by_tags([TAG_A]).items}
+        both_tags = client.search.by_tags([TAG_A, TAG_B], match_all=True)
+        either = {item.id for item in client.search.by_tags([TAG_B, TAG_A]).items}
 
         assert {only_a.id, both.id} <= any_tag
         assert untagged.id not in any_tag
-        assert both.id in all_tags
-        assert only_a.id not in all_tags
+        assert both.id in {item.id for item in both_tags.items}
+        assert only_a.id not in {item.id for item in both_tags.items}
+        assert {only_a.id, both.id} <= either
+        assert [tag.name for tag in client.items.get(both.id).tags] == [TAG_A, TAG_B]
+
+    def test_search_by_tags_with_nothing_to_match_is_empty_not_everything(self, client):
+        """Covers REQ-002-20: no usable tag gives an empty page, not every record in the project."""
+        unknown = f"storage-client-test-no-such-tag-{TEST_RUN_ID}"
+
+        for tags in ([], ["  "], [unknown]):
+            for match_all in (False, True):
+                result = client.search.by_tags(tags, match_all=match_all)
+                assert result.items == []
+                assert result.page_info.total_count == 0
+        assert client.search.by_tags([TAG_A, unknown], match_all=True).items == []
+        assert unknown not in {tag.name for tag in client.tags.list()}  # a search creates no tag
+
+    def test_search_by_tags_pages_are_cut_from_the_full_result(self, client, make_item):
+        """Covers REQ-002-20: pages of by_tags do not overlap and together hold every match."""
+        made = [make_item(f"by-tags-page-{n}", tags=[TAG_B]) for n in range(3)]
+        everything = client.search.by_tags([TAG_B], page_size=500)
+        assert {item.id for item in made} <= {item.id for item in everything.items}
+
+        paged = []
+        page = 1
+        while True:
+            result = client.search.by_tags([TAG_B], page=page, page_size=2)
+            assert len(result.items) <= 2
+            assert result.page_info.total_count == everything.page_info.total_count
+            paged.extend(item.id for item in result.items)
+            if not result.page_info.has_next:
+                break
+            page += 1
+        assert paged == sorted(set(paged))
+        assert paged == [item.id for item in everything.items]
 
 
 class TestRelationships:

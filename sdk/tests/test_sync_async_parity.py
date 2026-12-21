@@ -23,9 +23,12 @@ import pytest
 
 from prometheus_api.storage_client.async_resources.items import AsyncItemsResource
 from prometheus_api.storage_client.async_resources.search import AsyncSearchResource
+from prometheus_api.storage_client.async_resources.tags import AsyncTagsResource
+from prometheus_api.storage_client.exceptions import StorageClientError
 from prometheus_api.storage_client.models.item import ItemCreate, ItemUpdate
 from prometheus_api.storage_client.resources.items import ItemsResource
 from prometheus_api.storage_client.resources.search import SearchResource
+from prometheus_api.storage_client.resources.tags import TagsResource
 
 
 class Response(httpx.Response):
@@ -825,35 +828,143 @@ async def test_search_query_accepts_a_list_or_a_records_object_in_sync_and_async
     assert async_result.page_info.total_count == 1
 
 
-@pytest.mark.parametrize("match_all", [False, True])
-@pytest.mark.parametrize("answer", ["list", "records_object"])
-async def test_search_by_tags_route_and_parsing_match_between_sync_and_async(match_all, answer):
-    """Covers REQ-002-16: by_tags sends the tag list and match mode and parses either answer."""
-    records = [item_payload(properties="{}", tags='[{"id": 4, "name": "indexed"}]')]
-    payload = records if answer == "list" else {"records": records, "total": 5}
-    sync_client = SyncClient(payload)
-    async_client = AsyncClient(payload)
+PROJECT_TAGS = [{"id": 11, "name": "a"}, {"id": 12, "name": "b"}]
+BY_TAGS_PATH = "/organizations/1/projects/2/records/by-tags"
 
-    sync_result = SearchResource(sync_client).by_tags(["a", "b"], match_all=match_all, page_size=2)
-    async_result = await AsyncSearchResource(async_client).by_tags(
-        ["a", "b"], match_all=match_all, page_size=2
+
+def tagged(item_id, *tag_ids):
+    return item_payload(
+        id=item_id, tags=[{"id": tag_id, "name": str(tag_id)} for tag_id in tag_ids]
     )
 
+
+class TagSearchClient(SyncClient):
+    """Serves the project's tag list and the by-tags route, and records every request.
+
+    ``answers`` maps the tag IDs a by-tags request carries to the records the route returns.
+    """
+
+    def __init__(self, answers, tags=PROJECT_TAGS):
+        super().__init__(None)
+        self.tags = TagsResource(self)
+        self.search = SearchResource(self)
+        self._answers = answers
+        self._tag_list = tags
+
+    def _answer(self, method, path, kwargs):
+        self.calls.append((method, path, kwargs))
+        if path == "/projects/2/tags":
+            return Response(self._tag_list)
+        assert path == BY_TAGS_PATH, path
+        answer = self._answers[tuple(kwargs["params"]["tagIds"])]
+        return answer if isinstance(answer, httpx.Response) else Response(answer)
+
+    def _request(self, method, path, **kwargs):
+        return self._answer(method, path, kwargs)
+
+
+class AsyncTagSearchClient(TagSearchClient):
+    def __init__(self, answers, tags=PROJECT_TAGS):
+        super().__init__(answers, tags)
+        self.tags = AsyncTagsResource(self)
+        self.search = AsyncSearchResource(self)
+
+    async def _request(self, method, path, **kwargs):
+        return self._answer(method, path, kwargs)
+
+
+async def by_tags_both_ways(answers, *args, tags=PROJECT_TAGS, **kwargs):
+    """Run by_tags on the sync and async resources, check they agree, and return both runs."""
+    sync_client = TagSearchClient(answers, tags)
+    async_client = AsyncTagSearchClient(answers, tags)
+    sync_result = sync_client.search.by_tags(*args, **kwargs)
+    async_result = await async_client.search.by_tags(*args, **kwargs)
     assert sync_client.calls == async_client.calls
-    assert sync_client.calls[0] == (
-        "GET",
-        "/organizations/1/projects/2/records/search/tags",
-        {
-            "params": {
-                "tags": "a,b",
-                "match_all": "true" if match_all else "false",
-                "page": 1,
-                "limit": 2,
-            }
-        },
-    )
     assert sync_result == async_result
-    assert async_result.items[0].tags[0].name == "indexed"
-    # A ``records`` object's total sets the page info; a bare list counts its own items.
-    assert async_result.page_info.total_count == (5 if answer == "records_object" else 1)
-    assert async_result.page_info.has_next is (answer == "records_object")
+    return async_result, async_client.calls
+
+
+def by_tags_requests(calls):
+    return [call[2]["params"] for call in calls if call[1] == BY_TAGS_PATH]
+
+
+async def test_search_by_tags_all_sends_one_request_with_every_tag_id():
+    """Covers REQ-002-20: match_all asks the by-tags route once with every tag ID."""
+    answers = {(11, 12): [tagged(5, 11, 12)]}
+
+    result, calls = await by_tags_both_ways(answers, ["a", "b"], match_all=True)
+
+    assert by_tags_requests(calls) == [{"tagIds": [11, 12], "hideArchived": True}]
+    assert [item.id for item in result.items] == [5]
+    assert [tag.name for tag in result.items[0].tags] == ["11", "12"]
+    assert result.page_info.total_count == 1
+
+
+async def test_search_by_tags_any_sends_one_request_per_tag_and_merges_by_id():
+    """Covers REQ-002-20: any-tag search asks per tag, keeps a record once, and orders by ID."""
+    answers = {(11,): [tagged(9, 11), tagged(5, 11, 12)], (12,): [tagged(5, 11, 12), tagged(7, 12)]}
+
+    result, calls = await by_tags_both_ways(answers, ["a", "b", " ", "a"])
+
+    assert by_tags_requests(calls) == [
+        {"tagIds": [11], "hideArchived": True},
+        {"tagIds": [12], "hideArchived": True},
+    ]
+    assert [item.id for item in result.items] == [5, 7, 9]
+    assert result.page_info.total_count == 3
+
+
+async def test_search_by_tags_cuts_pages_from_the_full_result():
+    """Covers REQ-002-20: the route has no paging, so pages are cut from every match."""
+    answers = {(11,): [tagged(i, 11) for i in (3, 1, 2)]}
+
+    first, _ = await by_tags_both_ways(answers, ["a"], page=1, page_size=2)
+    second, _ = await by_tags_both_ways(answers, ["a"], page=2, page_size=2)
+
+    assert [item.id for item in first.items] == [1, 2]
+    assert (first.page_info.has_next, first.page_info.has_previous) == (True, False)
+    assert [item.id for item in second.items] == [3]
+    assert (second.page_info.has_next, second.page_info.has_previous) == (False, True)
+    assert second.page_info.total_count == 3
+
+
+async def test_search_by_tags_skips_an_unknown_tag_unless_all_must_match():
+    """Covers REQ-002-20: a name that is not a project tag matches nothing."""
+    answers = {(11,): [tagged(5, 11)]}
+
+    skipped, calls = await by_tags_both_ways(answers, ["a", "nope"])
+    assert [item.id for item in skipped.items] == [5]
+    assert by_tags_requests(calls) == [{"tagIds": [11], "hideArchived": True}]
+
+    nothing, calls = await by_tags_both_ways(answers, ["a", "nope"], match_all=True)
+    assert nothing.items == [] and nothing.page_info.total_count == 0
+    assert by_tags_requests(calls) == []
+
+
+@pytest.mark.parametrize("tags", [[], ["", "  "], ["nope"]])
+@pytest.mark.parametrize("match_all", [False, True])
+async def test_search_by_tags_never_asks_the_route_without_tag_ids(tags, match_all):
+    """Covers REQ-002-20: a request with no tag IDs would return every record in the project."""
+    result, calls = await by_tags_both_ways({}, tags, match_all=match_all)
+
+    assert result.items == []
+    assert by_tags_requests(calls) == []
+
+
+@pytest.mark.parametrize("page, page_size", [(0, 10), (1, 0), (-1, 10)])
+async def test_search_by_tags_rejects_a_page_or_size_below_one(page, page_size):
+    """Covers REQ-002-20: page and page_size start at 1."""
+    with pytest.raises(ValueError, match="1 or greater"):
+        TagSearchClient({}).search.by_tags(["a"], page=page, page_size=page_size)
+    with pytest.raises(ValueError, match="1 or greater"):
+        await AsyncTagSearchClient({}).search.by_tags(["a"], page=page, page_size=page_size)
+
+
+async def test_search_by_tags_answer_that_is_not_a_list_raises_storage_client_error():
+    """Covers REQ-002-20: a by-tags answer the client cannot read as records is an error."""
+    answers = {(11,): httpx.Response(204)}
+
+    with pytest.raises(StorageClientError, match="tag search"):
+        TagSearchClient(answers).search.by_tags(["a"])
+    with pytest.raises(StorageClientError, match="tag search"):
+        await AsyncTagSearchClient(answers).search.by_tags(["a"])

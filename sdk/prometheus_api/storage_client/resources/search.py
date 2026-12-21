@@ -13,7 +13,9 @@
 """Search resource for synchronous operations."""
 
 from typing import Any, Dict, List, Optional
+from deeplynx_nexus_client.api.record import api_get_records_by_tags
 from deeplynx_nexus_client.models import QueryRecordViewResponseDto
+from ..exceptions import StorageClientError
 from ..models.item import Item
 from ..models.pagination import Page, PageInfo
 from .. import paging
@@ -111,14 +113,23 @@ class SearchResource(BaseResource):
     ) -> Page[Item]:
         """Search for items by tags.
 
+        Looks the tag names up among the project's tags (it never creates a tag) and asks
+        ``GET .../records/by-tags`` for the records with those tag IDs. That route returns every
+        match and has no paging of its own, so the pages are cut here, ordered by item ID.
+
         Args:
-            tags: List of tag names to search for
+            tags: List of tag names to search for. Blank and repeated names are ignored.
             match_all: If True, items must have all tags; if False, any tag matches
             page: Page number (1-indexed)
-            page_size: Number of results per page
+            page_size: Number of results per page (at least 1; the server's 500 cap does not apply)
 
         Returns:
-            Paginated search results
+            Paginated search results. A name that is not a tag of the project matches nothing:
+            it is skipped when any tag may match, and makes the result empty when ``match_all``.
+            An empty ``tags`` list gives an empty page.
+
+        Raises:
+            ValueError: If ``page`` or ``page_size`` is less than 1
 
         Example:
             ```python
@@ -129,18 +140,28 @@ class SearchResource(BaseResource):
             results = client.search.by_tags(["important", "urgent"], match_all=True)
             ```
         """
-        params = {
-            "tags": ",".join(tags),
-            "match_all": "true" if match_all else "false",
-            "page": page,
-            "limit": page_size,
-        }
+        paging.check_client_paging(page, page_size)
+        names = paging.clean_tag_names(tags)
+        ids: List[int] = []
+        if names:
+            project_tags = self._client.tags.list()
+            ids = paging.tag_ids_to_query(names, project_tags, match_all)
 
-        response = self._client._request(
-            "GET", f"{self._base_path}/records/search/tags", params=params
-        )
+        records: List[Any] = []
+        for group in paging.tag_id_groups(ids, match_all):
+            response = api_get_records_by_tags.sync_detailed(
+                self._client.config.organization_id,
+                self._client.config.project_id,
+                client=self._generated(),
+                tag_ids=list(group),
+            )
+            if not isinstance(response.parsed, list):
+                raise StorageClientError(
+                    f"Unexpected tag search response (HTTP {int(response.status_code)})"
+                )
+            records.extend(response.parsed)
 
-        return self._parse_search_results(response.json(), page, page_size)
+        return paging.records_page(records, page, page_size)
 
     def recent(self, limit: int = 100) -> List[Item]:
         """Get the most recently updated items in the active project, newest first.
@@ -190,24 +211,11 @@ class SearchResource(BaseResource):
 
         return items[:limit]
 
-    def _parse_search_results(self, data: Any, page: int, page_size: int) -> Page[Item]:
-        """Parse search results into a Page object.
-
-        Args:
-            data: Raw API response data (list or dict)
-            page: Current page number
-            page_size: Page size
-
-        Returns:
-            Paginated results
-        """
-        # Handle both list and dict responses
-        if isinstance(data, list):
-            item_list = data
-            total_count = len(data)
-        else:
-            item_list = data.get("records", [])
-            total_count = data.get("total", len(item_list))
+    def _parse_search_results(
+        self, item_list: List[Dict[str, Any]], page: int, page_size: int
+    ) -> Page[Item]:
+        """Parse a list of search results into a Page (the total is the list's length)."""
+        total_count = len(item_list)
 
         items = [self._parse_item(item_data) for item_data in item_list]
 

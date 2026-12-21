@@ -175,6 +175,12 @@ should know:
   deeply, longer than 1,000,000 characters, or not the expected kind of value becomes `{}` (properties)
   or no tags, and the storage client logs a warning that names the field but not its content. If an item
   unexpectedly has no properties or tags, check the log for that warning.
+- `client.search.by_tags(...)` works now. It used to request a route that DeepLynx does not have and
+  failed with HTTP 400. It looks the tag names up among the project's tags (it never creates one),
+  returns items with any of the tags (or all of them with `match_all=True`), and skips a name that is
+  not a tag of the project (with `match_all=True` such a name gives an empty result). An empty list of
+  tags gives an empty page. DeepLynx returns every match with no paging, so each call fetches all
+  matches, and pages are cut by the SDK and ordered by item ID.
 - A record answer with no usable `id`, `class_id` or `data_source_id` raises `StorageClientError`,
   not a bare `ValueError`.
 
