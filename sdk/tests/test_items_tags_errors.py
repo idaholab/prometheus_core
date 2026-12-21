@@ -238,3 +238,18 @@ async def test_record_answer_with_a_non_numeric_id_raises_storage_client_error()
         sync.items.get(123)
     with pytest.raises(StorageClientError, match="usable id"):
         await asynchronous.items.get(123)
+
+
+@pytest.mark.parametrize("text", ["{not json", "[" * 100_000 + "]" * 100_000])
+def test_malformed_json_string_is_logged_without_its_content(text, caplog):
+    """Covers REQ-002-19: a malformed value becomes empty and is logged, without the content."""
+    from prometheus_api.storage_client.models.item import Item
+
+    secret = "SENTINEL-secret"
+    with caplog.at_level("WARNING", logger="prometheus_api.storage_client.models.item"):
+        item = Item.from_generated(
+            SimpleNamespace(id=1, name="n", properties=text + secret, tags=None)
+        )
+    assert item.properties == {}
+    assert "Ignoring" in caplog.text and "properties" in caplog.text
+    assert secret not in caplog.text

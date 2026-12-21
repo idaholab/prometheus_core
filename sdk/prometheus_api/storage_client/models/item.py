@@ -13,6 +13,7 @@
 """Item models for the storage client."""
 
 import json
+import logging
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 from deeplynx_nexus_client.models import (
@@ -25,6 +26,8 @@ from deeplynx_nexus_client.types import Unset
 from pydantic import BaseModel, Field
 
 from ..exceptions import StorageClientError
+
+logger = logging.getLogger(__name__)
 
 
 class Tag(BaseModel):
@@ -129,7 +132,7 @@ class Item(ItemBase):
 
         properties = value_of(dto, "properties") or {}
         if isinstance(properties, str):
-            properties = _loads_json(properties, {})
+            properties = _loads_json(properties, {}, "properties")
         if not isinstance(properties, dict):
             properties = {}
 
@@ -172,17 +175,25 @@ def _optional_int(value: Any, what: str) -> Optional[int]:
 MAX_JSON_STRING_CHARS = 1_000_000
 
 
-def _loads_json(text: str, default: Any) -> Any:
+def _loads_json(text: str, default: Any, what: str) -> Any:
     """Decode a JSON string from the server, returning ``default`` if it is malformed.
 
     Over-long and deeply nested strings (which raise ``RecursionError``) count as malformed,
-    so a hostile or buggy answer can't crash the caller.
+    so a hostile or buggy answer can't crash the caller. A malformed value is logged as a
+    warning naming ``what`` and the string's length, never its content.
     """
     if len(text) > MAX_JSON_STRING_CHARS:
+        logger.warning("Ignoring over-long JSON in record %s (%d characters)", what, len(text))
         return default
     try:
         return json.loads(text)
-    except (ValueError, RecursionError):
+    except (ValueError, RecursionError) as exc:
+        logger.warning(
+            "Ignoring malformed JSON in record %s (%d characters, %s)",
+            what,
+            len(text),
+            type(exc).__name__,
+        )
         return default
 
 
@@ -208,7 +219,7 @@ def record_from_raw(data: Dict[str, Any]) -> RecordResponseDto:
 def _tags_from_generated(raw: Any) -> List[Tag]:
     """Tags from a generated DTO: a list of tag DTOs (record) or a JSON string (query view)."""
     if isinstance(raw, str):
-        raw = _loads_json(raw, [])
+        raw = _loads_json(raw, [], "tags")
     if not isinstance(raw, list):
         return []
     tags = []
