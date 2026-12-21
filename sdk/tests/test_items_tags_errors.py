@@ -27,7 +27,7 @@ import pytest
 from prometheus_api.storage_client.async_resources.items import AsyncItemsResource
 from prometheus_api.storage_client.async_resources.tags import AsyncTagsResource
 from prometheus_api.storage_client.exceptions import StorageClientError
-from prometheus_api.storage_client.models.item import ItemCreate
+from prometheus_api.storage_client.models.item import ItemCreate, record_from_raw
 from prometheus_api.storage_client.resources.items import ItemsResource
 from prometheus_api.storage_client.resources.tags import TagsResource
 
@@ -209,3 +209,10 @@ def test_item_decodes_hostile_json_strings_as_empty(text):
     item = Item.from_generated(SimpleNamespace(id=1, name="n", properties=text, tags=text))
     assert item.properties == {}
     assert item.tags == []
+
+
+@pytest.mark.parametrize("bad", [{"tags": 5}, {"tags": "not a list"}])
+def test_record_that_cannot_parse_and_has_no_timestamp_to_drop_still_raises(bad):
+    """Covers REQ-002-18: only a bad ``lastUpdatedAt`` is dropped; other parse errors surface."""
+    with pytest.raises((TypeError, ValueError)):
+        record_from_raw({"id": 1, "name": "n", **bad})
