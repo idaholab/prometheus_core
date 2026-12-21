@@ -253,3 +253,48 @@ def test_malformed_json_string_is_logged_without_its_content(text, caplog):
     assert item.properties == {}
     assert "Ignoring" in caplog.text and "properties" in caplog.text
     assert secret not in caplog.text
+
+
+async def test_blank_tag_names_are_rejected_or_skipped_in_sync_and_async():
+    """Covers REQ-002-18: a blank tag name is an error to create, and is skipped when resolving."""
+    tag_list = ok([{"id": 3, "name": "a"}])
+    sync = ScriptedClient([tag_list])
+    asynchronous = AsyncScriptedClient([tag_list])
+
+    with pytest.raises(ValueError, match="non-empty"):
+        sync.tags.create("   ")
+    with pytest.raises(ValueError, match="non-empty"):
+        await asynchronous.tags.create("   ")
+    with pytest.raises(ValueError, match="non-empty"):
+        sync.tags.get_or_create("")
+    with pytest.raises(ValueError, match="non-empty"):
+        await asynchronous.tags.get_or_create("")
+
+    # Blank and repeated names are skipped, so the project's tags are listed once for "a".
+    assert sync.tags.resolve_ids(["", " ", "a", "a"]) == [3]
+    assert await asynchronous.tags.resolve_ids(["", " ", "a", "a"]) == [3]
+    assert len(sync.calls) == 1 and len(asynchronous.calls) == 1
+
+
+@pytest.mark.parametrize("method", ["add_tags", "remove_tags"])
+async def test_changing_no_tags_just_reads_the_record_in_sync_and_async(method):
+    """Covers REQ-002-18: with no tags to change, add_tags and remove_tags only get the record."""
+    sync = ScriptedClient([ok(record())])
+    asynchronous = AsyncScriptedClient([ok(record())])
+
+    assert getattr(sync.items, method)(123, [" "]).id == 123
+    assert (await getattr(asynchronous.items, method)(123, [" "])).id == 123
+    assert [call[0] for call in sync.calls] == ["GET"]
+    assert [call[0] for call in asynchronous.calls] == ["GET"]
+
+
+async def test_resolving_a_tag_with_no_positive_id_raises_in_sync_and_async():
+    """Covers REQ-002-18: a tag the server returns without a positive id cannot be attached."""
+    tag_list = ok([{"id": 0, "name": "a"}])
+    sync = ScriptedClient([tag_list])
+    asynchronous = AsyncScriptedClient([tag_list])
+
+    with pytest.raises(ValueError, match="valid positive id"):
+        sync.tags.resolve_ids(["a"])
+    with pytest.raises(ValueError, match="valid positive id"):
+        await asynchronous.tags.resolve_ids(["a"])
