@@ -807,3 +807,53 @@ async def test_search_results_decode_json_string_tags_in_sync_and_async(tags, ex
 
     for page in (sync_page, async_page):
         assert [(t.id, t.name) for t in page.items[0].tags] == expected
+
+
+@pytest.mark.parametrize("answer_kind", ["list", "records_object"])
+async def test_search_query_accepts_a_list_or_a_records_object_in_sync_and_async(answer_kind):
+    """Covers REQ-002-16: query answers a bare list or a ``records`` object (its total is unused)."""
+    records = [item_payload(properties='{"kind": "search"}', tags="[]")]
+    payload = records if answer_kind == "list" else {"records": records, "total": 5}
+
+    sync_result = SearchResource(SyncClient(payload)).query("sample", page=1, page_size=2)
+    async_result = await AsyncSearchResource(AsyncClient(payload)).query(
+        "sample", page=1, page_size=2
+    )
+
+    assert sync_result == async_result
+    assert [item.id for item in async_result.items] == [123]
+    assert async_result.page_info.total_count == 1
+
+
+@pytest.mark.parametrize("match_all", [False, True])
+@pytest.mark.parametrize("answer", ["list", "records_object"])
+async def test_search_by_tags_route_and_parsing_match_between_sync_and_async(match_all, answer):
+    """Covers REQ-002-16: by_tags sends the tag list and match mode and parses either answer."""
+    records = [item_payload(properties="{}", tags='[{"id": 4, "name": "indexed"}]')]
+    payload = records if answer == "list" else {"records": records, "total": 5}
+    sync_client = SyncClient(payload)
+    async_client = AsyncClient(payload)
+
+    sync_result = SearchResource(sync_client).by_tags(["a", "b"], match_all=match_all, page_size=2)
+    async_result = await AsyncSearchResource(async_client).by_tags(
+        ["a", "b"], match_all=match_all, page_size=2
+    )
+
+    assert sync_client.calls == async_client.calls
+    assert sync_client.calls[0] == (
+        "GET",
+        "/organizations/1/projects/2/records/search/tags",
+        {
+            "params": {
+                "tags": "a,b",
+                "match_all": "true" if match_all else "false",
+                "page": 1,
+                "limit": 2,
+            }
+        },
+    )
+    assert sync_result == async_result
+    assert async_result.items[0].tags[0].name == "indexed"
+    # A ``records`` object's total sets the page info; a bare list counts its own items.
+    assert async_result.page_info.total_count == (5 if answer == "records_object" else 1)
+    assert async_result.page_info.has_next is (answer == "records_object")
