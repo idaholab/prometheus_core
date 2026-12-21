@@ -236,6 +236,8 @@ class RelationshipsResource(BaseResource):
             outgoing = client.relationships.get_item_relationships(123, "outgoing")
             ```
         """
+        if direction not in (None, "outgoing", "incoming"):
+            raise ValueError(f"direction must be 'outgoing', 'incoming' or None, got {direction!r}")
         # If direction not specified, get both outgoing and incoming
         if direction is None:
             outgoing = self.get_item_relationships(item_id, "outgoing")

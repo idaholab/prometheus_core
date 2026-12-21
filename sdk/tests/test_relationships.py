@@ -515,3 +515,13 @@ def test_related_record_without_an_id_raises_value_error():
 
     with pytest.raises(ValueError, match="relatedRecordId"):
         Relationship.from_related_record(dto, item_id=5, outgoing=True)
+
+
+@pytest.mark.parametrize("direction", ["outgoin", "both", ""])
+async def test_item_relationship_listing_rejects_an_unknown_direction(direction):
+    sync = RelationshipsResource(SyncClient([]))
+    asynchronous = AsyncRelationshipsResource(AsyncClient([]))
+    with pytest.raises(ValueError, match="direction"):
+        sync.get_item_relationships(1, direction)
+    with pytest.raises(ValueError, match="direction"):
+        await asynchronous.get_item_relationships(1, direction)
