@@ -292,10 +292,6 @@ class ItemsResource(BaseResource):
 
         return self.get(item_id)
 
-    def _scope(self) -> tuple:
-        config = self._client.config
-        return config.organization_id, config.project_id
-
     @staticmethod
     def _record(response: Any, action: str) -> Item:
         if not isinstance(response.parsed, RecordResponseDto):

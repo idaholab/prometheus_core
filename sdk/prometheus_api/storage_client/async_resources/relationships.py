@@ -12,14 +12,11 @@
 
 """Async relationships resource."""
 
-import json
 from typing import Any, Dict, List, Optional
 from deeplynx_nexus_client.api.edge import api_delete_edge_by_id
 from deeplynx_nexus_client.api.edge import api_get_edge_by_id
 from deeplynx_nexus_client.api.record import api_get_edges_by_record
 from deeplynx_nexus_client.api.record import api_get_graph_data_for_record
-from deeplynx_nexus_client.models import EdgeResponseDto
-from ..models.item import value_of
 from ..models.relationship import Relationship, RelationshipCreate
 from ..exceptions import StorageClientError
 from ..nexus_routing import _relative_path
@@ -28,36 +25,6 @@ from .base import AsyncBaseResource
 
 class AsyncRelationshipsResource(AsyncBaseResource):
     """Handles async operations related to relationships between items."""
-
-    def _scope(self) -> tuple:
-        config = self._client.config
-        return config.organization_id, config.project_id
-
-    @staticmethod
-    def _edge(response: Any, action: str) -> Relationship:
-        """Build a relationship from a generated edge response.
-
-        Some DeepLynx endpoints wrap the edge in ``{"value": ...}``; the generated parser does
-        not see through that, so the wrapped body is re-parsed here.
-        """
-        parsed = response.parsed
-        if parsed is not None and value_of(parsed, "origin_id") is None:
-            # The generated parser only returns a result when the body was valid JSON.
-            try:
-                body = json.loads(response.content)
-            except ValueError as exc:
-                raise StorageClientError(
-                    f"Unexpected response to {action} (HTTP {int(response.status_code)}): "
-                    "the body is not JSON"
-                ) from exc
-            if isinstance(body, dict) and isinstance(body.get("value"), dict):
-                dto = EdgeResponseDto.from_dict(body["value"])
-                return Relationship.from_generated(dto)
-        if parsed is None or not hasattr(parsed, "id"):
-            raise StorageClientError(
-                f"Unexpected response to {action} (HTTP {int(response.status_code)})"
-            )
-        return Relationship.from_generated(parsed)
 
     async def create(self, relationship: RelationshipCreate) -> Relationship:
         """Create a new relationship between two items asynchronously."""
@@ -160,7 +127,7 @@ class AsyncRelationshipsResource(AsyncBaseResource):
         response = await api_get_edge_by_id.asyncio_detailed(
             organization_id, project_id, int(relationship_id), client=self._generated()
         )
-        return self._edge(response, "get relationship")
+        return Relationship.from_edge_response(response, "get relationship")
 
     async def delete(self, relationship_id: int) -> None:
         """Delete a relationship.

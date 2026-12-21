@@ -37,6 +37,11 @@ class AsyncBaseResource:
             f"/projects/{self._client.config.project_id}"
         )
 
+    def _scope(self) -> tuple:
+        """The organization and project IDs this client is bound to."""
+        config = self._client.config
+        return config.organization_id, config.project_id
+
     def _generated(self) -> Any:
         """The generated Nexus client whose requests go through this client's ``_request``."""
         return generated_client(self._client, asynchronous=True)
