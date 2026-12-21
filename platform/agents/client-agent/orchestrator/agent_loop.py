@@ -16,7 +16,9 @@ Every registered skill (and workflow template) is a tool. The LLM sees the
 whole conversation — user turns, its own earlier tool calls, and their compact
 results with artifact ids — and decides the next fully parameterized call after
 each result arrives. Decomposition, chaining, and data flow between steps are
-ordinary tool-calling behavior; there is no up-front plan.
+ordinary tool-calling behavior; there is no up-front plan of calls. With
+``ORCHESTRATOR_TASK_PLAN`` on, a multi-step request first gets a task-level to-do
+list the user approves (``task_plan``), which the model sees on every step.
 
 The unfinished tool calls of the latest assistant message ("pending calls")
 persist in conversation state, so the loop can pause for a form, an approval,
@@ -68,7 +70,7 @@ from workflow_library import (
     workflow_tool_name,
 )
 
-from . import runtime
+from . import runtime, task_plan
 from .skills import invoke_skill
 from .utils import extract_result_text
 
@@ -76,6 +78,7 @@ logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 SYSTEM_PROMPT_TEMPLATE = load_prompt("orchestrator_system.txt", prompts_dir=PROMPTS_DIR)
+TASK_PLAN_PROMPT_TEMPLATE = load_prompt("orchestrator_task_plan.txt", prompts_dir=PROMPTS_DIR)
 
 MAX_LLM_TURNS = 12
 MAX_TRANSCRIPT_MESSAGES = 80
@@ -85,17 +88,18 @@ RESULT_CHARS = 6000
 MAX_DIGEST_SKILLS = 20
 DIGEST_INPUT_CHARS = 400
 ASK_USER_TOOL = "ask_user"
+PROPOSE_PLAN_TOOL = "propose_plan"
 # Attached by the orchestrator on every invocation; never model-authored.
 ORCHESTRATOR_PARAMS = {"artifacts", "conversation_id"}
 
 _TOOL_NAME_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _SCHEMA_MAP_KEYS = {"properties", "patternProperties", "$defs", "definitions"}
 
-ToolKind = Literal["skill", "workflow", "ask_user"]
+ToolKind = Literal["skill", "workflow", "ask_user", "plan"]
 CallStatus = Literal[
     "needs_args",  # required user-input parameters missing → form
     "needs_answer",  # ask_user question → form
-    "needs_approval",  # skill/workflow requires approval → plan_ready
+    "needs_approval",  # skill/workflow requires approval, or a task plan → plan_ready
     "ready",  # validated, runnable
     "resume",  # INPUT_REQUIRED answered, resume the same A2A task
     "waiting_input",  # specialist returned INPUT_REQUIRED → form
@@ -174,6 +178,46 @@ ASK_USER_SPEC = ToolSpec(
             }
         },
         "required": ["questions"],
+    },
+)
+
+
+PROPOSE_PLAN_SPEC = ToolSpec(
+    name=PROPOSE_PLAN_TOOL,
+    kind="plan",
+    target=PROPOSE_PLAN_TOOL,
+    label="Propose plan",
+    agent_name="orchestrator",
+    description=(
+        "Propose the plan for a request that needs more than one skill call, as a short to-do "
+        "list of outcomes, before calling any skill. The user approves it before anything runs, "
+        "so make this the only call in its message. Also use it to replace the plan when the "
+        "user starts a new, unrelated request."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "goal": {"type": "string", "description": "What the plan achieves, in one sentence."},
+            "tasks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": task_plan.MAX_TASKS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "description": "Short stable id, e.g. '1'."},
+                        "title": {"type": "string", "description": "The task's outcome, e.g. 'Mesh the bracket'."},
+                        "depends_on": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Ids of the tasks whose results this task needs.",
+                        },
+                    },
+                    "required": ["id", "title"],
+                },
+            },
+        },
+        "required": ["goal", "tasks"],
     },
 )
 
@@ -335,6 +379,8 @@ async def build_tool_catalog() -> Dict[str, ToolSpec]:
     """Advertise every registered skill and workflow template as a tool."""
     capabilities = await get_capability_cache().get_capabilities()
     specs: Dict[str, ToolSpec] = {ASK_USER_TOOL: ASK_USER_SPEC}
+    if runtime.ENABLE_TASK_PLAN:
+        specs[PROPOSE_PLAN_TOOL] = PROPOSE_PLAN_SPEC
     for capability in capabilities:
         name = _unique_tool_name(_tool_name(capability.skill_id), specs)
         specs[name] = _skill_spec(name, capability)
@@ -411,6 +457,9 @@ def begin_user_turn(
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
     state["turn_tool_inputs"] = {}
+    if not task_plan.has_open_tasks(state.get("task_plan")):
+        # A finished plan must not steer the next request.
+        state["task_plan"] = None
     unused = state.pop("start_inputs", None)
     if unused:
         # The model never called the workflow the values were sent with; names only, no values.
@@ -561,9 +610,12 @@ def _system_prompt(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> st
         + (f" — {artifact['description']}" if artifact.get("description") else "")
         for artifact in artifacts
     ]
-    return SYSTEM_PROMPT_TEMPLATE.replace("{artifact_catalog}", "\n".join(lines) or "(none)").replace(
+    prompt = SYSTEM_PROMPT_TEMPLATE.replace("{artifact_catalog}", "\n".join(lines) or "(none)").replace(
         "{recent_skill_inputs}", "\n".join(recent_skill_inputs(state, catalog)) or "(none)"
     )
+    if any(spec.kind == "plan" for spec in catalog.values()):
+        prompt += "\n" + TASK_PLAN_PROMPT_TEMPLATE.replace("{task_plan}", task_plan.render(state.get("task_plan")))
+    return prompt
 
 
 def _restrict_to_schema(value: Any, schema: Any) -> Any:
@@ -733,6 +785,16 @@ def _new_call(
             return call
         call["questions"] = questions
         call["status"] = "needs_answer"
+        return call
+    if spec.kind == "plan":
+        try:
+            proposed = task_plan.propose(call["arguments"].get("goal"), call["arguments"].get("tasks"))
+        except task_plan.PlanError as exc:
+            _finish(call, {"status": "failed", "error": str(exc)})
+            return call
+        call["proposed_plan"] = proposed
+        call["approval"] = task_plan.approval(proposed)
+        call["status"] = "needs_approval"
         return call
     if spec.kind == "skill":
         call["arguments"] = normalize_params_for_input_schema(call["arguments"], spec.input_schema)
@@ -1260,9 +1322,30 @@ def _pause_workflow(call: Dict[str, Any], blocked: List[Dict[str, Any]]) -> None
     call["status"] = "waiting_input"
 
 
+def _apply_plan(call: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """Make an approved proposal the conversation's task plan."""
+    state["task_plan"] = task_plan.approve(call["proposed_plan"], state.get("task_plan"))
+    _finish(call, {"status": "approved", "plan": task_plan.render(state["task_plan"])})
+
+
+def _hold_for_plan(calls: List[Dict[str, Any]]) -> None:
+    """A plan proposal runs alone: nothing else in its message runs before it is approved."""
+    proposal = next((c for c in calls if c["kind"] == "plan" and c["target"] == PROPOSE_PLAN_TOOL), None)
+    if proposal is None:
+        return
+    for call in calls:
+        if call is not proposal and call["status"] != "done":
+            _finish(
+                call,
+                {"status": "not_executed", "message": "Wait for the plan to be approved before running steps."},
+            )
+
+
 async def _run_call(call: Dict[str, Any], state: Dict[str, Any]) -> None:
     try:
-        if call["kind"] == "workflow":
+        if call["kind"] == "plan":
+            _apply_plan(call, state)
+        elif call["kind"] == "workflow":
             await _run_workflow(call, state)
         else:
             await _run_skill(call, state)
@@ -1410,6 +1493,13 @@ async def _drive_batch(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
             message=_pause_message(state, "I need some additional information to proceed:"),
             questions=_form_questions(state, catalog),
         )
+    plan_call = next((call for call in calls if call["kind"] == "plan" and call["status"] == "needs_approval"), None)
+    if plan_call is not None:
+        return LoopOutcome(
+            "needs_approval",
+            message=_pause_message(state, "Please review and approve the plan:"),
+            plan=plan_call["approval"],
+        )
     if any(call["status"] == "needs_approval" for call in calls):
         return LoopOutcome(
             "needs_approval",
@@ -1488,6 +1578,7 @@ async def _advance(
         state["llm_messages"].append(message)
         state["pending_note"] = response.text.strip()
         state["pending_calls"] = [_new_call(record, catalog, state) for record in records]
+        _hold_for_plan(state["pending_calls"])
         _fill_start_inputs(state, catalog)
         for call in state["pending_calls"]:
             if call["status"] in {"ready", "needs_args", "needs_approval"}:
