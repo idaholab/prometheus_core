@@ -216,3 +216,14 @@ def test_record_that_cannot_parse_and_has_no_timestamp_to_drop_still_raises(bad)
     """Covers REQ-002-18: only a bad ``lastUpdatedAt`` is dropped; other parse errors surface."""
     with pytest.raises((TypeError, ValueError)):
         record_from_raw({"id": 1, "name": "n", **bad})
+
+
+def test_tag_with_an_unset_name_gets_an_empty_name_not_the_word_unset():
+    """Covers REQ-002-18: an unset tag name is empty, not the string form of UNSET."""
+    from deeplynx_nexus_client.models import TagResponseDto
+    from deeplynx_nexus_client.types import UNSET
+
+    from prometheus_api.storage_client.models.tag import TagModel
+
+    tag = TagModel.from_generated(TagResponseDto(id=5, name=UNSET))
+    assert (tag.id, tag.name) == (5, "")

@@ -13,6 +13,7 @@
 """Tag models for the storage client."""
 
 from typing import Any, Optional
+from deeplynx_nexus_client.types import Unset
 from pydantic import BaseModel, Field
 
 
@@ -26,9 +27,10 @@ class TagModel(BaseModel):
 
     @classmethod
     def from_generated(cls, dto: Any) -> "TagModel":
-        """Build a tag from a generated ``TagResponseDto`` (unset fields become ``None``)."""
+        """Build a tag from a generated ``TagResponseDto`` (an unset id becomes ``None`` and an unset name ``""``)."""
         tag_id = getattr(dto, "id", None)
+        name = getattr(dto, "name", None)
         return cls(
             id=int(tag_id) if isinstance(tag_id, (int, str)) and tag_id != "" else None,
-            name=str(dto.name),
+            name="" if name is None or isinstance(name, Unset) else str(name),
         )
