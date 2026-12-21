@@ -151,7 +151,7 @@ print(result.columns, result.data[:3])
 ### The Storage Client Needs the Generated Nexus Client Package
 
 `prometheus_api.storage_client` now imports `deeplynx_nexus_client` (the generated Nexus Python
-client) when it loads, and sends tags, items, search results and the default-data-source lookup through it.
+client) when it loads, and sends tags, items, search results, relationships and the default-data-source lookup through it.
 Later changes move the other storage client resources onto it. Importing the storage client
 without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
 suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
@@ -184,6 +184,16 @@ should know:
 - A record answer with no usable `id`, `class_id` or `data_source_id` raises `StorageClientError`,
   not a bare `ValueError`.
 
+Relationships read back through the generated models behave as follows:
+
+- `get_item_relationships` builds each relationship from the generated `RelatedRecordsResponseDto`,
+  which declares only the related record's ID and name, the project ID and the relationship's
+  name. On DeepLynx v0.8.0 the list route sends exactly those four fields, so listed relationships
+  have `id` 0, empty `properties` and no timestamps, as they did before this change (the old
+  parser read `id` and `properties` from the response, but the server never sent them). A server
+  that sends more fields would no longer have them read. `relationships.get(id)` returns the edge
+  without a name, so its `relationship_type` is empty.
+
 Migration steps:
 
 1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. A `git+...#subdirectory=sdk`
@@ -191,6 +201,8 @@ Migration steps:
    (an offline or proxied environment must mirror `deeplynx-nexus-client`, `attrs` and `python-dateutil`). If you install without
    dependencies, install `deeplynx-nexus-client>=0.8.0.1,<0.9` yourself (it needs `attrs` and
    `python-dateutil`).
+2. Do not rely on `id` or `properties` of the relationships `get_item_relationships` returns;
+   they are `0` and `{}` on v0.8.0. Use `relationships.get(id)` for an edge's properties.
 
 ### `items.list` Filters Are Query Parameters of the Paginated Route
 
