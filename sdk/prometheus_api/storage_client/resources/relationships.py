@@ -22,6 +22,7 @@ from deeplynx_nexus_client.models import EdgeResponseDto
 from ..models.item import value_of
 from ..models.relationship import Relationship, RelationshipCreate
 from ..exceptions import StorageClientError
+from ..nexus_routing import _relative_path
 from .base import BaseResource
 
 
@@ -42,7 +43,13 @@ class RelationshipsResource(BaseResource):
         parsed = response.parsed
         if parsed is not None and value_of(parsed, "origin_id") is None:
             # The generated parser only returns a result when the body was valid JSON.
-            body = json.loads(response.content)
+            try:
+                body = json.loads(response.content)
+            except ValueError as exc:
+                raise StorageClientError(
+                    f"Unexpected response to {action} (HTTP {int(response.status_code)}): "
+                    "the body is not JSON"
+                ) from exc
             if isinstance(body, dict) and isinstance(body.get("value"), dict):
                 dto = EdgeResponseDto.from_dict(body["value"])
                 return Relationship.from_generated(dto)
@@ -167,7 +174,7 @@ class RelationshipsResource(BaseResource):
         """
         organization_id, project_id = self._scope()
         response = api_get_edge_by_id.sync_detailed(
-            organization_id, project_id, relationship_id, client=self._generated()
+            organization_id, project_id, int(relationship_id), client=self._generated()
         )
         return self._edge(response, "get relationship")
 
@@ -179,7 +186,7 @@ class RelationshipsResource(BaseResource):
         """
         organization_id, project_id = self._scope()
         api_delete_edge_by_id.sync_detailed(
-            organization_id, project_id, relationship_id, client=self._generated()
+            organization_id, project_id, int(relationship_id), client=self._generated()
         )
 
     def bulk_create(self, relationships: List[RelationshipCreate]) -> List[Relationship]:
@@ -250,7 +257,7 @@ class RelationshipsResource(BaseResource):
         response = api_get_edges_by_record.sync_detailed(
             organization_id,
             project_id,
-            item_id,
+            int(item_id),
             client=self._generated(),
             is_origin=is_origin,
             page=1,
@@ -285,12 +292,18 @@ class RelationshipsResource(BaseResource):
         # The generated operation parses the body as a graph object and fails on any other JSON
         # type, so only its request is used; the body is returned as the server sent it.
         request = api_get_graph_data_for_record._get_kwargs(
-            organization_id, project_id, item_id, depth=depth
+            organization_id, project_id, int(item_id), depth=int(depth)
         )
         response = self._client._request(
-            request["method"].upper(), request["url"], params=request["params"]
+            request["method"].upper(), _relative_path(request["url"]), params=request["params"]
         )
-        body = response.json()
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise StorageClientError(
+                f"Unexpected response to get item graph (HTTP {int(response.status_code)}): "
+                "the body is not JSON"
+            ) from exc
         if not isinstance(body, dict):
             return {"result": body}
         return body

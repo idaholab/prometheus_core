@@ -529,3 +529,59 @@ async def test_item_relationship_listing_rejects_an_unknown_direction(direction)
         sync.get_item_relationships(1, direction)
     with pytest.raises(ValueError, match="direction"):
         await asynchronous.get_item_relationships(1, direction)
+
+
+class NotJsonClient(SyncClient):
+    """Answers HTTP 200 with a body that is not JSON."""
+
+    def _request(self, method, path, **kwargs):
+        self.calls.append((method, path, kwargs))
+        return httpx.Response(200, content=b"<html>not json</html>")
+
+
+class AsyncNotJsonClient(NotJsonClient):
+    async def _get_data_source_id(self):
+        return 7
+
+    async def _request(self, method, path, **kwargs):
+        return super()._request(method, path, **kwargs)
+
+
+async def test_graph_with_a_body_that_is_not_json_is_a_storage_client_error():
+    """Covers REQ-003-11: a non-JSON graph body is a StorageClientError, not a JSONDecodeError."""
+    with pytest.raises(StorageClientError, match="not JSON"):
+        RelationshipsResource(NotJsonClient(None)).get_item_graph(1)
+    with pytest.raises(StorageClientError, match="not JSON"):
+        await AsyncRelationshipsResource(AsyncNotJsonClient(None)).get_item_graph(1)
+
+
+async def test_graph_refuses_a_non_relative_generated_url(monkeypatch):
+    """The hand-built graph request is checked like every routed generated request."""
+    from deeplynx_nexus_client.api.record import api_get_graph_data_for_record as op
+
+    monkeypatch.setattr(
+        op,
+        "_get_kwargs",
+        lambda *a, **k: {"method": "get", "url": "https://evil.test/graph", "params": {}},
+    )
+    client, async_client = SyncClient(GRAPH), AsyncClient(GRAPH)
+    with pytest.raises(StorageClientError, match="non-relative"):
+        RelationshipsResource(client).get_item_graph(1)
+    with pytest.raises(StorageClientError, match="non-relative"):
+        await AsyncRelationshipsResource(async_client).get_item_graph(1)
+    assert client.calls == async_client.calls == []
+
+
+async def test_ids_are_coerced_to_int_before_they_reach_a_path():
+    """A string id with path characters is rejected instead of being put into the URL."""
+    client, async_client = SyncClient(edge_payload()), AsyncClient(edge_payload())
+    for bad in ("1/../x", "abc"):
+        with pytest.raises(ValueError):
+            RelationshipsResource(client).get(bad)
+        with pytest.raises(ValueError):
+            RelationshipsResource(client).delete(bad)
+        with pytest.raises(ValueError):
+            RelationshipsResource(client).get_item_graph(bad)
+        with pytest.raises(ValueError):
+            await AsyncRelationshipsResource(async_client).get(bad)
+    assert client.calls == async_client.calls == []
