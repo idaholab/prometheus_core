@@ -42,9 +42,8 @@ class AsyncTagsResource(AsyncBaseResource):
         if not normalized:
             raise ValueError("Tag name must be non-empty")
 
-        generated = api_create_a_tag_project
         body = CreateTagRequestDto(name=normalized)
-        response = await generated.asyncio_detailed(
+        response = await api_create_a_tag_project.asyncio_detailed(
             self._client.config.project_id, client=self._generated(), body=body
         )
         if response.parsed is None or not hasattr(response.parsed, "name"):

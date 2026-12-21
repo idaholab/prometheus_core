@@ -42,9 +42,8 @@ class TagsResource(BaseResource):
         if not normalized:
             raise ValueError("Tag name must be non-empty")
 
-        generated = api_create_a_tag_project
         body = CreateTagRequestDto(name=normalized)
-        response = generated.sync_detailed(
+        response = api_create_a_tag_project.sync_detailed(
             self._client.config.project_id, client=self._generated(), body=body
         )
         if response.parsed is None or not hasattr(response.parsed, "name"):
