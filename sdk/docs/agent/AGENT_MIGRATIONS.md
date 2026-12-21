@@ -164,6 +164,20 @@ agent image, test environment and script that imports `prometheus_api` (includin
 Requests still go through the storage client's own `_request`, so authentication, retries and
 error mapping are unchanged.
 
+Items read back through the generated models behave as follows, which agent code that reads items
+should know:
+
+- `created_at` and `updated_at` are both the record's `lastUpdatedAt` (the current time when it is
+  missing). The storage client does not read a separate creation time.
+- `ItemCreate` sends the item's name as its description when the description is empty, because Nexus
+  rejects an empty one.
+- `properties` and `tags` arrive from Nexus as JSON strings. A string that is malformed, nested too
+  deeply, longer than 1,000,000 characters, or not the expected kind of value becomes `{}` (properties)
+  or no tags, and the storage client logs a warning that names the field but not its content. If an item
+  unexpectedly has no properties or tags, check the log for that warning.
+- A record answer with no usable `id`, `class_id` or `data_source_id` raises `StorageClientError`,
+  not a bare `ValueError`.
+
 Migration steps:
 
 1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. A `git+...#subdirectory=sdk`
