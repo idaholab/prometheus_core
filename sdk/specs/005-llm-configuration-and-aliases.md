@@ -1,7 +1,7 @@
 # 005 — LLM configuration and aliases
 
 status: implemented
-sources: README.md, docs/ENV_SETUP.md, llm_config.example.yaml, prometheus_api/llm_configs/, prometheus_api/llm_client/config.py, prometheus_api/llm_client/client.py, prometheus_api/llm_client/exceptions.py, tests/test_llm_client.py, tests/test_llm_configs.py
+sources: README.md, docs/ENV_SETUP.md, llm_config.example.yaml, prometheus_api/llm_configs/, prometheus_api/llm_client/config.py, prometheus_api/llm_client/client.py, prometheus_api/llm_client/exceptions.py, prometheus_api/llm_client/provider_errors.py, tests/test_llm_client.py, tests/test_llm_configs.py, tests/test_llm_context_window.py
 depends-on: none
 
 ## Purpose
@@ -28,6 +28,9 @@ Let applications select LLM models through stable aliases while using an explici
 - REQ-005-18: An unknown `LLM_CONFIG_PROFILE`, a missing config file, or a non-mapping config file MUST raise `LLMConfigError` (an `LLMClientError` and `ValueError`) naming the selector or path; for an unknown profile the message MUST list the installed profiles.
 - REQ-005-19: When an LLM endpoint cannot be reached the client MUST raise `LLMEndpointUnavailableError` naming the endpoint (proxy URL, or the alias's `api_base`), the alias where applicable, the selected profile or config file, and the transport error. Provider responses that are not connection failures MUST NOT be reported as unreachable.
 - REQ-005-20: An HTTP error status from the proxy or from a direct provider call MUST raise `LLMProviderError` carrying `status_code`, `detail`, `endpoint`, `alias` and `provider_model`. Its message MUST give the status and reason phrase, the alias, the selected profile or config file, the endpoint, and a one-line provider detail: the `error.message`/`type`/`code` (or `detail`) of a JSON body, the title of an HTML page, or plain text clipped to 300 characters, with secrets and bearer tokens redacted. The original exception MUST be kept as `__cause__`.
+- REQ-005-21: A `model_list` entry MAY declare `model_info.max_input_tokens`, the model's context window in input tokens. It MUST be a positive integer and is exposed as `FallbackModelConfig.max_input_tokens` (`None` when absent); a non-mapping `model_info` or any other value MUST raise `ValueError` naming the alias.
+- REQ-005-22: `context_window(alias)` MUST return the alias's `max_input_tokens` from the selected YAML when it declares one. Otherwise, with no `proxy_url`, it MUST return LiteLLM's `max_input_tokens` for the provider model, or `None` when LiteLLM does not know the model. With a `proxy_url` it MUST read only the YAML and return `None` otherwise, without contacting the proxy. An alias missing from a configuration without `proxy_url` MUST raise `LLMAliasError`.
+- REQ-005-23: A provider error MUST be raised as `LLMContextWindowError` (an `LLMProviderError`) when LiteLLM classified it as `ContextWindowExceededError`, or when its status is 400 or 413 and the full, unclipped body names a context-window overflow. A 429 MUST NOT be reported as a context-window error, whatever its body says.
 
 ## Behavior
 - BEH-005-01: Retired. Agent code owns flavor selection and chat without an explicit model always requests `default`.
@@ -35,9 +38,11 @@ Let applications select LLM models through stable aliases while using an explici
 - BEH-005-03: GIVEN a proxy connection error WHEN aliases are listed THEN fallback YAML aliases are returned if configured, with a warning naming the proxy; GIVEN no fallback `model_list` THEN `LLMEndpointUnavailableError` names the proxy URL instead of reporting a missing alias.
 - BEH-005-04: GIVEN no LLM configuration selector WHEN `LLMConfig.from_env(...)` is called THEN the installed `registry` profile resolves `proxy_url` from `REGISTRY_URL`.
 - BEH-005-05: GIVEN both `LLM_CONFIG_FILE` and `LLM_CONFIG_PROFILE` WHEN configuration is loaded THEN the explicit file wins.
+- BEH-005-06: GIVEN a proxy 400 whose body says the prompt is too long only after its first 300 characters WHEN chat is called THEN `LLMContextWindowError` is raised and its `detail` is still clipped to 300 characters.
+- BEH-005-07: GIVEN a 429 whose body reads "Too many tokens, please wait before trying again." WHEN chat is called THEN a plain `LLMProviderError` is raised.
 
 ## Interfaces
-- `FallbackModelConfig(alias: str, provider_model: str, litellm_params: dict[str, Any])`
+- `FallbackModelConfig(alias: str, provider_model: str, litellm_params: dict[str, Any], max_input_tokens: int | None = None)`
 - `get_llm_config_path(profile: str = "registry") -> Path`
 - `list_llm_config_profiles() -> tuple[str, ...]`
 - `LLMConfig(proxy_url: str | None = None, config_file: Path | None = None, debug_log_messages: bool = False, enable_mlflow_tracing: bool = False, app_name: str | None = None, mlflow_trace_tags: dict[str, str] = {}, api_key: str | None = None, timeout: float = 30.0)`
@@ -50,6 +55,7 @@ Let applications select LLM models through stable aliases while using an explici
 - `LLMConfigError`
 - `LLMEndpointUnavailableError`
 - `LLMProviderError`
+- `LLMContextWindowError`
 
 ## Constraints
 - The selected YAML determines whether the primary path is a proxy (`proxy_url`) or direct provider aliases (`model_list`). A file containing both keeps direct aliases as a degraded path used only when proxy discovery or calls fail with request-level unavailability.
@@ -64,3 +70,4 @@ Let applications select LLM models through stable aliases while using an explici
 ## Open questions
 - Error cases for malformed fallback YAML are enforced in code but not all have direct regression tests.
 - Proxy alias cache invalidation is not exposed; a long-lived client will keep the first discovered alias set.
+- Only the `anthropic` profile declares `model_info.max_input_tokens` so far. The `amsc`, `genesis`, `inl_hpc` and `ollama` profiles name models LiteLLM does not know, so `context_window` returns `None` for them until their owners add the values.
