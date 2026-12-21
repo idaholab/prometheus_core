@@ -251,6 +251,29 @@ as in `completed`:
 }
 ```
 
+`plan` is relayed from the client-agent unchanged. Its `steps` are the stable
+part: every client can list them. The orchestrator's task plan
+(`docs/design/orchestrator-task-plan.md`) has `"kind": "task_plan"`, `steps` as
+strings, and a `task_plan` with the structure for a richer view; a client that
+doesn't know it lists `steps`:
+
+```json
+{
+  "kind": "task_plan",
+  "intent": "A PNG with the word",
+  "steps": ["Create the SVG", "Convert it to PNG (after 1)"],
+  "task_plan": {
+    "goal": "A PNG with the word",
+    "version": 0,
+    "tasks": [
+      { "id": "1", "title": "Create the SVG", "status": "pending", "depends_on": [] },
+      { "id": "2", "title": "Convert it to PNG", "status": "pending", "depends_on": ["1"] }
+    ],
+    "changes": { "added": [], "removed": [], "skipped": [], "retitled": [], "restored": [] }
+  }
+}
+```
+
 **`executing`**:
 
 ```json
@@ -963,12 +986,76 @@ When Valkey is unreachable, the route answers `503` with
 }
 ```
 
+## `GET /api/auth/me` → `MeResponse`
+
+The signed-in user (`app/routers/auth.py`), with the [organizations](#organizations)
+they belong to and the [roles](#roles) they hold there and in those organizations'
+projects, each role with its permissions. The UI reads it to decide what to show, such as
+which organizations and projects to offer and which actions to enable. `401` without a
+valid session. As for organizations, `MeResponse` is defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is its machine definition, and
+`frontend/src/lib/api/types.ts` mirrors it as `Me`.
+
+- **Unchanged fields:** `identifier`, `role` (`admin` for a platform admin, otherwise
+  `user`) and `provider`. Login and bootstrap still return only these three.
+- **`organizations`:** sorted by name, each with:
+  - `is_admin`: whether the user holds the organization's Admin role, which lets them
+    see every project in it (every write still needs the platform `admin` role)
+  - `roles`: the organization roles the user holds
+  - `projects`: the organization's projects where the user holds a role, each with its
+    `roles`. A project the user sees only as an Admin isn't listed here;
+    `GET /api/organizations/{org_id}/projects` lists those.
+- **Each role** has `id`, `name`, `is_admin` and `permissions`, a list of
+  `{resource, action}` names in the [catalog's](#permissions) order. The Admin role lists
+  the whole catalog. Roles and projects are sorted by name.
+- **Only direct grants count.** Roles held through a group are added with group grants
+  (PPLT-692).
+- **Empty `organizations`** for a user with no memberships, or one deactivated since
+  signing in.
+- **Bounded:** the response takes a fixed number of queries, however many memberships
+  the user has.
+
+```json
+{
+  "identifier": "alice",
+  "role": "user",
+  "provider": "credentials",
+  "organizations": [
+    {
+      "id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "name": "Reactor Design",
+      "is_admin": false,
+      "roles": [],
+      "projects": [
+        {
+          "id": "b7e2d4a1-5c3f-4e8b-9a6d-1f0c2e4b6a83",
+          "name": "Core Design",
+          "roles": [
+            {
+              "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36",
+              "name": "Design Engineer",
+              "is_admin": false,
+              "permissions": [
+                { "resource": "artifact", "action": "create" },
+                { "resource": "artifact", "action": "read" },
+                { "resource": "artifact", "action": "update" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Organizations
 
 The platform's tenants and their members (`app/routers/organizations.py`, with the rules
-and queries in `app/services/rbac.py`). Unlike the sections above, these request and
-response models are defined in the router, not in `app/contract.py`; the generated
-`openapi/openapi.json` is their machine definition. The frontend doesn't call these
+and queries in `app/services/rbac.py`). Unlike the chat and session sections above (but
+like `GET /api/auth/me`), these request and response models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these
 routes yet. The admin UI that will call them is tracked as PPLT-39.
 
 **Authentication.** These routes use the session cookie. A request without a valid

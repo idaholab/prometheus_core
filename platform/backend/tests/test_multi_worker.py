@@ -72,7 +72,7 @@ async def test_conversation_binding_is_visible_to_the_other_worker(session_store
     assert snapshot.artifacts == [{"artifact_id": "a1"}]
 
 
-async def test_revoked_sid_401s_on_the_other_worker(monkeypatch, fake_redis, valkey_server):
+async def test_revoked_sid_401s_on_the_other_worker(monkeypatch, fake_redis, valkey_server, wire_db_session):
     """Logging out on one worker logs you out everywhere.
 
     ``_revoked_sids`` used to be a process-local dict, so a retained cookie kept working

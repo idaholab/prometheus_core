@@ -182,6 +182,64 @@ def test_sync_request_requires_context_manager():
         client._request("GET", "/records")
 
 
+def managed_config() -> ConnectionConfig:
+    return ConnectionConfig(
+        organization_id=1,
+        project_id=2,
+        api_key="key",
+        api_secret="secret",
+        base_url="http://nexus.test/api/v1",
+        max_retries=2,
+    )
+
+
+def managed_handler(seen):
+    """Serve tokens "old-token" then "new-token"; reject the first token on any other path."""
+    tokens = iter(["old-token", "new-token"])
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        seen.append((request.headers["authorization"], request.headers.get("x-trace")))
+        if request.headers["authorization"] == "Bearer old-token":
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 1})
+
+    return handler
+
+
+def test_sync_request_retries_a_401_with_the_refreshed_token():
+    """Covers REQ-001-11: after one managed-token 401 the retry carries the new token."""
+    seen = []
+    config = managed_config()
+    client = StorageClient(config)
+    client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(managed_handler(seen))
+    )
+    client._auth_handler = AuthHandler(config, client._http_client)
+
+    response = client._request("GET", "/records/1", headers={"X-Trace": "abc"})
+
+    assert response.json() == {"id": 1}
+    assert seen == [("Bearer old-token", "abc"), ("Bearer new-token", "abc")]
+
+
+async def test_async_request_retries_a_401_with_the_refreshed_token():
+    """Covers REQ-001-11: the async client also retries with the refreshed token."""
+    seen = []
+    config = managed_config()
+    client = AsyncStorageClient(config)
+    client._http_client = httpx.AsyncClient(
+        base_url=config.base_url, transport=httpx.MockTransport(managed_handler(seen))
+    )
+    client._auth_handler = AsyncAuthHandler(config, client._http_client)
+
+    response = await client._request("GET", "/records/1", headers={"X-Trace": "abc"})
+
+    assert response.json() == {"id": 1}
+    assert seen == [("Bearer old-token", "abc"), ("Bearer new-token", "abc")]
+
+
 async def test_default_data_source_is_fetched_once_and_cached_in_sync_and_async():
     """Covers REQ-001-12: the project default data source is fetched once, then cached."""
     seen = []
@@ -246,17 +304,6 @@ async def test_unparseable_default_data_source_response_is_not_reported_as_missi
         await asynchronous._get_data_source_id()
 
 
-def managed_config() -> ConnectionConfig:
-    return ConnectionConfig(
-        organization_id=1,
-        project_id=2,
-        api_key="key",
-        api_secret="secret",
-        base_url="http://nexus.test/api/v1",
-        max_retries=2,
-    )
-
-
 def test_generated_call_refreshes_the_token_after_a_401_and_retries():
     """Covers REQ-001-13: a 401 on a generated call refreshes the token once through _request."""
     tokens = iter(["old-token", "new-token"])
@@ -278,10 +325,8 @@ def test_generated_call_refreshes_the_token_after_a_401_and_retries():
     client._auth_handler = AuthHandler(config, client._http_client)
 
     assert client._get_data_source_id() == 91
-    # Only that the refresh and the retry happen is asserted: ``_request`` builds its headers
-    # once before the retry loop, so the retry still carries the old token. That is a bug in
-    # ``_request`` that PR #706 fixes; once it merges, assert the second lookup sent "new-token".
     assert len(lookups) == 2
+    assert lookups[0].endswith("old-token") and lookups[1].endswith("new-token")
     assert next(tokens, None) is None
 
 
@@ -306,6 +351,7 @@ async def test_async_generated_call_refreshes_the_token_after_a_401_and_retries(
 
     assert await client._get_data_source_id() == 91
     assert len(lookups) == 2
+    assert lookups[0].endswith("old-token") and lookups[1].endswith("new-token")
     assert next(tokens, None) is None
 
 

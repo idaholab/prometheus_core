@@ -258,6 +258,43 @@ export interface User {
   provider: string;
 }
 
+/** One permission a role grants, by name (see the backend's permission catalog). */
+export interface MePermission {
+  resource: string;
+  action: string;
+}
+
+/** A role the signed-in user holds, with its permissions. The Admin role lists the whole catalog. */
+export interface MeRole {
+  id: string;
+  name: string;
+  is_admin: boolean;
+  permissions: MePermission[];
+}
+
+/** A project where the signed-in user holds at least one role. */
+export interface MeProject {
+  id: string;
+  name: string;
+  roles: MeRole[];
+}
+
+/** An organization the signed-in user belongs to. */
+export interface MeOrganization {
+  id: string;
+  name: string;
+  /** Holds the organization's Admin role, so sees every project in it. Writes still need the platform admin role. */
+  is_admin: boolean;
+  roles: MeRole[];
+  /** Only projects where the user holds a role; GET /api/organizations/{id}/projects lists every visible one. */
+  projects: MeProject[];
+}
+
+/** GET /api/auth/me: the user, plus their memberships and role grants. Login and bootstrap return a plain User. */
+export interface Me extends User {
+  organizations: MeOrganization[];
+}
+
 export interface SetupStatus {
   needs_setup: boolean;
 }

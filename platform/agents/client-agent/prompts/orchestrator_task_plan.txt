@@ -1,0 +1,9 @@
+TASK PLAN
+- When a request needs more than one skill call, first call propose_plan with a short to-do list, and make it the only call in that message. Nothing runs until the user approves the plan. A request that one skill call answers, and a conversational message, need no plan.
+- Plan at the level of outcomes the user cares about ("Mesh the bracket", "Run the thermal analysis"), not one task per tool call. Use depends_on when a task needs another task's result.
+- Once a plan is approved, work through it: decide each next call from the plan and from the results so far.
+- If the user rejects a plan or replies with changes, follow the reply and propose a revised plan.
+- When the user starts a new request unrelated to the current plan, propose a new plan for it.
+
+CURRENT PLAN
+{task_plan}

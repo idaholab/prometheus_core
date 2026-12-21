@@ -37,7 +37,7 @@ the level of *tasks* (outcomes), not tool calls with arguments.
 | D-1 | **The plan is a flat list of tasks** with optional `depends_on` between tasks. No nesting, at most 20 tasks. The plan card lists the tasks so that each comes after the tasks it depends on, without numbers (tasks that don't depend on each other may run in any order or at the same time), and shows each task's state with the Jobs Console's step icons. |
 | D-2 | **Plan only multi-step requests.** The model proposes a plan when a request needs more than one skill call. Single-skill requests and conversational answers run as today, with no extra approval. |
 | D-3 | **The model keeps the list current** with an `update_plan` tool that takes the whole list (status per task). |
-| D-4 | **Deviation is a structural diff**, decided by the platform, not the model. Against the approved list: a task *added*, *removed*, newly *skipped*, or *retitled* is a deviation and pauses for approval. Status changes (`pending` → `in_progress` → `completed`, or `failed`) and `depends_on` changes apply silently. |
+| D-4 | **Deviation is a structural diff**, decided by the platform, not the model. Against the approved list: a task *added*, *removed*, newly *skipped*, brought back from skipped (*restored*), or *retitled* is a deviation and pauses for approval. Status changes (`pending` → `in_progress` → `completed`, or `failed`) and `depends_on` changes apply silently. |
 | D-5 | **Per-skill `requires_approval` still asks**, even for a call inside an approved plan. The plan approval covers the approach; the specialist's flag covers the exact call (cost, irreversibility). |
 | D-6 | **Behind a flag.** `ORCHESTRATOR_TASK_PLAN` (default `false`). Off, the tool catalog, system prompt and behaviour are exactly today's. |
 | D-7 | **No wire change.** The approval reuses `status="plan_ready"` and the opaque `plan` dict; its `steps` are strings that today's plan card already renders. |
@@ -88,7 +88,7 @@ first"). The platform diffs the list against the approved plan (D-4):
 | Change against the approved plan | What happens |
 | --- | --- |
 | Only statuses, `failed`, or `depends_on` | Applied at once. Result `succeeded` with the rendered plan. The status line shows "Plan: 2 of 4 tasks done." |
-| A task added, removed, newly `skipped`, or retitled | Pauses for approval, showing the changes. |
+| A task added, removed, newly `skipped`, back from `skipped`, or retitled | Pauses for approval, showing the changes. |
 
 The status-only path is meant to ride in the same assistant message as the next skill
 call, so tracking costs no extra LLM turn. A revision that pauses keeps its batch-mates
@@ -144,14 +144,14 @@ The approval is a normal `plan_ready` response. The `plan` dict is opaque at eve
   "steps": ["Create an SVG with the word", "Convert the SVG to PNG (after 1)"],
   "task_plan": {
     "goal": "...", "version": 1, "tasks": [ ... ],
-    "changes": {"added": [], "removed": [], "skipped": [], "retitled": []}
+    "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []}
   }
 }
 ```
 
 `steps` are strings, which today's `PlanCard` (`frontend/src/features/chat/Chat.tsx`)
 renders as a numbered list with Approve and Reject. A revision marks its tasks
-"(new)", "(removed)", "(skipped)" or "(was: old title)". The structured `task_plan`
+"(new)", "(removed)", "(skipped)", "(restored)" or "(was: old title)". The structured `task_plan`
 feeds the task list in the plan card (step 5). The backend's
 `auto_approve` applies to a task plan like any other plan.
 
