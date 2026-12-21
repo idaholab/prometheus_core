@@ -298,3 +298,25 @@ async def test_resolving_a_tag_with_no_positive_id_raises_in_sync_and_async():
         sync.tags.resolve_ids(["a"])
     with pytest.raises(ValueError, match="valid positive id"):
         await asynchronous.tags.resolve_ids(["a"])
+
+
+@pytest.mark.parametrize(
+    "properties, tags, expected_properties, expected_tag_names",
+    [
+        ('{"a": 1}', '[{"id": 1, "name": "x"}]', {"a": 1}, ["x"]),
+        ({"a": 1}, [{"id": 1, "name": "x"}], {"a": 1}, ["x"]),
+        (None, None, {}, []),
+        ('"just a string"', '{"id": 1}', {}, []),
+        ("[1, 2]", "42", {}, []),
+        ("", "", {}, []),
+    ],
+)
+def test_item_model_accepts_json_strings_decoded_values_and_nulls(
+    properties, tags, expected_properties, expected_tag_names
+):
+    """Covers REQ-002-19: properties and tags may be JSON strings, decoded values or null."""
+    from prometheus_api.storage_client.models.item import Item
+
+    item = Item.from_generated(SimpleNamespace(id=1, name="n", properties=properties, tags=tags))
+    assert item.properties == expected_properties
+    assert [tag.name for tag in item.tags] == expected_tag_names
