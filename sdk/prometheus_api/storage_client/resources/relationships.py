@@ -18,7 +18,7 @@ from deeplynx_nexus_client.api.edge import api_delete_edge_by_id
 from deeplynx_nexus_client.api.edge import api_get_edge_by_id
 from deeplynx_nexus_client.api.record import api_get_edges_by_record
 from deeplynx_nexus_client.api.record import api_get_graph_data_for_record
-from deeplynx_nexus_client.models import EdgeResponseDto, GraphResponse
+from deeplynx_nexus_client.models import EdgeResponseDto
 from ..models.item import value_of
 from ..models.relationship import Relationship, RelationshipCreate
 from ..exceptions import StorageClientError
@@ -283,7 +283,7 @@ class RelationshipsResource(BaseResource):
         """
         organization_id, project_id = self._scope()
         # The generated operation parses the body as a graph object and fails on any other JSON
-        # type, so only its request is used; the body is parsed here to keep the wrapping below.
+        # type, so only its request is used; the body is returned as the server sent it.
         request = api_get_graph_data_for_record._get_kwargs(
             organization_id, project_id, item_id, depth=depth
         )
@@ -293,7 +293,7 @@ class RelationshipsResource(BaseResource):
         body = response.json()
         if not isinstance(body, dict):
             return {"result": body}
-        return dict(GraphResponse.from_dict(body).to_dict())
+        return body
 
     def _parse_relationship(self, data: Dict[str, Any]) -> Relationship:
         """Parse API response data into a Relationship model.

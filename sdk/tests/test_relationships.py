@@ -461,6 +461,10 @@ async def test_item_graph_returns_the_server_graph_in_sync_and_async():
     [
         ({}, {}),
         ({"nodes": None, "links": None}, {"nodes": None, "links": None}),
+        (
+            {"nodes": [], "links": [], "extra": {"k": 1}},
+            {"nodes": [], "links": [], "extra": {"k": 1}},
+        ),
         ([1, 2], {"result": [1, 2]}),
         ("text", {"result": "text"}),
     ],
