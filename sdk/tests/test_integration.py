@@ -30,7 +30,7 @@ from prometheus_api.storage_client import (
     ItemUpdate,
     RelationshipCreate,
 )
-from prometheus_api.storage_client.exceptions import ItemNotFoundError
+from prometheus_api.storage_client.exceptions import ItemNotFoundError, ValidationError
 
 # Test marker to identify test items for safe cleanup
 TEST_MARKER = "storage-client-test-suite"
@@ -439,6 +439,115 @@ class TestSearch:
                     failures.append((item.id, exc))
             if failures:
                 raise AssertionError(f"Could not delete test items: {failures}")
+
+
+# The SDK cannot delete a project tag, so the tag tests use these two fixed names and reuse them on
+# every run instead of leaving a new tag behind each time.
+TAG_A = "storage-client-test-tag-a"
+TAG_B = "storage-client-test-tag-b"
+
+
+@pytest.fixture
+def make_item(client):
+    """Create marked test items, and delete every one at teardown (even if the test failed)."""
+    made = []
+
+    def make(name, tags=None):
+        item = client.items.create(
+            ItemCreate(
+                name=f"{name}-{TEST_RUN_ID}",
+                description="Created to check tags",
+                properties={"_test_suite_marker": TEST_MARKER, "_test_run_id": TEST_RUN_ID},
+                tags=tags,
+            )
+        )
+        made.append(item)
+        return item
+
+    yield make
+
+    # Try every delete so one failure does not leave the rest behind, then fail the test:
+    # leftover test data should not pass silently.
+    failures = []
+    for item in made:
+        try:
+            client.items.delete(item.id)
+        except Exception as exc:  # noqa: BLE001 - collected and re-raised below
+            failures.append((item.id, exc))
+    if failures:
+        raise AssertionError(f"Could not delete test items: {failures}")
+
+
+def tag_names(item):
+    return sorted(tag.name for tag in item.tags)
+
+
+class TestTags:
+    """Test project tags, tagging items, and searching by tag (REQ-002-18)."""
+
+    def test_get_or_create_reuses_a_tag_and_lists_it(self, client):
+        """Covers REQ-002-18: get_or_create returns the same tag twice, and list shows it."""
+        first = client.tags.get_or_create(TAG_A)
+        second = client.tags.get_or_create(TAG_A)
+
+        assert first.id is not None and first.id > 0
+        assert first.name == TAG_A
+        assert second.id == first.id
+        assert TAG_A in {tag.name for tag in client.tags.list()}
+        assert client.tags.resolve_ids([TAG_A, " ", TAG_A]) == [first.id]
+
+    def test_create_with_tags_returns_the_tagged_item(self, client, make_item):
+        """Covers REQ-002-18: create with tags attaches them, and a later get shows them."""
+        item = make_item("tagged-on-create", tags=[TAG_A, TAG_B])
+
+        assert tag_names(item) == [TAG_A, TAG_B]
+        assert tag_names(client.items.get(item.id)) == [TAG_A, TAG_B]
+
+    def test_add_and_remove_tags_change_the_items_tags(self, client, make_item):
+        """Covers REQ-002-18: add_tags and remove_tags attach and detach, one tag at a time."""
+        item = make_item("tag-changes")
+        assert item.tags == []
+
+        assert tag_names(client.items.add_tags(item.id, [TAG_A])) == [TAG_A]
+        assert tag_names(client.items.add_tags(item.id, [TAG_B])) == [TAG_A, TAG_B]
+        assert tag_names(client.items.remove_tags(item.id, [TAG_A])) == [TAG_B]
+        assert tag_names(client.items.get(item.id)) == [TAG_B]
+        assert client.items.remove_tags(item.id, [TAG_B]).tags == []
+
+    def test_changing_no_tags_returns_the_item_unchanged(self, client, make_item):
+        """Covers REQ-002-18: add_tags and remove_tags with nothing to change just read the item."""
+        item = make_item("no-tag-changes", tags=[TAG_A])
+
+        assert tag_names(client.items.add_tags(item.id, [" "])) == [TAG_A]
+        assert tag_names(client.items.remove_tags(item.id, [])) == [TAG_A]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=ValidationError,
+        reason=(
+            "search.by_tags requests /records/search/tags, a route DeepLynx does not have (it "
+            "answers HTTP 400). The real route is GET /records/by-tags, which takes tag IDs and "
+            "has no match_all or paging. Remove this mark when by_tags is fixed."
+        ),
+    )
+    def test_search_by_tags_finds_the_tagged_items(self, client, make_item):
+        """Covers REQ-002-16: by_tags finds items with any tag, and match_all needs every tag."""
+        only_a = make_item("by-tags-only-a", tags=[TAG_A])
+        both = make_item("by-tags-both", tags=[TAG_A, TAG_B])
+        untagged = make_item("by-tags-untagged")
+
+        try:
+            any_tag = {item.id for item in client.search.by_tags([TAG_A]).items}
+            all_tags = {item.id for item in client.search.by_tags([TAG_A, TAG_B], True).items}
+        except ItemNotFoundError as e:
+            # Only a 404 means the route is absent on this server. Any other error, or a failed
+            # assertion below, is a real failure and must not be skipped.
+            pytest.skip(f"Search by tags is not available on this DeepLynx instance: {e}")
+
+        assert {only_a.id, both.id} <= any_tag
+        assert untagged.id not in any_tag
+        assert both.id in all_tags
+        assert only_a.id not in all_tags
 
 
 class TestRelationships:
