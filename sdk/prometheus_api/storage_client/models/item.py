@@ -20,6 +20,7 @@ from deeplynx_nexus_client.models import (
     CreateRecordRequestDto,
     JsonObject,
     RecordResponseDto,
+    RecordTagDto,
     UpdateRecordRequestDto,
 )
 from deeplynx_nexus_client.types import Unset
@@ -226,8 +227,10 @@ def _tags_from_generated(raw: Any) -> List[Tag]:
     for entry in raw:
         if isinstance(entry, dict):
             tags.append(Tag(id=entry.get("id"), name=entry.get("name") or ""))
-        else:
+        elif isinstance(entry, RecordTagDto):
             tags.append(Tag(id=value_of(entry, "id"), name=value_of(entry, "name") or ""))
+        # Anything else (a number, a string, null, a nested list) is not a tag: skip it, so a
+        # malformed answer gives no tag rather than a tag with an empty name.
     return tags
 
 

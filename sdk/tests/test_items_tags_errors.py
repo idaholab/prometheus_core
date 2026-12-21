@@ -320,3 +320,29 @@ def test_item_model_accepts_json_strings_decoded_values_and_nulls(
     item = Item.from_generated(SimpleNamespace(id=1, name="n", properties=properties, tags=tags))
     assert item.properties == expected_properties
     assert [tag.name for tag in item.tags] == expected_tag_names
+
+
+def test_tags_that_are_not_objects_are_skipped_not_made_into_empty_tags():
+    """Covers REQ-002-19: a tags string whose entries are not tags gives no tag for them."""
+    from prometheus_api.storage_client.models.item import Item
+
+    tags = '[1, "x", null, [2], {"id": 3, "name": "ok"}]'
+    item = Item.from_generated(SimpleNamespace(id=1, name="n", properties=None, tags=tags))
+    assert [(tag.id, tag.name) for tag in item.tags] == [(3, "ok")]
+
+
+def test_a_recursion_error_while_decoding_json_is_treated_as_malformed(monkeypatch, caplog):
+    """Covers REQ-002-19: how deep json.loads can go depends on the Python build, so force it."""
+    from prometheus_api.storage_client.models import item as item_module
+
+    def too_deep(text):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(item_module.json, "loads", too_deep)
+    with caplog.at_level("WARNING", logger="prometheus_api.storage_client.models.item"):
+        item = item_module.Item.from_generated(
+            SimpleNamespace(id=1, name="n", properties="{}", tags="[]")
+        )
+
+    assert item.properties == {} and item.tags == []
+    assert "RecursionError" in caplog.text
