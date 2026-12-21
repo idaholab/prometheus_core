@@ -46,6 +46,10 @@ class LLMProviderError(LLMClientError):
         self.provider_model = provider_model
 
 
+class LLMContextWindowError(LLMProviderError):
+    """Raised when a provider rejects a request because it exceeds the model's context window."""
+
+
 class LLMAliasError(ValueError):
     """Raised when a configured model alias is unavailable."""
 

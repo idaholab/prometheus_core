@@ -50,8 +50,8 @@ lookup and no compaction helper.
   nothing uses them. Its built-in model map is also unreliable for our
   profiles. Its values change between litellm versions: 1.102.1 reports 200K
   for `claude-sonnet-5-5` and the pinned 1.106.6 reports 1M. It also does not
-  know most profile model names at all (the `-awsgov` names,
-  `openai/claude-sonnet`, `hosted_vllm/...`, the Ollama aliases).
+  know the gateway and locally served model names of four profiles
+  (`openai/claude-sonnet`, `hosted_vllm/...`, the Ollama aliases).
 
 **Specialist loops.** The gmsh and build123d agents each run a loop inside one
 `_execute`, over OpenAI-style dicts through `AsyncLLMClient`. gmsh allows 40
@@ -188,9 +188,19 @@ the client only under `TYPE_CHECKING`, like `tools.py` (REQ-014-12).
   `proxy_url`, so there the window is `None`. The platform rejects that
   profile anyway. gmsh still defaults to it
   ([section 9](#9-specialist-loops)).
-- Every installed direct-inference profile gets `model_info` for its chat
-  aliases in the same change. Values are set from the provider's documentation
-  for the deployed model, not from litellm's map.
+- Profile values come from the provider's documentation for the deployed
+  model, never from litellm's map. Step 1 can source one profile that way:
+
+  | Profile | Window comes from | Input tokens |
+  | --- | --- | --- |
+  | `anthropic` | YAML, from Anthropic's model table | 1,000,000 |
+  | `inl_litellm` | litellm's map (1.106.6) | 200,000 |
+  | `openai`, `anl_asksage` | litellm's map (1.106.6) | 922,000 (272,000 for `gpt-5.4-nano`) |
+  | `amsc`, `genesis`, `inl_hpc`, `ollama` | unknown | – |
+
+- The last row's models are named by their gateway or served locally, so
+  only the profile owners know their windows (Q-6). Until they add
+  `model_info`, those profiles get overflow recovery only.
 
 ### 5.2 Token estimate
 
@@ -240,8 +250,10 @@ a request for its size.
 - **Proxy path:** in `_check_proxy_response`, which has the full response
   body.
 - **A body matches** when the status is 400 or 413 and the text contains one
-  of `ContextWindowExceededError`, `context length`, `context window`,
-  `prompt is too long`, `maximum context` or `maximum model length`.
+  of `ContextWindowExceededError`, `context_length_exceeded`,
+  `context length`, `context window`, `maximum context`,
+  `maximum model length`, `prompt is too long`, `input is too long` or
+  `too many input tokens`.
 - **A 429 never matches.** Our `-awsgov` models run on Bedrock, whose
   throttling message is "Too many tokens, please wait…".
 - The check reads the full body before `summarize_body` clips it to 300
@@ -679,7 +691,7 @@ calls yet. Step 6d ships the trigger behind a flag, and step 7 turns it on.
 | # | Step | Where | Depends on | Details |
 | --- | --- | --- | --- | --- |
 | 0 | **Begin a turn on catalog workflow starts.** `_workflow_start_endpoint` calls `task_tracking.begin_turn` as the A2A path does, so all stores of one request share one turn id. | client-agent | – | A fix to existing code, in its own PR. Needed by 6b. |
-| 1 | **Context window and overflow error.** `model_info.max_input_tokens` per chat alias in every installed direct-inference profile. `FallbackModelConfig` and `load_fallback_models` read it. `context_window(alias)` on both clients. `LLMContextWindowError` in `_raise_if_provider_error` and `_check_proxy_response` (section 5.4). | sdk | – | Amend specs 005 (profile `model_info`) and 006 (`context_window`, overflow error). |
+| 1 | **Context window and overflow error.** `model_info.max_input_tokens` per chat alias in the `anthropic` profile (section 5.1). `FallbackModelConfig` and `load_fallback_models` read it. `context_window(alias)` on both clients. `LLMContextWindowError` in `_raise_if_provider_error` and `_check_proxy_response` (section 5.4). | sdk | – | Amend spec 005 (REQ-005-21 to 23) and the interface list of 006. |
 | 2 | **Token budget.** `budget.py`: `estimate_tokens`, `ContextBudget` (thresholds, floor check, `for_alias` via `context_window`), `message_groups`, `select_tail`. Pure, no LLM. | sdk | 1 | New SDK spec "LLM context compaction" (next free number). |
 | 3a | **Record, stubs and projection.** `compaction.py`: `CompactionRecord` (with `generation` and `based_on`), `stub_tool_results` with the `describe_result` callback, the anchor merge, `project`. Also a phase-1-only `compact()` with no LLM call. | sdk | 2 | Provider-validity property test. |
 | 3b | **Summary call.** Summary prompt, iterative update, code-filled sections, output checks, `CompactionFailed`. | sdk | 3a | Fake summariser in tests. |
@@ -747,6 +759,11 @@ picks the compaction calls up with the loop (C-2).
   single SDK step that merges consecutive same-role messages before sending
   would fix both. Decide when an alternation-strict model is used for a tool
   loop.
+- **Q-6 Windows for gateway and local profiles.** The `amsc`, `genesis`,
+  `inl_hpc` and `ollama` profiles need `model_info.max_input_tokens` from
+  whoever runs those deployments ([section 5.1](#51-context-window)). The
+  `inl_litellm` value (200,000) comes from litellm's map and should be
+  confirmed against the gateway.
 
 ## 13. Conversation record in DeepLynx
 
