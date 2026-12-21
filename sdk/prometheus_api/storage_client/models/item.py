@@ -21,6 +21,7 @@ from deeplynx_nexus_client.models import (
     RecordResponseDto,
     UpdateRecordRequestDto,
 )
+from deeplynx_nexus_client.types import Unset
 from pydantic import BaseModel, Field
 
 
@@ -205,7 +206,7 @@ def _tags_from_generated(raw: Any) -> List[Tag]:
 def value_of(obj: Any, name: str) -> Any:
     """Return an attribute of a generated DTO, or ``None`` when it is ``UNSET``."""
     found = getattr(obj, name, None)
-    return found if type(found).__name__ != "Unset" else None
+    return None if isinstance(found, Unset) else found
 
 
 class BulkItemCreate(BaseModel):
