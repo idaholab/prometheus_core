@@ -188,7 +188,8 @@ Relationships read back through the generated models behave as follows:
 
 - `get_item_relationships` builds each relationship from the generated `RelatedRecordsResponseDto`,
   which declares only the related record's ID and name, the project ID and the relationship's
-  name. On DeepLynx v0.8.0 the list route sends exactly those four fields, so listed relationships
+  name. On DeepLynx v0.8.0 the list route sends exactly those four fields (a local v0.9.0 server
+  was also checked, and sends no `id` or `properties` either), so listed relationships
   have `id` 0, empty `properties` and no timestamps, as they did before this change (the old
   parser read `id` and `properties` from the response, but the server never sent them). A server
   that sends more fields would no longer have them read. `relationships.get(id)` returns the edge
@@ -200,7 +201,9 @@ Migration steps:
    install resolves from the SDK's `pyproject.toml`, not from a lock file, so it needs access to PyPI
    (an offline or proxied environment must mirror `deeplynx-nexus-client`, `attrs` and `python-dateutil`). If you install without
    dependencies, install `deeplynx-nexus-client>=0.8.0.1,<0.9` yourself (it needs `attrs` and
-   `python-dateutil`).
+   `python-dateutil`). Without it, importing `prometheus_api.storage_client` fails with
+   `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`, whether or not your agent uses
+   relationships.
 2. Do not rely on `id` or `properties` of the relationships `get_item_relationships` returns;
    they are `0` and `{}` on v0.8.0. Use `relationships.get(id)` for an edge's properties.
 

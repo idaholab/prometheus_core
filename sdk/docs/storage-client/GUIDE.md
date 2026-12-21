@@ -281,6 +281,9 @@ rels = client.relationships.bulk_create([
 # Get all relationships for an item
 all_rels = client.relationships.get_item_relationships(item_id=123)
 outgoing = client.relationships.get_item_relationships(item_id=123, direction="outgoing")
+# Listed relationships carry the two item IDs and the relationship type only: `id` is 0 and
+# `properties` is empty, because DeepLynx's list route sends no edge ID or properties.
+# `get(id)` returns the properties but an empty `relationship_type`.
 
 # Get relationship graph
 graph = client.relationships.get_item_graph(item_id=123, depth=2)
