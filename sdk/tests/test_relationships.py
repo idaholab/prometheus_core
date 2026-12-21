@@ -24,7 +24,11 @@ from prometheus_api.storage_client.async_resources.relationships import (
 )
 from deeplynx_nexus_client.models import RelatedRecordsResponseDto
 
-from prometheus_api.storage_client.exceptions import StorageClientError
+from prometheus_api.storage_client.exceptions import (
+    APIError,
+    ItemNotFoundError,
+    StorageClientError,
+)
 from prometheus_api.storage_client.models.relationship import (
     Relationship,
     RelationshipCreate,
@@ -585,3 +589,37 @@ async def test_ids_are_coerced_to_int_before_they_reach_a_path():
         with pytest.raises(ValueError):
             await AsyncRelationshipsResource(async_client).get(bad)
     assert client.calls == async_client.calls == []
+
+
+class FailingClient(SyncClient):
+    def __init__(self, error):
+        super().__init__(None)
+        self.error = error
+
+    def _request(self, method, path, **kwargs):
+        raise self.error
+
+
+class AsyncFailingClient(FailingClient):
+    async def _get_data_source_id(self):
+        return 7
+
+    async def _request(self, method, path, **kwargs):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error", [ItemNotFoundError(item_id=11), APIError("Edge with id 11 not found", status_code=500)]
+)
+async def test_get_and_delete_let_the_client_error_through(error):
+    """Covers REQ-003-08: error mapping stays in _request; get and delete do not swallow it."""
+    sync, asynchronous = (
+        RelationshipsResource(FailingClient(error)),
+        AsyncRelationshipsResource(AsyncFailingClient(error)),
+    )
+    for call in (sync.get, sync.delete):
+        with pytest.raises(type(error)):
+            call(11)
+    for acall in (asynchronous.get, asynchronous.delete):
+        with pytest.raises(type(error)):
+            await acall(11)

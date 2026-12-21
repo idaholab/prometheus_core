@@ -153,7 +153,8 @@ class AsyncRelationshipsResource(AsyncBaseResource):
         """Get a relationship by ID.
 
         Raises:
-            ItemNotFoundError: If relationship doesn't exist
+            ItemNotFoundError: If the server answers 404.
+            APIError: Any other error status. DeepLynx answers a missing edge with a 500.
         """
         organization_id, project_id = self._scope()
         response = await api_get_edge_by_id.asyncio_detailed(
@@ -165,7 +166,8 @@ class AsyncRelationshipsResource(AsyncBaseResource):
         """Delete a relationship.
 
         Raises:
-            ItemNotFoundError: If relationship doesn't exist
+            ItemNotFoundError: If the server answers 404.
+            APIError: Any other error status. DeepLynx answers a missing edge with a 500.
         """
         organization_id, project_id = self._scope()
         await api_delete_edge_by_id.asyncio_detailed(
