@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- base (shared) ----
-FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS base
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 WORKDIR /app
 
 RUN apt-get update \
@@ -70,7 +70,7 @@ RUN npm run build
 # ---- prod ----
 # The unprivileged variant runs as UID 101 and keeps its pid and temp files in
 # /tmp, so it works with a read-only root filesystem.
-FROM nginx/nginx-unprivileged:1.31.9-alpine@sha256:60214a103e6f38e953ff957f34b1f2e97a9db801ab2df3821da955d0fe6cadd6 AS prod
+FROM nginx/nginx-unprivileged:1.31.10-alpine@sha256:0b6e0a5899ea3f5f9cb08ffa346501ffce05bc2e7b88f45e1289386667eaaf97 AS prod
 # The nginx image renders /etc/nginx/templates/*.template at start, substituting
 # ${BACKEND_UPSTREAM}. It renders into /tmp rather than conf.d/, which isn't
 # writable with a read-only root (nginx would then start on the stock config,
