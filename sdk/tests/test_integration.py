@@ -719,6 +719,24 @@ class TestFileUpload:
                 except Exception as e:
                     print(f"Warning: Failed to delete test file {file_id}: {e}")
 
+    def test_upload_stores_the_callers_description(self, client, tmp_path):
+        """The description passed to ``upload`` reaches the file's record.
+
+        The server's upload route has no top-level description field, so a description sent as
+        a plain form field is dropped and the record gets the file name instead. It travels in
+        the ``metadata`` part. This fails if that regresses.
+        """
+        source = tmp_path / "described_upload.txt"
+        source.write_bytes(b"content with a description")
+
+        file_meta = client.files.upload(
+            source, name="described_upload.txt", description="Upload description"
+        )
+        try:
+            assert client.items.get(file_meta.id).description == "Upload description"
+        finally:
+            client.files.delete(file_meta.id)
+
     def test_upload_chunked_round_trips_a_multi_chunk_file(self, client, tmp_path):
         """A file sent in several chunks comes back whole, with the caller's description.
 

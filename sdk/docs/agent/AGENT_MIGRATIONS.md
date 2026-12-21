@@ -151,7 +151,7 @@ print(result.columns, result.data[:3])
 ### The Storage Client Needs the Generated Nexus Client Package
 
 `prometheus_api.storage_client` now imports `deeplynx_nexus_client` (the generated Nexus Python
-client) when it loads, and sends tags, items, search results, relationships and the default-data-source lookup through it.
+client) when it loads, and sends tags, items, search results, relationships, file operations and the default-data-source lookup through it.
 Later changes move the other storage client resources onto it. Importing the storage client
 without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
 suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
@@ -194,6 +194,17 @@ Relationships read back through the generated models behave as follows:
   parser read `id` and `properties` from the response, but the server never sent them). A server
   that sends more fields would no longer have them read. `relationships.get(id)` returns the edge
   without a name, so its `relationship_type` is empty.
+
+File operations go through the generated operations and models and behave as follows:
+
+- `files.upload(..., description=...)` sends the description in the request's `metadata` part. Before,
+  it was sent as a top-level form field that the server's upload route has no field for, and on
+  DeepLynx v0.8.0 the file's record got the file name as its description instead: an upload with
+  `description="desc-from-devel"` stored `zz-probe-devel.txt`. The description you pass now reaches
+  the record.
+- `files.upload_chunked` sends the same requests as before (camelCase names, the completion carrying
+  the number of chunks actually sent, and the description in `metadata`), now built from the
+  generated operations.
 
 Migration steps:
 
