@@ -27,6 +27,7 @@ def build_query_request(
     project_id: int,
     record_id: int,
     view_name: str,
+    *,
     sql_query: Optional[str],
     limit: Optional[int],
     row_stride: Optional[int],
@@ -150,12 +151,12 @@ class TimeseriesResource(BaseResource):
             project_id,
             record_id,
             view_name,
-            sql_query,
-            limit,
-            row_stride,
-            start_row,
-            stop_row,
-            columns,
+            sql_query=sql_query,
+            limit=limit,
+            row_stride=row_stride,
+            start_row=start_row,
+            stop_row=stop_row,
+            columns=columns,
         )
         response = self._client._request(method, path, **request)
         return parse_query_response(read_query_body(response))
