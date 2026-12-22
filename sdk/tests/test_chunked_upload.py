@@ -262,3 +262,36 @@ async def test_a_completion_answer_that_is_not_an_object_is_an_error_in_sync_and
         FilesResource(ListAnswerRecorder()).upload_chunked(path, chunk_size=4)
     with pytest.raises(StorageClientError, match="complete upload"):
         await AsyncFilesResource(AsyncListAnswerRecorder()).upload_chunked(path, chunk_size=4)
+
+
+class ShrinkingFile:
+    """A path whose size, as stat reports it, is larger than what the file holds when read."""
+
+    def __init__(self, real, claimed_size):
+        self._real, self._claimed = real, claimed_size
+
+    def exists(self):
+        return True
+
+    @property
+    def name(self):
+        return self._real.name
+
+    def stat(self):
+        return SimpleNamespace(st_size=self._claimed)
+
+    def __fspath__(self):
+        return str(self._real)
+
+
+async def test_a_file_that_shrinks_during_the_upload_completes_with_the_chunks_sent(tmp_path):
+    """Covers REQ-003-05: the count is what was sent, not what stat promised."""
+    claimed = ShrinkingFile(file_of(tmp_path, 4), 10)  # 2 chunks of 2 bytes; stat says 5 chunks
+    sync_client, async_client = Recorder(), AsyncRecorder()
+
+    FilesResource(sync_client).upload_chunked(claimed, chunk_size=2)
+    await AsyncFilesResource(async_client).upload_chunked(claimed, chunk_size=2)
+
+    for client in (sync_client, async_client):
+        assert kinds(client) == ["start", "chunk", "chunk", "complete"]
+        assert client.calls[-1]["json"]["totalChunks"] == 2
