@@ -202,6 +202,9 @@ File operations go through the generated operations and models and behave as fol
   DeepLynx v0.8.0 the file's record got the file name as its description instead: an upload with
   `description="desc-from-devel"` stored `zz-probe-devel.txt`. The description you pass now reaches
   the record.
+  Only a non-empty description is sent: `description=None` or `description=""` sends no `metadata`
+  part, so the record's description is still the file name. Code or tests that expect the file name
+  as the description after an upload that passed one must change.
 - `FileMetadata.created_at` from `files.get` and `files.upload` is now always `None`, because the
   file's record carries no creation time. `updated_at` comes from the record's `lastUpdatedAt`.
   Code that calls methods on `created_at` (for example `.isoformat()`) must handle `None`.
