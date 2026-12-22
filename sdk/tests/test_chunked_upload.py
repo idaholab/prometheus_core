@@ -311,3 +311,54 @@ async def test_a_failing_cancel_is_logged_at_debug(tmp_path, caplog):
             if hasattr(result, "__await__"):
                 await result
         assert any("Cancelling upload" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_chunk_retried_after_a_timeout_carries_the_whole_chunk(tmp_path):
+    """Covers REQ-003-05: the chunk body is a file object, and a retry must send it from the start.
+
+    The first attempt reads the body and then times out, so a retry that did not rewind the
+    chunk would send it empty.
+    """
+    from prometheus_api.storage_client import (
+        AsyncStorageClient,
+        ConnectionConfig,
+        StorageClient,
+    )
+    from prometheus_api.storage_client.auth import AsyncAuthHandler, AuthHandler
+
+    path = file_of(tmp_path, 4)
+    bodies = []
+
+    def handler(request):
+        if request.url.path.endswith("/start"):
+            return httpx.Response(200, json={"uploadId": "up-1"})
+        if request.url.path.endswith("/chunk"):
+            bodies.append(request.read())
+            if len(bodies) % 2 == 1:  # every first attempt times out after its body was read
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(200, json={"chunkUploadStatus": "success"})
+        return httpx.Response(200, json=RECORD)
+
+    config = ConnectionConfig(
+        organization_id=1,
+        project_id=2,
+        jwt_token="test-token",
+        base_url="http://nexus.test/api/v1",
+        max_retries=2,
+    )
+    sync_client = StorageClient(config)
+    sync_client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    sync_client._auth_handler = AuthHandler(config, sync_client._http_client)
+    async_client = AsyncStorageClient(config)
+    async_client._http_client = httpx.AsyncClient(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    async_client._auth_handler = AsyncAuthHandler(config, async_client._http_client)
+
+    FilesResource(sync_client).upload_chunked(path, chunk_size=4)
+    await AsyncFilesResource(async_client).upload_chunked(path, chunk_size=4)
+
+    assert len(bodies) == 4
+    assert all(path.read_bytes() in body for body in bodies)
