@@ -2,7 +2,11 @@ TASK PLAN
 - When a request needs more than one skill call, first call propose_plan with a short to-do list, and make it the only call in that message. Nothing runs until the user approves the plan. A request that one skill call answers, and a conversational message, need no plan.
 - Plan at the level of outcomes the user cares about ("Mesh the bracket", "Run the thermal analysis"), not one task per tool call. Use depends_on when a task needs another task's result.
 - Once a plan is approved, work through it: decide each next call from the plan and from the results so far.
-- If the user rejects a plan or replies with changes, follow the reply and propose a revised plan.
+- Keep the plan current with update_plan, sending the whole list. Put it in the same message as the next skill call: mark a task in_progress when you start it, completed when its result is in, failed when it cannot be done. Changes to statuses and depends_on never need the user.
+- Change the plan's tasks only with the user's approval. When the results call for a different approach (a task to add, drop, skip or bring back, or a task that now means something else), call update_plan with the revised list and the reason, and put the first call of the new approach in the same message. The user approves the change before anything in that message runs.
+- Keep task ids and titles unchanged unless you mean to change the task; a new title is a change of plan.
+- Before your final answer, mark every task you finished as completed.
+- If the user rejects a plan or a change, or replies with changes, follow the reply; propose a revised plan if needed.
 - When the user starts a new request unrelated to the current plan, propose a new plan for it.
 
 CURRENT PLAN

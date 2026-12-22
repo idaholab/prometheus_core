@@ -89,6 +89,7 @@ MAX_DIGEST_SKILLS = 20
 DIGEST_INPUT_CHARS = 400
 ASK_USER_TOOL = "ask_user"
 PROPOSE_PLAN_TOOL = "propose_plan"
+UPDATE_PLAN_TOOL = "update_plan"
 # Attached by the orchestrator on every invocation; never model-authored.
 ORCHESTRATOR_PARAMS = {"artifacts", "conversation_id"}
 
@@ -218,6 +219,43 @@ PROPOSE_PLAN_SPEC = ToolSpec(
             },
         },
         "required": ["goal", "tasks"],
+    },
+)
+
+
+UPDATE_PLAN_SPEC = ToolSpec(
+    name=UPDATE_PLAN_TOOL,
+    kind="plan",
+    target=UPDATE_PLAN_TOOL,
+    label="Update plan",
+    agent_name="orchestrator",
+    description=(
+        "Keep the approved plan current: send the whole task list with each task's status. Status "
+        "and depends_on changes apply at once. Adding, removing, skipping, bringing back a skipped "
+        "task or retitling a task is a change of plan the user must approve; give the reason, and "
+        "put the first call of the new approach in the same message."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "tasks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": task_plan.MAX_TASKS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string", "description": "The task's id; a new id adds a task."},
+                        "title": {"type": "string", "description": "Leave out to keep the current title."},
+                        "status": {"type": "string", "enum": list(task_plan.STATUSES)},
+                        "depends_on": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["id", "status"],
+                },
+            },
+            "reason": {"type": "string", "description": "Why the plan changes, shown to the user."},
+        },
+        "required": ["tasks"],
     },
 )
 
@@ -381,6 +419,7 @@ async def build_tool_catalog() -> Dict[str, ToolSpec]:
     specs: Dict[str, ToolSpec] = {ASK_USER_TOOL: ASK_USER_SPEC}
     if runtime.ENABLE_TASK_PLAN:
         specs[PROPOSE_PLAN_TOOL] = PROPOSE_PLAN_SPEC
+        specs[UPDATE_PLAN_TOOL] = UPDATE_PLAN_SPEC
     for capability in capabilities:
         name = _unique_tool_name(_tool_name(capability.skill_id), specs)
         specs[name] = _skill_spec(name, capability)
@@ -457,8 +496,8 @@ def begin_user_turn(
     state["pending_note"] = ""
     state["turn_tool_results"] = {}
     state["turn_tool_inputs"] = {}
-    if not task_plan.has_open_tasks(state.get("task_plan")):
-        # A finished plan must not steer the next request.
+    if not runtime.ENABLE_TASK_PLAN or not task_plan.has_open_tasks(state.get("task_plan")):
+        # A finished plan must not steer the next request, nor one kept from before the flag went off.
         state["task_plan"] = None
     unused = state.pop("start_inputs", None)
     if unused:
@@ -787,14 +826,7 @@ def _new_call(
         call["status"] = "needs_answer"
         return call
     if spec.kind == "plan":
-        try:
-            proposed = task_plan.propose(call["arguments"].get("goal"), call["arguments"].get("tasks"))
-        except task_plan.PlanError as exc:
-            _finish(call, {"status": "failed", "error": str(exc)})
-            return call
-        call["proposed_plan"] = proposed
-        call["approval"] = task_plan.approval(proposed)
-        call["status"] = "needs_approval"
+        _new_plan_call(call, state)
         return call
     if spec.kind == "skill":
         call["arguments"] = normalize_params_for_input_schema(call["arguments"], spec.input_schema)
@@ -992,8 +1024,11 @@ def apply_reply(
 
 
 def approve_pending(state: Dict[str, Any]) -> None:
-    for call in state.get("pending_calls") or []:
-        if call["status"] == "needs_approval":
+    """Approve what the last card showed: a plan if one was pending, else the skill calls."""
+    calls = state.get("pending_calls") or []
+    plan_shown = any(call["kind"] == "plan" and call["status"] == "needs_approval" for call in calls)
+    for call in calls:
+        if call["status"] == "needs_approval" and (call["kind"] == "plan" or not plan_shown):
             call["approved"] = True
             call["status"] = "ready"
 
@@ -1322,16 +1357,63 @@ def _pause_workflow(call: Dict[str, Any], blocked: List[Dict[str, Any]]) -> None
     call["status"] = "waiting_input"
 
 
+def _new_plan_call(call: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """A proposal, or a structural revision, waits for approval; progress applies at once."""
+    arguments = call["arguments"]
+    approved = state.get("task_plan")
+    try:
+        if call["target"] == PROPOSE_PLAN_TOOL:
+            proposed = task_plan.propose(arguments.get("goal"), arguments.get("tasks"))
+            call["approval"] = task_plan.approval(proposed)
+            call["pause_message"] = f"Proposed plan: {proposed['goal']}"
+        elif not approved:
+            raise task_plan.PlanError("There is no approved plan to update; call propose_plan first.")
+        else:
+            proposed = task_plan.update(approved, arguments.get("tasks"))
+            changes = task_plan.diff(approved, proposed)
+            if not changes.structural:
+                # Progress applies when its batch runs, so a held or rejected batch leaves the plan alone.
+                call["proposed_plan"] = proposed
+                call["status"] = "ready"
+                return
+            reason = " ".join(str(arguments.get("reason") or "").split())
+            call["approval"] = task_plan.approval(proposed, previous=approved, changes=changes, reason=reason)
+            call["pause_message"] = f"Change of plan: {reason}" if reason else "Please review the change of plan:"
+    except task_plan.PlanError as exc:
+        _finish(call, {"status": "failed", "error": str(exc)})
+        return
+    call["proposed_plan"] = proposed
+    call["status"] = "needs_approval"
+
+
 def _apply_plan(call: Dict[str, Any], state: Dict[str, Any]) -> None:
-    """Make an approved proposal the conversation's task plan."""
+    """Make an approved proposal or revision the conversation's task plan."""
     state["task_plan"] = task_plan.approve(call["proposed_plan"], state.get("task_plan"))
     _finish(call, {"status": "approved", "plan": task_plan.render(state["task_plan"])})
 
 
+def _apply_progress(call: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """Apply a status-only update now that its batch runs."""
+    state["task_plan"] = call["proposed_plan"]
+    runtime.store_status_update(str(state.get("conversation_id") or ""), task_plan.progress(state["task_plan"]))
+    _finish(call, {"status": "succeeded", "plan": task_plan.render(state["task_plan"])})
+
+
 def _hold_for_plan(calls: List[Dict[str, Any]]) -> None:
-    """A plan proposal runs alone: nothing else in its message runs before it is approved."""
-    proposal = next((c for c in calls if c["kind"] == "plan" and c["target"] == PROPOSE_PLAN_TOOL), None)
+    """A plan proposal runs alone, and a message changes the plan at most once.
+
+    Nothing else in a proposal's message runs before it is approved. Of several
+    update_plan calls only the first counts, so the card shows the change that applies.
+    """
+    plan_calls = [call for call in calls if call["kind"] == "plan"]
+    proposal = next((call for call in plan_calls if call["target"] == PROPOSE_PLAN_TOOL), None)
     if proposal is None:
+        for extra in plan_calls[1:]:
+            if extra["status"] != "done":
+                _finish(
+                    extra,
+                    {"status": "not_executed", "message": "Send one update_plan per message, with the whole list."},
+                )
         return
     for call in calls:
         if call is not proposal and call["status"] != "done":
@@ -1343,9 +1425,7 @@ def _hold_for_plan(calls: List[Dict[str, Any]]) -> None:
 
 async def _run_call(call: Dict[str, Any], state: Dict[str, Any]) -> None:
     try:
-        if call["kind"] == "plan":
-            _apply_plan(call, state)
-        elif call["kind"] == "workflow":
+        if call["kind"] == "workflow":
             await _run_workflow(call, state)
         else:
             await _run_skill(call, state)
@@ -1442,7 +1522,8 @@ def _form_questions(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> L
 
 
 def _plan(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -> Dict[str, Any]:
-    calls = [call for call in state.get("pending_calls") or [] if call["status"] != "done"]
+    # A plan call never shows on a skill card: a change of plan has its own, progress needs none.
+    calls = [call for call in state.get("pending_calls") or [] if call["status"] != "done" and call["kind"] != "plan"]
     steps: List[Dict[str, Any]] = []
     duration = 0
     for call in calls:
@@ -1497,15 +1578,23 @@ async def _drive_batch(state: Dict[str, Any], catalog: Mapping[str, ToolSpec]) -
     if plan_call is not None:
         return LoopOutcome(
             "needs_approval",
-            message=_pause_message(state, "Please review and approve the plan:"),
+            # Without text from the model, say what the plan is for or why it changes.
+            message=_pause_message(state, plan_call["pause_message"]),
             plan=plan_call["approval"],
         )
+    for call in calls:
+        if call["kind"] == "plan" and call["status"] == "ready" and call.get("approved"):
+            # The approved change of plan holds from now on, before any skill approval.
+            _apply_plan(call, state)
     if any(call["status"] == "needs_approval" for call in calls):
         return LoopOutcome(
             "needs_approval",
             message=_pause_message(state, "Please review and approve the next step(s):"),
             plan=_plan(state, catalog),
         )
+    for call in calls:
+        if call["kind"] == "plan" and call["status"] == "ready":
+            _apply_progress(call, state)
     runnable = [call for call in calls if call["status"] in {"ready", "resume"}]
     if runnable:
         await asyncio.gather(*(_run_call(call, state) for call in runnable))
@@ -1581,5 +1670,6 @@ async def _advance(
         _hold_for_plan(state["pending_calls"])
         _fill_start_inputs(state, catalog)
         for call in state["pending_calls"]:
-            if call["status"] in {"ready", "needs_args", "needs_approval"}:
+            # Not the plan tools: they are the orchestrator's own, and a plan card or the progress line shows them.
+            if call["kind"] != "plan" and call["status"] in {"ready", "needs_args", "needs_approval"}:
                 runtime.store_status_update(conversation_id, f"Next step: '{call['target']}'.")

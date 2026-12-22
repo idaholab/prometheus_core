@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Design, not built. Proposed 2026-12-17. |
+| **Status** | Steps 1–4 built behind `ORCHESTRATOR_TASK_PLAN` (off by default); steps 5–6 open. Proposed 2026-12-17. |
 | **Approver** | Daniel Schwen |
 | **Scope** | `agents/client-agent/` orchestrator loop; `frontend/` plan card. |
 | **Related** | [Client-Agent Orchestration as a Tool-Calling Loop](../docs/dev-docs/agent-loop-orchestration.md), [Mid-Execution User Approval](user-approval.md), [Hierarchical Orchestration](hierarchical-orchestration.md) |
@@ -144,7 +144,8 @@ The approval is a normal `plan_ready` response. The `plan` dict is opaque at eve
   "steps": ["Create an SVG with the word", "Convert the SVG to PNG (after 1)"],
   "task_plan": {
     "goal": "...", "version": 1, "tasks": [ ... ],
-    "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []}
+    "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []},
+    "previous_titles": {}            // id -> approved title, for removed and retitled tasks
   }
 }
 ```
@@ -162,10 +163,19 @@ feeds the task list in the plan card (step 5). The backend's
 - **A revision the user asked for still asks.** "Also make it blue" in a follow-up turn
   adds a task, which is a structural change. This is deliberate in the first iteration;
   see open question Q-1.
+- **Approving a plan approves its tasks, not each call.** The user sees task titles, not
+  skill arguments. A skill without `requires_approval` then runs with the arguments the
+  model picks, as it does without a plan, and a call held back with a change of plan runs
+  with arguments the card didn't show. Plan approval is not consent to each action; a
+  skill that needs that keeps `requires_approval` (D-5).
 - **The plan relies on the model to report deviations.** D-4 makes the *judgement*
   deterministic, but a model that never calls `update_plan` and just calls other skills
   is not caught. A guard that bounces calls not covered by an open task was considered
   and left out (it needs tasks to name their tools, and false positives cost turns).
+- **An abandoned plan lingers.** A plan stays until every task is completed, failed or
+  skipped. If the model drops a plan without marking its tasks, the open tasks stay in
+  every later system prompt and can steer an unrelated request; the prompt asks for a new
+  `propose_plan` then, but nothing enforces it.
 - **Restore.** A reloaded conversation does not re-render plan cards today
   (`get_transcript` keeps only text entries); task plans inherit that.
 

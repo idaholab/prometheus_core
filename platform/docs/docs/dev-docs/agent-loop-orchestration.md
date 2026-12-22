@@ -102,6 +102,11 @@ Deleted: `planner.py`, `planner_models.py`, `orchestrator/planning_flow.py`,
 * **Workflow tools**: one per compiled template (`workflow_tool_name(id)`). Parameters are
   the template's `required_input_paths`, as flat properties keyed by dotted path.
 * **`ask_user`**: open clarification questions, given as a list of typed form fields.
+* **`propose_plan` / `update_plan`** (only with `ORCHESTRATOR_TASK_PLAN=true`): the task
+  plan, a to-do list the user approves before a multi-step request runs. The approved
+  plan is shown in the system prompt on every step. Status updates apply at once; adding,
+  removing, skipping, bringing back or retitling a task pauses for approval. See
+  [Orchestrator Task Plan](../../design/orchestrator-task-plan.md).
 
 ### 3.3 Call lifecycle
 
@@ -111,7 +116,7 @@ Every tool call in an assistant message becomes a **pending call** with a status
 |--------|---------|-----------------------|
 | `needs_args` | Required *user-input* parameters are missing (schema-derived). | The user submits the form. |
 | `needs_answer` | `ask_user` question. | The user answers (form or free text). |
-| `needs_approval` | Skill has `requires_approval` or the workflow has `metadata.requires_approval`. | The user approves or rejects. |
+| `needs_approval` | Skill has `requires_approval`, the workflow has `metadata.requires_approval`, or the call proposes a task plan or makes a structural change to it. | The user approves or rejects. |
 | `ready` | Validated, runnable. | It executes. |
 | `waiting_input` | A specialist returned A2A `INPUT_REQUIRED`. | The user answers and the same A2A task resumes. |
 | `done` | Has a tool-result message. | — |
@@ -125,7 +130,9 @@ before the call runs.
 
 **Batch rule:** if any call in an assistant message needs the user (args, answer,
 approval), nothing in that message runs until every call is ready. Forms come first,
-then approval. Once all calls are ready, they run concurrently (`asyncio.gather`), which
+then approval; a task-plan approval comes before the skill approvals of the same batch,
+which get their own card. A `propose_plan` call runs alone: the other calls of its message
+end as `not_executed`. Once all calls are ready, they run concurrently (`asyncio.gather`), which
 is how parallel work is expressed. After every call in the batch is `done`, the tool
 results are appended in call order and the loop continues. This keeps the transcript
 valid for every provider: each `tool_call_id` gets exactly one result before the next
@@ -252,6 +259,7 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
 | Final text, ≥ 1 skill ran this turn | `completed` (`message` = `report` = text, `tool_results`, suggested queries) |
 | Final text, no skill ran | `answer` |
 | Paused on `needs_args` / `needs_answer` / `waiting_input` | `needs_info` with `followup_questions` |
+| Paused on a task plan | `plan_ready` with `plan` = `{kind: "task_plan", intent, steps: [task strings], task_plan: {goal, version, tasks, changes, previous_titles}}` |
 | Paused on `needs_approval` | `plan_ready` with `plan` = the pending batch (steps = `{name, agent, description}` per call; a workflow call adds `workflow_id`, `selection_source` and any pinned `workflow_version`) |
 | Loop error or turn limit | `error` |
 
