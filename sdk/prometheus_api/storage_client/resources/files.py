@@ -146,6 +146,7 @@ class FilesResource(BaseResource):
             ItemNotFoundError: If file doesn't exist
             StorageClientError: If the response is not a record
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         response = api_get_a_record.sync_detailed(
             organization_id, project_id, file_id, client=self._generated()
@@ -171,6 +172,7 @@ class FilesResource(BaseResource):
             client.files.download(123, Path("downloaded.csv"))
             ```
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         response = api_download_file.sync_detailed(
             organization_id, project_id, file_id, client=self._generated()
@@ -186,6 +188,7 @@ class FilesResource(BaseResource):
         Raises:
             ItemNotFoundError: If file doesn't exist
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         api_delete_file.sync_detailed(
             organization_id, project_id, file_id, client=self._generated()

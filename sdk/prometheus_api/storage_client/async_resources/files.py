@@ -66,6 +66,7 @@ class AsyncFilesResource(AsyncBaseResource):
             ItemNotFoundError: If file doesn't exist
             StorageClientError: If the response is not a record
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         response = await api_get_a_record.asyncio_detailed(
             organization_id, project_id, file_id, client=self._generated()
@@ -91,6 +92,7 @@ class AsyncFilesResource(AsyncBaseResource):
             await client.files.download(123, Path("downloaded.csv"))
             ```
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         response = await api_download_file.asyncio_detailed(
             organization_id, project_id, file_id, client=self._generated()
@@ -106,6 +108,7 @@ class AsyncFilesResource(AsyncBaseResource):
         Raises:
             ItemNotFoundError: If file doesn't exist
         """
+        file_id = int(file_id)  # a non-numeric id must not reach the URL path
         organization_id, project_id = self._scope()
         await api_delete_file.asyncio_detailed(
             organization_id, project_id, file_id, client=self._generated()

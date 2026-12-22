@@ -264,3 +264,17 @@ async def test_a_missing_file_raises_item_not_found_in_sync_and_async(tmp_path, 
         await getattr(AsyncFilesResource(AsyncMissingFileClient(None)), operation)(*args)
 
     assert not target.exists()
+
+
+@pytest.mark.parametrize("operation", ["get", "download", "delete"])
+async def test_a_non_numeric_file_id_is_rejected_before_any_request(tmp_path, operation):
+    """Covers REQ-003-02: a file id that is not a number never reaches the URL path."""
+    sync_client, async_client = SyncClient(None), AsyncClient(None)
+    args = ("../x", tmp_path / "out.bin") if operation == "download" else ("../x",)
+
+    with pytest.raises(ValueError):
+        getattr(FilesResource(sync_client), operation)(*args)
+    with pytest.raises(ValueError):
+        await getattr(AsyncFilesResource(async_client), operation)(*args)
+
+    assert sync_client.calls == [] and async_client.calls == []
