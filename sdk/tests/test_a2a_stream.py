@@ -346,3 +346,19 @@ async def test_interaction_falls_back_to_status_text_without_callback():
         new_task_accumulator(), _interaction_envelope(), status_callback=on_status
     )
     assert statuses == ["Waiting for your approval"]
+
+
+async def test_task_callback_gets_the_id_from_any_event_that_carries_it():
+    """Covers REQ-011-18: a resumed stream has no initial task, and may open with either."""
+    working = {"state": "TASK_STATE_WORKING"}
+    events = [
+        {"task": {"id": "t-1", "status": working}},
+        {"statusUpdate": {"taskId": "t-2", "status": working, "metadata": {"heartbeat": True}}},
+        {"artifactUpdate": {"taskId": "t-3", "artifact": {"artifactId": "a", "parts": []}}},
+    ]
+    seen = []
+    for event in events:
+        await apply_stream_event(
+            new_task_accumulator(), {"result": event}, task_callback=seen.append
+        )
+    assert seen == ["t-1", "t-2", "t-3"]

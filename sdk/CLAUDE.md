@@ -92,6 +92,7 @@ Inside `_execute`, use the helpers rather than constructing A2A events manually:
 - `send_conversation_message(...)` — durable chat-visible message
 - `send_input_required(missing_inputs=[MissingInput(...)])` — INPUT_REQUIRED with canonical payload. On resume the answers arrive merged into `params` with every original argument; there is no separate provided-inputs channel. The resume reuses the task's execution item (REQ-009-23) and does not re-emit the stored task (REQ-009-24 above), so a blocking caller gets the resumed work's result
 - `await request_user_approval(context, event_queue, message=..., timeout_seconds=900)` — pause `_execute` in place and ask the user Accept/Decline; returns `True` only on Accept. The request lives in the backend (`/v1/interactions`, via `agent/interactions.py`), never in Redis; the pause is a non-final `working` status tagged `metadata.interaction`. Raises `ApprovalUnavailable` if the backend can't create it (no identity, no `REGISTRY_URL`)
+- `async on_cancel(context)`: override to stop external work, such as a submitted HPC job, when a caller cancels the task (`CancelTask`). It doesn't run on a shutdown, has 10 s, and can't rely on `_execute` still running
 - `get_input_sources(context)` — who supplied each param (`"model"` / `"user"` / `"context"`), from `inputSources` message metadata
 - `load_context_state(...)` / `save_context_state(...)` — per-`contextId` resumable state via `ContextStateStore`
 

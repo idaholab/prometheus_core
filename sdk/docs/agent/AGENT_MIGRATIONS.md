@@ -5,6 +5,21 @@ changes. When a base-agent change requires downstream agent updates, add a short
 section here under the relevant version heading with migration steps and a
 minimal code example.
 
+## 0.18.0
+
+### Stop External Work When a Task Is Cancelled (`on_cancel`)
+
+`CancelTask` cancels the coroutine running `_execute(...)`, which does not stop a job
+the agent submitted elsewhere. Override `on_cancel(context)` to stop it. See "Stopping
+external work on cancel" in the [PrometheusAgent Guide](GUIDE.md) and spec 009
+(REQ-009-43). Agents that don't override it are unchanged.
+
+Statuses that `_execute(...)` emits after a `CancelTask` are now dropped, so a heartbeat or
+a late result can't replace the `canceled` status.
+
+`stream_a2a_request(...)`, `consume_stream_response(...)` and `apply_stream_event(...)`
+accept a `task_callback` that receives the task's id.
+
 ## 0.17.0
 
 ### Pause a Skill for the User's Approval (`request_user_approval`)

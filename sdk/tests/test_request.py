@@ -34,6 +34,8 @@ from prometheus_api.agent.identity import UserIdentity, identity_scope
 _BOUND = {"context", "event_queue", "conversation_id"}
 # Public agent helpers that take no request argument but are forwarded anyway.
 _FORWARDED = {"get_credential", "identity_metadata", "current_user_id", "pending_hint"}
+# Overrides the SDK calls on the agent, not helpers: a cancel can arrive with no live request.
+_OVERRIDES = {"on_cancel"}
 
 
 def _context(task_id: str = "task-1", context_id: str = "conv-1") -> MagicMock:
@@ -47,7 +49,7 @@ def _wrapped_helpers() -> Dict[str, inspect.Signature]:
     """Public agent helpers that the request must wrap, with their signatures."""
     helpers = {}
     for name, member in inspect.getmembers(PrometheusAgent, inspect.isfunction):
-        if name.startswith("_"):
+        if name.startswith("_") or name in _OVERRIDES:
             continue
         signature = inspect.signature(member)
         if _BOUND & signature.parameters.keys() or name in _FORWARDED:
