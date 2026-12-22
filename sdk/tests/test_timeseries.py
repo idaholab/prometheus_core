@@ -77,6 +77,7 @@ async def test_query_posts_to_olap_route_with_defaults_in_sync_and_async():
     assert path == "/organizations/1/projects/2/records/123/olap/query"
     assert kwargs["params"] == {"viewName": "data"}
     assert kwargs["json"] == {}
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
     assert sync_result == async_result
 
 
@@ -109,10 +110,26 @@ async def test_query_sends_only_the_options_given_in_camel_case():
 
 async def test_query_keeps_zero_and_empty_string_options():
     """Covers REQ-003-12: only ``None`` is dropped; a falsy value the caller chose is sent."""
-    sync_client, async_client, _, _ = await run_both(QUERY_RESPONSE, 7, sql_query="", start_row=0)
+    sync_client, async_client, _, _ = await run_both(
+        QUERY_RESPONSE,
+        7,
+        sql_query="",
+        limit=0,
+        row_stride=0,
+        start_row=0,
+        stop_row=0,
+        columns=[],
+    )
 
     assert sync_client.calls == async_client.calls
-    assert sync_client.calls[0][2]["json"] == {"query": "", "startRow": 0}
+    assert sync_client.calls[0][2]["json"] == {
+        "query": "",
+        "limit": 0,
+        "rowStride": 0,
+        "startRow": 0,
+        "stopRow": 0,
+        "columns": [],
+    }
 
 
 async def test_query_returns_rows_untouched_in_sync_and_async():

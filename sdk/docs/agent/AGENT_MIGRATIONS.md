@@ -151,7 +151,7 @@ print(result.columns, result.data[:3])
 ### The Storage Client Needs the Generated Nexus Client Package
 
 `prometheus_api.storage_client` now imports `deeplynx_nexus_client` (the generated Nexus Python
-client) when it loads, and sends tags, items, search results, relationships, file operations and the default-data-source lookup through it.
+client) when it loads, and sends tags, items, search results, relationships, timeseries queries, file operations and the default-data-source lookup through it.
 Later changes move the other storage client resources onto it. Importing the storage client
 without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
 suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
