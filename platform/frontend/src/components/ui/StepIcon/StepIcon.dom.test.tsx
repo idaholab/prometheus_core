@@ -48,3 +48,10 @@ test("every state draws a different icon, so color is never the only signal", ()
 
   expect(new Set(shapes).size).toBe(states.length);
 });
+
+test("a label replaces the spoken word", () => {
+  const { container } = render(<StepIcon state="stopped" label="Skipped" />);
+
+  expect(container).toHaveTextContent("Skipped: ", { normalizeWhitespace: false });
+  expect(container).not.toHaveTextContent("Stopped");
+});

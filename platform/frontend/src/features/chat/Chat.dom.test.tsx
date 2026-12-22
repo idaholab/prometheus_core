@@ -1550,3 +1550,44 @@ describe("composer_workflow", () => {
     expect(mocks.sendTurn).not.toHaveBeenCalled();
   });
 });
+
+describe("plan card", () => {
+  const planItem = (plan: Record<string, unknown>) =>
+    [
+      {
+        id: "p1",
+        kind: "plan",
+        turnId: "t1",
+        message: "Here is my plan.",
+        plan,
+        autoApprove: false,
+        decided: null,
+      },
+    ] as ComposerState["items"];
+
+  test("a task plan renders as a task list with Approve and Reject", () => {
+    renderChat({
+      items: planItem({
+        kind: "task_plan",
+        steps: ["Create the SVG"],
+        task_plan: {
+          goal: "g",
+          tasks: [{ id: "1", title: "Create the SVG", status: "pending", depends_on: [] }],
+        },
+      }),
+    });
+
+    expect(screen.getByRole("list", { name: "Task plan" })).toHaveTextContent("Create the SVG");
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  });
+
+  test("any other plan lists its steps as before", () => {
+    renderChat({
+      items: planItem({ steps: [{ agent: "Test Agent", description: 'review_document(title="SAR")' }] }),
+    });
+
+    expect(screen.queryByRole("list", { name: "Task plan" })).toBeNull();
+    expect(screen.getByText('Test Agent — review_document(title="SAR")')).toBeInTheDocument();
+  });
+});
