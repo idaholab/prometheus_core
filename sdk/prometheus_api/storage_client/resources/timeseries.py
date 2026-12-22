@@ -56,6 +56,16 @@ def build_query_request(
     return str(method).upper(), _relative_path(path), request
 
 
+def read_query_body(response: Any) -> Any:
+    """The response's JSON body; a body that is not JSON raises ``StorageClientError``."""
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise StorageClientError(
+            "Unexpected response to timeseries query: the body is not JSON"
+        ) from exc
+
+
 def parse_query_response(data: Any) -> TimeseriesResult:
     """Turn the ``olap/query`` body into a result.
 
@@ -148,4 +158,4 @@ class TimeseriesResource(BaseResource):
             columns,
         )
         response = self._client._request(method, path, **request)
-        return parse_query_response(response.json())
+        return parse_query_response(read_query_body(response))

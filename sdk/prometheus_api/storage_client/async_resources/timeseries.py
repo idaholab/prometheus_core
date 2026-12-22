@@ -14,7 +14,11 @@
 
 from typing import Optional, Sequence
 from ..models.timeseries import TimeseriesResult
-from ..resources.timeseries import build_query_request, parse_query_response
+from ..resources.timeseries import (
+    build_query_request,
+    parse_query_response,
+    read_query_body,
+)
 from .base import AsyncBaseResource
 
 
@@ -52,4 +56,4 @@ class AsyncTimeseriesResource(AsyncBaseResource):
             columns,
         )
         response = await self._client._request(method, path, **request)
-        return parse_query_response(response.json())
+        return parse_query_response(read_query_body(response))

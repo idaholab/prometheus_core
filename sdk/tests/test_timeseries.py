@@ -222,3 +222,25 @@ def test_clients_still_expose_the_timeseries_handlers():
     assert isinstance(sync_client.timeseries, TimeseriesResource)
     assert sync_client.timeseries is sync_client.timeseries
     assert isinstance(async_client.timeseries, AsyncTimeseriesResource)
+
+
+class NotJsonResponse:
+    def json(self):
+        raise ValueError("not json")
+
+
+async def test_non_json_body_raises_storage_client_error():
+    """A body that is not JSON is a StorageClientError, in sync and async."""
+    sync_client = SyncClient(None)
+    sync_client._request = lambda *a, **k: NotJsonResponse()
+    with pytest.raises(StorageClientError, match="not JSON"):
+        TimeseriesResource(sync_client).query(1)
+
+    async_client = AsyncClient(None)
+
+    async def bad(*a, **k):
+        return NotJsonResponse()
+
+    async_client._request = bad
+    with pytest.raises(StorageClientError, match="not JSON"):
+        await AsyncTimeseriesResource(async_client).query(1)
