@@ -41,6 +41,21 @@ def _query_body(
     )
 
 
+def build_query_payload(
+    sql_query: Optional[str],
+    limit: Optional[int],
+    row_stride: Optional[int],
+    start_row: Optional[int],
+    stop_row: Optional[int],
+    columns: Optional[Sequence[str]],
+) -> Dict[str, Any]:
+    """The JSON body for ``olap/query``: only the options the caller provided, camelCase.
+
+    Kept for code that imported it before ``build_query_request``; ``query`` does not use it.
+    """
+    return _query_body(sql_query, limit, row_stride, start_row, stop_row, columns).to_dict()
+
+
 def build_query_request(
     organization_id: int,
     project_id: int,

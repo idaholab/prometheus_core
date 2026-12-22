@@ -244,3 +244,17 @@ async def test_non_json_body_raises_storage_client_error():
     async_client._request = bad
     with pytest.raises(StorageClientError, match="not JSON"):
         await AsyncTimeseriesResource(async_client).query(1)
+
+
+def test_build_query_payload_keeps_the_old_body_shape():
+    """The helper from before the migration still returns the same body."""
+    from prometheus_api.storage_client.resources.timeseries import build_query_payload
+
+    assert build_query_payload(None, 0, None, None, None, []) == {"limit": 0, "columns": []}
+    assert build_query_payload("q", None, 2, 5, 50, ["a"]) == {
+        "query": "q",
+        "rowStride": 2,
+        "startRow": 5,
+        "stopRow": 50,
+        "columns": ["a"],
+    }
