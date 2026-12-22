@@ -270,8 +270,11 @@ def test_cluster_check_passes_only_the_deployed_agents(run_script):
     args = _check_platform_args(run_script)
     assert args[-2:] == ["agents/client-agent", "agents/material-data-agent"]
     forwards = [c for c in _calls(run_script.log, "kubectl") if "port-forward" in c]
-    assert len(forwards) == 1
-    assert forwards[0][-2] == "svc/backend"
+    # The whole log in the message: when this fails on a slow CI runner, it shows whether the
+    # port-forward was never logged, was logged torn, or was logged under another tool name
+    log = run_script.log.read_text() if run_script.log.exists() else "<no log>"
+    assert len(forwards) == 1, f"calls log:\n{log}\nstderr:\n{result.stderr}"
+    assert forwards[0][-2] == "svc/backend", log
 
 
 @pytest.mark.parametrize(
