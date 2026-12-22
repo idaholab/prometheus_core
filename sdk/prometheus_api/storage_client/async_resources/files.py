@@ -26,10 +26,6 @@ from .base import AsyncBaseResource
 class AsyncFilesResource(AsyncBaseResource):
     """Handles async operations related to file storage and retrieval."""
 
-    def _scope(self) -> tuple:
-        config = self._client.config
-        return config.organization_id, config.project_id
-
     async def upload(
         self, file_path: Path, name: Optional[str] = None, description: Optional[str] = None
     ) -> FileMetadata:
