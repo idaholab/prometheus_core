@@ -18,6 +18,7 @@ from deeplynx_nexus_client.models import OlapQueryRequestDto
 from deeplynx_nexus_client.types import UNSET
 from ..exceptions import StorageClientError
 from ..models.timeseries import TimeseriesResult
+from ..nexus_routing import _relative_path
 from .base import BaseResource
 
 
@@ -52,7 +53,7 @@ def build_query_request(
         organization_id, project_id, int(record_id), body=body, view_name=view_name
     )
     method, path = request.pop("method"), request.pop("url")
-    return str(method).upper(), str(path), request
+    return str(method).upper(), _relative_path(path), request
 
 
 def parse_query_response(data: Any) -> TimeseriesResult:
