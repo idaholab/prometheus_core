@@ -255,7 +255,9 @@ def test_cluster_check_with_no_agents_deployed(run_script):
     assert args[-2:] == ["--frontend-port", "8080"]  # no agent directories after it
 
 
-def test_cluster_check_passes_only_the_deployed_agents(run_script):
+# TEMPORARY, drop before the real PR: repeat the flaky test to stress the logging fix on CI
+@pytest.mark.parametrize("attempt", range(200))
+def test_cluster_check_passes_only_the_deployed_agents(run_script, attempt):
     """Only the agents with a deployment reach check_platform.py, in the order given.
 
     material-data-agent counts as deployed through its data-agent deployment,
