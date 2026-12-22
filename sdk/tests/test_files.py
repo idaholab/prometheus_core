@@ -20,7 +20,7 @@ import httpx
 import pytest
 
 from prometheus_api.storage_client.async_resources.files import AsyncFilesResource
-from prometheus_api.storage_client.exceptions import StorageClientError
+from prometheus_api.storage_client.exceptions import ItemNotFoundError, StorageClientError
 from prometheus_api.storage_client.resources.files import FilesResource
 
 
@@ -236,3 +236,31 @@ def test_upload_without_a_description_sends_no_metadata_part(tmp_path, descripti
     FilesResource(Capturing(httpx.Response(200, json=RECORD))).upload(src, description=description)
 
     assert seen == [["file"]]
+
+
+class MissingFileClient(SyncClient):
+    """A client whose ``_request`` maps a 404 to ``ItemNotFoundError``, as the real one does."""
+
+    def _request(self, method, path, **kwargs):
+        self.calls.append((method, path, kwargs))
+        raise ItemNotFoundError(item_id="77", message="not found")
+
+
+class AsyncMissingFileClient(MissingFileClient):
+    async def _request(self, method, path, **kwargs):
+        self.calls.append((method, path, kwargs))
+        raise ItemNotFoundError(item_id="77", message="not found")
+
+
+@pytest.mark.parametrize("operation", ["get", "download", "delete"])
+async def test_a_missing_file_raises_item_not_found_in_sync_and_async(tmp_path, operation):
+    """Covers REQ-003-02: a 404 from the routed request reaches the caller as ItemNotFoundError."""
+    target = tmp_path / "out.bin"
+    args = (77, target) if operation == "download" else (77,)
+
+    with pytest.raises(ItemNotFoundError):
+        getattr(FilesResource(MissingFileClient(None)), operation)(*args)
+    with pytest.raises(ItemNotFoundError):
+        await getattr(AsyncFilesResource(AsyncMissingFileClient(None)), operation)(*args)
+
+    assert not target.exists()
