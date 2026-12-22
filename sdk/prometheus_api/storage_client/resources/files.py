@@ -60,10 +60,10 @@ def build_upload_request(
 def parse_file_record(data: Dict[str, Any]) -> FileMetadata:
     """File metadata from a record body, parsed through the generated ``RecordResponseDto``.
 
-    The generated parser iterates ``tags`` and ``labels`` without a null check, so null lists
-    are dropped first.
+    The generated parser iterates list fields such as ``tags`` and ``labels`` without a null
+    check, so null values are dropped first and read as absent.
     """
-    record = {k: v for k, v in data.items() if not (k in ("tags", "labels") and v is None)}
+    record = {k: v for k, v in data.items() if v is not None}
     return FileMetadata.from_generated(RecordResponseDto.from_dict(record))
 
 

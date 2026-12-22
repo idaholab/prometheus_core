@@ -278,3 +278,13 @@ async def test_a_non_numeric_file_id_is_rejected_before_any_request(tmp_path, op
         await getattr(AsyncFilesResource(async_client), operation)(*args)
 
     assert sync_client.calls == [] and async_client.calls == []
+
+
+def test_parse_file_record_reads_any_null_field_as_absent():
+    """Covers REQ-003-02: a null in any field, not just tags and labels, does not break parsing."""
+    from prometheus_api.storage_client.resources.files import parse_file_record
+
+    nulls = {key: None for key in (*RECORD, "tags", "labels", "sensitivity", "dataSourceId")}
+    parsed = parse_file_record({**nulls, "id": 5})
+
+    assert parsed.id == 5 and parsed.name == "" and parsed.size is None and parsed.uri is None
