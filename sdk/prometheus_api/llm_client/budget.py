@@ -43,8 +43,8 @@ PinnedPredicate = Callable[[int, Message], bool]
 # What one image costs, whatever its size. Pixels never go to the tokenizer.
 IMAGE_TOKENS = 1_600
 THRESHOLD_FRACTION = 0.70
-# The most a window's share comes to as a trigger: a very large window is compacted
-# long before it is full. A budget's ``threshold_tokens`` takes its place.
+# The cap on the window's share as a trigger, so a very large window is compacted
+# long before it is full. A budget's ``threshold_tokens`` replaces this cap.
 DEFAULT_THRESHOLD_TOKENS = 400_000
 HARD_LIMIT_FRACTION = 0.90
 TAIL_FRACTION = 0.05

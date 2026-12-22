@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 from pathlib import Path
 
 import litellm
@@ -174,6 +175,7 @@ def test_usage_anchor_from_response(usage, expected):
 
 
 def test_budget_thresholds():
+    """BEH-015-03."""
     budget = ContextBudget(window=200_000, reserve_output=4_096)
 
     assert budget.usable == 195_904
@@ -264,6 +266,7 @@ def test_an_unknown_window_never_triggers():
     ],
 )
 def test_a_threshold_in_tokens_stays_within_the_windows_share(window, tokens, threshold):
+    """BEH-015-05 and BEH-015-06 are the 600,000 and 800,000 rows."""
     budget = ContextBudget(window=window, reserve_output=4_096, threshold_tokens=tokens)
 
     assert budget.threshold == threshold
@@ -286,7 +289,7 @@ def test_a_threshold_in_tokens_stays_within_the_windows_share(window, tokens, th
     ],
 )
 def test_the_default_threshold_is_the_windows_share_or_400_000_tokens(window, threshold):
-    """BEH-015-15."""
+    """BEH-015-07 and BEH-015-08."""
     budget = ContextBudget(window=window, reserve_output=4_096)
 
     assert DEFAULT_THRESHOLD_TOKENS == 400_000
@@ -318,7 +321,7 @@ def test_a_threshold_in_tokens_caps_the_tail_and_the_summary(window, tokens, tai
 
 
 def test_a_low_trigger_on_a_large_window():
-    """BEH-015-13."""
+    """BEH-015-04."""
     budget = ContextBudget(window=1_000_000, reserve_output=4_096, threshold_tokens=32_000)
 
     assert (budget.threshold, budget.hard_limit) == (32_000, 896_313)
@@ -456,7 +459,7 @@ def _reply(usage: dict | None) -> ChatResponse:
 
 
 def test_a_budget_is_calibrated_on_the_usage_of_a_call():
-    """BEH-015-16."""
+    """BEH-015-09."""
     budget = ContextBudget(window=200_000, reserve_output=4_096, threshold_tokens=32_000)
     messages = [_user("x" * 400), _user("y" * 396)]
     local = estimate_tokens(messages, tools=[TOOL])
@@ -642,3 +645,33 @@ def test_budget_module_does_not_import_the_client_at_runtime():
     ]
 
     assert "client" not in runtime_imports
+
+
+def test_budget_helpers_never_call_a_model(monkeypatch, tmp_path):
+    """REQ-015-09: every helper works when any completion or embedding call would fail."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("budget.py called a model")
+
+    for name in ("completion", "acompletion", "embedding", "aembedding", "responses"):
+        monkeypatch.setattr(litellm, name, refuse)
+    llm = LLMClient(config=_config(tmp_path))
+    messages = [_user("x" * 400), *_call("a"), _answer()]
+
+    budget = ContextBudget.for_alias(llm, "medium")
+    tokens = budget.estimate(messages, tools=[TOOL])
+    learned = budget.calibrated(_reply({"prompt_tokens": 2 * tokens}), messages, tools=[TOOL])
+
+    assert tokens > 0 and learned.calibration > 1.0
+    assert not budget.over_threshold(tokens) and budget.floor_fits(tokens)
+    assert select_tail(messages, message_groups(messages), budget) == 0
+
+
+def test_the_package_exports_the_budget_names():
+    """REQ-015-10."""
+    package = importlib.import_module("prometheus_api.llm_client")
+
+    expected = {"ContextBudget", "UsageAnchor", "estimate_tokens", "message_groups", "select_tail"}
+
+    assert expected <= set(package.__all__)
+    assert all(hasattr(package, name) for name in expected)
