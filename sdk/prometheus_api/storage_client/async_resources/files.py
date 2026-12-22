@@ -64,6 +64,7 @@ class AsyncFilesResource(AsyncBaseResource):
 
         Raises:
             ItemNotFoundError: If file doesn't exist
+            StorageClientError: If the response is not a record
         """
         organization_id, project_id = self._scope()
         response = await api_get_a_record.asyncio_detailed(
