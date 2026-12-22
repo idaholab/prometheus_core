@@ -113,16 +113,3 @@ class AsyncFilesResource(AsyncBaseResource):
         await api_delete_file.asyncio_detailed(
             organization_id, project_id, file_id, client=self._generated()
         )
-
-    def _parse_file_metadata(self, data: dict) -> FileMetadata:
-        """Parse API response data into FileMetadata model."""
-        return FileMetadata(
-            id=data["id"],
-            name=data.get("name", ""),
-            description=data.get("description"),
-            file_type=data.get("fileType"),
-            size=data.get("fileSize"),
-            uri=data.get("uri"),
-            created_at=data.get("createdAt"),
-            updated_at=data.get("lastUpdatedAt") or data.get("updatedAt"),
-        )
