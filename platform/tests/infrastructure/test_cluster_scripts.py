@@ -52,10 +52,15 @@ def _bashes() -> list[str]:
 BASHES = _bashes()
 pytestmark = pytest.mark.skipif(not BASHES, reason="needs bash")
 
-# Logs its arguments to $FAKE_LOG, then behaves as the script expects. One
-# printf, so one append: cluster-check's port-forward runs in the background,
-# and two fakes logging at once would interleave a record made of several writes
-LOG_CALL = 'printf "%s\\n" -- "$(basename "$0")" "$@" >> "$FAKE_LOG"\n'
+# Logs its arguments to $FAKE_LOG, then behaves as the script expects. cluster-check's
+# port-forward runs in the background, so two fakes can log at once, and the shell's
+# printf writes a multi-line record one line at a time (seen on macOS CI): the records
+# interleave and the port-forward record loses its tool name. mkdir is atomic, so
+# the directory is a lock around the append; nothing holds it for long, and the fakes
+# release it before exec-ing anything that stays up.
+LOCK = 'while ! mkdir "$FAKE_LOG.lock" 2>/dev/null; do :; done\n'
+UNLOCK = 'rmdir "$FAKE_LOG.lock"\n'
+LOG_CALL = LOCK + 'printf "%s\\n" -- "$(basename "$0")" "$@" >> "$FAKE_LOG"\n' + UNLOCK
 
 FAKE_K3D = (
     "#!/bin/sh\n" + LOG_CALL + 'if [ "$1 $2" = "cluster get" ]; then\n'
@@ -117,11 +122,13 @@ def run_script(request, project_root, tmp_path):
         "#!/bin/sh\n"
         # free_port(): the real python3
         f'[ "$1" = -c ] && exec "{sys.executable}" "$@"\n'
-        'printf "%s\\n" -- python3 "$@" >> "$FAKE_LOG"\n'
+        + LOCK
+        + 'printf "%s\\n" -- python3 "$@" >> "$FAKE_LOG"\n'
+        + UNLOCK
         # The real check_platform.py retries until the port-forward answers.
         # Wait the same way for the background fake kubectl to log it, or the
         # script's EXIT trap can kill it first on a slow machine
-        "i=0\n"
+        + "i=0\n"
         'while [ "$i" -lt 100 ] && ! grep -q "^port-forward$" "$FAKE_LOG"; do\n'
         "  sleep 0.1\n"
         "  i=$((i + 1))\n"
@@ -270,8 +277,11 @@ def test_cluster_check_passes_only_the_deployed_agents(run_script):
     args = _check_platform_args(run_script)
     assert args[-2:] == ["agents/client-agent", "agents/material-data-agent"]
     forwards = [c for c in _calls(run_script.log, "kubectl") if "port-forward" in c]
-    assert len(forwards) == 1
-    assert forwards[0][-2] == "svc/backend"
+    # The whole log in the message: when this fails on a slow CI runner, it shows whether the
+    # port-forward was never logged, was logged torn, or was logged under another tool name
+    log = run_script.log.read_text() if run_script.log.exists() else "<no log>"
+    assert len(forwards) == 1, f"calls log:\n{log}\nstderr:\n{result.stderr}"
+    assert forwards[0][-2] == "svc/backend", log
 
 
 @pytest.mark.parametrize(
