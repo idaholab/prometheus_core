@@ -295,3 +295,19 @@ async def test_a_file_that_shrinks_during_the_upload_completes_with_the_chunks_s
     for client in (sync_client, async_client):
         assert kinds(client) == ["start", "chunk", "chunk", "complete"]
         assert client.calls[-1]["json"]["totalChunks"] == 2
+
+
+async def test_a_failing_cancel_is_logged_at_debug(tmp_path, caplog):
+    """Covers REQ-003-05: a cancel that fails is logged, and the chunk error is still raised."""
+    path = file_of(tmp_path, 8)
+    caplog.set_level("DEBUG", logger="prometheus_api.storage_client.utils.streaming")
+    for resource, client in (
+        (FilesResource, Recorder(fail_on_chunk=0, fail_cancel=True)),
+        (AsyncFilesResource, AsyncRecorder(fail_on_chunk=0, fail_cancel=True)),
+    ):
+        caplog.clear()
+        with pytest.raises(APIError, match="chunk rejected"):
+            result = resource(client).upload_chunked(path, chunk_size=4)
+            if hasattr(result, "__await__"):
+                await result
+        assert any("Cancelling upload" in r.getMessage() for r in caplog.records)

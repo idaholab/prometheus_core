@@ -23,6 +23,7 @@ then complete (or cancel) it. Two server rules shape the code:
 """
 
 import io
+import logging
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -48,6 +49,8 @@ from ..models.file import FileMetadata
 if TYPE_CHECKING:
     from ..async_client import AsyncStorageClient
     from ..client import StorageClient
+
+logger = logging.getLogger(__name__)
 
 Request = Tuple[str, str, Dict[str, Any]]
 
@@ -171,7 +174,7 @@ class ChunkedUploader:
             try:
                 self._cancel_upload(upload_id)
             except Exception:
-                pass
+                logger.debug("Cancelling upload %s failed", upload_id, exc_info=True)
             raise
 
     def _start_upload(self, file_name: str, file_size: int) -> str:
@@ -234,7 +237,7 @@ class AsyncChunkedUploader:
             try:
                 await self._cancel_upload(upload_id)
             except Exception:
-                pass
+                logger.debug("Cancelling upload %s failed", upload_id, exc_info=True)
             raise
 
     async def _start_upload(self, file_name: str, file_size: int) -> str:
