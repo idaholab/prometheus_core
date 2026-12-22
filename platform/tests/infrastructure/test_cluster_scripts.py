@@ -52,10 +52,14 @@ def _bashes() -> list[str]:
 BASHES = _bashes()
 pytestmark = pytest.mark.skipif(not BASHES, reason="needs bash")
 
-# Logs its arguments to $FAKE_LOG, then behaves as the script expects. One
-# printf, so one append: cluster-check's port-forward runs in the background,
-# and two fakes logging at once would interleave a record made of several writes
-LOG_CALL = 'printf "%s\\n" -- "$(basename "$0")" "$@" >> "$FAKE_LOG"\n'
+# Logs its arguments to $FAKE_LOG, then behaves as the script expects. The record is built
+# in a variable and appended by one printf with one argument, so it is one write:
+# cluster-check's port-forward runs in the background, and two fakes logging at once
+# interleaved a record that printf wrote in several pieces (seen on macOS CI)
+LOG_CALL = (
+    'nl="\n"; rec="--$nl$(basename "$0")"; for a in "$@"; do rec="$rec$nl$a"; done\n'
+    'printf "%s\\n" "$rec" >> "$FAKE_LOG"\n'
+)
 
 FAKE_K3D = (
     "#!/bin/sh\n" + LOG_CALL + 'if [ "$1 $2" = "cluster get" ]; then\n'
@@ -117,7 +121,8 @@ def run_script(request, project_root, tmp_path):
         "#!/bin/sh\n"
         # free_port(): the real python3
         f'[ "$1" = -c ] && exec "{sys.executable}" "$@"\n'
-        'printf "%s\\n" -- python3 "$@" >> "$FAKE_LOG"\n'
+        'nl="\n"; rec="--${nl}python3"; for a in "$@"; do rec="$rec$nl$a"; done\n'
+        'printf "%s\\n" "$rec" >> "$FAKE_LOG"\n'
         # The real check_platform.py retries until the port-forward answers.
         # Wait the same way for the background fake kubectl to log it, or the
         # script's EXIT trap can kill it first on a slow machine
