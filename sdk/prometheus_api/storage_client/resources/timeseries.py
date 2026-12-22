@@ -18,8 +18,27 @@ from deeplynx_nexus_client.models import OlapQueryRequestDto
 from deeplynx_nexus_client.types import UNSET
 from ..exceptions import StorageClientError
 from ..models.timeseries import TimeseriesResult
-from ..nexus_routing import _relative_path
+from ..nexus_routing import generated_request
 from .base import BaseResource
+
+
+def _query_body(
+    sql_query: Optional[str],
+    limit: Optional[int],
+    row_stride: Optional[int],
+    start_row: Optional[int],
+    stop_row: Optional[int],
+    columns: Optional[Sequence[str]],
+) -> OlapQueryRequestDto:
+    """The generated request body: ``None`` options are left unset, falsy values are kept."""
+    return OlapQueryRequestDto(
+        query=UNSET if sql_query is None else sql_query,
+        limit=UNSET if limit is None else limit,
+        row_stride=UNSET if row_stride is None else row_stride,
+        start_row=UNSET if start_row is None else start_row,
+        stop_row=UNSET if stop_row is None else stop_row,
+        columns=UNSET if columns is None else list(columns),
+    )
 
 
 def build_query_request(
@@ -42,19 +61,15 @@ def build_query_request(
     (not ``None``) are in the body; falsy values such as ``0`` or ``""`` are kept. ``record_id``
     goes through ``int()``, so a value that is not a whole number raises before anything is sent.
     """
-    body = OlapQueryRequestDto(
-        query=UNSET if sql_query is None else sql_query,
-        limit=UNSET if limit is None else limit,
-        row_stride=UNSET if row_stride is None else row_stride,
-        start_row=UNSET if start_row is None else start_row,
-        stop_row=UNSET if stop_row is None else stop_row,
-        columns=UNSET if columns is None else list(columns),
+    body = _query_body(sql_query, limit, row_stride, start_row, stop_row, columns)
+    return generated_request(
+        api_execute_olap_query,
+        organization_id,
+        project_id,
+        int(record_id),
+        body=body,
+        view_name=view_name,
     )
-    request = api_execute_olap_query._get_kwargs(
-        organization_id, project_id, int(record_id), body=body, view_name=view_name
-    )
-    method, path = request.pop("method"), request.pop("url")
-    return str(method).upper(), _relative_path(path), request
 
 
 def read_query_body(response: Any) -> Any:

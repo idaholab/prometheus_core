@@ -45,6 +45,7 @@ from deeplynx_nexus_client.models import (
 from deeplynx_nexus_client.types import File
 from ..exceptions import StorageClientError
 from ..models.file import FileMetadata
+from ..nexus_routing import generated_request
 
 if TYPE_CHECKING:
     from ..async_client import AsyncStorageClient
@@ -57,9 +58,7 @@ Request = Tuple[str, str, Dict[str, Any]]
 
 def _request(operation: ModuleType, *args: Any, **kwargs: Any) -> Request:
     """``(method, path, request kwargs)`` from a generated file operation's request builder."""
-    built = operation._get_kwargs(*args, **kwargs)
-    method, path = built.pop("method"), built.pop("url")
-    return str(method).upper(), str(path), built
+    return generated_request(operation, *args, **kwargs)
 
 
 def start_request(org: int, project: int, file_name: str, file_size: int) -> Request:

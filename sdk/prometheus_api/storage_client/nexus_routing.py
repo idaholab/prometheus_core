@@ -21,7 +21,7 @@ retries and the mapping of HTTP errors to storage exceptions stay in one place. 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, Tuple
 
 import httpx
 from deeplynx_nexus_client import Client
@@ -49,6 +49,16 @@ def _relative_path(url: Any) -> str:
             f"Refusing to send a generated request to a non-relative URL: {text!r}"
         )
     return text
+
+
+def generated_request(operation: Any, *args: Any, **kwargs: Any) -> Tuple[str, str, Dict[str, Any]]:
+    """``(method, path, request kwargs)`` from a generated operation's ``_get_kwargs``.
+
+    The path goes through ``_relative_path``, so a generated absolute URL is refused.
+    """
+    built = operation._get_kwargs(*args, **kwargs)
+    method, url = built.pop("method"), built.pop("url")
+    return str(method).upper(), _relative_path(url), built
 
 
 class _RoutedClient(httpx.Client):
