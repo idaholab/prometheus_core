@@ -113,6 +113,8 @@ Flavors are deployment configuration and live in YAML; per-call capabilities liv
 
 Streaming is not supported: a truthy `stream` raises `LLMClientError` before any backend is contacted.
 
+Context budgets (spec 015, draft) are `llm_client/budget.py`; like `tools.py`, it may not import `client.py` at runtime. `ContextBudget.afor_alias(llm, alias)` reads the alias's window (`context_window(alias)`: `model_info.max_input_tokens` in the profile YAML, else LiteLLM's model map; `None` when unknown). `budget.estimate(messages, tools=...)` counts a request locally and `budget.over_threshold(tokens)` says whether a loop should shrink its list: above 70 % of the usable window (the window less `reserve_output`) or 400,000 tokens, whichever is lower; `threshold_tokens`, when the caller gives one, takes the place of the 400,000 but never goes above the 70 % share. `budget.calibrated(response, messages, tools=...)` returns a new budget whose estimates are scaled to the provider's own count; the original budget is unchanged, so keep the returned one. Nothing in the SDK shrinks a list yet.
+
 ### Tests
 - `test_*.py` files at the top level of `tests/` are unit tests.
 - `test_integration.py` requires a `.env` with valid `DEEPLYNX_KEY`/`SECRET`/`ORG_ID`/`PROJECT_ID` and optionally `DEEPLYNX_DATA_SOURCE_ID` (without it, code that creates records will hit "DataSource with id 0 not found").
@@ -120,7 +122,7 @@ Streaming is not supported: a truthy `stream` raises `LLMClientError` before any
 
 ### Specs (spec-driven development)
 
-`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), and 014 (tool calling).
+`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), 014 (tool calling), and 015 (context budgets, draft).
 
 ## Conventions
 
