@@ -140,6 +140,7 @@ async def test_a_list_inside_the_budget_is_sent_as_it_is():
 
 
 async def test_a_list_over_the_threshold_is_stubbed_in_place_without_a_summary():
+    """Covers BEH-015-14."""
     messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
     before = list(messages)
     llm = LoopLLM()
@@ -268,6 +269,7 @@ async def test_a_failed_compaction_over_the_hard_limit_stubs_a_copy(caplog):
 
 
 async def test_an_overflow_summarises_and_retries_once():
+    """Covers BEH-015-15."""
     messages = [*_task(), *_call("a"), *_call("b"), *_call("c"), *_call("d"), _go()]
     llm = LoopLLM(_overflow(), _response("recovered"))
     compactor = _compactor(llm)
@@ -286,6 +288,7 @@ async def test_an_overflow_summarises_and_retries_once():
     ("window", "limit"), [(None, {}), (1_000_000, {"max_tokens": SUMMARY_OUTPUT_TOKENS})]
 )
 async def test_a_threshold_in_tokens_compacts_long_before_the_window_is_full(window, limit):
+    """Covers BEH-015-19."""
     messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
     llm = LoopLLM()
     compactor = _compactor(llm)
@@ -395,6 +398,7 @@ async def test_an_overflow_of_a_stubbed_copy_is_raised_without_a_retry():
 
 
 async def test_a_compaction_that_does_not_help_waits_for_the_list_to_grow():
+    """Covers REQ-015-11."""
     messages = [*_task(), *(_small() for _ in range(15))]
     # The provider counts four tokens for each one of the estimate. So after the
     # compaction, which leaves about 6,100 by the estimate, it still reports a prompt
@@ -456,6 +460,7 @@ async def test_a_list_with_nothing_to_compact_yet_is_not_a_failed_compaction(cap
 
 
 async def test_without_usage_the_estimate_decides_whether_a_compaction_helped():
+    """Covers REQ-015-11."""
     messages = [*_task(), _note(), _note(), _note(), _note()]
     # A summary of 11,250 tokens and the newest note, which is always kept, are over the threshold.
     llm = LoopLLM(summary="word " * 9_000)
@@ -564,6 +569,7 @@ async def test_the_calibration_of_the_compactor_replaces_the_budgets():
 
 
 async def test_a_calibration_can_show_that_the_floor_is_above_the_threshold(caplog):
+    """Covers REQ-015-29."""
     # The system prompt, the task and two pinned notes: 8,033 tokens by the estimate.
     messages = [*_task(), _note(), _note(), _note(), _note(), _go()]
     llm = LoopLLM(Counts(2), Counts(2))
@@ -583,6 +589,7 @@ async def test_a_calibration_can_show_that_the_floor_is_above_the_threshold(capl
 
 
 async def test_a_floor_above_the_threshold_turns_compaction_off_and_warns_once(caplog):
+    """Covers REQ-015-29."""
     messages = [*_task(), _note(), _note(), _note(), _note(), *_call("a"), *_call("b"), _go()]
     llm = LoopLLM(Counts(1.1), Counts(1.2))
     compactor = Compactor(llm, model="vision", pinned=lambda index, message: index < 6)

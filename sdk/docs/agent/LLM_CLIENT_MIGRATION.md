@@ -419,11 +419,12 @@ for turn in range(1, MAX_TOOL_TURNS + 1):
         history.append(tool_result_message(call, await run_tool(call)))
 ```
 
-- Above 70 % of the window (less the tokens reserved for the answer), older tool
-  results become one-line stubs. When that is not enough, one summary call replaces
-  the older messages with a summary message. The summariser is asked to stay within
-  `budget.summary_tokens` (2.5 % of the window, between 1,500 and 3,000 tokens), also
-  when it updates an earlier summary, so the summary does not grow with every compaction.
+- Above the lower of 70 % of the window (less the tokens reserved for the answer) and the
+  default trigger of 400,000 tokens, older tool results become one-line stubs. When that is
+  not enough, one summary call replaces the older messages with a summary message. The
+  summariser is asked for at most half as many words as `budget.summary_tokens` (2.5 % of
+  the window, between 1,500 and 3,000 tokens), also when it updates an earlier summary, so
+  the summary does not grow with every compaction.
 - `history` is changed in place. Pinned messages and the newest messages stay the same
   objects, so code that holds on to a message still finds it.
 - A compaction that fails, or that leaves the list above the threshold, is not repeated
@@ -431,7 +432,8 @@ for turn in range(1, MAX_TOOL_TURNS + 1):
   (half of the tail), when there is more to take out.
 - When the provider rejects a request for its size (`LLMContextWindowError`), the helper
   summarises and retries once. This also covers an alias whose window is unknown
-  (`llm.context_window(alias)` returns `None`), which is never compacted ahead of a call.
+  (`llm.context_window(alias)` returns `None`), which is never compacted ahead of a call
+  unless `threshold_tokens` is set.
 - Only append to `history` between calls, and use one `Compactor` per list.
 - `state_digest()` is pasted into the summary message as it is. Use it for facts the
   loop tracks in code, so they do not depend on the summariser.

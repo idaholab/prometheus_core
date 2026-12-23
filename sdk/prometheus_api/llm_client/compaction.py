@@ -58,7 +58,11 @@ SUMMARY_HEADER = (
 SUMMARY_FOOTER = "[END OF SUMMARY]"
 MAX_ANCHORS = 100
 _STUB_CHARS = 200
-_URI_RE = re.compile(r"deeplynx://[^\s\"'<>)\]\\]+")
+# A URI ends before whitespace, a quote, a bracket or a backtick, and never on the
+# punctuation of the sentence around it.
+_URI_RE = re.compile(r"deeplynx://[^\s\"'<>)\]\\`]*[^\s\"'<>)\]\\`.,;:!?]")
+# A closing tag of the summary request inside the text it delimits.
+_CLOSING_TAG_RE = re.compile(r"<\s*/\s*(transcript|previous-summary)\s*>", re.IGNORECASE)
 _ARTIFACT_ID_RE = re.compile(r"\\?\"artifact_id\\?\"\s*:\s*\\?\"([^\"\\]+)")
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 _ANCHOR_LABELS = {"artifact_ids": "Artifact ids", "uris": "URIs", "tools": "Tools called"}
@@ -289,7 +293,7 @@ def merge_anchors(
                 str((call.get("function") or {}).get("name") or "") for call in calls
             ]
             found["artifact_ids"] += _ARTIFACT_ID_RE.findall(text)
-            found["uris"] += _URI_RE.findall(text + json.dumps(calls, default=str))
+            found["uris"] += _URI_RE.findall(f"{text}\n{json.dumps(calls, default=str)}")
     return {
         kind: list(dict.fromkeys(filter(None, reversed(values))))[:MAX_ANCHORS][::-1]
         for kind, values in found.items()
@@ -322,6 +326,15 @@ def project(messages: Sequence[Message], record: CompactionRecord) -> list[Messa
     if summary is not None:
         projected.append(summary)
     return projected
+
+
+def _as_data(text: str) -> str:
+    """*text* for between the tags of a summary request, which it cannot close.
+
+    A tool result or a retrieved document may hold ``</transcript>``. Left as it is,
+    the text after it would read as part of the request, not as data.
+    """
+    return _CLOSING_TAG_RE.sub(r"<\\/\1>", text)
 
 
 def _transcript(
@@ -428,8 +441,8 @@ class Compactor:
     ) -> list[range]:
         """The groups a compaction may stub and summarise: eligible, and before the tail.
 
-        The tail is ``budget.tail_for`` what stays in place, which includes *tools*: pass
-        the tools of the call, as ``compact`` does.
+        The tail is what ``budget.tail_for`` allows next to what stays in place, which
+        includes *tools*: pass the tools of the call, as ``compact`` does.
         """
         groups = message_groups(messages)
         tail = select_tail(
@@ -532,11 +545,11 @@ class Compactor:
         if self.instructions:
             system += f"\n\nRules for this conversation:\n{self.instructions.strip()}"
         request = (
-            [f"<previous-summary>\n{previous}\n</previous-summary>", _UPDATE_RULE]
+            [f"<previous-summary>\n{_as_data(previous)}\n</previous-summary>", _UPDATE_RULE]
             if previous
             else ["Summarise the transcript between the <transcript> tags."]
         )
-        request.append(f"<transcript>\n{transcript}\n</transcript>")
+        request.append(f"<transcript>\n{_as_data(transcript)}\n</transcript>")
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": "\n\n".join(request)},
