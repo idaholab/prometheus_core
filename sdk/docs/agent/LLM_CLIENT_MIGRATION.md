@@ -392,6 +392,65 @@ continue the loop. The model gets a recovery turn; a raise discards a conversati
 that could still succeed. A runnable version of all of this is in
 `examples/llm_tool_calling_usage.py`.
 
+### Keeping a Long Loop Inside the Context Window
+
+A loop that runs for many turns outgrows the model's context window. `Compactor.chat`
+stands in for the loop's `llm.chat` call and keeps the list inside a budget:
+
+```python
+from prometheus_api.llm_client import Compactor, ContextBudget
+
+budget = await ContextBudget.afor_alias(llm, "large")
+compactor = Compactor(
+    llm,
+    model="large",                             # the loop's alias; it also writes the summary
+    pinned=lambda index, message: index < 2,   # never summarised: system prompt and task
+    instructions="Keep every file name the user gave.",
+    state_digest=lambda: f"Files written: {sorted(written)}",
+)
+
+history = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": task}]
+for turn in range(1, MAX_TOOL_TURNS + 1):
+    response = await compactor.chat(history, budget=budget, tools=TOOLS)
+    if not response.tool_calls:
+        return response.text
+    history.append(assistant_message(response))
+    for call in response.tool_calls:
+        history.append(tool_result_message(call, await run_tool(call)))
+```
+
+- Above the lower of 70 % of the window (less the tokens reserved for the answer) and the
+  default trigger of 400,000 tokens, older tool results become one-line stubs. When that is
+  not enough, one summary call replaces the older messages with a summary message. The
+  summariser is asked for at most half as many words as `budget.summary_tokens` (2.5 % of
+  the window, between 1,500 and 3,000 tokens), also when it updates an earlier summary, so
+  the summary does not grow with every compaction.
+- `history` is changed in place. Pinned messages and the newest messages stay the same
+  objects, so code that holds on to a message still finds it.
+- A compaction that fails, or that leaves the list above the threshold, is not repeated
+  on every call. The next one waits until the list has grown by `budget.retry_tokens`
+  (half of the tail), when there is more to take out.
+- When the provider rejects a request for its size (`LLMContextWindowError`), the helper
+  summarises and retries once. This also covers an alias whose window is unknown
+  (`llm.context_window(alias)` returns `None`), which is never compacted ahead of a call
+  unless `threshold_tokens` is set.
+- Only append to `history` between calls, and use one `Compactor` per list.
+- `state_digest()` is pasted into the summary message as it is. Use it for facts the
+  loop tracks in code, so they do not depend on the summariser.
+
+Declare the window of a model that LiteLLM does not know in the profile YAML:
+
+```yaml
+- model_name: large
+  litellm_params:
+    model: openai/my-model
+  model_info:
+    max_input_tokens: 200000
+```
+
+A caller that stores its transcript somewhere else uses `Compactor.compact(...)`, which
+returns a `CompactionRecord` and changes nothing. See spec 015.
+
 ## Logging And Security
 
 Use the package logger:
