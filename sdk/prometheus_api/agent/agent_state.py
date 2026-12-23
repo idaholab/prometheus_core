@@ -15,7 +15,7 @@
 The agent never touches Valkey: the backend stores the record, checks that the user
 in the forwarded identity JWT owns the conversation, and keeps each record private
 to the ``(user, agent, conversation)`` that wrote it
-(``platform/docs/design/request-scoped-agent.md`` in the platform repo).
+(``platform/docs/design/request-scoped-agent.md``).
 
 Two scopes:
 
@@ -28,19 +28,18 @@ user identity JWT in ``X-User-Token``.
 
 Writes are versioned: :meth:`AgentStateClient.load` returns the stored version, and
 :meth:`AgentStateClient.save` must pass it back (``None`` to create). A stale
-version raises :class:`AgentStateConflict` instead of overwriting a newer write.
+version raises :class:`AgentStateConflict` instead of overwriting a newer write, and
+so does a replace whose record expired or was deleted since the load.
 """
 
 from __future__ import annotations
 
-import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
-
-logger = logging.getLogger(__name__)
 
 Scope = Literal["task", "conversation"]
 
@@ -58,7 +57,10 @@ class AgentStateError(RuntimeError):
 
 
 class AgentStateConflict(AgentStateError):
-    """The stored version isn't the one passed to :meth:`AgentStateClient.save` (HTTP 409)."""
+    """The stored version isn't the one passed to :meth:`AgentStateClient.save`.
+
+    HTTP 409, or 404 when the record to replace is gone. Load again and retry.
+    """
 
 
 @dataclass(frozen=True)
@@ -106,8 +108,8 @@ class AgentStateClient:
             if not task_id:
                 raise AgentStateError("task_id is required for task-scoped state")
             headers["X-Conversation-Id"] = conversation_id
-            return f"{self.base_url}/v1/agent-state/tasks/{task_id}", headers
-        return f"{self.base_url}/v1/agent-state/conversations/{conversation_id}", headers
+            return f"{self.base_url}/v1/agent-state/tasks/{_segment(task_id)}", headers
+        return f"{self.base_url}/v1/agent-state/conversations/{_segment(conversation_id)}", headers
 
     async def _send(
         self, method: str, url: str, headers: dict[str, str], **kwargs: Any
@@ -142,8 +144,14 @@ class AgentStateClient:
                 f"backend refused the state read ({resp.status_code}): {_detail(resp)}",
                 status=resp.status_code,
             )
-        data = resp.json()
-        return StoredState(state=data["state"], version=int(data["version"]))
+        try:
+            data = resp.json()
+            state, version = data["state"], int(data["version"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise AgentStateError(f"backend sent an unexpected state response: {exc}") from exc
+        if not isinstance(state, dict):
+            raise AgentStateError("backend sent a state that isn't a JSON object")
+        return StoredState(state=state, version=version)
 
     async def save(
         self,
@@ -165,14 +173,20 @@ class AgentStateClient:
             "*" if version is None else f'"{version}"'
         )
         resp = await self._send("PUT", url, headers, json={"state": state})
-        if resp.status_code == 409:
-            raise AgentStateConflict(f"state changed concurrently: {_detail(resp)}", status=409)
+        # A replace answers 404 when the record expired or was deleted since the load.
+        if resp.status_code == 409 or (resp.status_code == 404 and version is not None):
+            raise AgentStateConflict(
+                f"state changed concurrently: {_detail(resp)}", status=resp.status_code
+            )
         if resp.status_code != 200:
             raise AgentStateError(
                 f"backend refused the state write ({resp.status_code}): {_detail(resp)}",
                 status=resp.status_code,
             )
-        return int(resp.json()["version"])
+        try:
+            return int(resp.json()["version"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise AgentStateError(f"backend sent an unexpected write response: {exc}") from exc
 
     async def delete(
         self,
@@ -192,6 +206,11 @@ class AgentStateClient:
                 f"backend refused the state delete ({resp.status_code}): {_detail(resp)}",
                 status=resp.status_code,
             )
+
+
+def _segment(value: str) -> str:
+    """One URL path segment: an ID with ``/`` or ``..`` can't address another route."""
+    return quote(value, safe="")
 
 
 def _detail(resp: httpx.Response) -> Any:

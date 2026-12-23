@@ -55,6 +55,8 @@ class FakeBackend:
         current = None if record is None else record["version"]
         if_match = request.headers.get("if-match")
         expected = None if request.headers.get("if-none-match") == "*" else int(if_match.strip('"'))
+        if record is None and expected is not None:
+            return httpx.Response(404, json={"detail": "No such state"})
         if expected != current:
             return httpx.Response(409, json={"detail": f"state is at version {current}"})
         new = {"state": json.loads(request.content)["state"], "version": (current or 0) + 1}
@@ -192,3 +194,70 @@ async def test_error_without_a_json_body_reports_the_text(monkeypatch, client):
     with pytest.raises(AgentStateError, match="Bad Gateway") as exc:
         await client.load("conversation", conversation_id=CONV, user_token=TOKEN)
     assert exc.value.status == 502
+
+
+async def test_replace_of_vanished_state_raises_conflict(backend, client):
+    v1 = await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
+    await client.delete("conversation", conversation_id=CONV, user_token=TOKEN)
+    with pytest.raises(AgentStateConflict) as exc:
+        await client.save(
+            "conversation", {"n": 1}, version=v1, conversation_id=CONV, user_token=TOKEN
+        )
+    assert exc.value.status == 404
+
+
+async def test_create_answered_404_is_not_a_conflict(backend, client):
+    backend.force_status = 404
+    with pytest.raises(AgentStateError) as exc:
+        await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
+    assert not isinstance(exc.value, AgentStateConflict)
+    assert exc.value.status == 404
+
+
+async def test_ids_stay_one_path_segment(backend, client):
+    evil = "../../interactions/x"
+    await client.save("conversation", {}, version=None, conversation_id=evil, user_token=TOKEN)
+    await client.save(
+        "task", {}, version=None, conversation_id=CONV, task_id=evil, user_token=TOKEN
+    )
+    conv_put, task_put = backend.requests
+    encoded = "..%2F..%2Finteractions%2Fx"
+    assert conv_put.url.raw_path == f"/v1/agent-state/conversations/{encoded}".encode()
+    assert task_put.url.raw_path == f"/v1/agent-state/tasks/{encoded}".encode()
+
+
+def _answer(monkeypatch, response: httpx.Response) -> None:
+    transport = httpx.MockTransport(lambda request: response)
+    monkeypatch.setattr(
+        AgentStateClient, "_client", lambda self: httpx.AsyncClient(transport=transport)
+    )
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="<html>proxy</html>"),
+        httpx.Response(200, json={"state": {}}),
+        httpx.Response(200, json={"state": {}, "version": "x"}),
+        httpx.Response(200, json=[1]),
+        httpx.Response(200, json={"state": [1], "version": 1}),
+    ],
+)
+async def test_malformed_load_response_raises(monkeypatch, client, response):
+    _answer(monkeypatch, response)
+    with pytest.raises(AgentStateError):
+        await client.load("conversation", conversation_id=CONV, user_token=TOKEN)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="<html>proxy</html>"),
+        httpx.Response(200, json={}),
+        httpx.Response(200, json=[1]),
+    ],
+)
+async def test_malformed_save_response_raises(monkeypatch, client, response):
+    _answer(monkeypatch, response)
+    with pytest.raises(AgentStateError, match="unexpected write response"):
+        await client.save("conversation", {}, version=None, conversation_id=CONV, user_token=TOKEN)
