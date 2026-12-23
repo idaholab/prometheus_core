@@ -150,6 +150,7 @@ def test_replace_of_absent_state_looks_like_someone_elses(client, tokens):
     not_owned = client.put(TASK_URL, json={"state": {}}, headers=h(alice, agent="osti-agent", **{"If-Match": "1"}))
     for resp in (absent, not_owned):
         assert (resp.status_code, resp.json()["detail"]) == (404, "No such state")
+        assert resp.headers["X-Agent-State-Not-Found"] == "state"
 
 
 def test_state_must_be_an_object_and_within_limit(client, tokens, monkeypatch):
@@ -236,3 +237,23 @@ async def test_deleted_conversation_hides_state(client, tokens, fake_redis, url)
     assert client.get(url, headers=h(alice)).status_code == 404
     write = client.put(url, json={"state": {}}, headers=h(alice, **{"If-Match": "1"}))
     assert write.status_code == 404
+
+
+@pytest.mark.parametrize("url", [TASK_URL, CONV_URL])
+async def test_not_found_says_whether_state_or_conversation_is_missing(client, tokens, fake_redis, url):
+    alice = tokens["alice"]
+    absent = client.get(url, headers=h(alice))
+    assert absent.status_code == 404
+    assert absent.headers["x-agent-state-not-found"] == "state"
+
+    if url == TASK_URL:  # Conversation keys include the agent, so only a task key can be someone else's
+        # Someone else's record at the key is "no state" too, so it doesn't leak.
+        create(client, url, alice, {})
+        hijack = client.put(url, json={"state": {}}, headers=h(alice, agent="osti-agent", **{"If-None-Match": "*"}))
+        assert hijack.status_code == 404
+        assert hijack.headers["x-agent-state-not-found"] == "state"
+
+    await fake_redis.hset(f"conv:meta:{CONV}", mapping={"hidden": "1"})
+    deleted = client.get(url, headers=h(alice))
+    assert deleted.status_code == 404
+    assert deleted.headers["x-agent-state-not-found"] == "conversation"

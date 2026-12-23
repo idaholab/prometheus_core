@@ -10,7 +10,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Agent-facing state store: ``/v1/agent-state``. Design: Confluence 44335895.
+"""Agent-facing state store: ``/v1/agent-state``. Design: ``platform/docs/design/request-scoped-agent.md``.
 
 Two scopes, the same three methods each:
 
@@ -30,6 +30,10 @@ absent.
 create or ``If-Match: <version>`` to replace (409 on a mismatch, 404 when there is
 nothing to replace, 428 with neither), so two racing resumes can't silently overwrite
 each other. ``DELETE`` is idempotent.
+
+Every 404 carries ``X-Agent-State-Not-Found: state`` (no record for this owner) or
+``conversation`` (not the user's, or deleted), so a client can tell "nothing stored"
+from a missing conversation or a request that never reached this API.
 """
 
 from __future__ import annotations
@@ -86,8 +90,24 @@ router = APIRouter(
     },
 )
 
-_STATE_RESPONSES: Responses = error(
-    404,
+NOT_FOUND_HEADER = "X-Agent-State-Not-Found"
+_NOT_FOUND_HEADERS = {
+    NOT_FOUND_HEADER: {
+        "description": "`state` when there is no record for this user, agent and conversation; "
+        "`conversation` when the conversation isn't the user's or was deleted. A 404 without it "
+        "didn't come from this API.",
+        "schema": {"type": "string", "enum": ["state", "conversation"]},
+    }
+}
+
+
+def _not_found_responses(description: str, *details: str) -> Responses:
+    entry = error(404, description, *details)
+    entry[404]["headers"] = _NOT_FOUND_HEADERS
+    return entry
+
+
+_STATE_RESPONSES: Responses = _not_found_responses(
     "The user in `X-User-Token` doesn't own the conversation or has deleted it, or there is no state "
     "for this user, agent and conversation. Someone else's state is reported as absent.",
     "No such conversation",
@@ -101,6 +121,16 @@ _IF_MATCH = Annotated[
     Header(description='Replace the state at this version, as the `ETag` of a read returned it, such as `"3"`.'),
 ]
 _IF_NONE_MATCH = Annotated[Optional[str], Header(description="`*` to create the state; fails if it already exists.")]
+
+
+def _not_found(what: str, detail: str) -> HTTPException:
+    return HTTPException(status_code=404, detail=detail, headers={NOT_FOUND_HEADER: what})
+
+
+def _http_error(exc: AgentStateError) -> HTTPException:
+    if exc.status == 404:
+        return _not_found("state", exc.detail)
+    return HTTPException(status_code=exc.status, detail=exc.detail)
 
 
 class StateBody(BaseModel):
@@ -138,7 +168,7 @@ async def _owner(redis: RedisClient, caller: AgentCaller, user_token: Optional[s
         or not await redis.sismember(f"user:convs:{user_id}", conversation_id)
         or await redis.hget(f"conv:meta:{conversation_id}", "hidden")
     ):
-        raise HTTPException(status_code=404, detail="No such conversation")
+        raise _not_found("conversation", "No such conversation")
     return Owner(user_id=user_id, agent=caller.name, conversation_id=conversation_id)
 
 
@@ -150,7 +180,11 @@ _USER_TOKEN = Annotated[
 async def task_owner(
     user_token: _USER_TOKEN = None,
     conversation_id: Annotated[
-        str, Header(alias="X-Conversation-Id", description="The conversation of the turn the task belongs to.")
+        str,
+        Header(
+            alias="X-Conversation-Id",
+            description="The conversation of the turn the task belongs to. Required: without it the call answers 404.",
+        ),
     ] = "",
     caller: AgentCaller = Depends(require_agent_caller),
     redis: RedisClient = Depends(get_redis),
@@ -191,7 +225,7 @@ def _respond(record: StateRecord, response: Response) -> StateResponse:
 async def _get(store: AgentStateStore, key: str, owner: Owner, response: Response) -> StateResponse:
     record = await store.get(key, owner)
     if record is None:
-        raise HTTPException(status_code=404, detail="No such state")
+        raise _not_found("state", "No such state")
     return _respond(record, response)
 
 
@@ -208,7 +242,7 @@ async def _put(
     try:
         record = await store.put(key, owner, body.state, expected_version=expected)
     except AgentStateError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _http_error(exc) from exc
     return _respond(record, response)
 
 
@@ -216,7 +250,7 @@ async def _delete(store: AgentStateStore, key: str, owner: Owner) -> Response:
     try:
         await store.delete(key, owner)
     except AgentStateError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        raise _http_error(exc) from exc
     return Response(status_code=204)
 
 
@@ -245,12 +279,15 @@ _PUT_RESPONSES: Responses = {
     ),
 }
 _DELETE_RESPONSES: Responses = {
-    **error(
-        404,
+    **_not_found_responses(
         "The user in `X-User-Token` doesn't own the conversation or has deleted it. Absent state is not an error.",
         "No such conversation",
     ),
-    **error(409, "The record kept changing under concurrent writes; retry.", "agent_state:task:t-1 kept changing"),
+    **error(
+        409,
+        "The record kept changing under concurrent writes; retry.",
+        "agent_state:task:t-1 kept changing; gave up after 10 attempts",
+    ),
 }
 
 

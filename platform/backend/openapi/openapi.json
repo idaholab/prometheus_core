@@ -9420,11 +9420,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The conversation of the turn the task belongs to.",
+              "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404.",
               "default": "",
               "title": "X-Conversation-Id"
             },
-            "description": "The conversation of the turn the task belongs to."
+            "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404."
           }
         ],
         "responses": {
@@ -9532,6 +9532,18 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
+                }
+              }
             }
           },
           "422": {
@@ -9630,11 +9642,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The conversation of the turn the task belongs to.",
+              "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404.",
               "default": "",
               "title": "X-Conversation-Id"
             },
-            "description": "The conversation of the turn the task belongs to."
+            "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404."
           }
         ],
         "requestBody": {
@@ -9750,6 +9762,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -9898,11 +9922,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The conversation of the turn the task belongs to.",
+              "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404.",
               "default": "",
               "title": "X-Conversation-Id"
             },
-            "description": "The conversation of the turn the task belongs to."
+            "description": "The conversation of the turn the task belongs to. Required: without it the call answers 404."
           }
         ],
         "responses": {
@@ -9997,6 +10021,18 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
+                }
+              }
             }
           },
           "409": {
@@ -10005,9 +10041,9 @@
               "application/json": {
                 "examples": {
                   "example_1": {
-                    "summary": "agent_state:task:t-1 kept changing",
+                    "summary": "agent_state:task:t-1 kept changing; gave up after 10 attempts",
                     "value": {
-                      "detail": "agent_state:task:t-1 kept changing"
+                      "detail": "agent_state:task:t-1 kept changing; gave up after 10 attempts"
                     }
                   }
                 },
@@ -10177,6 +10213,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -10385,6 +10433,18 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
                 }
               }
             }
@@ -10620,6 +10680,18 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "X-Agent-State-Not-Found": {
+                "description": "`state` when there is no record for this user, agent and conversation; `conversation` when the conversation isn't the user's or was deleted. A 404 without it didn't come from this API.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "state",
+                    "conversation"
+                  ]
+                }
+              }
             }
           },
           "409": {
@@ -10628,9 +10700,9 @@
               "application/json": {
                 "examples": {
                   "example_1": {
-                    "summary": "agent_state:task:t-1 kept changing",
+                    "summary": "agent_state:task:t-1 kept changing; gave up after 10 attempts",
                     "value": {
-                      "detail": "agent_state:task:t-1 kept changing"
+                      "detail": "agent_state:task:t-1 kept changing; gave up after 10 attempts"
                     }
                   }
                 },

@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| **Status** | Step 1 built (2026-11-18, see [§13](#13-step-1-as-built)); steps 2 to 7 not built. Proposed 2026-11-06. |
+| **Status** | Step 1 built (2026-11-18, see [§13](#13-step-1-as-built)); step 2 built (the backend `/v1/agent-state` routes, task and conversation scope); steps 3 to 7 not built. Proposed 2026-11-06. |
 | **Approver** | Daniel Schwen |
 | **Related** | [ADR-004 Agent Registry and A2A Gateway][adr-004] (§7, no agent Valkey access), [ADR-005 Agent Workload Identity (mTLS)][adr-005], [Credential Plane for Agents](credential-plane.md), [Mid-execution user approval](user-approval.md), Jira epic PPLT-347, SDK specs [009](../../../sdk/specs/009-agent-execution-events-and-workers.md) (agent execution, events and workers), [010](../../../sdk/specs/010-agent-artifacts-input-and-context-state.md) (artifacts, input and context state) and [012](../../../sdk/specs/012-redis-backed-state-and-degradation.md) (Redis-backed state) |
 | **Origin** | Moved from [Confluence page 44335895][origin] (version 1, 2026-11-06). This file is now the source of truth. |
