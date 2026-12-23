@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import ClientDisconnect
 
 from app import task_events
 from app.config import settings
@@ -413,6 +414,151 @@ def test_failed_cancel_on_a_dropped_stream_is_only_logged(proxied_agent, monkeyp
     with pytest.raises(httpx.ReadError):  # the stream's own error, not the cleanup's
         client.post("/a2a/thermal-agent", json=message, headers=auth)
     assert "could not cancel pending approval of task task-1" in caplog.text
+
+
+def test_a_hung_cleanup_on_a_dropped_stream_gives_up_after_its_budget(proxied_agent, monkeypatch, caplog):
+    from app.main import app
+
+    calls: list[str] = []
+
+    async def _hang(self, task_id, resolved_by):
+        calls.append("started")
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            calls.append("given up")
+            raise
+
+    monkeypatch.setattr(InteractionStore, "cancel_for_task", _hang)
+    monkeypatch.setattr(registry_mod, "RELAY_CLOSE_BUDGET_S", 0.1)
+    auth = {"Authorization": f"Bearer {SECRET}"}
+    client = TestClient(app)
+    reg = {"agent_name": "thermal-agent", "agent_card_params": {"url": "http://thermal-agent:8000/"}}
+    assert client.post("/v1/agents", json=reg, headers=auth).status_code == 200
+
+    message = {"jsonrpc": "2.0", "id": "1", "method": "SendStreamingMessage", "params": {}}
+    with pytest.raises(httpx.ReadError):
+        client.post("/a2a/thermal-agent", json=message, headers=auth)
+    assert calls == ["started", "given up"]
+    assert "gave up cancelling pending approvals of tasks ['task-1']" in caplog.text
+
+
+def _tracked_clients(monkeypatch) -> list[httpx.AsyncClient]:
+    """Record every upstream client the proxy makes, to check it gets closed."""
+    clients: list[httpx.AsyncClient] = []
+    make_client = registry_mod._make_client
+
+    def tracked() -> httpx.AsyncClient:
+        clients.append(make_client())
+        return clients[-1]
+
+    monkeypatch.setattr(registry_mod, "_make_client", tracked)
+    return clients
+
+
+def test_a_dropped_specialist_stream_closes_the_upstream(proxied_agent, monkeypatch):
+    """The upstream raising skips Starlette's ``background``; the response still closes it."""
+    from app.main import app
+
+    clients = _tracked_clients(monkeypatch)
+    auth = {"Authorization": f"Bearer {SECRET}"}
+    client = TestClient(app)
+    reg = {"agent_name": "thermal-agent", "agent_card_params": {"url": "http://thermal-agent:8000/"}}
+    assert client.post("/v1/agents", json=reg, headers=auth).status_code == 200
+
+    message = {"jsonrpc": "2.0", "id": "1", "method": "SendStreamingMessage", "params": {}}
+    with pytest.raises(httpx.ReadError):
+        client.post("/a2a/thermal-agent", json=message, headers=auth)
+    assert len(clients) == 1 and clients[0].is_closed
+
+
+@pytest.mark.parametrize("cleanup_hangs", [False, True], ids=["cleanup", "hung-cleanup"])
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+async def test_a_disconnect_during_a_write_closes_the_relay_at_once(
+    fake_redis, monkeypatch, spec_version, cleanup_hangs
+):
+    """2.3: Starlette cancels the response at a blocked send(). 2.4: send() raises and
+    Starlette skips ``background``. Either way the relay is left at its yield, so the
+    response must close it (running the approval cleanup) and the upstream, which still
+    gets closed when the approval cleanup hangs past its budget."""
+    from app.agent_store import REGISTRY_KEY
+    from app.main import app
+
+    monkeypatch.setattr(settings, "agent_secret", SECRET)
+    store = InteractionStore(fake_redis)
+    created = await store.create(**_args())
+
+    if cleanup_hangs:
+
+        async def _hang(self, task_id, resolved_by):
+            await asyncio.sleep(5)
+
+        monkeypatch.setattr(InteractionStore, "cancel_for_task", _hang)
+        monkeypatch.setattr(registry_mod, "RELAY_CLOSE_BUDGET_S", 0.1)
+    upstream_closed = asyncio.Event()
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield _sse({"task": {"id": "task-1", "status": {"state": "TASK_STATE_WORKING"}}})
+            await asyncio.sleep(3600)  # the specialist waits for the user
+
+        async def aclose(self) -> None:
+            upstream_closed.set()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Endless())
+
+    monkeypatch.setattr(registry_mod, "_make_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    clients = _tracked_clients(monkeypatch)
+    registration = {"agent_name": "thermal-agent", "agent_card_params": {"url": "http://thermal-agent:8000/"}}
+    await fake_redis.hset(REGISTRY_KEY, "thermal-agent", json.dumps(registration))
+
+    message = json.dumps({"jsonrpc": "2.0", "id": "1", "method": "SendStreamingMessage", "params": {}}).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/a2a/thermal-agent",
+        "raw_path": b"/a2a/thermal-agent",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"authorization", f"Bearer {SECRET}".encode()), (b"content-type", b"application/json")],
+        "client": ("test", 1),
+        "server": ("test", 80),
+        "app": app,
+    }
+    body_sent = asyncio.Event()
+    request_read = False
+
+    async def receive() -> dict[str, Any]:
+        nonlocal request_read
+        if not request_read:
+            request_read = True
+            return {"type": "http.request", "body": message, "more_body": False}
+        await body_sent.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(event: dict[str, Any]) -> None:
+        if event["type"] == "http.response.body" and event.get("body"):
+            body_sent.set()
+            if spec_version == "2.4":
+                raise BrokenPipeError("the caller went away")
+            await asyncio.sleep(3600)  # the caller stopped reading
+
+    if spec_version == "2.4":
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(app(scope, receive, send), timeout=5)
+    else:
+        await asyncio.wait_for(app(scope, receive, send), timeout=5)
+
+    stored = await store.get(created.record.id)
+    assert stored is not None
+    expected = ("pending", None) if cleanup_hangs else ("cancelled", "system")
+    assert (stored.record.state, stored.record.resolved_by) == expected
+    assert upstream_closed.is_set(), "the upstream stream was left open"
+    assert len(clients) == 1 and clients[0].is_closed
 
 
 # --------------------------------------------------------------------------- #
