@@ -13,7 +13,7 @@ There are three supported ways to use `prometheus-api`, in order of preference:
 Multi-arch images (`linux/amd64`, `linux/arm64`) are published to the GitHub Container Registry after every green CI run on `devel`:
 
 ```bash
-docker pull ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel:20261031-b999096
+docker pull ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel:20261223-9dc4f95
 ```
 
 Tags are `<commit date>-<7 char sha>` of the `devel` commit the image was built from. The [package page](https://github.com/idaholab/prometheus_core/pkgs/container/prometheus_core%2Fprometheus_sdk-devel) lists them; the platform pins one with `PROMETHEUS_API_BASE_IMAGE_HASH` in [`platform/Makefile`](../platform/Makefile).
@@ -23,7 +23,7 @@ Run the image, mounting a `.env` based on `.env.example` so DeepLynx credentials
 ```bash
 docker run -it --rm \
   --env-file .env \
-  ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel:20261031-b999096 /bin/bash
+  ghcr.io/idaholab/prometheus_core/prometheus_sdk-devel:20261223-9dc4f95 /bin/bash
 ```
 
 ### Building the image locally
