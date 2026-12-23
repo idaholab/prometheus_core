@@ -53,13 +53,16 @@ BASHES = _bashes()
 pytestmark = pytest.mark.skipif(not BASHES, reason="needs bash")
 
 # Logs its arguments to $FAKE_LOG, then behaves as the script expects. cluster-check's
-# port-forward runs in the background, so two fakes can log at once, and the shell's
-# printf writes a multi-line record one line at a time (seen on macOS CI): the records
-# interleave and the port-forward record loses its tool name. mkdir is atomic, so
-# the directory is a lock around the append; nothing holds it for long, and the fakes
-# release it before exec-ing anything that stays up.
-LOCK = 'while ! mkdir "$FAKE_LOG.lock" 2>/dev/null; do :; done\n'
-UNLOCK = 'rmdir "$FAKE_LOG.lock"\n'
+# port-forward runs in the background, and the Makefile pipes one kubectl into another, so
+# two fakes can log at once, and the shell's printf writes a multi-line record one line at a
+# time (seen on macOS CI): the records interleave and a record loses its tool name. A lock
+# file around the append stops that. It is made with the shell's noclobber redirection
+# (O_EXCL), not mkdir: the Rust mkdir on Ubuntu 26.04 (uutils coreutils 0.10) lets several
+# concurrent callers succeed on the same new directory, so a mkdir lock held by two fakes
+# failed their rmdir. Nothing holds the lock for long, and the fakes release it before
+# exec-ing anything that stays up.
+LOCK = 'while ! (set -C; : > "$FAKE_LOG.lock") 2>/dev/null; do :; done\n'
+UNLOCK = 'rm -f "$FAKE_LOG.lock"\n'
 LOG_CALL = LOCK + 'printf "%s\\n" -- "$(basename "$0")" "$@" >> "$FAKE_LOG"\n' + UNLOCK
 
 FAKE_K3D = (
