@@ -121,6 +121,8 @@ from ..llm_client.security import redact_secrets
 import uvicorn
 
 logger = logging.getLogger(__name__)
+# A caller's CancelTask waits this long for the agent's on_cancel().
+ON_CANCEL_TIMEOUT_SECONDS = 10.0
 _WORKFLOW_FILE_SUFFIXES = {".json", ".yaml", ".yml"}
 
 
@@ -147,9 +149,19 @@ class _TrackedEventQueue:
         # of times per task.
         self.final_state: Optional[str] = None
         self.final_message: str = ""
+        self.canceled = False
+
+    def end_canceled(self) -> None:
+        """Drop later status events: the cancel handler has ended the task."""
+        self.canceled = True
+        self.seen_final_status = True
+        self.final_state = task_state_name(TaskState.TASK_STATE_CANCELED)
+        self.final_message = ""
 
     async def enqueue_event(self, event: Any) -> None:
         """Forward event to wrapped queue while tracking task-finalization signals."""
+        if self.canceled and not isinstance(event, TaskArtifactUpdateEvent):
+            return
         if is_stopping_status_event(event):
             self.seen_final_status = True
             self.final_state = task_state_name(event.status.state)
@@ -304,6 +316,7 @@ class PrometheusAgentExecutor(AgentExecutor):
         self.agent_name = agent_name
         self._execute_hooks: List[Tuple[ExecuteHook, bool]] = list(execute_hooks or [])
         self._execution_record_id_fn = execution_record_id_fn
+        self._running_queues: Dict[str, _TrackedEventQueue] = {}
         logger.info(f"Initialized {agent_name}")
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
@@ -334,6 +347,7 @@ class PrometheusAgentExecutor(AgentExecutor):
             logger.info(f"Starting {self.agent_name} execution")
 
             tracked_queue = _TrackedEventQueue(event_queue)
+            self._running_queues[context_task_id(context)] = tracked_queue
 
             # A2A v1 task streams must begin with the Task before any updates. A
             # follow-up to an existing task (e.g. an answered INPUT_REQUIRED form) is
@@ -497,7 +511,12 @@ class PrometheusAgentExecutor(AgentExecutor):
                     error=str(e),
                     execution_record_id=record_id,
                 )
+            if tracked_queue is not None and tracked_queue.canceled:
+                # a2a-sdk 1.1 would turn the canceled task into a failed one.
+                raise asyncio.CancelledError from e
             raise
+        finally:
+            self._running_queues.pop(context_task_id(context), None)
 
     @asynccontextmanager
     async def _establish_request_scope(
@@ -746,19 +765,52 @@ class PrometheusAgentExecutor(AgentExecutor):
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         """
-        Handle task cancellation.
+        Handle ``CancelTask``: end the task as canceled, then run :meth:`on_cancel`.
+
+        The a2a-sdk cancels the coroutine running :meth:`execute` before or after this
+        call, depending on its version. So the canceled status goes out first, while the
+        event queue is surely open, and no status :meth:`execute` still emits can replace it.
 
         Args:
             context: A2A request context
             event_queue: Queue for sending status updates
         """
         logger.info(f"Cancellation requested for {self.agent_name}")
+        task_id = context_task_id(context)
+        running_queue = self._running_queues.get(task_id)
+        if running_queue is not None:
+            running_queue.end_canceled()
         await emit_status_update(
             context=context,
             event_queue=event_queue,
             state=TaskState.TASK_STATE_CANCELED,
             final=True,
         )
+        # In its own asyncio task, so neither an error, a CancelledError nor a hang in
+        # agent code reaches the a2a-sdk's cancel handling.
+        # wait_for() keeps the limit if the caller of this method is itself cancelled.
+        hook = asyncio.create_task(
+            asyncio.wait_for(self.on_cancel(context), ON_CANCEL_TIMEOUT_SECONDS)
+        )
+        done, _ = await asyncio.wait({hook}, timeout=ON_CANCEL_TIMEOUT_SECONDS)
+        if not done:
+            hook.cancel()
+            logger.warning(
+                "%s on_cancel() for task %s took longer than %ss",
+                self.agent_name,
+                task_id,
+                ON_CANCEL_TIMEOUT_SECONDS,
+            )
+        elif hook.cancelled() or hook.exception() is not None:
+            logger.warning(
+                "%s on_cancel() failed for task %s",
+                self.agent_name,
+                task_id,
+                exc_info=None if hook.cancelled() else hook.exception(),
+            )
+
+    async def on_cancel(self, context: RequestContext) -> None:
+        """Stop work that outlives the task's coroutine. Does nothing by default."""
 
 
 class DelegatingPrometheusAgentExecutor(PrometheusAgentExecutor):
@@ -775,12 +827,14 @@ class DelegatingPrometheusAgentExecutor(PrometheusAgentExecutor):
         execution_scope: Optional[_ExecutionScope] = None,
         execute_hooks: Optional[Sequence[Tuple[ExecuteHook, bool]]] = None,
         execution_record_id_fn: Optional[Callable[[], Optional[int]]] = None,
+        cancel_fn: Optional[Callable[[RequestContext], Awaitable[None]]] = None,
     ):
         super().__init__(
             agent_name=agent_name,
             execute_hooks=execute_hooks,
             execution_record_id_fn=execution_record_id_fn,
         )
+        self._cancel_fn = cancel_fn
         self._execute_fn = execute_fn
         self._execution_scope = execution_scope
 
@@ -805,6 +859,11 @@ class DelegatingPrometheusAgentExecutor(PrometheusAgentExecutor):
     ) -> Dict[str, Any]:
         """Delegate to the owning agent's `_execute` implementation."""
         return await self._execute_fn(params, context, event_queue)
+
+    async def on_cancel(self, context: RequestContext) -> None:
+        """Delegate to the owning agent's `on_cancel` implementation."""
+        if self._cancel_fn is not None:
+            await self._cancel_fn(context)
 
 
 class PrometheusAgent:
@@ -1905,7 +1964,27 @@ class PrometheusAgent:
             execution_scope=self._create_execution_record,
             execute_hooks=self._execute_hooks,
             execution_record_id_fn=lambda: self.execution_record_id,
+            cancel_fn=self.on_cancel,
         )
+
+    async def on_cancel(self, context: RequestContext) -> None:
+        """
+        Stop work the task started outside this process, such as a submitted HPC job.
+
+        OVERRIDE THIS METHOD when unwinding `_execute()` is not enough. It runs only
+        when a caller cancels the task (`CancelTask`), not on a shutdown or a lost
+        connection. The canceled status has already been sent, and `_execute()` is
+        cancelled too: before, during or after this call. It may also run for a task
+        paused at an INPUT_REQUIRED form.
+
+        The request carries no user identity: `get_current_identity()` is ``None``
+        here. Find the job by ``context.task_id``. An error, or taking longer than
+        ``ON_CANCEL_TIMEOUT_SECONDS``, is logged and changes nothing else.
+
+        Args:
+            context: A2A context of the cancel request, with ``task_id``,
+                ``context_id`` and the stored ``current_task``
+        """
 
     async def _execute(
         self,
