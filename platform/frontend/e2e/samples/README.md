@@ -35,6 +35,9 @@ The build stage of `platform/frontend/Dockerfile` does not copy the `e2e/` folde
 | `diagram.mmd` | Mermaid | by hand | A flowchart of a sample analysis workflow. |
 | `results.json` | JSON | by hand | A made-up analysis result. |
 | `report.html` | HTML | by hand | A self-contained report page with a table, an in-page link and a script probe that must not run. |
+| `cad/assembly.step` | CAD | script, made once with OpenCascade, not drift-tested | A STEP AP214 assembly with names and colours: a base plate and a bracket sub-assembly, an upright and two bolt-and-washer sets. Its header has a fixed date and no author or organization. |
+| `cad/part.igs` | CAD | script, made once with OpenCascade, not drift-tested | One block as IGES. Its global section has the author `sample`, no organization and a fixed date. |
+| `cad/part.brep` | CAD | script, made once with OpenCascade, not drift-tested | The same block in the OpenCascade BREP format. |
 
 The script is `platform/backend/scripts/export_viewer_samples.py`. It makes the mesh samples
 with the backend's own conversion code (`app/services/mesh/service.py`), so they agree with what a
@@ -50,6 +53,21 @@ Regenerate the samples after a change to the script or to the backend mesh conve
 3. Commit the changed files in this directory.
 
 The script does not write `diagram.mmd`, `results.json`, `report.html` or this file. Edit them by hand.
+
+## Regenerate the CAD samples
+
+The files in `cad/` come from `platform/backend/scripts/export_cad_samples.py`, which writes them with
+OpenCascade. OpenCascade's output varies from one run to the next: a STEP file can list its colours in
+another order. So the samples were made once and committed, and no test compares them byte for byte.
+`platform/backend/tests/test_viewer_samples.py` still checks them. Each one must be under 200 KB and must
+not contain the login name of whoever runs the test. The STEP and IGES headers must have the fixed dates
+and no organization. The STEP header has no author, and the IGES author is `sample`. The script fixes
+every header date and writes no login name. The backend does not depend on OpenCascade, so the command
+adds it for one run.
+
+1. Go to `platform/backend`.
+2. Run `uv run --with cadquery-ocp python scripts/export_cad_samples.py`.
+3. Commit the changed files in `cad/`.
 
 ## The drift test
 

@@ -114,6 +114,142 @@ The last copy (PPLT-322) took Alchemy's version from 2026-10-06.
 **Not ported:** Alchemy's OBJ viewer, which has the same panels (PPLT-462). Our STL and Exodus files
 go to the MeshViewer.
 
+## CadViewer
+
+Renders STEP, IGES and BREP models in the browser with THREE.js. The file is parsed in the browser
+by `occt-import-js`, which is OpenCascade 7.6 compiled to WebAssembly. Nothing is converted on the
+server.
+
+**Code:** `frontend/src/features/artifacts/viewers/cad/`
+
+| File | What it does |
+|------|--------------|
+| `CadViewerElement.tsx` | The element: the size check, the download, the loading states, the theme and the chat layout. |
+| `occtLoader.ts` | The loader. It parses one file in a Web Worker of its own and maps the result to a `CadModel`. |
+| `cadModel.ts` | The `CadModel` shape (meshes plus a part tree) that every CAD loader returns, `cadFormatOf`, `CadParseError` and `CadParseTimeoutError`. It imports no THREE.js. |
+| `CadScene.ts` | The THREE.js scene: one mesh per part, the lights, the orbit controls, the camera views and the projection. |
+| `PartTree.tsx` | The part tree, with one eye button per row. |
+| `CadToolbar.tsx` | The camera toolbar and the download link. |
+
+**How an artifact reaches it:** the backend gives an artifact the `cad` render hint
+(`classify_render_hint` in `backend/app/services/artifacts.py`) in one of two cases:
+
+1. Its MIME type is `model/step`, `application/step`, `application/x-step`, `model/iges`,
+   `application/iges` or `model/x-brep`.
+2. The file name of its `uri`, else of its `name`, ends in `.stp`, `.step`, `.igs`, `.iges`, `.brep`
+   or `.brp`, and its MIME type is absent, `application/octet-stream`, `binary/octet-stream`,
+   `text/plain` or `text/markdown`.
+   Behind an absent or octet-stream MIME type, a tag that selects another viewer (`ifc`, `stl` and
+   the others) wins over the name.
+
+Any other declared MIME type keeps its own hint, so a `.step` name typed `text/xsl` is not `cad`.
+Tags never select `cad`. STEP-XML and zipped STEP (`model/step+xml`, `model/step+zip`,
+`application/step+xml`, `application/step+zip`) stay `file`, because `occt-import-js` reads
+neither.
+
+An upload with no MIME type, or a generic one, gets its MIME type from its extension
+(`CAD_EXTENSION_MIMETYPES` in `backend/app/services/uploads.py`). `.stp` and `.step` become
+`model/step`, `.igs` and `.iges` become `model/iges`, and `.brep` and `.brp` become
+`model/x-brep`. The render hint values are listed in `backend/CONTRACT.md`.
+
+The frontend (`artifactAdapter.ts`) mounts the viewer with the artifact's content URL as `fileUrl`,
+its name as `filename`, its `mime_type` as `mimeType` and its `uri` as `uri`. The viewer picks the
+reader in the backend's order (`cadFormatOf` in `cadModel.ts`):
+
+1. A CAD MIME type.
+2. Else the CAD extension of the file name of `uri`.
+3. Else the CAD extension of `name`.
+
+A file with no name shows and downloads as `model.step`. That name never selects the format. `cad`
+is in `PANEL_VIEWABLE`, so an upload row and an Artifacts tab card open the model in the Artifacts
+panel. In a reply, the model shows inline.
+
+**What it shows:**
+
+- **Parts panel:** the part tree, with a colour swatch for a coloured part and an eye button on each
+  row. The eye of an assembly shows or hides every part under it. A hidden row is struck through. A
+  row with only some of its parts shown is muted and has a dash in place of the eye. Its button
+  reads as partly pressed (`aria-pressed="mixed"`). The panel starts closed behind a **Parts**
+  button when the viewer is less than 600 px wide.
+- **Toolbar:** Reset, Top, Front and Side; a Perspective toggle (off is orthographic); Fullscreen;
+  and a download of the file (`Download STEP`, `Download IGES` or `Download BREP`).
+- **Status line:** the file name, the format, and the counts of solids and triangles.
+- **Theme:** the canvas background follows the app's light or dark theme.
+
+OpenCascade merges a nested sub-assembly into its parent. The tree therefore shows the part names of
+each node as rows under that node, one row per name. A bracket with two bolts has one `bolt` row, so
+**Hide bolt** hides both bolts. A node or part with no name takes the file name.
+
+**When it loads:** the viewer fetches the file only when it comes within 200 px of the viewport
+(`useNearViewport`, shared with the mesh viewer). A viewer far down a long chat fetches nothing.
+
+**Large files:** a file above 25 MB (25,000,000 bytes) asks before it loads. The viewer shows the
+size with **Load model** and the download button. The viewer sends no `HEAD`, because the artifact
+content routes answer only `GET`. It reads `Content-Length` from the headers of the `GET` response.
+Above 25 MB, it aborts the `GET` before it reads the body and shows the question. **Load model**
+sends the `GET` again and loads the file. A response with no `Content-Length` loads in full, with no
+question. The question saves only browser bandwidth: the backend still resolves the artifact's URI
+to a local file, and downloads a remote file in full, before it sends the headers.
+
+**Other states:** the viewer shows "Downloading model…" and then "Reading geometry…" while it loads.
+A file with no meshes shows "This file has no solids to show." The download button shows with it.
+
+**Errors:** the error state names the failure. Each message shows the download button.
+
+| Failure | Message |
+|---------|---------|
+| No CAD format, or a file the reader cannot read | "Couldn't read this CAD file." |
+| The read passed its time limit (`CadParseTimeoutError`) | "This model took too long to open. Download it to view it in a CAD tool." |
+| The download failed | "Couldn't download this CAD file." |
+| No WebGL scene | "This browser can't show 3D models." |
+
+**The OpenCascade files:** `occt-import-js` is LGPL-2.1, and OpenCascade is LGPL-2.1 with the
+Open CASCADE exception 1.0. Its files are never in an app chunk, so a build of the same API can
+replace them. The `occtVendor` plugin, exported from `frontend/vite.config.ts`, handles them:
+
+- In dev (`npm run dev`, the Compose `frontend-dev`, the viewer playground and the browser tests),
+  it serves the files from `node_modules/occt-import-js/dist/` at `/vendor/occt/<name>`, for `GET`
+  and `HEAD`, with the wasm as `application/wasm`.
+- In a build, it copies the same five files byte for byte into `dist/vendor/occt/`:
+  `occt-import-js.js`, `occt-import-js.wasm`, `occt-import-js-worker.js`,
+  `license.occt-import-js.txt` and `license.occt.txt`. It also writes `dist/vendor/occt/SOURCE.md`
+  from the package's `package.json`: the name, the version, the licence and the upstream release.
+
+The loader starts a worker from `/vendor/occt/occt-import-js-worker.js`. Before the first parse, it
+sends a `HEAD` to `/vendor/occt/occt-import-js.wasm`. The check passes only on an OK response with
+the content type `application/wasm`, so a missing file, or a page served in its place, ends in the
+error state and not in a worker that never answers. A successful check is kept; a failed one is
+run again on the next load. A watchdog also stops a worker that does not reply in time, for
+example after a truncated file or a crashed worker, and ends in the error state. The wait is 30 s
+plus 6 s per MiB of the file, at most 30 min (`occtParseTimeoutMs` in `occtLoader.ts`): a 230 MB
+assembly took about 450 s to read on a fast machine, and slower ones need more. No source file imports `occt-import-js`: the
+`no-restricted-imports` rule of `frontend/eslint.config.js` fails such an import. The licences of
+the 3D packages are in `frontend/THIRD_PARTY_NOTICES.md`.
+
+**Samples:** `frontend/e2e/samples/cad/` holds `assembly.step` (a coloured assembly with a
+sub-assembly), `part.igs` and `part.brep`. They are made once by
+`backend/scripts/export_cad_samples.py` and are not drift-tested; `frontend/e2e/samples/README.md`
+tells how to make them again. The viewer playground opens them through the cases
+`frontend/src/dev/viewer-playground/cases/cad-step.case.ts`, `cad-iges.case.ts` and
+`cad-brep.case.ts`.
+
+**Upgrading `occt-import-js`:**
+
+1. Read the release notes of the new version at https://github.com/kovacsv/occt-import-js.
+2. Set the new version in `frontend/package.json`. Keep the version exact, with no `^`.
+3. Run `npm install` in `frontend/`.
+4. If the file names in `node_modules/occt-import-js/dist/` changed, update `OCCT_FILES` in
+   `vite.config.ts`.
+5. If the file names changed, update `OCCT_NAMES` in `src/test/occtVendor.test.ts`.
+6. If the file names changed, update the two URLs in `occtLoader.ts`.
+7. If the new version is built from another OpenCascade version, update the OpenCascade line in
+   `occtSource()` in `vite.config.ts`.
+8. If the OpenCascade version changed, update the OpenCascade row in `THIRD_PARTY_NOTICES.md`.
+9. If the shape of the `ReadFile` result changed, update `toCadModel` in `occtLoader.ts`.
+10. Run `make check` in `frontend/`. `occtLoader.browser.test.tsx` parses the three samples with the
+    real worker in Chromium.
+11. Open the three CAD cases in the viewer playground, in both themes.
+
 ## MermaidViewer
 
 Renders Mermaid.js diagrams inline in chat messages.

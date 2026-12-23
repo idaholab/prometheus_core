@@ -27,3 +27,11 @@ test("an HtmlViewer element classifies as html and the registry renders it with 
   assert.equal(kind, "html");
   assert.equal(VIEWER_REGISTRY[kind], HtmlViewerElement);
 });
+
+test("a CadViewer element classifies as cad and the registry has a viewer for it", () => {
+  const kind = classifyElement({ type: "custom", name: "CadViewer" });
+
+  assert.equal(kind, "cad");
+  // Which component it is shows only when the lazy entry renders: elements.dom.test.tsx.
+  assert.ok(VIEWER_REGISTRY[kind], "the registry has a cad viewer");
+});

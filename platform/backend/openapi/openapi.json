@@ -9807,6 +9807,7 @@
               "image",
               "json",
               "ifc",
+              "cad",
               "mesh",
               "mermaid",
               "thermal",

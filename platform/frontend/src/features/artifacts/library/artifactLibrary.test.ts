@@ -23,6 +23,7 @@ import {
   statusCounts,
   typeOptions,
   createdText,
+  isModel,
   kindLabel,
   metaLine,
   pendingDetails,
@@ -30,6 +31,7 @@ import {
   reviewStripText,
   sortNewestFirst,
   sourceLine,
+  viewerName,
   waitText,
 } from "./artifactLibrary";
 import type { LibraryArtifact } from "./types";
@@ -74,6 +76,14 @@ test("kindLabel is the extension in capitals, else the render hint", () => {
   assert.equal(kindLabel(artifact()), "IFC");
   assert.equal(kindLabel(artifact({ name: "report", render_hint: "pdf" })), "PDF");
   assert.equal(kindLabel(artifact({ name: ".env", render_hint: "file" })), "FILE");
+});
+
+test("a cad artifact is a 3D model, though its extension is not a mesh kind", () => {
+  assert.equal(isModel(artifact({ name: "bracket_assembly.step", render_hint: "cad" })), true);
+});
+
+test("a cad artifact is shown in the CAD viewer", () => {
+  assert.equal(viewerName(artifact({ name: "bracket_assembly.step", render_hint: "cad" })), "CAD viewer");
 });
 
 test("metaLine names the agent for a job and the person for an upload", () => {

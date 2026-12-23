@@ -195,6 +195,7 @@ RenderHint = Literal[
     "image",  # raster image or SVG → ImageViewer (SVG folds into image; no separate svg hint)
     "json",  # JSON → JSONViewer (CollapsibleJson)
     "ifc",  # IFC → IFCViewer
+    "cad",  # STEP / IGES / BREP → CadViewer (three.js, OpenCascade wasm in the browser)
     "mesh",  # Exodus/STL → MeshViewer (shared VTK viewer)
     "mermaid",  # Mermaid diagram → MermaidViewer
     "thermal",  # prometheus.thermal_analysis.result.v1 → ThermalAnalysisViewer
@@ -203,7 +204,7 @@ RenderHint = Literal[
     "code",  # source / config text (YAML, MOOSE .i, Python, ...) → CodeViewer (syntax-highlighted inline, not Markdown)
     "table",  # CSV / TSV → TableViewer (sortable table, raw-text toggle)
     "reference",  # citation / external reference (frontend formats from ``ArtifactMeta.citation``)
-    "file",  # generic downloadable file (CAD/step, archives, octet-stream)
+    "file",  # generic downloadable file (archives, octet-stream)
     "unknown",  # no viewer; offer download
 ]
 """Frontend viewer routing hint. This ``Literal`` is the single authoritative list —

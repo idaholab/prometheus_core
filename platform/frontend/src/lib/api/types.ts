@@ -35,6 +35,7 @@ export type RenderHint =
   | "image"
   | "json"
   | "ifc"
+  | "cad"
   | "mesh"
   | "mermaid"
   | "thermal"

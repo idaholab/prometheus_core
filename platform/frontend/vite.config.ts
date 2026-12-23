@@ -10,6 +10,8 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -18,6 +20,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { playwright } from "@vitest/browser-playwright";
 import type { BrowserCommand } from "vitest/node";
 import type { Request } from "@playwright/test";
+import type { Plugin } from "vite";
 
 const BACKEND_TARGET = process.env.VITE_BACKEND_URL || "http://localhost:8600";
 
@@ -67,8 +70,92 @@ const stopRequestLog: BrowserCommand<[prefix: string]> = (context, prefix) => {
   return [...log.started].filter((request) => !log.blocked.has(request)).map((request) => request.url());
 };
 
+// OpenCascade, for the CAD viewer: occt-import-js (LGPL-2.1) is served and shipped as its own
+// unmodified files under /vendor/occt/, never in a chunk, so a build of the same API can replace
+// them (THIRD_PARTY_NOTICES.md). The viewer's worker loads them by URL. It lives here for the
+// same reason as the commands above.
+const OCCT_FILES = new Map([
+  ["occt-import-js.js", "text/javascript"],
+  ["occt-import-js.wasm", "application/wasm"],
+  ["occt-import-js-worker.js", "text/javascript"],
+  ["license.occt-import-js.txt", "text/plain; charset=utf-8"],
+  ["license.occt.txt", "text/plain; charset=utf-8"],
+]);
+const OCCT_MISSING = "occt-import-js is not installed: run `npm install` in platform/frontend";
+
+/** The package's package.json, or null when node_modules predates it (a pull without `npm install`,
+ * or an old node_modules volume). Resolved in the hooks, so only /vendor/occt/ fails then. */
+function occtPackage(): string | null {
+  try {
+    return createRequire(import.meta.url).resolve("occt-import-js/package.json");
+  } catch {
+    return null;
+  }
+}
+
+const occtFile = (pkg: string, name: string) => readFileSync(path.join(path.dirname(pkg), "dist", name));
+
+/** vendor/occt/SOURCE.md: what the files are and where they come from, from the package's package.json. */
+function occtSource(packageJson: string): string {
+  const pkg = JSON.parse(readFileSync(packageJson, "utf8")) as {
+    name: string;
+    version: string;
+    license: string;
+    repository: string;
+  };
+  const repository = `https://github.com/${pkg.repository.replace(/^github:/, "")}`;
+  return [
+    "# OpenCascade for the CAD viewer",
+    "",
+    `These files are ${pkg.name} ${pkg.version}, copied unmodified from its npm package's dist/ folder.`,
+    "They may be replaced by a build of the same API.",
+    "",
+    `- ${pkg.name}: ${pkg.license} (license.occt-import-js.txt), ${repository} at release ${pkg.version}`,
+    "- OpenCascade 7.6, which it is built from: LGPL-2.1 with the Open CASCADE exception 1.0 (license.occt.txt)",
+    "",
+  ].join("\n");
+}
+
+/** Serves the OpenCascade files at /vendor/occt/<name> in dev (GET and HEAD) and emits them, as they
+ * are, into the build. */
+export function occtVendor(): Plugin {
+  return {
+    name: "prometheus-occt-vendor",
+    configureServer(server) {
+      let warned = false;
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.split("?")[0].match(/^\/vendor\/occt\/([^/]+)$/)?.[1];
+        const type = name && OCCT_FILES.get(name);
+        if (!name || !type || (req.method !== "GET" && req.method !== "HEAD")) return next();
+        const pkg = occtPackage();
+        if (!pkg) {
+          if (!warned) server.config.logger.warn(OCCT_MISSING);
+          warned = true;
+          res.statusCode = 404;
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          return res.end(OCCT_MISSING);
+        }
+        // The CAD loader probes the wasm with HEAD before it starts the worker
+        const bytes = occtFile(pkg, name);
+        res.setHeader("Content-Type", type);
+        res.setHeader("Content-Length", bytes.length);
+        res.end(req.method === "HEAD" ? undefined : bytes);
+      });
+    },
+    generateBundle() {
+      // A bundle without the files has no CAD viewer, so it fails rather than ship
+      const pkg = occtPackage();
+      if (!pkg) return this.error(OCCT_MISSING);
+      for (const name of OCCT_FILES.keys()) {
+        this.emitFile({ type: "asset", fileName: `vendor/occt/${name}`, source: occtFile(pkg, name) });
+      }
+      this.emitFile({ type: "asset", fileName: "vendor/occt/SOURCE.md", source: occtSource(pkg) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), nodePolyfills({ include: ["events"] })],
+  plugins: [react(), tailwindcss(), nodePolyfills({ include: ["events"] }), occtVendor()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
@@ -117,6 +204,8 @@ export default defineConfig({
       "@kitware/vtk.js/Rendering/Core/Actor",
       "@kitware/vtk.js/Rendering/Core/CellPicker",
       "@kitware/vtk.js/IO/XML/XMLPolyDataReader",
+      // CAD viewer (viewers/cad/CadScene.ts)
+      "three/examples/jsm/controls/OrbitControls.js",
       // Browser tests, below
       "@reduxjs/toolkit",
       "react-dom/client",

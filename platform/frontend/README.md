@@ -69,6 +69,12 @@ e2e/          Playwright end-to-end tests, by user flow
 
 `npm run lint` enforces the import rules: it fails a deep import into another feature, any `../` import, and an `api` import from `lib/api/client.ts` outside the allowlist (see "Server data").
 
+### OpenCascade files
+
+The CAD viewer (`features/artifacts/viewers/cad/`) reads STEP, IGES and BREP files with `occt-import-js`, OpenCascade compiled to WebAssembly (LGPL-2.1). Its files come from the npm package, pinned exactly in `package.json`. `occtVendor` in `vite.config.ts` serves `node_modules/occt-import-js/dist/` at `/vendor/occt/` in dev, and copies the same files unmodified into `dist/vendor/occt/` in a build, with a generated `SOURCE.md`. They never go into an app chunk, so a build of the same API can replace them. `THIRD_PARTY_NOTICES.md` lists them with the other 3D packages.
+
+Never import `occt-import-js` from `src`, not even with `?url`: the import would bundle it. `npm run lint` fails an import of `occt-import-js` or of a path under it (`no-restricted-imports` in `eslint.config.js`). The viewer's Web Worker loads `/vendor/occt/occt-import-js-worker.js` by URL instead. To upgrade the package, follow "Upgrading `occt-import-js`" in the CadViewer section of `platform/docs/docs/dev-docs/visualization-plugins.md`.
+
 ## Routes
 
 The app uses [React Router](https://reactrouter.com) 7 in data mode (`createBrowserRouter`), as a client-only single-page app. Every URL is in `src/app/paths.ts`, so links never spell out a path and a prefix such as a workspace can be added in one place.

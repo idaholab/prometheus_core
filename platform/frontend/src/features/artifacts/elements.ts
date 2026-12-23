@@ -39,6 +39,7 @@ export type ElementKind =
   | "suggestions" // FollowUpSuggestions custom element
   | "plan_viewer" // PlanViewer custom element
   | "ifc" // IFCViewer custom element
+  | "cad" // CadViewer custom element (STEP, IGES, BREP)
   | "mesh" // MeshViewer custom element — shared by Exodus and STL
   | "mermaid" // Mermaid custom element
   | "thermal" // ThermalAnalysisViewer custom element
@@ -104,6 +105,8 @@ export function classifyElement(el: AnyElement): ElementKind {
     switch (el.name) {
       case "IFCViewer":
         return "ifc";
+      case "CadViewer":
+        return "cad";
       // Confirmed: backend emits this custom element as "MeshViewer" for BOTH
       // Exodus and STL artifacts (components/stl_integration.py /
       // exodus_integration.py — both route through MeshDataset.to_chainlit_element()
@@ -169,6 +172,8 @@ export function classifyElement(el: AnyElement): ElementKind {
 // vite.config.ts lists the viewers' libraries in optimizeDeps.include, so
 // opening the first model doesn't make Vite bundle again and reload the page.
 const IFCViewerElement = lazy(() => import("./viewers/ifc/IFCViewerElement"));
+// Lazy for the same reason: occt-import-js and three load only when the first CAD model renders.
+const CadViewerElement = lazy(() => import("./viewers/cad/CadViewerElement"));
 // Shared by STL and Exodus (both emit COMPONENT_NAME="MeshViewer" — see
 // classifyElement above). Known pipeline limitations, not blockers to
 // shipping: the manifest's `representation` field ("surface" | "volume") is
@@ -197,6 +202,7 @@ import { HtmlViewerElement } from "./viewers/HtmlViewerElement";
 
 export const VIEWER_REGISTRY: Partial<Record<ElementKind, ViewerComponent | null>> = {
   ifc: IFCViewerElement,
+  cad: CadViewerElement,
   mesh: MeshViewerElement, // wired and live — see notes above
   pdf: PdfViewerElement,
   file: FileDownloadElement,

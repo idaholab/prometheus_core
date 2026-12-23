@@ -44,6 +44,7 @@ from urllib.parse import quote
 from pydantic import ValidationError
 
 from app.contract import ArtifactDisplay, ArtifactMeta, Citation, RenderHint, UploadStatus
+from app.services.mime import GENERIC_UPLOAD_MIMETYPES
 
 # --------------------------------------------------------------------------- #
 # Classifier trigger tables — copied verbatim from frontend/plugins/<name>/__init__.py
@@ -67,6 +68,23 @@ _TAG_HINTS: dict[str, RenderHint] = {
 }
 
 _IFC_MIMETYPES = {"model/ifc", "application/ifc"}
+# occt-import-js reads these STEP / IGES / BREP types in the browser.
+_CAD_MIMETYPES = {
+    "model/step",
+    "application/step",
+    "application/x-step",
+    "model/iges",
+    "application/iges",
+    "model/x-brep",
+}
+# STEP-XML and zipped STEP (message_handler.py:33) download as a file: occt-import-js reads
+# neither. Checked as a specific MIME, so a .step name can't route them to cad.
+_CAD_FILE_MIMETYPES = {
+    "model/step+xml",
+    "model/step+zip",
+    "application/step+xml",
+    "application/step+zip",
+}
 _MESH_MIMETYPES = {
     "application/x-exodus",
     "application/exodus",
@@ -150,19 +168,12 @@ _TABLE_MIME_EXTENSIONS: dict[str, str] = {
     "text/tab-separated-values": ".tsv",
 }
 _TABLE_MIMETYPES = set(_TABLE_MIME_EXTENSIONS)
-# CAD step MIMEs (message_handler.py:33) + archives → downloadable file. CSV is not
+# Archives + octet-stream → downloadable file. CSV is not
 # here: it has its own table viewer (the JSONViewer can't parse it — A-9).
 _FILE_MIMETYPES = {
     "application/octet-stream",
     "application/zip",
     "application/gzip",
-    "model/step",
-    "model/step+xml",
-    "model/step+zip",
-    "application/step",
-    "application/x-step",
-    "application/step+xml",
-    "application/step+zip",
     "application/x-ipynb+json",
 }
 
@@ -170,6 +181,12 @@ _FILE_MIMETYPES = {
 # artifacts.md:166; used as a fallback when json_type/mime don't match).
 _EXTENSION_HINTS: dict[str, RenderHint] = {
     ".ifc": "ifc",
+    ".stp": "cad",
+    ".step": "cad",
+    ".igs": "cad",
+    ".iges": "cad",
+    ".brep": "cad",
+    ".brp": "cad",
     ".exo": "mesh",
     ".e": "mesh",
     ".stl": "mesh",
@@ -337,10 +354,13 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
     First match wins, in this order:
 
     1. ``json_type`` — explicit semantic type (highest priority).
-    2. **Specific** ``mime_type`` (ifc/mesh/mermaid/image/pdf/json/code/table/html/report).
+    2. **Specific** ``mime_type`` (ifc/cad/mesh/mermaid/image/pdf/json/code/table/html/report,
+       and STEP-XML/zipped STEP → file; a ``.step``/``.igs``/``.brep`` name typed
+       ``text/plain`` or ``text/markdown`` → cad).
     3. ``tags`` — explicit routing hints.
-    4. file ``extension`` (of ``uri`` or ``name``).
-    5. **Generic downloadable** ``mime_type`` (octet-stream/zip/step).
+    4. file ``extension`` (of ``uri`` or ``name``); a CAD extension only when the MIME
+       is absent or generic (``application/octet-stream``, ``binary/octet-stream``).
+    5. **Generic downloadable** ``mime_type`` (octet-stream/zip).
     6. a bare-``json_body`` fallback.
 
     A concrete MIME outranks tags (A-2): an artifact tagged ``data`` but typed
@@ -361,6 +381,10 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
     if mime:
         if mime in _IFC_MIMETYPES:
             return "ifc"
+        if mime in _CAD_MIMETYPES:
+            return "cad"
+        if mime in _CAD_FILE_MIMETYPES:
+            return "file"
         if mime in _MESH_MIMETYPES:
             return "mesh"
         if mime in _MERMAID_MIMETYPES:
@@ -380,10 +404,11 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
         if mime in _REPORT_MIMETYPES:
             # A source file mislabeled text/plain still gets the source viewer, not
             # Markdown (which would mangle its comments/indentation), and a CSV/TSV
-            # mislabeled text/plain still gets the table viewer. Generic .txt/.log
-            # names don't count: they'd capture every plain-text reply.
+            # mislabeled text/plain still gets the table viewer, and an ASCII STEP/IGES
+            # file the CAD viewer. Generic .txt/.log names don't count: they'd capture
+            # every plain-text reply.
             hint = _extension_hint(artifact, include_plaintext=False)
-            return hint if hint in ("code", "table") else "report"
+            return hint if hint in ("code", "table", "cad") else "report"
 
     # 3. tags — explicit routing hints (only when a specific MIME didn't decide).
     tags = artifact.get("tags")
@@ -393,8 +418,12 @@ def classify_render_hint(artifact: dict[str, Any]) -> RenderHint:
             if hint is not None:
                 return hint
 
-    # 4. extension — of the URI first, then the name.
+    # 4. extension — of the URI first, then the name. A CAD name decides only when no
+    # MIME type is declared or it is generic: the viewer route serves the bytes inline
+    # under their declared type, so evil.step typed text/xsl must not become cad.
     hint = _extension_hint(artifact)
+    if hint == "cad" and mime not in GENERIC_UPLOAD_MIMETYPES:
+        hint = None
     if hint is not None:
         return hint
 

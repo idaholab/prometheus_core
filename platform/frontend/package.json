@@ -38,6 +38,7 @@
     "highlight.js": "^11.11.0",
     "lucide-react": "^0.577.0",
     "mermaid": "^11.16.0",
+    "occt-import-js": "0.0.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

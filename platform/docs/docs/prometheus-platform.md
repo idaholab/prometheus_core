@@ -129,6 +129,7 @@ Uploads are sent to the backend; the frontend renders each type with the matchin
 - `.e` / `.exo` (Exodus) -- rendered client-side with MeshViewer (VTK.js)
 - `.stl` (STL) -- rendered client-side with MeshViewer (VTK.js)
 - `.ifc` -- rendered with IFCViewer
+- `.step` / `.stp` (STEP), `.iges` / `.igs` (IGES), `.brep` / `.brp` (BREP) -- rendered in the browser with the CAD viewer
 - `.pdf` -- displayed inline
 
 The first time you view a mesh, the backend prepares it for the viewer, which can take a minute for a large file; the viewer says "Preparing mesh…" meanwhile, and later views open at once. If preparing fails, the viewer offers **Retry** and **Download original file**.
