@@ -103,7 +103,7 @@ services:
   # Valkey for Redis-compatible shared state (conversations, status, artifacts).
   # The service name stays "redis" so existing REDIS_URL values keep working.
   redis:
-    image: valkey/valkey-bundle:9.2.0@sha256:cc210fe648eea982a9b3d76c429859ca150e2b653aa9b3cd81e58c9b49940404
+    image: valkey/valkey-bundle:9.2.2@sha256:ee2912642b84e557c1b759b0d21cfcf82f583421a5efff8eb283434d8dfc692c
     command: ["valkey-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
     ports:
       - "${PUBLISH_ADDR:+${PUBLISH_ADDR}:}${REDIS_LOCAL_PORT:-6379}:6379"
