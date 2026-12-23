@@ -51,6 +51,10 @@ def test_guess_upload_mime_prefers_concrete_client_mime():
 def test_guess_upload_mime_maps_cad_extensions():
     assert upload_service.guess_upload_mime("part.stp") == "model/step"
     assert upload_service.guess_upload_mime("part.STEP", "application/octet-stream") == "model/step"
+    assert upload_service.guess_upload_mime("part.iges") == "model/iges"
+    assert upload_service.guess_upload_mime("part.igs") == "model/iges"
+    assert upload_service.guess_upload_mime("part.brep") == "model/x-brep"
+    assert upload_service.guess_upload_mime("part.brp") == "model/x-brep"
 
 
 def test_guess_upload_mime_falls_back_to_octet_stream():

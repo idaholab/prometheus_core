@@ -202,6 +202,7 @@ _ARTIFACT_MATRIX = [
     ("file-inp", {"artifact_id": "f2", "name": "model.inp"}, "file"),
     ("ifc-mime", {"artifact_id": "i1", "mime_type": "application/ifc"}, "ifc"),
     ("ifc-tag", {"artifact_id": "i2", "tags": ["ifc"]}, "ifc"),
+    ("cad-step-mime", {"artifact_id": "c1", "mime_type": "model/step"}, "cad"),
     ("exodus", {"artifact_id": "e1", "mime_type": "application/exodus"}, "mesh"),
     ("exodus-ext", {"artifact_id": "e2", "name": "mesh.exo"}, "mesh"),
     ("stl", {"artifact_id": "s1", "mime_type": "model/stl"}, "mesh"),

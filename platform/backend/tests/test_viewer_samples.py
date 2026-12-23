@@ -21,11 +21,14 @@ the committed files honest.
   the MeshViewer props or the IFC writer fails here until someone regenerates the samples.
 - The committed IFC model names no person or organization and has no owner history, and it holds
   an element of each category that the IFC viewer lists.
+- The CAD samples in ``cad/``, which ``scripts/export_cad_samples.py`` made once with OpenCascade
+  and which no test regenerates, are small and carry no login, person, organization or real date.
 
 ``SAMPLES_DIR`` is the committed samples directory and ``REGENERATE`` the command that
 rewrites it; ``load_export_script()`` imports the script, which is not in a package.
 """
 
+import getpass
 import importlib.util
 import re
 from pathlib import Path
@@ -215,3 +218,135 @@ def test_ifc_sample_holds_viewer_category(ifc_entities: list[tuple[str, list[str
     """model.ifc holds an element of each IFC viewer category."""
     names = {name for name, _ in ifc_entities}
     assert category in names, f"model.ifc holds no {category} entity; the IFC viewer lists that category"
+
+
+CAD_DIR = SAMPLES_DIR / "cad"
+CAD_SAMPLES = ["assembly.step", "part.igs", "part.brep"]
+# Each CAD sample is committed, so it stays small
+CAD_MAX_BYTES = 200_000
+CAD_REGENERATE = "cd platform/backend && uv run --with cadquery-ocp python scripts/export_cad_samples.py"
+# The fixed dates that export_cad_samples.py writes in place of the time of the run
+STEP_SAMPLE_DATE = "'2026-01-01T00:00:00'"
+IGES_SAMPLE_DATE = "20260101.000000"
+# The words of the header text that the samples carry by design: the OpenCascade writer names, the
+# STEP file name and description, the IGES author ``sample``, the BREP format line. A login that is
+# one of them cannot be told apart from it, so the login check skips it.
+CAD_HEADER_WORDS = {
+    "assembly",
+    "automotive_design",
+    "c",
+    "cascade",
+    "dbrep_drawableshape",
+    "filename",
+    "iges",
+    "mm",
+    "model",
+    "open",
+    "processor",
+    "sample",
+    "step",
+    "topology",
+    "v3",
+    "viewer",
+}
+
+
+def _cad_sample(name: str) -> Path:
+    path = CAD_DIR / name
+    assert path.is_file(), f"cad/{name} is missing from {SAMPLES_DIR}; write it with: {CAD_REGENERATE}"
+    return path
+
+
+def _iges_global_fields(path: Path) -> list[str]:
+    """The parameters of the IGES global section, with each Hollerith string (``6Hsample``) unwrapped.
+
+    The section is the data columns (1-72) of the lines marked ``G`` in column 73. It uses the
+    default delimiters, ``,`` between parameters and ``;`` at the end.
+    """
+    lines = path.read_text(encoding="ascii").splitlines()
+    text = "".join(line[:72] for line in lines if len(line) >= 73 and line[72] == "G")
+    fields: list[str] = []
+    index = 0
+    while index < len(text):
+        # A line ends with blank padding, which belongs to no parameter
+        while index < len(text) and text[index] == " ":
+            index += 1
+        hollerith = re.match(r"(\d+)H", text[index:])
+        if hollerith:
+            start = index + hollerith.end()
+            index = start + int(hollerith.group(1))
+            fields.append(text[start:index])
+        else:
+            end = min(pos for pos in (text.find(",", index), text.find(";", index), len(text)) if pos >= 0)
+            fields.append(text[index:end].strip())
+            index = end
+        if index >= len(text) or text[index] == ";":
+            break
+        index += 1  # the parameter delimiter
+    return fields
+
+
+@pytest.mark.parametrize("name", CAD_SAMPLES)
+def test_cad_sample_is_committed_and_under_200_kb(name: str) -> None:
+    """Each CAD sample is committed and is under 200 KB."""
+    size = _cad_sample(name).stat().st_size
+    assert 0 < size < CAD_MAX_BYTES, f"cad/{name} is {size} bytes; a committed CAD sample must be under 200 KB"
+
+
+def test_step_sample_file_name_has_fixed_date_and_no_author_or_organization() -> None:
+    """The STEP FILE_NAME header has the fixed date and an empty author and organization."""
+    lines = [line.strip() for line in _cad_sample("assembly.step").read_text(encoding="ascii").splitlines()]
+    header = lines[lines.index("HEADER;") + 1 : lines.index("ENDSEC;")]
+    file_names = [match for line in header if (match := _STEP_FILE_NAME.fullmatch(line))]
+    assert len(file_names) == 1, f"assembly.step has {len(file_names)} FILE_NAME headers, expected 1"
+    args = _split_step_args(file_names[0].group(1))
+    assert len(args) == 7, f"FILE_NAME has {len(args)} arguments, expected 7: {args}"
+    # FILE_NAME attributes: name, time_stamp, author, organization, ...
+    assert args[1] == STEP_SAMPLE_DATE, f"FILE_NAME date is {args[1]}, expected {STEP_SAMPLE_DATE}"
+    assert args[2] in EMPTY_STEP_LISTS, f"FILE_NAME author is {args[2]}, expected empty"
+    assert args[3] in EMPTY_STEP_LISTS, f"FILE_NAME organization is {args[3]}, expected empty"
+
+
+def test_iges_sample_global_section_has_fixed_dates_and_sample_author() -> None:
+    """The IGES global section names the author ``sample``, no organization, and the fixed dates."""
+    fields = _iges_global_fields(_cad_sample("part.igs"))
+    assert len(fields) >= 25, f"part.igs has {len(fields)} global parameters, expected at least 25: {fields}"
+    # Global parameters (1-based): 18 file date, 21 author, 22 organization, 25 model date
+    assert fields[17] == IGES_SAMPLE_DATE, f"IGES file date is {fields[17]!r}, expected {IGES_SAMPLE_DATE}"
+    assert fields[20] == "sample", f"IGES author is {fields[20]!r}, expected 'sample'"
+    assert fields[21] == "", f"IGES organization is {fields[21]!r}, expected empty"
+    assert fields[24] == IGES_SAMPLE_DATE, f"IGES model date is {fields[24]!r}, expected {IGES_SAMPLE_DATE}"
+
+
+def _cad_header_text(name: str) -> str:
+    """The text of a CAD sample where a writer stamps who made the file.
+
+    That is the HEADER section of the STEP file (its quoted strings), the start section and the
+    global parameters of the IGES file, and the lines of the BREP file before its first table.
+    The geometry is left out: it holds no names, only numbers and record keywords.
+    """
+    lines = _cad_sample(name).read_text(encoding="ascii").splitlines()
+    if name.endswith(".step"):
+        header = lines[lines.index("HEADER;") + 1 : lines.index("ENDSEC;")]
+        return "\n".join(re.findall(r"'([^']*)'", "\n".join(header)))
+    if name.endswith(".igs"):
+        start = [line[:72] for line in lines if len(line) >= 73 and line[72] == "S"]
+        return "\n".join(start + _iges_global_fields(_cad_sample(name)))
+    tables = next(index for index, line in enumerate(lines) if line.startswith("Locations"))
+    return "\n".join(lines[:tables])
+
+
+@pytest.mark.parametrize("name", CAD_SAMPLES)
+def test_cad_sample_does_not_contain_the_login(name: str) -> None:
+    """No CAD sample header names the login of the user who runs the tests."""
+    try:
+        login = getpass.getuser()
+    except OSError:
+        pytest.skip("this process has no login name")
+    if login.lower() in CAD_HEADER_WORDS:
+        pytest.skip(f"the login {login!r} is a word the CAD sample headers carry by design")
+    # A whole token, so that a short login such as ``ci`` does not match inside a longer word
+    pattern = rf"(?<![A-Za-z0-9_]){re.escape(login)}(?![A-Za-z0-9_])"
+    assert not re.search(pattern, _cad_header_text(name), re.IGNORECASE), (
+        f"cad/{name} names the login {login!r} in its header; regenerate it with: {CAD_REGENERATE}"
+    )

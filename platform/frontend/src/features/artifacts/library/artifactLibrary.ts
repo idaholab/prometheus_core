@@ -42,7 +42,7 @@ export function kindLabel(artifact: Pick<LibraryArtifact, "name" | "render_hint"
 }
 
 /** 3D models and meshes, by render hint or, for a mesh file with no viewer, by extension. */
-const MODEL_HINTS = new Set(["ifc", "mesh"]);
+const MODEL_HINTS = new Set(["ifc", "cad", "mesh"]);
 const MODEL_KINDS = new Set(["VTK", "VTU", "EXO"]);
 
 /** True for a 3D model or mesh, which gets the box icon (Figma K.1). */
@@ -88,6 +88,7 @@ export function createdText(createdAt: string): string {
  */
 const VIEWER_NAMES: Record<LibraryArtifact["render_hint"], string | undefined> = {
   ifc: "IFC viewer",
+  cad: "CAD viewer",
   mesh: "Mesh viewer",
   json: "JSON viewer",
   pdf: "PDF viewer",

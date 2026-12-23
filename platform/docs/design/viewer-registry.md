@@ -460,6 +460,7 @@ today's hard-coded rules, moved into manifests:
 | Viewer key | Bindings (mime, artifact_type) |
 | --- | --- |
 | `platform/ifc` | `model/ifc`, `application/ifc` |
+| `platform/cad` | `model/step`, `application/step`, `application/x-step`, `model/iges`, `application/iges`, `model/x-brep` (STEP-XML and zipped STEP stay `platform/download`) |
 | `platform/mesh` | `application/x-exodus`, `application/exodus`, `application/x-hdf5`, `application/x-netcdf`, `application/netcdf`, STL MIME types |
 | `platform/mermaid` | `text/x-mermaid`, `application/vnd.mermaid`, `text/mermaid` |
 | `platform/image` | `image/*` |

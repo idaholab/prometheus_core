@@ -122,7 +122,32 @@ from app.services.artifacts import (
         ({"name": "data.json"}, "json"),
         ({"mime_type": "application/json", "name": "data.json"}, "json"),
         ({"name": "model.inp"}, "file"),  # .inp is ambiguous (Abaqus/MCNP/etc.) — stays a download
-        ({"mime_type": "model/step"}, "file"),  # CAD → downloadable file
+        ({"mime_type": "model/step"}, "cad"),  # STEP → the in-browser CAD viewer
+        ({"mime_type": "application/step"}, "cad"),
+        ({"mime_type": "application/x-step"}, "cad"),
+        ({"mime_type": "model/iges"}, "cad"),
+        ({"mime_type": "model/x-brep"}, "cad"),
+        ({"mime_type": "application/iges"}, "cad"),
+        ({"mime_type": "application/octet-stream", "name": "part.igs"}, "cad"),  # generic MIME → extension
+        # STEP-XML and zipped STEP: the CAD viewer reads neither, so they stay a download…
+        ({"mime_type": "model/step+xml"}, "file"),
+        ({"mime_type": "model/step+zip"}, "file"),
+        # …even under a .step name: the specific MIME wins over the extension.
+        ({"mime_type": "model/step+xml", "name": "assembly.step"}, "file"),
+        ({"mime_type": "application/step+xml", "name": "assembly.step"}, "file"),
+        ({"mime_type": "application/step+zip", "name": "assembly.step"}, "file"),
+        # A CAD name under an unrelated specific MIME is not cad: the viewer route would serve
+        # the bytes inline under that MIME (SEC-1), so it keeps the download hint.
+        ({"mime_type": "text/xsl", "name": "evil.step"}, "unknown"),
+        # A tag alone never makes cad: step/iges/brep/cad are not routing tags…
+        ({"name": "bracket", "tags": ["step"]}, "unknown"),
+        ({"name": "bracket", "tags": ["iges"]}, "unknown"),
+        ({"name": "bracket", "tags": ["brep"]}, "unknown"),
+        ({"name": "bracket", "tags": ["cad"]}, "unknown"),
+        ({"name": "notes.md", "tags": ["step"]}, "report"),
+        # …so a mesh or an IFC model tagged cad keeps its own viewer.
+        ({"name": "m.stl", "tags": ["cad"]}, "mesh"),
+        ({"name": "h.ifc", "tags": ["cad"]}, "ifc"),
         ({"mime_type": "application/x-ipynb+json"}, "file"),  # notebook → downloadable file
         ({"name": "analysis.ipynb"}, "file"),  # notebook extension fallback
         ({"uri": "deeplynx://x/items/1", "name": "model.ifc"}, "ifc"),  # extension fallback
@@ -135,6 +160,26 @@ from app.services.artifacts import (
     ],
 )
 def test_classify_render_hint(artifact, expected):
+    assert classify_render_hint(artifact) == expected
+
+
+@pytest.mark.parametrize("extension", [".stp", ".step", ".igs", ".iges", ".brep", ".brp"])
+@pytest.mark.parametrize(
+    "mime,expected",
+    [
+        (None, "cad"),
+        ("application/octet-stream", "cad"),
+        ("binary/octet-stream", "cad"),
+        ("text/plain", "cad"),  # an ASCII STEP/IGES file stored as plain text
+        ("text/markdown", "cad"),
+        ("text/xsl", "unknown"),  # a specific MIME the classifier does not know: no viewer
+    ],
+    ids=["no-mime", "octet-stream", "binary-octet-stream", "text-plain", "text-markdown", "text-xsl"],
+)
+def test_cad_extension_decides_only_under_a_generic_or_text_mime(extension, mime, expected):
+    artifact = {"name": f"part{extension}"}
+    if mime is not None:
+        artifact["mime_type"] = mime
     assert classify_render_hint(artifact) == expected
 
 
@@ -438,6 +483,32 @@ async def test_content_disposition_is_attachment_for_download(monkeypatch, sessi
     resp = client.get("/api/artifacts/a1/content")
     assert resp.status_code == 200
     assert resp.headers["content-disposition"].startswith("attachment;")
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "content_type", "disposition"),
+    [
+        ("bracket.step", "model/step", "model/step", "inline;"),
+        # A CAD name under an unrelated specific MIME stays a download (SEC-1).
+        ("evil.step", "text/xsl", "text/xsl", "attachment;"),
+    ],
+    ids=["step-mime-inline", "step-name-text-xsl-attachment"],
+)
+async def test_content_disposition_for_cad(monkeypatch, session_store, tmp_path, name, mime, content_type, disposition):
+    """The CAD viewer fetches a STEP model inline under its declared type, never sniffed; a
+    .step name typed as something else is not a CAD model and downloads."""
+    f = tmp_path / name
+    f.write_bytes(b"ISO-10303-21;\nHEADER;\nENDSEC;\n")
+    client = await _authed_client(
+        monkeypatch,
+        session_store,
+        artifacts=[{"artifact_id": "a1", "name": name, "mime_type": mime, "uri": f"file://{f}"}],
+    )
+    resp = client.get("/api/artifacts/a1/content")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith(content_type)
+    assert resp.headers["content-disposition"].startswith(disposition)
+    assert resp.headers["x-content-type-options"] == "nosniff"
 
 
 async def test_content_disposition_escapes_dangerous_filename(monkeypatch, session_store):

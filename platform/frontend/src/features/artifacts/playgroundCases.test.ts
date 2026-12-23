@@ -50,9 +50,18 @@ function fetchedUrls(element: AnyElement): string[] {
   return urls;
 }
 
-test("the glob loads the mesh, IFC, Mermaid, JSON and HTML cases", () => {
+test("the glob loads the mesh, IFC, CAD, Mermaid, JSON and HTML cases", () => {
   const names = cases.map(([name]) => name);
-  for (const expected of ["html.case.ts", "ifc.case.ts", "json.case.ts", "mermaid.case.ts", "mesh.case.ts"]) {
+  for (const expected of [
+    "cad-brep.case.ts",
+    "cad-iges.case.ts",
+    "cad-step.case.ts",
+    "html.case.ts",
+    "ifc.case.ts",
+    "json.case.ts",
+    "mermaid.case.ts",
+    "mesh.case.ts",
+  ]) {
     assert.ok(names.includes(expected), `${expected} missing from ${JSON.stringify(names)}`);
   }
 });
@@ -109,6 +118,19 @@ test("the IFC case element carries the file URL that IFCViewer fetches", () => {
   assert.equal(typeof props.fileUrl, "string");
   assert.ok(Object.keys(c.files).includes(props.fileUrl as string));
 });
+
+test.each(["cad-step.case.ts", "cad-iges.case.ts", "cad-brep.case.ts"])(
+  "the %s element carries the file URL that CadViewer fetches",
+  (file) => {
+    const c = caseNamed(file);
+    const element = artifactToElement(c.artifact);
+    const props = element.props ?? {};
+
+    assert.equal(element.name, "CadViewer");
+    assert.equal(typeof props.fileUrl, "string");
+    assert.ok(Object.keys(c.files).includes(props.fileUrl as string));
+  },
+);
 
 test("the mesh case element carries a manifest with at least one file", () => {
   const c = caseNamed("mesh.case.ts");

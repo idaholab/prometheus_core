@@ -408,6 +408,7 @@ lockstep). Note two folds: SVG (`image/svg+xml`) classifies as `image`, and the
 | `image` | image | `image/png`, `image/jpeg`, `image/svg+xml` (SVG folds in), … |
 | `json` | CollapsibleJson | `application/json`, inline `json_body` (CSV/TSV → `table`, not JSON) |
 | `ifc` | IFCViewer | `model/ifc`, `.ifc` |
+| `cad` | CadViewer (three.js, OpenCascade wasm in the browser) | STEP (`model/step`, `application/step`, `application/x-step`), IGES (`model/iges`, `application/iges`), BREP (`model/x-brep`). The names `.stp`/`.step`, `.igs`/`.iges` and `.brep`/`.brp` decide only when the MIME type is absent, `application/octet-stream`, `binary/octet-stream` or `text/plain`/`text/markdown`; any other declared MIME type keeps its own hint, and tags never select `cad`. STEP-XML and zipped STEP (`model/step+xml`, `model/step+zip`, `application/step+xml`, `application/step+zip`) stay `file` |
 | `mesh` | MeshViewer | Exodus (`application/x-exodus`, `.exo`/`.e`), STL |
 | `mermaid` | MermaidViewer | `text/x-mermaid` |
 | `thermal` | ThermalAnalysisViewer | `json_type == prometheus.thermal_analysis.result.v1` |
@@ -416,7 +417,7 @@ lockstep). Note two folds: SVG (`image/svg+xml`) classifies as `image`, and the
 | `code` | source text, syntax-highlighted (rendered inline, not Markdown) | YAML (`application/yaml`, `application/x-yaml`, `text/yaml`, `text/x-yaml`, `.yaml`/`.yml`); MOOSE input (`.i` or the vendor `text/x-moose` MIME); and source/config files by MIME or extension: Python, TOML, INI/`.cfg`/`.conf`, XML (`.xml`/`.xsd`/`.xdmf`), C/C++, Fortran, CMake, Makefile, shell, Dockerfile, SQL, JavaScript/TypeScript, diff/patch, `.jsonc`. Whole file names `Dockerfile`, `Containerfile`, `Makefile`, `GNUmakefile`, `CMakeLists.txt` also route here. A source name or extension wins over `text/plain`/`text/markdown` (which would otherwise be `report`), except the generic `.txt`/`.log` names: those reach `code` only when the MIME type does not decide (no MIME, or a generic or unrecognized one), so default-named text replies (`artifact.txt`) stay `report`. `application/json` / `.json` stay `json`. |
 | `table` | sortable table with a raw-text toggle (first 1000 rows shown; the full file via download) | `text/csv`, `application/csv`, `text/tab-separated-values`, `.csv`/`.tsv` (also wins over `report` when `text/plain` or `text/markdown` is paired with a `.csv`/`.tsv` name; the MIME wins over a `data` tag) |
 | `reference` | citation card | `reference`/`citation` tag; source/section/page in `citation` |
-| `file` | download | CAD/STEP, `application/octet-stream`, zip/gzip |
+| `file` | download | `application/octet-stream`, zip/gzip, STEP-XML and zipped STEP |
 | `unknown` | download fallback | anything unclassified |
 
 The classifier lives in `classify_render_hint` / `to_artifact_meta`

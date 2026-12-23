@@ -52,6 +52,13 @@ const SERVER_DATA_IMPORTS = ["@/lib/api/client", "@/lib/api/client.ts"].map((nam
   message: 'Read server data through RTK Query; see "Server data" in platform/frontend/README.md',
 }));
 
+/* OpenCascade (occt-import-js, LGPL-2.1) ships as its own unmodified files under /vendor/occt/
+ * (occtVendor in vite.config.ts), which the CAD viewer's worker loads by URL. An import, even a
+ * ?url one, would bundle it into the app. */
+const OCCT_MESSAGE = "occt-import-js is served from /vendor/occt/, never bundled: see THIRD_PARTY_NOTICES.md";
+const OCCT_IMPORT = { name: "occt-import-js", message: OCCT_MESSAGE };
+const OCCT_SUBPATHS = { group: ["occt-import-js/*"], message: OCCT_MESSAGE };
+
 /* Files that still import api, each mapped to the api methods it may call today, with its
  * reason. The PPLT-504 subtask that moves a call to RTK Query deletes its method, and the file's
  * entry when none is left. */
@@ -93,8 +100,8 @@ function importRules(own, serverData) {
     "no-restricted-imports": [
       "error",
       {
-        ...(serverData === true ? { paths: SERVER_DATA_IMPORTS } : {}),
-        patterns: [NO_PARENT_IMPORTS, ...featureBoundary(own)],
+        paths: [OCCT_IMPORT, ...(serverData === true ? SERVER_DATA_IMPORTS : [])],
+        patterns: [NO_PARENT_IMPORTS, OCCT_SUBPATHS, ...featureBoundary(own)],
       },
     ],
   };
