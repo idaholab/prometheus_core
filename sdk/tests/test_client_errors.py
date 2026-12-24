@@ -238,3 +238,134 @@ async def test_async_request_retries_a_401_with_the_refreshed_token():
 
     assert response.json() == {"id": 1}
     assert seen == [("Bearer old-token", "abc"), ("Bearer new-token", "abc")]
+
+
+async def test_default_data_source_is_fetched_once_and_cached_in_sync_and_async():
+    """Covers REQ-001-12: the project default data source is fetched once, then cached."""
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    sync = sync_client(handler)
+    asynchronous = async_client(handler)
+
+    first, second = sync._get_data_source_id(), sync._get_data_source_id()
+    async_first, async_second = (
+        await asynchronous._get_data_source_id(),
+        await asynchronous._get_data_source_id(),
+    )
+
+    assert first == second == async_first == async_second == 91
+    assert seen == [("GET", "/api/v1/projects/2/datasources/default")] * 2
+
+
+async def test_configured_data_source_skips_the_lookup():
+    """Covers REQ-001-12: a configured data_source_id is used without any request."""
+
+    def handler(request):
+        raise AssertionError("no request expected")
+
+    config = make_config().model_copy(update={"data_source_id": 5})
+    client = StorageClient(config)
+    client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    client._auth_handler = AuthHandler(config, client._http_client)
+
+    assert client._get_data_source_id() == 5
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(200, json={}), httpx.Response(404, json={"error": "none"})],
+)
+async def test_missing_default_data_source_tells_the_user_to_configure_one(response):
+    """Covers REQ-001-12: no default data source gives the DEEPLYNX_DATA_SOURCE_ID hint."""
+    sync = sync_client(lambda request: response)
+    asynchronous = async_client(lambda request: response)
+
+    with pytest.raises(StorageClientError, match="DEEPLYNX_DATA_SOURCE_ID"):
+        sync._get_data_source_id()
+    with pytest.raises(StorageClientError, match="DEEPLYNX_DATA_SOURCE_ID"):
+        await asynchronous._get_data_source_id()
+
+
+async def test_unparseable_default_data_source_response_is_not_reported_as_missing():
+    """A 2xx status the generated client doesn't parse is a malformed response, not "no default"."""
+    # A fresh response per request: a response body can be read only once.
+    sync = sync_client(lambda request: httpx.Response(202, json={"id": 91}))
+    asynchronous = async_client(lambda request: httpx.Response(202, json={"id": 91}))
+
+    with pytest.raises(StorageClientError, match="Unexpected default data source response"):
+        sync._get_data_source_id()
+    with pytest.raises(StorageClientError, match="Unexpected default data source response"):
+        await asynchronous._get_data_source_id()
+
+
+def test_generated_call_refreshes_the_token_after_a_401_and_retries():
+    """Covers REQ-001-13: a 401 on a generated call refreshes the token once through _request."""
+    tokens = iter(["old-token", "new-token"])
+    lookups = []
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        lookups.append(request.headers["authorization"])
+        if len(lookups) == 1:
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    config = managed_config()
+    client = StorageClient(config)
+    client._http_client = httpx.Client(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    client._auth_handler = AuthHandler(config, client._http_client)
+
+    assert client._get_data_source_id() == 91
+    assert len(lookups) == 2
+    assert lookups[0].endswith("old-token") and lookups[1].endswith("new-token")
+    assert next(tokens, None) is None
+
+
+async def test_async_generated_call_refreshes_the_token_after_a_401_and_retries():
+    tokens = iter(["old-token", "new-token"])
+    lookups = []
+
+    def handler(request):
+        if request.url.path.endswith("/oauth/tokens"):
+            return httpx.Response(200, text=next(tokens))
+        lookups.append(request.headers["authorization"])
+        if len(lookups) == 1:
+            return httpx.Response(401, json={"error": "expired"})
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    config = managed_config()
+    client = AsyncStorageClient(config)
+    client._http_client = httpx.AsyncClient(
+        base_url=config.base_url, transport=httpx.MockTransport(handler)
+    )
+    client._auth_handler = AsyncAuthHandler(config, client._http_client)
+
+    assert await client._get_data_source_id() == 91
+    assert len(lookups) == 2
+    assert lookups[0].endswith("old-token") and lookups[1].endswith("new-token")
+    assert next(tokens, None) is None
+
+
+def test_generated_call_retries_a_connection_error_then_succeeds():
+    """Covers REQ-001-13: connection retries apply to generated calls too."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200, json={"id": 91, "name": "default"})
+
+    client = sync_client(handler, max_retries=2)
+
+    assert client._get_data_source_id() == 91
+    assert len(calls) == 2

@@ -16,8 +16,18 @@ Note: These tests use isolated .env files to avoid conflicts with
 the real .env file in the project root.
 """
 
+import os
+
 import pytest
 from prometheus_api.storage_client import ConnectionConfig
+
+
+@pytest.fixture(autouse=True)
+def _clean_deeplynx_env(monkeypatch):
+    """``from_env`` lets exported variables win over the file, so start from none."""
+    for name in list(os.environ):
+        if name.startswith("DEEPLYNX_"):
+            monkeypatch.delenv(name)
 
 
 def test_from_env_with_explicit_file(tmp_path):
