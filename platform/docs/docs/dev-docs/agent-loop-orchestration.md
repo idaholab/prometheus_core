@@ -191,7 +191,7 @@ The loop fits into that model as follows:
   and compacts that with the SDK's `Compactor`. `commit_compaction` then writes the
   record only while the stored record is still the one it was built on. The same
   transaction removes the covered messages and stubs the old tool results. A turn that
-  loses that race discards its record. The loop calls it when compaction is on (§3.6).
+  loses that race discards its record. The loop calls `compact_transcript` when compaction is on (§3.6).
 * **`task_turn_ids` names the task in progress.** A resume (form answers, an approval, a
   free-text reply) runs under a new turn id, so the turn that took the request and every
   turn that resumed it are listed (`join_task`). A new request starts the list again.
@@ -274,13 +274,14 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
 * Context compaction, off by default (`ORCHESTRATOR_COMPACTION=true` turns it on). Before
   each call the loop estimates the request against the model's context window
   (`_ContextKeeper`):
-    * above 70 %, or above 400,000 tokens where that is lower, it compacts the
-      conversation's closed turns (`compact_transcript`, §3.4a) and reports "Condensing
-      earlier turns.". `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` is a number of tokens
-      that has priority over the 400,000; it never goes above the 70 %. A deployment
-      uses it to compact earlier, or later on a very large window;
-    * still above 90 %, it stubs old tool results in the request only, which may include
-      the task in progress;
+    * above 70 % of the window less the 4,096 tokens reserved for the answer, or above
+      400,000 tokens where that is lower, it compacts the conversation's closed turns
+      (`compact_transcript`, §3.4a) and reports "Condensing earlier turns."
+      `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` is a number of tokens that has priority
+      over the 400,000; it never goes above the 70 %. A deployment uses it to compact
+      earlier, or later on a very large window;
+    * still above 90 % of the window less that reserve, it stubs old tool results in the
+      request only, which may include the task in progress;
     * when the provider refuses a request for its size, it summarises, stubs and sends
       once more. A request that still does not fit ends the turn with an error that names
       the context window.

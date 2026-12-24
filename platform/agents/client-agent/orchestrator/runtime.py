@@ -83,7 +83,7 @@ def compaction_threshold_tokens() -> Optional[int]:
     SDK's ``DEFAULT_THRESHOLD_TOKENS`` where that share is more. A number takes the
     place of that default and never goes above the share: a deployment sets it to
     compact earlier, or later on a very large window. Read when a turn builds its
-    budget, and once at startup.
+    budget, and once at startup when compaction is on.
     """
     value = os.getenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS", "").strip()
     if not value:

@@ -103,7 +103,7 @@ CONTEXT_LIMIT_MESSAGE = (
 MAX_TRANSCRIPT_MESSAGES = 80
 SUMMARY_CHARS = 2000
 RESULT_CHARS = 6000
-# What the stub of a summarised tool result keeps of its summary or error line.
+# How much of a tool result's first line (summary, error, answer or inputs) its stub keeps.
 STUB_CHARS = 200
 # Newest-inputs digest in the system prompt: skills listed, chars per skill.
 MAX_DIGEST_SKILLS = 20
