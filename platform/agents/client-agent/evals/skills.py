@@ -91,7 +91,8 @@ def _properties(skills: "SimulatedSkills", params: Dict[str, Any]) -> Dict[str, 
     density = _value(6.4, 10.2, material_id, "density", digits=2)
     table = [
         {
-            "temperature_c": round(20 + (limit - 20) * row / (skills.rows - 1)),
+            # From 20 C to the limit; a table of one row is the row at 20 C.
+            "temperature_c": round(20 + (limit - 20) * row / max(skills.rows - 1, 1)),
             "yield_strength_mpa": _value(120, 900, material_id, row, "yield"),
             "thermal_conductivity_w_mk": _value(8, 45, material_id, row, "conductivity"),
         }

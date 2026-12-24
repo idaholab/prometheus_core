@@ -150,6 +150,11 @@ def _turn(entry: Any, where: str) -> Turn:
     actions = [name for name, kind in _ACTIONS.items() if entry.get(name) and isinstance(entry[name], kind)]
     if len(actions) != 1 or set(entry) - {actions[0], "expect"}:
         raise ScriptError(f"{where}: a turn is one of {', '.join(_ACTIONS)}, with an optional expect; got {entry!r}")
+    try:
+        # As the digest writes them. YAML reads an unquoted date as a date, which is no JSON value.
+        json.dumps(entry.get("answers"), sort_keys=True, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ScriptError(f"{where}: the answers of a form are plain JSON values (a date needs quotes): {exc}") from exc
     expect = entry.get("expect", REPLIED)
     expect = tuple(expect) if isinstance(expect, (list, tuple)) else (expect,)
     if not expect or any(status not in ConversationStatus.values() for status in expect):
@@ -161,10 +166,15 @@ def _turn(entry: Any, where: str) -> Turn:
 class Script:
     """One scripted conversation: the user's turns, and the probes and follow-ups about it.
 
-    ``digest`` names what the user sends and what the loop is offered: it changes with
-    the turns, with ``rows`` and with ``workflows``. It does not change with ``expect``,
-    the probes or the follow-ups, which can be corrected after a recording without
-    recording again.
+    ``digest`` names what the script sets: it changes with the turns, with ``rows`` and
+    with ``workflows``. It does not change with ``expect``, the probes or the
+    follow-ups, which can be corrected after a recording without recording again.
+
+    It does not cover the simulated skills (``evals/skills.py``) or the templates in
+    ``evals/workflows``, so ``check`` can pass a recording made before one of them
+    changed. Record again after such a change: the old recording is still a whole
+    conversation, with the tools it was offered and the results it got, but it is no
+    longer the one this script gives.
     """
 
     name: str
@@ -377,7 +387,8 @@ async def check(script: Script, recording: Recording) -> Tuple[List[Fact], List[
 
     Raises when the recording is of other turns than the script's, when its loop calls
     are not one list that a replay can walk, or when a probe or a follow-up points at
-    something the conversation does not hold.
+    something the conversation does not hold. It does not notice a change of the
+    simulated skills or of the templates since the recording (see ``Script``).
     """
     if recording.metadata.get("script") != script.digest:
         raise ScriptError(f"{script.name}: the recording is of other turns than the script's; record it again")

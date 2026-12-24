@@ -283,6 +283,36 @@ def test_every_table_has_as_many_rows_as_asked_for(skill_id, table):
     assert small["message"] == default["message"]
 
 
+@pytest.mark.parametrize(
+    "skill_id, table",
+    [
+        ("get_material_properties", "properties"),
+        ("analyze_thermal", "nodes"),
+        ("analyze_corrosion", "history"),
+        ("analyze_radiation_damage", "history"),
+    ],
+)
+def test_a_table_of_one_row_is_a_result_too(skill_id, table):
+    # ``rows: 1`` is a valid script setting; the property table once divided by ``rows - 1``.
+    single = asyncio.run(SimulatedSkills(rows=1).invoke(skill_id, CALLS[skill_id], "conv"))
+
+    assert "error" not in single and len(single["result"][table]) == 1
+    assert single["result"]["message"] == _result(skill_id, **CALLS[skill_id])["message"]
+
+
+def test_the_property_table_runs_from_room_temperature_to_the_materials_limit():
+    call = CALLS["get_material_properties"]
+    limit = MATERIALS[call["material_id"].upper()]["max_temperature_c"]
+
+    def temperatures(rows: int) -> list:
+        result = asyncio.run(SimulatedSkills(rows=rows).invoke("get_material_properties", call, "conv"))
+        return [row["temperature_c"] for row in result["result"]["properties"]]
+
+    assert temperatures(1) == [20]
+    assert temperatures(2) == [20, limit]
+    assert (temperatures(DEFAULT_ROWS)[0], temperatures(DEFAULT_ROWS)[-1]) == (20, limit)
+
+
 # --- artifacts -----------------------------------------------------------------------
 
 

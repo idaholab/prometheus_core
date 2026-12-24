@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import datetime
 import sys
 import json
 from dataclasses import replace
@@ -391,6 +392,13 @@ def test_a_script_may_ask_for_the_workflow_templates():
         ({"say": "Go on.", "expect": ["answer", "done"]}, "expect is one or more of"),
         ({"say": "Go on.", "expect": []}, "expect is one or more of"),
         ({"say": "Go on.", "expect": None}, "expect is one or more of"),
+        (
+            {"answers": {"start_date": datetime.date(2026, 1, 1)}},
+            "the answers of a form are plain JSON values (a date needs quotes): Object of type date",
+        ),
+        ({"answers": {"dates": [datetime.date(2026, 1, 1)]}}, "the answers of a form are plain JSON values"),
+        ({"answers": {"dose_dpa": float("nan")}}, "the answers of a form are plain JSON values"),
+        ({"answers": {"dose_dpa": 80, 1: 450}}, "the answers of a form are plain JSON values"),
     ],
 )
 def test_a_malformed_turn_is_refused_with_its_number(turn, problem):
@@ -1200,9 +1208,11 @@ def test_check_fails_without_a_recording(command, capsys):
     [
         ("turns: [", "while parsing a flow"),
         ("turns: []\n", "pilot: a script needs a list of turns"),
+        # Unquoted, YAML reads it as a date: a one-line message, not a traceback.
+        ("turns:\n  - answers: {start_date: 2026-01-01}\n", "pilot, turn 1: the answers of a form are plain JSON"),
         (None, "No such file or directory"),
     ],
-    ids=["not yaml", "no turns", "no file"],
+    ids=["not yaml", "no turns", "a date in a form", "no file"],
 )
 def test_a_script_that_cannot_be_read_is_reported(command, capsys, text, problem):
     assert command(script=None, text=text) == 1
