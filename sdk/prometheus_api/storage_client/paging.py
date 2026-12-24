@@ -94,3 +94,72 @@ def parse_paginated(
         has_previous=data["hasPrevious"],
     )
     return Page(items=items, page_info=page_info)
+
+
+def check_client_paging(page: int, page_size: int) -> None:
+    """Raise ``ValueError`` for a page or page size of a result that is paged in the client.
+
+    The by-tags route returns every match with no paging of its own, so ``search.by_tags`` slices
+    the pages itself and the server's 500 page-size cap does not apply.
+    """
+    if page < 1:
+        raise ValueError("page must be 1 or greater")
+    if page_size < 1:
+        raise ValueError("page_size must be 1 or greater")
+
+
+def clean_tag_names(names: List[str]) -> List[str]:
+    """Return ``names`` stripped, without blanks or repeats, in their first-seen order."""
+    cleaned: List[str] = []
+    for raw in names:
+        name = str(raw or "").strip()
+        if name and name not in cleaned:
+            cleaned.append(name)
+    return cleaned
+
+
+def tag_ids_to_query(names: List[str], project_tags: List[Any], match_all: bool) -> List[int]:
+    """Return the IDs of the project tags named ``names``, or ``[]`` if nothing can match.
+
+    A name the project has no tag for cannot be on any record: it is skipped when any tag may
+    match, and when every tag must match it leaves nothing to find, so the result is ``[]``.
+    An empty result means the route must not be called: the server answers a request with no
+    tag IDs with every record in the project.
+    """
+    by_name = {tag.name: int(tag.id) for tag in project_tags if tag.id is not None and tag.id > 0}
+    ids = [by_name[name] for name in names if name in by_name]
+    if match_all and len(ids) < len(names):
+        return []
+    return ids
+
+
+def tag_id_groups(ids: List[int], match_all: bool) -> List[List[int]]:
+    """Return the tag ID lists to send: one list of every ID, or one list per ID.
+
+    The by-tags route returns the records that have every ID it is given, so "any tag" takes
+    one request per tag. No IDs gives no requests: the route must never be sent an empty list.
+    """
+    if not ids:
+        return []
+    return [ids] if match_all else [[tag_id] for tag_id in ids]
+
+
+def records_page(records: List[Any], page: int, page_size: int) -> Page[Item]:
+    """Return one page of ``records`` (generated record models) as items, oldest ID first.
+
+    A record found by more than one request is kept once. The order is by ID so that a record
+    does not move between pages while the caller pages through the results.
+    """
+    unique = {int(record.id): record for record in records}
+    items = [Item.from_generated(unique[record_id]) for record_id in sorted(unique)]
+    start = (page - 1) * page_size
+    return Page(
+        items=items[start : start + page_size],
+        page_info=PageInfo(
+            page_number=page,
+            page_size=page_size,
+            total_count=len(items),
+            has_next=start + page_size < len(items),
+            has_previous=page > 1,
+        ),
+    )
