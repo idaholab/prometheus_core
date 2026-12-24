@@ -22,6 +22,7 @@ NO_ENV_GOALS := help generate clean-generated regenerate test-static check-marki
 	cluster-push cluster-status cluster-logs \
 	react-dev react-build react-check react-test-e2e react-storybook react-test-storybook \
 	down down-v down-e2e logs ps clear-agent-registry clobber clear-admin-users \
+	oidc-down oidc-reset \
 	check test-system test-integration test-infra
 #
 # `make -n` (dry run) leaves .env alone: Make would run the rule anyway, since it
@@ -133,6 +134,21 @@ LOCAL_DEEPLYNX ?= false
 DEEPLYNX_SERVER_PORT ?= 5000
 DEEPLYNX_DEP := $(if $(filter true,$(LOCAL_DEEPLYNX)),deeplynx-setup,)
 
+# Set LOCAL_OIDC=true to also run a local Keycloak (docker-compose.oidc.yml)
+# for the login page's "Sign in with ..." button. Only for local use: the
+# realm, its client secret and its test user are fixed in the repository, and
+# Keycloak listens on loopback only. Default: false. Set it in .env or on the
+# command line, like LOCAL_DEEPLYNX.
+LOCAL_OIDC ?= false
+KEYCLOAK_PORT ?= 8180
+export KEYCLOAK_PORT
+KEYCLOAK_ADMIN ?= admin
+export KEYCLOAK_ADMIN
+KEYCLOAK_ADMIN_PASSWORD ?= admin
+export KEYCLOAK_ADMIN_PASSWORD
+KEYCLOAK_DB_PASSWORD ?= keycloak
+export KEYCLOAK_DB_PASSWORD
+
 
 # Set DEEPLYNX_INSIGHT=true to also start the DeepLynx Insight stack
 # (docker-compose.deeplynx-insight.yml), which provides document ingestion and
@@ -233,6 +249,9 @@ ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
 COMPOSE_FILES += -f docker-compose.deeplynx-insight.yml
 endif
 endif
+ifeq ($(LOCAL_OIDC),true)
+COMPOSE_FILES += -f docker-compose.oidc.yml
+endif
 # Automatically include docker-compose.override.yml if present (local dev overrides).
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES += -f docker-compose.override.yml
@@ -254,6 +273,9 @@ COMPOSE_FILES_NG += -f docker-compose.deeplynx.yml
 ifneq ($(filter true,$(DEEPLYNX_INSIGHT)),)
 COMPOSE_FILES_NG += -f docker-compose.deeplynx-insight.yml
 endif
+endif
+ifeq ($(LOCAL_OIDC),true)
+COMPOSE_FILES_NG += -f docker-compose.oidc.yml
 endif
 ifneq ($(wildcard docker-compose.override.yml),)
 COMPOSE_FILES_NG += -f docker-compose.override.yml
@@ -325,6 +347,7 @@ PREREQUISITE_TARGETS := \
 	ng-restart-fg \
 	clear-agent-registry \
 	deeplynx-setup \
+	oidc-up \
 	down \
 	down-v \
 	base-image \
@@ -335,7 +358,7 @@ PREREQUISITE_TARGETS := \
 
 $(PREREQUISITE_TARGETS): check-prerequisites
 
-.PHONY: all up up-fg down down-v build base-image build-plain logs ps generate clean-generated regenerate restart restart-fg up-e2e down-e2e ng-up ng-up-fg ng-restart ng-restart-fg init-env clear-agent-registry deeplynx-setup clear-admin-users clobber help
+.PHONY: all up up-fg down down-v build base-image build-plain logs ps generate clean-generated regenerate restart restart-fg up-e2e down-e2e ng-up ng-up-fg ng-restart ng-restart-fg init-env clear-agent-registry deeplynx-setup oidc-up oidc-down oidc-reset clear-admin-users clobber help
 
 FORCE:
 
@@ -471,6 +494,29 @@ deeplynx-setup: ##@ Start the local DeepLynx (LOCAL_DEEPLYNX=true) and save a pr
 	fi
 	$(COMPOSE) -f $(COMPOSE_BASE) -f docker-compose.deeplynx.yml up -d --wait --wait-timeout $(WAIT_TIMEOUT) deeplynx-postgres deeplynx-server deeplynx-ui
 	@python3 scripts/deeplynx_setup.py --port $(DEEPLYNX_SERVER_PORT)
+
+# A local Keycloak for the login page's "Sign in with ..." button. Included in
+# the platform project when LOCAL_OIDC=true (like LOCAL_DEEPLYNX), so it shares
+# the platform's agent-network and lifecycle. See docs/docs/local-oidc.md.
+
+oidc-up: ##@ Start the local Keycloak (needs LOCAL_OIDC=true; see docs/docs/local-oidc.md)
+	@if [ "$(LOCAL_OIDC)" != true ]; then \
+		printf "LOCAL_OIDC is not true; set it (in .env or on the command line) to run Keycloak locally.\n"; \
+		exit 1; \
+	fi
+	$(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) up -d --wait --wait-timeout $(WAIT_TIMEOUT) keycloak-db keycloak
+	@printf "Keycloak is up at http://localhost:%s (admin user: %s).\n" "$(KEYCLOAK_PORT)" "$(KEYCLOAK_ADMIN)"
+	@printf "Register it once under Admin -> Identity Providers; see docs/docs/local-oidc.md.\n"
+
+# oidc-down and oidc-reset name the compose file themselves (like deeplynx-setup),
+# so they also work after LOCAL_OIDC was switched off again.
+oidc-down: ##@ Stop the local Keycloak, keeping its realm (use oidc-reset to discard it)
+	$(COMPOSE) -f $(COMPOSE_BASE) -f docker-compose.oidc.yml rm --stop --force keycloak keycloak-db
+
+oidc-reset: ##@ Stop the local Keycloak and delete its database, so the realm is re-imported next start
+	$(COMPOSE) -f $(COMPOSE_BASE) -f docker-compose.oidc.yml rm --stop --force keycloak keycloak-db
+	@volume=$$(docker volume ls -q --filter "label=com.docker.compose.project=$(COMPOSE_PROJECT_NAME)" --filter "label=com.docker.compose.volume=keycloak-db-data"); \
+	if [ -n "$$volume" ]; then docker volume rm -f $$volume; else printf "Volume keycloak-db-data does not exist; nothing to remove.\n"; fi
 
 clear-admin-users: ##@ Delete all rows from admin-db's users table (re-triggers the first-run setup wizard)
 	@if ! $(COMPOSE) $(COMPOSE_FILES) $(PROFILE_FLAGS) ps --status running --services 2>/dev/null | grep -qx admin-db; then \

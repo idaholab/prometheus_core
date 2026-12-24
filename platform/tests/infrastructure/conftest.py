@@ -140,12 +140,13 @@ def all_compose_var_refs(all_compose_paths: list[Path]) -> dict[str, set[Path]]:
 def all_compose_env_keys(all_compose_paths: list[Path]) -> dict[str, dict[str, set[str]]]:
     """Container ``environment:`` keys as ``{key: {compose file name: {services}}}``.
 
-    Skips the local DeepLynx stack (``docker-compose.deeplynx*.yml``): its container
-    settings are DeepLynx's own. Only the ``${VAR}`` inputs it takes from ``.env`` are checked.
+    Skips the local DeepLynx stack (``docker-compose.deeplynx*.yml``) and the local
+    Keycloak (``docker-compose.oidc.yml``): their container settings are DeepLynx's and
+    Keycloak's own. Only the ``${VAR}`` inputs they take from ``.env`` are checked.
     """
     found: dict[str, dict[str, set[str]]] = {}
     for path in all_compose_paths:
-        if path.name.startswith("docker-compose.deeplynx"):
+        if path.name.startswith("docker-compose.deeplynx") or path.name == "docker-compose.oidc.yml":
             continue
         services = (yaml.safe_load(path.read_text()) or {}).get("services") or {}
         for service, spec in services.items():
