@@ -281,6 +281,9 @@ rels = client.relationships.bulk_create([
 # Get all relationships for an item
 all_rels = client.relationships.get_item_relationships(item_id=123)
 outgoing = client.relationships.get_item_relationships(item_id=123, direction="outgoing")
+# Listed relationships carry the two item IDs and the relationship type only: `id` is 0 and
+# `properties` is empty, because DeepLynx's list route sends no edge ID or properties.
+# `get(id)` returns the properties but an empty `relationship_type`.
 
 # Get relationship graph
 graph = client.relationships.get_item_graph(item_id=123, depth=2)
@@ -304,7 +307,9 @@ results = client.search.advanced_query(
     project_ids=[client.config.project_id],
 )
 
-# Search by tags
+# Search by tags: any of the tags, or (match_all) every tag. Tags are given by name; a name that
+# is not a tag of the project matches nothing, and a search never creates a tag. DeepLynx
+# returns every match at once, so each call fetches all of them and cuts the page here.
 results = client.search.by_tags(["important", "urgent"])
 results = client.search.by_tags(["tag1", "tag2"], match_all=True)
 

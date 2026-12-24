@@ -137,6 +137,8 @@ with StorageClient(config) as client:
     rels = client.relationships.get_item_relationships(
         item_id=1, direction="outgoing"
     )
+    # Listed relationships have `id` 0 and empty `properties`; use relationships.get(id)
+    # for an edge's properties.
 
     # Search
     results = client.search.query("experiment data")
