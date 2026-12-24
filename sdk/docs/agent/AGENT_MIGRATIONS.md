@@ -163,6 +163,84 @@ result = client.timeseries.query(
 print(result.columns, result.data[:3])
 ```
 
+### The Storage Client Needs the Generated Nexus Client Package
+
+`prometheus_api.storage_client` now imports `deeplynx_nexus_client` (the generated Nexus Python
+client) when it loads, and sends tags, items, search results, relationships, timeseries queries, file operations and the default-data-source lookup through it.
+Timeseries queries send the same request as before, plus a `Content-Type: application/json`
+header, so agents need no action; `build_query_payload` is kept for code that imported it, but `query` no longer uses it.
+Later changes move the other storage client resources onto it. Importing the storage client
+without the package raises `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`; a test
+suite that imports `prometheus_api.agent` (as the agent template's `conftest.py` does) shows it as a
+collection error. To fix it, re-run your install step. The package is on PyPI as `deeplynx-nexus-client` (version
+`0.8.0.1` or later, below `0.9`) and is now one of this package's dependencies, so reinstalling the SDK at the new base-image hash
+(the `uv pip install "git+...@<hash>#subdirectory=sdk"` step in the agent template's README, "Run locally")
+brings it in. An install that skips dependencies must name it: `pip install "deeplynx-nexus-client>=0.8.0.1,<0.9"`. This affects every
+agent image, test environment and script that imports `prometheus_api` (including `prometheus_api.agent`, which uses the storage client).
+
+Requests still go through the storage client's own `_request`, so authentication, retries and
+error mapping are unchanged.
+
+Items read back through the generated models behave as follows, which agent code that reads items
+should know:
+
+- `created_at` and `updated_at` are both the record's `lastUpdatedAt` (the current time when it is
+  missing). The storage client does not read a separate creation time.
+- `ItemCreate` sends the item's name as its description when the description is empty, because Nexus
+  rejects an empty one.
+- `properties` and `tags` arrive from Nexus as JSON strings. A string that is malformed, nested too
+  deeply, longer than 1,000,000 characters, or not the expected kind of value becomes `{}` (properties)
+  or no tags, and the storage client logs a warning that names the field but not its content. If an item
+  unexpectedly has no properties or tags, check the log for that warning.
+- `client.search.by_tags(...)` works now. It used to request a route that DeepLynx does not have and
+  failed with HTTP 400. It looks the tag names up among the project's tags (it never creates one),
+  returns items with any of the tags (or all of them with `match_all=True`), and skips a name that is
+  not a tag of the project (with `match_all=True` such a name gives an empty result). An empty list of
+  tags gives an empty page. DeepLynx returns every match with no paging, so each call fetches all
+  matches, and pages are cut by the SDK and ordered by item ID.
+- A record answer with no usable `id`, `class_id` or `data_source_id` raises `StorageClientError`,
+  not a bare `ValueError`.
+
+Relationships read back through the generated models behave as follows:
+
+- `get_item_relationships` builds each relationship from the generated `RelatedRecordsResponseDto`,
+  which declares only the related record's ID and name, the project ID and the relationship's
+  name. On DeepLynx v0.8.0 the list route sends exactly those four fields (a local v0.9.0 server
+  was also checked, and sends no `id` or `properties` either), so listed relationships
+  have `id` 0, empty `properties` and no timestamps, as they did before this change (the old
+  parser read `id` and `properties` from the response, but the server never sent them). A server
+  that sends more fields would no longer have them read. `relationships.get(id)` returns the edge
+  without a name, so its `relationship_type` is empty.
+
+File operations go through the generated operations and models and behave as follows:
+
+- `files.upload(..., description=...)` sends the description in the request's `metadata` part. Before,
+  it was sent as a top-level form field that the server's upload route has no field for, and on
+  DeepLynx v0.8.0 the file's record got the file name as its description instead: an upload with
+  `description="desc-from-devel"` stored `zz-probe-devel.txt`. The description you pass now reaches
+  the record.
+  Only a non-empty description is sent: `description=None` or `description=""` sends no `metadata`
+  part, so the record's description is still the file name. Code or tests that expect the file name
+  as the description after an upload that passed one must change.
+- `FileMetadata.created_at` from `files.get` and `files.upload` is now always `None`, because the
+  file's record carries no creation time. `updated_at` comes from the record's `lastUpdatedAt`.
+  Code that calls methods on `created_at` (for example `.isoformat()`) must handle `None`.
+- `files.upload_chunked` sends the same requests as before (camelCase names, the completion carrying
+  the number of chunks actually sent, and the description in `metadata`), now built from the
+  generated operations.
+
+Migration steps:
+
+1. Reinstall `prometheus_api` so `deeplynx-nexus-client` comes with it. A `git+...#subdirectory=sdk`
+   install resolves from the SDK's `pyproject.toml`, not from a lock file, so it needs access to PyPI
+   (an offline or proxied environment must mirror `deeplynx-nexus-client`, `attrs` and `python-dateutil`). If you install without
+   dependencies, install `deeplynx-nexus-client>=0.8.0.1,<0.9` yourself (it needs `attrs` and
+   `python-dateutil`). Without it, importing `prometheus_api.storage_client` fails with
+   `ModuleNotFoundError: No module named 'deeplynx_nexus_client'`, whether or not your agent uses
+   relationships.
+2. Do not rely on `id` or `properties` of the relationships `get_item_relationships` returns;
+   they are `0` and `{}` on v0.8.0. Use `relationships.get(id)` for an edge's properties.
+
 ### `items.list` Filters Are Query Parameters of the Paginated Route
 
 `items.list` and `items.iter_all` now call `GET .../records/paginated` and take `total_count`,

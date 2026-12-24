@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [[package]]
@@ -308,6 +308,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d9/e3/49afa1bc180e0d28008ec6bcdf82a4072d1c7a41032b5b759b60814ca4b0/culsans-0.11.0.tar.gz", hash = "sha256:0b43d0d05dce6106293d114c86e3fb4bfc63088cfe8ff08ed3fe36891447fe33", size = 107546, upload-time = "2025-12-31T23:15:38.196Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e0/5d/9fb19fb38f6d6120422064279ea5532e22b84aa2be8831d49607194feda3/culsans-0.11.0-py3-none-any.whl", hash = "sha256:278d118f63fc75b9db11b664b436a1b83cc30d9577127848ba41420e66eb5a47", size = 21811, upload-time = "2025-12-31T23:15:37.189Z" },
+]
+
+[[package]]
+name = "deeplynx-nexus-client"
+version = "0.8.0.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "attrs" },
+    { name = "httpx" },
+    { name = "python-dateutil" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/07/92/1da3c71c8c53c19be604c4a0d5e4a2821198d75a91566026ed992ee81f2f/deeplynx_nexus_client-0.8.0.1.tar.gz", hash = "sha256:742fc418091034f61d11ae481e97954bf1991289a04c25b05f6a30fc3a405d50", size = 263470, upload-time = "2026-12-18T15:40:07.577Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/0a/7ba823d4c6afd4a9e050c4df462d15520e070ba91bc83b471fa8de6b9f23/deeplynx_nexus_client-0.8.0.1-py3-none-any.whl", hash = "sha256:ac0544ad608363be586509717c38e4f60b9bf4a07ce93acc7a805a65eedc0c78", size = 1377392, upload-time = "2026-12-18T15:40:05.157Z" },
 ]
 
 [[package]]
@@ -912,12 +926,15 @@ version = "0.20.0"
 source = { editable = "../../sdk" }
 dependencies = [
     { name = "a2a-sdk", extra = ["http-server"] },
+    { name = "attrs" },
+    { name = "deeplynx-nexus-client" },
     { name = "fsspec" },
     { name = "httpx" },
     { name = "litellm", extra = ["mcp"] },
     { name = "protobuf" },
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "python-dateutil" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "redis" },
@@ -928,12 +945,15 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server"], specifier = ">=1.0.0,<2" },
+    { name = "attrs", specifier = ">=22.2.0" },
+    { name = "deeplynx-nexus-client", specifier = ">=0.8.0.1,<0.9" },
     { name = "fsspec", specifier = ">=2026.2.0" },
     { name = "httpx", specifier = ">=0.26.0" },
     { name = "litellm", extras = ["mcp"], specifier = ">=1.80,<2" },
     { name = "protobuf", specifier = ">=5.29.5,<7" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8.0" },
+    { name = "python-dateutil", specifier = ">=2.8.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "redis", specifier = ">=5.0.0" },

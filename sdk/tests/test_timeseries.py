@@ -77,6 +77,7 @@ async def test_query_posts_to_olap_route_with_defaults_in_sync_and_async():
     assert path == "/organizations/1/projects/2/records/123/olap/query"
     assert kwargs["params"] == {"viewName": "data"}
     assert kwargs["json"] == {}
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
     assert sync_result == async_result
 
 
@@ -109,10 +110,26 @@ async def test_query_sends_only_the_options_given_in_camel_case():
 
 async def test_query_keeps_zero_and_empty_string_options():
     """Covers REQ-003-12: only ``None`` is dropped; a falsy value the caller chose is sent."""
-    sync_client, async_client, _, _ = await run_both(QUERY_RESPONSE, 7, sql_query="", start_row=0)
+    sync_client, async_client, _, _ = await run_both(
+        QUERY_RESPONSE,
+        7,
+        sql_query="",
+        limit=0,
+        row_stride=0,
+        start_row=0,
+        stop_row=0,
+        columns=[],
+    )
 
     assert sync_client.calls == async_client.calls
-    assert sync_client.calls[0][2]["json"] == {"query": "", "startRow": 0}
+    assert sync_client.calls[0][2]["json"] == {
+        "query": "",
+        "limit": 0,
+        "rowStride": 0,
+        "startRow": 0,
+        "stopRow": 0,
+        "columns": [],
+    }
 
 
 async def test_query_returns_rows_untouched_in_sync_and_async():
@@ -205,3 +222,39 @@ def test_clients_still_expose_the_timeseries_handlers():
     assert isinstance(sync_client.timeseries, TimeseriesResource)
     assert sync_client.timeseries is sync_client.timeseries
     assert isinstance(async_client.timeseries, AsyncTimeseriesResource)
+
+
+class NotJsonResponse:
+    def json(self):
+        raise ValueError("not json")
+
+
+async def test_non_json_body_raises_storage_client_error():
+    """A body that is not JSON is a StorageClientError, in sync and async."""
+    sync_client = SyncClient(None)
+    sync_client._request = lambda *a, **k: NotJsonResponse()
+    with pytest.raises(StorageClientError, match="not JSON"):
+        TimeseriesResource(sync_client).query(1)
+
+    async_client = AsyncClient(None)
+
+    async def bad(*a, **k):
+        return NotJsonResponse()
+
+    async_client._request = bad
+    with pytest.raises(StorageClientError, match="not JSON"):
+        await AsyncTimeseriesResource(async_client).query(1)
+
+
+def test_build_query_payload_keeps_the_old_body_shape():
+    """The helper from before the migration still returns the same body."""
+    from prometheus_api.storage_client.resources.timeseries import build_query_payload
+
+    assert build_query_payload(None, 0, None, None, None, []) == {"limit": 0, "columns": []}
+    assert build_query_payload("q", None, 2, 5, 50, ["a"]) == {
+        "query": "q",
+        "rowStride": 2,
+        "startRow": 5,
+        "stopRow": 50,
+        "columns": ["a"],
+    }
