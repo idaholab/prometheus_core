@@ -12,8 +12,10 @@
 
 """Asynchronous storage client."""
 
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 import httpx
+from deeplynx_nexus_client.api.project_data_source import api_get_default_data_source_for_project
+from .nexus_routing import generated_client, aclose_generated_client
 from .connection import ConnectionConfig
 from .auth import AsyncAuthHandler
 from .exceptions import (
@@ -61,6 +63,7 @@ class AsyncStorageClient:
         """
         self.config = config
         self._http_client: Optional[httpx.AsyncClient] = None
+        self._generated_client: Optional[Any] = None  # Routed Nexus client, see nexus_routing
         self._auth_handler: Optional[AsyncAuthHandler] = None
         self._default_data_source_id: Optional[int] = None  # Cached default data source
 
@@ -86,6 +89,7 @@ class AsyncStorageClient:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         """Async context manager exit."""
+        await aclose_generated_client(self)
         if self._http_client:
             await self._http_client.aclose()
 
@@ -214,11 +218,15 @@ class AsyncStorageClient:
 
         # Fetch default data source from API
         try:
-            response = await self._request(
-                "GET", f"/projects/{self.config.project_id}/datasources/default"
+            response = await api_get_default_data_source_for_project.asyncio_detailed(
+                self.config.project_id, client=generated_client(self, asynchronous=True)
             )
-            data = response.json()
-            self._default_data_source_id = data.get("id")
+            if response.parsed is None:
+                raise StorageClientError("Unexpected default data source response")
+            data_source_id = getattr(response.parsed, "id", None)
+            self._default_data_source_id = (
+                int(data_source_id) if isinstance(data_source_id, (int, str)) else None
+            )
 
             if not self._default_data_source_id:
                 raise StorageClientError("No default data source found")
