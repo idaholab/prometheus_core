@@ -131,6 +131,8 @@ organization or project is missing (`sync-env-secrets.sh --check`).
 | Variable | Consumers | Secret? | Class | Default | Required when |
 |---|---|---|---|---|---|
 | `ORCHESTRATOR_TASK_PLAN` | client-agent | no | tuning | `false` | Never. `true` (or `1`, `yes`) makes the orchestrator draft a task plan for a multi-step request and ask the user to approve it, and again when the plan changes; see `docs/design/orchestrator-task-plan.md`. Read when the client-agent starts. |
+| `ORCHESTRATOR_COMPACTION` | client-agent | no | tuning | `false` | Never. `true` lets the orchestrator loop condense a long conversation's transcript instead of dropping its oldest turns above 80 messages. Where the model's context window is unknown and no threshold is set, nothing triggers that, and the oldest turns are still dropped. |
+| `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` | client-agent | no | tuning | blank: 70 % of the model's context window less the 4,096 tokens reserved for the answer, or 400,000 tokens where that is lower | Never. A positive whole number of tokens is the trigger in place of the 400,000. It never goes above the 70 %, and it has no effect while `ORCHESTRATOR_COMPACTION` is off. With compaction on, a value that is not a positive whole number stops the client-agent at startup. |
 
 ## Development frontend
 

@@ -176,15 +176,34 @@ A turn detached to the background keeps running while the user sends the next on
 The loop fits into that model as follows:
 
 * **`llm_messages` merges per turn like `conversation_history`.** Each message is tagged
-  with its turn's `turn_id` and `turn_started_at` when first stored. A store keeps the
-  messages of every other turn from the stored document. It takes this turn's messages
-  from its own copy, as one contiguous block ordered by turn start.
+  with its turn's `turn_id` and `turn_started_at`, and gets a `msg_id`, when first stored.
+  A store keeps the messages of every other turn from the stored document. It takes this
+  turn's messages from its own copy, as one contiguous block ordered by turn start.
+* **The compaction record belongs to no turn.** `state["compaction"]` holds a summary
+  and the `msg_id` of each message it replaced. A merge keeps the record with the higher
+  `generation`, whichever turn owns the other fields, and drops the messages it covers.
+  `llm_view(messages, record)` leaves those messages out and puts the summary first, as
+  a user message of its own. See the design
+  (`platform/docs/design/context-compaction.md`).
+* **A record is committed by compare-and-set.** `agent_loop.compact_transcript` takes
+  the conversation's lock (`compaction_lock`), so one turn at a time pays for a summary.
+  It merges its state with the stored document without writing (`merged_with_stored`)
+  and compacts that with the SDK's `Compactor`. `commit_compaction` then writes the
+  record only while the stored record is still the one it was built on. The same
+  transaction removes the covered messages and stubs the old tool results. A turn that
+  loses that race discards its record. The loop calls `compact_transcript` when compaction is on (§3.6).
+* **`task_turn_ids` names the task in progress.** A resume (form answers, an approval, a
+  free-text reply) runs under a new turn id, so the turn that took the request and every
+  turn that resumed it are listed (`join_task`). A new request starts the list again.
+  `may_summarise` uses it, with `pending_calls`, to tell a compaction which messages it
+  must leave verbatim.
 * **`llm_view` repairs the merged transcript before every LLM call.** A paused batch
   resumes in a later request, which is a new turn, so another turn's block can land
   between a call and its result. A superseded pending call may never get a result.
   `llm_view` puts each call's stored result directly after its assistant message. Where a
   call has no result, it substitutes a "not executed" one. It drops results with no call
-  and strips the bookkeeping tags.
+  and strips the bookkeeping tags. It also returns, for each message of the view, the
+  `msg_id` and `turn_id` of the stored message behind it.
 * **Unfinished `pending_calls` count as pending input** in the newest-turn ownership rule
   (`_leaves_pending_input`). So a newer turn that left no form or plan does not overwrite
   a late turn's open one.
@@ -248,6 +267,33 @@ with 6 holes" can then start from inputs the model no longer sees in the transcr
   error message.
 * Transcript window: when `llm_messages` exceeds 80 entries, the oldest turns are
   dropped, always cutting at a user-message boundary so no tool result is orphaned.
+  Not with context compaction on: then compaction is what bounds the transcript, and
+  no turn is dropped without a summary. The limit stays where nothing triggers a
+  compaction: the model's context window is unknown and no threshold is set
+  (`compaction_trigger` in the conversation's state is `False`; the loop logs a warning).
+* Context compaction, off by default (`ORCHESTRATOR_COMPACTION=true` turns it on). Before
+  each call the loop estimates the request against the model's context window
+  (`_ContextKeeper`):
+    * above 70 % of the window less the 4,096 tokens reserved for the answer, or above
+      400,000 tokens where that is lower, it compacts the conversation's closed turns
+      (`compact_transcript`, §3.4a) and reports "Condensing earlier turns."
+      `ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS` is a number of tokens that has priority
+      over the 400,000; it never goes above the 70 %. A deployment uses it to compact
+      earlier, or later on a very large window;
+    * still above 90 % of the window less that reserve, it stubs old tool results in the
+      request only, which may include the task in progress;
+    * when the provider refuses a request for its size, it summarises, stubs and sends
+      once more. A request that still does not fit ends the turn with an error that names
+      the context window.
+
+    The estimate is in the provider's tokens: after each call that reports its usage
+    the loop takes the ratio of the provider's count to its own count of that request,
+    scales its later counts by it, and keeps it in the conversation
+    (`token_calibration`) for the first call of the next turn.
+
+    With an unknown context window only the last of these applies, and the first when
+    the threshold is set in tokens. See
+    `platform/docs/design/context-compaction.md`, section 7.3.
 * Model flavor: `medium`, hardcoded per platform convention.
   One call per step replaces 6–12 calls per request, so this is the speed lever. Switch
   to `large` in code only if routing quality requires it.
