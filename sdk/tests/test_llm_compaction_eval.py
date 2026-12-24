@@ -27,6 +27,7 @@ from prometheus_api.llm_client import (
     Compactor,
     ContextBudget,
     LLMContextWindowError,
+    LLMToolCallError,
     ToolCall,
     ToolDefinition,
     estimate_tokens,
@@ -234,6 +235,28 @@ async def test_input_the_client_will_refuse_is_recorded_as_far_as_it_is_messages
 
     assert client.recording.calls[0].messages == recorded
     assert llm.calls[0]["input"] is sent
+
+
+@pytest.mark.parametrize(
+    ("tools", "refusal"),
+    [
+        ([THERMAL, "stray"], LLMToolCallError("Tools must be ToolDefinition values")),
+        (5, TypeError("'int' object is not iterable")),
+    ],
+)
+async def test_tools_the_client_will_refuse_are_recorded_as_no_tools(tools, refusal):
+    """REQ-016-01, REQ-016-02: the wrapped client is still called, and the call recorded."""
+    llm = FakeLLM(refusal)
+    client = RecordingClient(llm)
+
+    with pytest.raises(type(refusal)) as raised:
+        await client.chat([ASK], tools=tools)
+
+    assert raised.value is refusal
+    call = client.recording.calls[0]
+    assert (call.messages, call.tools) == ([ASK], [])
+    assert call.error == f"{type(refusal).__name__}: {refusal}"
+    assert llm.calls[0]["tools"] is tools
 
 
 async def test_later_changes_to_the_loops_list_do_not_reach_the_recording():

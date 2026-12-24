@@ -125,7 +125,7 @@ The compaction evaluation kit (spec 016) is `llm_client/compaction_eval.py`. Imp
 
 ### Specs (spec-driven development)
 
-`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), 014 (tool calling), and 015 (context compaction).
+`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), 014 (tool calling), 015 (context compaction), and 016 (compaction evaluation kit).
 
 ## Conventions
 

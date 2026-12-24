@@ -383,10 +383,14 @@ class RecordingClient:
         **kwargs: Any,
     ) -> ChatResponse:
         """``llm.chat`` with the same arguments, recorded."""
+        try:
+            schemas = _plain(tool_schemas(tools)) if tools else []
+        except (LLMClientError, TypeError):  # the wrapped client reports them; still recorded
+            schemas = []
         sent: dict[str, Any] = {
             "alias": str(model or "default"),
             "messages": self._sent(text_or_messages),
-            "tools": _plain(tool_schemas(tools)) if tools else [],
+            "tools": schemas,
             "tool_choice": _plain(tool_choice),
             "kwargs": _plain(kwargs),
         }
