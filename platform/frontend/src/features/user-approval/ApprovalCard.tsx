@@ -18,7 +18,7 @@ import type { Interaction } from "@/lib/api/types";
 import { expiryNotice, formatClock, resultLine } from "./expiry";
 import { useApprovalFocusTarget } from "./focus";
 import { askNotificationPermission } from "./notifications";
-import { useAnswerApproval, type ApprovalEntry } from "./store";
+import { useAnswerApproval, type ApprovalEntry } from "./useApprovals";
 
 /** Re-renders once when the expiry notice is due — a fixed time, not a countdown. */
 function useExpiryNotice(interaction: Interaction): boolean {
@@ -61,7 +61,7 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
 
   if (resolved) {
     return (
-      <div ref={focusTarget} tabIndex={-1} role="status" className="text-xs text-base-content/60">
+      <div ref={focusTarget} tabIndex={-1} role="status" className="text-xs text-content-subtle">
         {resultLine(interaction)}
       </div>
     );
@@ -72,17 +72,17 @@ export function ApprovalCard({ entry }: { entry: ApprovalEntry }) {
       tabIndex={-1}
       role="group"
       aria-label="Approval request"
-      className="mt-2 max-w-xl space-y-3 rounded-xl border border-warning/50 bg-base-200 p-4"
+      className="mt-2 max-w-xl space-y-3 rounded-xl border border-line-warning bg-base-200 p-4"
     >
       <p className="flex items-center gap-2 text-sm font-medium">
-        <PauseCircle size={16} className="text-warning" aria-hidden />
+        <PauseCircle size={16} className="text-warning-ink" aria-hidden />
         {who(interaction)} asks for your approval
       </p>
       <div className="text-sm [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5">
         <Markdown untrusted>{interaction.message}</Markdown>
       </div>
       {showNotice && (
-        <p className="text-xs text-base-content/70">
+        <p className="text-xs text-content-muted">
           This prompt will expire and auto-decline at {formatClock(interaction.expires_at)}.
         </p>
       )}

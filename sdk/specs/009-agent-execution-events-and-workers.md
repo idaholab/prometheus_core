@@ -50,6 +50,7 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - REQ-009-40: Each public `PrometheusAgent` helper that takes `context`, `event_queue` or `conversation_id`, plus `get_credential`, `identity_metadata`, `current_user_id` and `pending_hint`, MUST have a `PrometheusRequest` method of the same name with the same remaining parameters and defaults, which forwards to the agent helper with the request's context, event queue and conversation ID filled in. `load_context_state` and `save_context_state` are not wrapped yet.
 - REQ-009-41: After `execute()` returns or raises, the request MUST be closed: every wrapper call MUST raise `RequestClosedError`, and so MUST every event enqueued on the request's `event_queue`, including by a helper that was already running when the request closed.
 - REQ-009-42: `PrometheusRequest` MUST expose `agent`, `params`, `context`, `event_queue`, `task_id` and `conversation_id` (from the context) as attributes, and `identity`, `user_id` and `execution_record_id` as properties over the active request's verified identity and execution record.
+- REQ-009-43: `PrometheusAgentExecutor.cancel(...)` MUST emit the `canceled` status, drop every status the running `_execute(...)` emits afterwards, and then await the agent's `on_cancel(context)`. An `on_cancel(...)` that raises, is cancelled or runs longer than 10 seconds MUST be logged and MUST NOT change the task's `canceled` state. `on_cancel(...)` MUST NOT run for any other end of `_execute(...)`, such as a shutdown.
 
 ## Behavior
 - BEH-009-01: GIVEN a slow `_execute(...)` and a short heartbeat interval WHEN execution runs THEN at least one silent non-final heartbeat is emitted before the final completed event.
@@ -88,6 +89,7 @@ Define the standard A2A task lifecycle for Prometheus agents, including paramete
 - `PrometheusAgent.send_status_update(context, event_queue, state: TaskState = TaskState.working, final: bool = False, message: str | None = None, metadata: dict | None = None) -> None`
 - `PrometheusAgent.declare_long_running(context, event_queue, *, estimate_seconds: float | None = None, message: str | None = None, metadata: dict | None = None) -> None`
 - `PrometheusAgent.request_user_approval(context, event_queue, *, message: str, timeout_seconds: float = 900.0) -> bool`
+- `PrometheusAgent.on_cancel(context: RequestContext) -> None`
 - `ApprovalUnavailable(RuntimeError)` (exported from `prometheus_api.agent`)
 - `InteractionsClient(base_url: str, *, agent_name: str, agent_secret: str, timeout: float = 15.0)` with `create(...)`, `wait_for_answer(created, *, deadline: float) -> str`, `cancel(created) -> str | None`
 - `PrometheusAgent.run_worker(worker: PrometheusWorker, context: RequestContext, event_queue: EventQueue, *, poll_interval: float = 0.5) -> dict[str, Any]`

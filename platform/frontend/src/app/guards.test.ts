@@ -56,11 +56,11 @@ test("requireUser sends a fresh install to Setup", async () => {
 
 test("requireAdmin lets an admin in and sends anyone else Home", async () => {
   as({ kind: "authed", user: ADMIN });
-  expect(await outcome(() => requireAdmin(args("/admin")))).toBeNull();
+  expect(await outcome(() => requireAdmin(args("/org-settings")))).toBeNull();
   as({ kind: "authed", user: USER });
-  expect(await outcome(() => requireAdmin(args("/admin")))).toBe("/");
+  expect(await outcome(() => requireAdmin(args("/org-settings")))).toBe("/");
   as({ kind: "unauthed" });
-  expect(await outcome(() => requireAdmin(args("/admin")))).toBe("/login?next=%2Fadmin");
+  expect(await outcome(() => requireAdmin(args("/org-settings")))).toBe("/login?next=%2Forg-settings");
 });
 
 test("guestOnly shows Login to a signed-out visitor", async () => {

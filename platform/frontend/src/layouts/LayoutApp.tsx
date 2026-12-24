@@ -10,10 +10,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { logout } from "@/lib/api/client";
+import { eventStream } from "@/lib/api/stream";
 import {
+  CHAT_COMPOSER_ID,
   chatProfileName,
   chatStore,
   ChatHistory,
@@ -22,10 +24,24 @@ import {
   useOpenConversationId,
 } from "@/features/chat";
 import { ApprovalToasts } from "@/features/user-approval";
-import { Header, LeftPanel, navLabel, SettingsPanel } from "@/features/shell";
+import { STATUS_PANEL_ID } from "@/features/dashboard";
+import {
+  ACCOUNT_MENU_ID,
+  Header,
+  LeftPanel,
+  NAV_DRAWER_ID,
+  navLabel,
+  SettingsPanel,
+  useSidebarOpen,
+} from "@/features/shell";
 import { endSession } from "@/app/endSession";
-import { loginPathFor, NAV_PATHS, navIdForPath, PATHS } from "@/app/paths";
+import { loginPathFor, NAV_PATHS, navIdForPath, PATHS, wantsComposerFocus } from "@/app/paths";
+import { LEAVE_WITHOUT_ASKING } from "@/components/ui/SaveBar";
+import { LG_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { PageHome } from "@/pages/PageHome";
+
+/** The drawer open below lg; only one at a time. */
+type OpenDrawer = "nav" | "status" | null;
 
 /**
  * The signed-in app shell: the sidebar, the header, the settings panel, and
@@ -35,6 +51,12 @@ import { PageHome } from "@/pages/PageHome";
  * Home is rendered here rather than through the outlet, and only hidden while
  * another section is showing, so Chat keeps its scroll position and any
  * streaming reply across navigation.
+ *
+ * From lg up the sidebar docks and pushes the page, and its expanded or
+ * collapsed choice is saved. Below lg (Figma Small screens) the page uses the
+ * full width: the header opens the nav, and on Home the status panel, as
+ * drawers over it. Only one is open at a time, both start closed, and neither
+ * is remembered.
  */
 export function LayoutApp() {
   const location = useLocation();
@@ -44,21 +66,61 @@ export function LayoutApp() {
   // Workflows from the Builder returns to the Console. PPLT-240 replaces this
   // with a Builder URL.
   const [navCount, setNavCount] = useState(0);
-  const [leftOpen, setLeftOpen] = useState(true);
+  const docked = useMediaQuery(LG_QUERY);
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
+  const [drawer, setDrawer] = useState<OpenDrawer>(null);
   const [rightOpen, setRightOpen] = useState(false);
+  const settingsRef = useRef<HTMLElement>(null);
+  const closeDrawer = () => setDrawer(null);
+  const toggleDrawer = (which: Exclude<OpenDrawer, null>) =>
+    setDrawer((open) => (open === which ? null : which));
+
+  // Opening the settings drawer moves focus to its heading, so keyboard and
+  // screen reader users land in it. Closing it makes it inert, which would
+  // strand focus on a control nobody can see, so focus goes back to the
+  // account menu's button. The menu's Settings item that opened the drawer
+  // is hidden by then, because the menu closes when focus leaves it.
+  useEffect(() => {
+    // The drawer is always rendered, so its ref is set by the time this runs
+    const drawer = settingsRef.current!;
+    if (rightOpen) {
+      drawer.querySelector<HTMLElement>("h3")!.focus();
+      return;
+    }
+    if (drawer.contains(document.activeElement)) document.getElementById(ACCOUNT_MENU_ID)!.focus();
+  }, [rightOpen]);
+
+  // Crossing lg, or leaving Home (the only page with a status panel), closes
+  // any drawer, so the next one below lg starts closed again. Closed during
+  // render, so a drawer never shows for a frame after the change.
+  const onHome = navId === "home";
+  const [drawerFor, setDrawerFor] = useState({ docked, onHome });
+  if (drawerFor.docked !== docked || drawerFor.onHome !== onHome) {
+    setDrawerFor({ docked, onHome });
+    setDrawer(null);
+  }
+  // A run from the Workflow Console opens Home with focus in the message box, as the
+  // console that held it goes away. Home shows by the time effects run; once per visit.
+  const focusComposer = onHome && wantsComposerFocus(location.state);
+  useEffect(() => {
+    if (focusComposer) document.getElementById(CHAT_COMPOSER_ID)?.focus();
+  }, [focusComposer, location.key]);
+
   const [chatType] = useChatType();
   const authLost = useAuthLost();
   const conversationId = useOpenConversationId();
 
-  // Load config + create a session, then open the SSE stream. The profile is
-  // chosen once at session start from the local chat-type toggle. Both calls
-  // are idempotent and self-guarding (chatStore.bootstrap checks `ready`,
-  // connect() checks for an open stream), so there is no ref guard: a ref
+  // Load config + create a session, subscribe chat to the SSE stream, then
+  // open it. The profile is chosen once at session start from the local
+  // chat-type toggle. All three calls are idempotent and self-guarding
+  // (chatStore.bootstrap checks `ready`, connect() checks for a subscription,
+  // eventStream.start() for an open stream), so there is no ref guard: a ref
   // survives Fast Refresh while the store's state does not, and that mismatch
   // left the UI permanently not-ready.
   useEffect(() => {
     void chatStore.bootstrap(chatProfileName(chatType));
     chatStore.connect();
+    eventStream.start();
   }, [chatType]);
 
   // The event stream closed and /api/auth/me confirmed the session is gone
@@ -67,7 +129,10 @@ export function LayoutApp() {
   useEffect(() => {
     if (!authLost) return;
     void endSession("lost", () =>
-      navigate(loginPathFor(location.pathname + location.search), { replace: true }),
+      navigate(loginPathFor(location.pathname + location.search), {
+        replace: true,
+        state: LEAVE_WITHOUT_ASKING,
+      }),
     );
   }, [authLost, navigate, location.pathname, location.search]);
 
@@ -80,38 +145,69 @@ export function LayoutApp() {
     // "logout", not "lost": also forgets this tab's remembered conversation
     // id, so signing in as someone else doesn't try to resume the previous
     // user's conversation.
-    await endSession("logout", () => navigate(PATHS.login, { replace: true }));
+    await endSession("logout", () => navigate(PATHS.login, { replace: true, state: LEAVE_WITHOUT_ASKING }));
   };
 
   // New chat: switch to Home, then a fresh conversation_id + cleared transcript
   // via the store (which returns Home to its idle welcome). No full page reload.
   const handleNewChat = () => {
+    closeDrawer();
     navigate(PATHS.home);
     void chatStore.reset(chatProfileName(chatType));
   };
 
   return (
-    <div className="flex h-screen flex-col bg-base-100 text-base-content">
+    <div className="flex h-dvh flex-col bg-base-100 text-base-content">
       <div className="flex flex-1 overflow-hidden">
         <LeftPanel
-          isOpen={leftOpen}
-          onToggle={() => setLeftOpen((v) => !v)}
+          docked={docked}
+          isOpen={docked ? sidebarOpen : drawer === "nav"}
+          onToggle={docked ? () => setSidebarOpen(!sidebarOpen) : () => toggleDrawer("nav")}
           navPaths={NAV_PATHS}
-          onNavSelect={() => setNavCount((n) => n + 1)}
+          onNavSelect={() => {
+            setNavCount((n) => n + 1);
+            closeDrawer();
+          }}
           onNewChat={handleNewChat}
         >
-          <ChatHistory onNewChat={handleNewChat} onOpenConversation={() => navigate(PATHS.home)} />
+          <ChatHistory
+            onNewChat={handleNewChat}
+            onOpenConversation={() => {
+              closeDrawer();
+              navigate(PATHS.home);
+            }}
+          />
         </LeftPanel>
 
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <Header
             title={navId ? navLabel(navId) : "Page not found"}
             onLogout={handleLogout}
             onToggleSettings={() => setRightOpen((v) => !v)}
+            nav={
+              docked
+                ? undefined
+                : { open: drawer === "nav", controls: NAV_DRAWER_ID, onToggle: () => toggleDrawer("nav") }
+            }
+            statusPanel={
+              docked || !onHome
+                ? undefined
+                : {
+                    open: drawer === "status",
+                    controls: STATUS_PANEL_ID,
+                    onToggle: () => toggleDrawer("status"),
+                  }
+            }
           />
           <main className="flex flex-1 overflow-hidden">
-            <div className={`flex flex-1 overflow-hidden ${navId === "home" ? "" : "hidden"}`}>
-              <PageHome />
+            <div className={`flex flex-1 overflow-hidden ${onHome ? "" : "hidden"}`}>
+              <PageHome
+                statusDocked={docked}
+                statusDrawerOpen={drawer === "status"}
+                onStatusDrawerClose={closeDrawer}
+                onStatusDrawerOpen={() => setDrawer("status")}
+                onBrowseWorkflows={() => navigate(PATHS.workflows)}
+              />
             </div>
             <Fragment key={navId === "workflows" ? navCount : undefined}>
               <Outlet />
@@ -119,7 +215,13 @@ export function LayoutApp() {
           </main>
         </div>
 
+        {/* Closed, the settings drawer is only zero wide, so it's inert: out of
+            the Tab order and the accessibility tree (PPLT-688). It stays
+            mounted because it holds the confirmed settings. */}
         <aside
+          ref={settingsRef}
+          aria-label="Settings"
+          inert={!rightOpen}
           className={`${rightOpen ? "w-64 border-l bg-base-200 border-base-300" : "w-0"} transition-[width] duration-200 overflow-hidden flex flex-col`}
         >
           <SettingsPanel onClose={() => setRightOpen(false)} />

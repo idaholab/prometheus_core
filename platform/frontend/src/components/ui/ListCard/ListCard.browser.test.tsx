@@ -35,12 +35,12 @@ const STATES: {
   border: [string, number?];
   fill: [string, number?];
 }[] = [
-  { name: "Neutral", tone: "neutral", border: ["base-content", 10], fill: ["base-200"] },
-  { name: "Selected", tone: "neutral", selected: true, border: ["primary"], fill: ["primary", 10] },
-  { name: "Warning", tone: "warning", border: ["warning"], fill: ["warning", 8] },
-  { name: "Error", tone: "error", border: ["error"], fill: ["error", 8] },
+  { name: "Neutral", tone: "neutral", border: ["line"], fill: ["base-200"] },
+  { name: "Selected", tone: "neutral", selected: true, border: ["primary-mark"], fill: ["tint-primary"] },
+  { name: "Warning", tone: "warning", border: ["warning-mark"], fill: ["tint-warning"] },
+  { name: "Error", tone: "error", border: ["error-mark"], fill: ["tint-error"] },
   // Selected wins over a tone.
-  { name: "Selected error", tone: "error", selected: true, border: ["primary"], fill: ["primary", 10] },
+  { name: "Selected error", tone: "error", selected: true, border: ["primary-mark"], fill: ["tint-primary"] },
 ];
 
 for (const theme of THEMES) {
@@ -107,13 +107,13 @@ test("hover brightens a neutral card's border and deepens a toned card's tint", 
   );
 
   await userEvent.hover(card("Plain"));
-  expect(style("Plain").borderTopColor).toBe(token("base-content", 25));
+  expect(style("Plain").borderTopColor).toBe(token("line-strong"));
 
   await userEvent.hover(card("Needs input"));
-  expect(style("Needs input").backgroundColor).toBe(token("warning", 12));
+  expect(style("Needs input").backgroundColor).toBe(token("tint-warning-strong"));
 });
 
-// Behavior: a card reached with the keyboard shows a 2px primary focus ring
+// Behavior: a card reached with the keyboard shows a 2px primary-mark focus ring
 // outside its border, so it's visible on the selected card's primary border too.
 test("keyboard focus shows a primary ring outside the card", async () => {
   render(<ListCard title="Thermal solve" selected onSelect={() => {}} />);
@@ -124,7 +124,7 @@ test("keyboard focus shows a primary ring outside the card", async () => {
   expect(s.outlineStyle).toBe("solid");
   expect(px(s.outlineWidth)).toBe(2);
   expect(px(s.outlineOffset)).toBe(2);
-  expect(s.outlineColor).toBe(token("primary"));
+  expect(s.outlineColor).toBe(token("primary-mark"));
 });
 
 // Behavior: a long title or ID never widens the card: the title wraps and

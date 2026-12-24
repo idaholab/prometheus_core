@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: MIT
 
 import "@fontsource-variable/geist";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/geist-mono";
 import ReactDOM from "react-dom/client";
 import { installSampleFetch } from "./sampleFetch";
 import type { ViewerCase } from "./viewerCase";

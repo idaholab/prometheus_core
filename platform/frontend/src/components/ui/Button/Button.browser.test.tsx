@@ -75,25 +75,37 @@ test("the default button is base-200 and a ghost button has no fill", () => {
   expect(style("Ghost").borderColor).toBe(TRANSPARENT);
 });
 
-// Behavior: outline drops the fill and draws the border and label in the
-// variant color; soft keeps the label in the variant color on a faint tint
-// of it, lighter than the filled button.
-test("outline draws the border and label in the variant color; soft uses a faint fill", () => {
-  render(
-    <>
-      <Button label="Filled" variant="primary" />
-      <Button label="Outline" variant="primary" outline />
-      <Button label="Soft" variant="primary" soft />
-    </>,
-  );
+for (const theme of THEMES) {
+  // Behavior: outline draws its border in the variant color and its label in
+  // the variant's text color, which reads on the page in both themes; soft uses
+  // a faint fill with the same text color. A filled button keeps its fill.
+  test(`outline and soft label in the variant's text color (${theme} theme)`, () => {
+    setTheme(theme);
+    render(
+      <>
+        <Button label="Filled" variant="primary" />
+        <Button label="Outline" variant="primary" outline />
+        <Button label="Soft" variant="primary" soft />
+      </>,
+    );
 
-  expect(style("Outline").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Outline").borderColor).toBe(token("primary"));
-  expect(style("Outline").color).toBe(token("primary"));
+    expect(style("Filled").backgroundColor).toBe(token("primary"));
 
-  expect(style("Soft").color).toBe(token("primary"));
-  expect(style("Soft").backgroundColor).not.toBe(token("primary"));
-  expect(style("Soft").backgroundColor).not.toBe(TRANSPARENT);
+    expect(style("Outline").backgroundColor).toBe(TRANSPARENT);
+    expect(style("Outline").borderColor).toBe(token("primary"));
+    expect(style("Outline").color).toBe(token("primary-ink"));
+
+    expect(style("Soft").color).toBe(token("primary-ink"));
+    expect(style("Soft").backgroundColor).not.toBe(token("primary"));
+    expect(style("Soft").backgroundColor).not.toBe(TRANSPARENT);
+  });
+}
+
+// Behavior: in the dark theme, primary as text is lighter than the indigo fill,
+// since the indigo itself is too dark to read on the dark page.
+test("dark theme primary text is lighter than the primary fill", () => {
+  setTheme("dark");
+  expect(token("primary-ink")).not.toBe(token("primary"));
 });
 
 for (const theme of THEMES) {
@@ -108,7 +120,7 @@ for (const theme of THEMES) {
 
     await userEvent.hover(screen.getByRole("button", { name: "Outline" }));
     expect(style("Outline").borderColor).toBe(token("base-content"));
-    expect(style("Outline").backgroundColor).toBe(token("base-content", 8));
+    expect(style("Outline").backgroundColor).toBe(token("fill-hover"));
   });
 }
 
@@ -116,13 +128,13 @@ for (const theme of THEMES) {
 // dimmed label that brighten on hover, so it doesn't compete with the page.
 test("a subtle button is faint until hovered", async () => {
   render(<Button label="Request Revision" outline subtle />);
-  expect(style("Request Revision").borderColor).toBe(token("base-content", 15));
-  expect(style("Request Revision").color).toBe(token("base-content", 70));
+  expect(style("Request Revision").borderColor).toBe(token("line"));
+  expect(style("Request Revision").color).toBe(token("content-muted"));
 
   await userEvent.hover(screen.getByRole("button", { name: "Request Revision" }));
-  expect(style("Request Revision").borderColor).toBe(token("base-content", 30));
+  expect(style("Request Revision").borderColor).toBe(token("line-strong"));
   expect(style("Request Revision").color).toBe(token("base-content"));
-  expect(style("Request Revision").backgroundColor).toBe(token("base-content", 8));
+  expect(style("Request Revision").backgroundColor).toBe(token("fill-hover"));
 });
 
 // Behavior: subtle only changes a neutral outline button; with a variant the
@@ -245,7 +257,7 @@ test("icon-only buttons are squares, or circles with shape=circle", () => {
 });
 
 // Behavior: a ghost icon button (the rail style) is muted until hovered,
-// shows primary only when active, and stays at full strength with
+// shows primary text only when active, and stays at full strength with
 // muted={false}, as the header bell does.
 test("a ghost icon button is muted until hovered, primary when active, full with muted=false", async () => {
   render(
@@ -256,10 +268,10 @@ test("a ghost icon button is muted until hovered, primary when active, full with
     </>,
   );
 
-  expect(style("Muted").color).toBe(token("base-content", 60));
+  expect(style("Muted").color).toBe(token("content-subtle"));
   expect(style("Muted").backgroundColor).toBe(TRANSPARENT);
-  expect(style("Active").color).toBe(token("primary"));
-  expect(style("Active").backgroundColor).toBe(token("primary", 15));
+  expect(style("Active").color).toBe(token("primary-ink"));
+  expect(style("Active").backgroundColor).toBe(token("tint-primary-strong"));
   expect(style("Unmuted").color).toBe(token("base-content"));
 
   await userEvent.hover(screen.getByRole("button", { name: "Muted" }));

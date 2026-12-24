@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
 import { Code, DocPage, DocSection } from "./DocPage";
-import { formatUpdateDate, type Update, UPDATES } from "./updates";
+import { formatUpdateDate, prUrl, type Update } from "./updates";
 
 /** The logo files the app serves from public/: gray letters for the light
  * theme, white for dark. CSS picks one, so it follows the toolbar. It keys off
@@ -116,8 +116,13 @@ const RULES: { rule: string; why: ReactNode }[] = [
     rule: "Meet WCAG 2.1 AA.",
     why: (
       <>
-        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. Automated
-        checks catch only some problems, so also try your screen with only a keyboard.
+        Each story's <b>Accessibility</b> tab lists what axe finds for the theme you're viewing. A problem in
+        a shared component's story fails the build; elsewhere it's a warning. For a color as text, use its
+        -ink class, such as text-primary-ink, and for a status dot or bar its -mark class; a decorative icon
+        beside its label uses text-accent. Gray text is text-content-muted or text-content-subtle, and a
+        border, fill, tint or shadow is a named token such as border-line, bg-tint-warning or shadow-overlay,
+        never an opacity of your own. Automated checks catch only some problems, so also try your screen with
+        only a keyboard.
       </>
     ),
   },
@@ -141,18 +146,18 @@ export function WelcomePage() {
               <a
                 href={storyHref(storyId)}
                 target="_top"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-line p-4 text-base-content no-underline transition-colors hover:border-line-primary hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between">
-                  <Icon aria-hidden="true" size={18} className="text-primary" />
+                  <Icon aria-hidden="true" size={18} className="text-accent" />
                   <ArrowRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                    className="text-content-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-primary-ink"
                   />
                 </span>
                 <h3 className="m-0 text-base">{name}</h3>
-                <p className="m-0 text-sm text-base-content/70">{body}</p>
+                <p className="m-0 text-sm text-content-muted">{body}</p>
               </a>
             </li>
           ))}
@@ -167,7 +172,7 @@ export function WelcomePage() {
                 href={href}
                 target="_blank"
                 rel="noreferrer"
-                className="group grid content-start gap-2 rounded-box border border-base-content/10 p-4 text-base-content no-underline transition-colors hover:border-primary/50 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group grid content-start gap-2 rounded-box border border-line p-4 text-base-content no-underline transition-colors hover:border-line-primary hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-baseline gap-2">
@@ -177,10 +182,10 @@ export function WelcomePage() {
                   <ArrowUpRight
                     aria-hidden="true"
                     size={16}
-                    className="text-base-content/40 transition-colors group-hover:text-primary"
+                    className="text-content-subtle transition-colors group-hover:text-primary-ink"
                   />
                 </span>
-                <p className="m-0 text-sm text-base-content/70">{body}</p>
+                <p className="m-0 text-sm text-content-muted">{body}</p>
                 <span className="sr-only">(opens in a new tab)</span>
               </a>
             </li>
@@ -189,18 +194,15 @@ export function WelcomePage() {
       </DocSection>
 
       <DocSection title="Following Prometheus">
-        <ol className="m-0 grid list-none gap-0 rounded-box border border-base-content/10 p-0">
+        <ol className="m-0 grid list-none gap-0 rounded-box border border-line p-0">
           {RULES.map(({ rule, why }, i) => (
-            <li
-              key={rule}
-              className="flex gap-4 border-base-content/10 px-4 py-3 [&:not(:first-child)]:border-t"
-            >
-              <span aria-hidden="true" className="w-4 shrink-0 font-mono text-sm text-base-content/50">
+            <li key={rule} className="flex gap-4 border-line px-4 py-3 [&:not(:first-child)]:border-t">
+              <span aria-hidden="true" className="w-4 shrink-0 font-mono text-sm text-content-subtle">
                 {i + 1}
               </span>
               <span className="grid gap-0.5">
                 <span className="text-sm font-semibold">{rule}</span>
-                <span className="text-sm text-base-content/70">{why}</span>
+                <span className="text-sm text-content-muted">{why}</span>
               </span>
             </li>
           ))}
@@ -208,7 +210,7 @@ export function WelcomePage() {
       </DocSection>
 
       <DocSection title="Adding to it">
-        <p className="m-0 text-sm text-base-content/70">
+        <p className="m-0 text-sm text-content-muted">
           A new or changed shared component gets a story in the same pull request, and a change to a shared
           component or token adds an entry to Updates. "Adding a story" in{" "}
           <Code>platform/frontend/README.md</Code> says how to write one, and "Accessibility checks" says how
@@ -219,24 +221,49 @@ export function WelcomePage() {
   );
 }
 
+/** "Jira:" and "GitHub:" before an entry's ticket and PR. */
+const SOURCE_LABEL = "text-xs leading-4 font-medium text-content-muted";
+
 function UpdateEntry({ update }: { update: Update }) {
   return (
-    <li className="grid gap-3 border-base-content/10 p-5 sm:grid-cols-[8rem_1fr] [&:not(:first-child)]:border-t">
-      <div className="flex items-start sm:pt-0.5">
+    <li className="grid gap-3 border-line p-5 sm:grid-cols-[8rem_1fr] [&:not(:first-child)]:border-t">
+      {/* When it merged and where: the date, then its Jira ticket and GitHub PR,
+       * one per line in the left column from sm. On a phone they sit above the
+       * entry, the ticket and PR side by side under the date */}
+      <div className="flex flex-col items-start gap-2 sm:pt-0.5">
         {update.date === null ? (
           <StatusPill label={formatUpdateDate(null)} tone="info" />
         ) : (
-          <time dateTime={update.date} className="text-sm text-base-content/60">
+          <time dateTime={update.date} className="text-sm leading-5 text-content-muted">
             {formatUpdateDate(update.date)}
           </time>
         )}
+        <div className="flex flex-wrap gap-x-4 gap-y-2 sm:flex-col">
+          <span className="flex items-center gap-1.5">
+            <span className={SOURCE_LABEL}>Jira:</span>
+            <Tag label={update.ticket} mono />
+          </span>
+          {update.pr !== null && (
+            <span className="flex items-center gap-1.5">
+              <span className={SOURCE_LABEL}>GitHub:</span>
+              <a
+                href={prUrl(update.pr)}
+                target="_blank"
+                rel="noreferrer"
+                className="group inline-flex items-center gap-1 rounded text-primary-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark"
+              >
+                <span className="sr-only">PR </span>
+                <Tag label={`#${update.pr}`} mono className="group-hover:border-line-primary" />
+                <ArrowUpRight aria-hidden="true" size={12} />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </span>
+          )}
+        </div>
       </div>
       <div className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="m-0 text-base">{update.title}</h2>
-          <Tag label={update.ticket} mono />
-        </div>
-        <p className="m-0 text-sm text-base-content/70">{update.summary}</p>
+        <h2 className="m-0 text-base">{update.title}</h2>
+        <p className="m-0 text-sm text-content-muted">{update.summary}</p>
         <p className="m-0 text-sm">
           <span className="font-semibold">What to do: </span>
           {update.action}
@@ -246,20 +273,22 @@ function UpdateEntry({ update }: { update: Update }) {
   );
 }
 
-export function UpdatesPage({ updates = UPDATES }: { updates?: Update[] }) {
+/** The Updates page; the story passes the entries, dated from git. */
+export function UpdatesPage({ updates }: { updates: Update[] }) {
   return (
     <DocPage
       title="Updates"
       lead="What changed in the shared components, design tokens and patterns, newest first, and what you need to change in your own app or viewer."
     >
-      <ol className="m-0 list-none rounded-box border border-base-content/10 p-0" aria-label="Updates">
+      <ol className="m-0 list-none rounded-box border border-line p-0" aria-label="Updates">
         {updates.map((update) => (
           <UpdateEntry key={`${update.ticket}-${update.title}`} update={update} />
         ))}
       </ol>
-      <p className="m-0 text-sm text-base-content/60">
-        Changing a shared component or token? Add an entry in the same pull request, in{" "}
-        <Code>src/dev/storybook-docs/updates.ts</Code>.
+      <p className="m-0 text-sm text-content-subtle">
+        Changing a shared component or token? Add an entry at the top of{" "}
+        <Code>src/dev/storybook-docs/updates.ts</Code> in the same pull request, with no date or PR number. It
+        shows In review until it merges to devel, then the day it merged and its PR.
       </p>
     </DocPage>
   );

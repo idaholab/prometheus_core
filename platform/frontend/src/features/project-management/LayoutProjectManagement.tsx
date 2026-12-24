@@ -16,6 +16,7 @@ import {
   type TeamMember,
 } from "./store/projectManagementModel";
 import { Users } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RbacSection } from "./RbacSection";
 import { TeamMembersRegistry } from "./TeamMembersRegistry";
@@ -52,14 +53,12 @@ function renderBody({
   noMatches,
 }: ProjectManagementProps) {
   if (status === "loading") {
-    return <p className="m-0 px-6 py-6 text-sm text-base-content/60">Loading team...</p>;
+    return <p className="m-0 px-6 py-6 text-sm text-content-subtle">Loading team...</p>;
   }
   if (status === "error") {
     return (
       <div className="px-6 py-6">
-        <div role="alert" className="alert alert-error">
-          <span>The team could not be loaded.</span>
-        </div>
+        <Alert tone="error">The team could not be loaded.</Alert>
       </div>
     );
   }

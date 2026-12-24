@@ -11,13 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 import { useRef, useState } from "react";
-import { Pencil, Plus, Shield, Trash2, User } from "lucide-react";
+import { Plus, Shield, User } from "lucide-react";
 import type { AdminUser } from "@/lib/api/types";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useCreateAdminUserMutation,
   useDeleteAdminUserMutation,
   useListAdminUsersQuery,
@@ -26,9 +28,8 @@ import {
 } from "./adminApi";
 
 /**
- * Admin > Users. First table component in this codebase -- plain DaisyUI
- * `table`, no library. Create/edit use native <dialog class="modal">
- * (DaisyUI's modal pattern), also a first here; controlled via refs rather
+ * Org settings > Members & roles. Create/edit use native <dialog class="modal">
+ * (DaisyUI's modal pattern), controlled via refs rather
  * than a boolean + conditional render so DaisyUI's open/close transition and
  * backdrop-click-to-close (`method="dialog"` inside the form) work for free.
  *
@@ -41,7 +42,7 @@ export function AdminUsers() {
   const list = useListAdminUsersQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load users") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load users") : "";
   const users = list.error ? null : (list.data ?? null);
   const [createUser] = useCreateAdminUserMutation();
   const [updateUser] = useUpdateAdminUserMutation();
@@ -82,7 +83,7 @@ export function AdminUsers() {
       await createUser({ username: createUsername, password: createPassword, role: createRole }).unwrap();
       createDialogRef.current?.close();
     } catch (err) {
-      setCreateError(errorMessage(err, "Could not create user"));
+      setCreateError(apiErrorMessage(err, "Could not create user"));
     } finally {
       setCreating(false);
     }
@@ -112,7 +113,7 @@ export function AdminUsers() {
       }).unwrap();
       editDialogRef.current?.close();
     } catch (err) {
-      setEditError(errorMessage(err, "Could not update user"));
+      setEditError(apiErrorMessage(err, "Could not update user"));
     } finally {
       setSaving(false);
     }
@@ -124,9 +125,49 @@ export function AdminUsers() {
     try {
       await deleteUser(user.id).unwrap();
     } catch (err) {
-      setDeleteError(errorMessage(err, "Could not delete user"));
+      setDeleteError(apiErrorMessage(err, "Could not delete user"));
     }
   };
+
+  const columns: DataTableColumn<AdminUser>[] = [
+    { id: "username", header: "Username", value: (u) => u.username },
+    {
+      id: "role",
+      header: "Role",
+      cell: (u) => <Tag label={u.role} icon={u.role === "admin" ? Shield : User} />,
+    },
+    { id: "provider", header: "Provider", value: (u) => u.provider, className: "text-content-subtle" },
+    {
+      id: "status",
+      header: "Status",
+      cell: (u) => (
+        <StatusPill label={u.is_active ? "active" : "inactive"} tone={u.is_active ? "success" : "neutral"} />
+      ),
+    },
+    {
+      id: "lastLogin",
+      header: "Last login",
+      value: (u) => (u.last_login_at ? new Date(u.last_login_at).toLocaleString() : "never"),
+      className: "text-content-subtle",
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (u) => (
+        <div className="flex gap-1">
+          <Button size="xs" outline label="Edit" srLabel={u.username} onClick={() => openEdit(u)} />
+          <Button
+            size="xs"
+            variant="error"
+            outline
+            label="Delete"
+            srLabel={u.username}
+            onClick={() => handleDelete(u)}
+          />
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
@@ -135,77 +176,14 @@ export function AdminUsers() {
         <Button variant="primary" size="sm" icon={<Plus />} label="New user" onClick={openCreate} />
       </div>
 
-      {deleteError && (
-        <div role="alert" className="alert alert-error text-xs">
-          {deleteError}
-        </div>
-      )}
+      {deleteError && <Alert tone="error">{deleteError}</Alert>}
 
       {loadError ? (
-        <div role="alert" className="alert alert-error text-xs">
-          {loadError}
-        </div>
+        <Alert tone="error">{loadError}</Alert>
       ) : users === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Role</th>
-                <th>Provider</th>
-                <th>Status</th>
-                <th>Last login</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id}>
-                  <td>{user.username}</td>
-                  <td>
-                    <Tag label={user.role} icon={user.role === "admin" ? Shield : User} />
-                  </td>
-                  <td className="text-base-content/60">{user.provider}</td>
-                  <td>
-                    <StatusPill
-                      label={user.is_active ? "active" : "inactive"}
-                      tone={user.is_active ? "success" : "neutral"}
-                    />
-                  </td>
-                  <td className="text-base-content/60">
-                    {user.last_login_at ? new Date(user.last_login_at).toLocaleString() : "never"}
-                  </td>
-                  <td className="flex gap-1 justify-end">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon={<Pencil />}
-                      ariaLabel={`Edit ${user.username}`}
-                      onClick={() => openEdit(user)}
-                    />
-                    <Button
-                      variant="error"
-                      soft
-                      size="xs"
-                      icon={<Trash2 />}
-                      ariaLabel={`Delete ${user.username}`}
-                      onClick={() => handleDelete(user)}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {users.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="text-center text-base-content/50">
-                    No users yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable data={users} columns={columns} rowId={(u) => u.id} empty="No users yet." label="Users" />
       )}
 
       <dialog ref={createDialogRef} className="modal" aria-labelledby="admin-create-title">
@@ -214,11 +192,7 @@ export function AdminUsers() {
             New user
           </h3>
           <div className="space-y-3">
-            {createError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {createError}
-              </div>
-            )}
+            {createError && <Alert tone="error">{createError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="admin-create-username">
                 <span className="label-text text-xs uppercase tracking-wider">Username</span>
@@ -283,11 +257,7 @@ export function AdminUsers() {
             Edit {editing?.username}
           </h3>
           <div className="space-y-3">
-            {editError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {editError}
-              </div>
-            )}
+            {editError && <Alert tone="error">{editError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="admin-edit-role">
                 <span className="label-text text-xs uppercase tracking-wider">Role</span>

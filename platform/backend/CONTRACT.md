@@ -67,7 +67,10 @@ has sent a newer rebind must discard the response.
 
 ## `GET /api/config` → `ConfigResponse`
 
-Static, non-session settings (no `conversation_id`).
+Static, non-session settings (no `conversation_id`). The examples show a deployment
+that sets suggestion cards. The shipped `config.yml` sets none, so
+`workflow_suggestions` is `[]` and `chat_suggestion_title` is `""` unless a deployment
+sets them, and the welcome screen then shows no cards (PPLT-640).
 
 ```json
 {
@@ -101,6 +104,8 @@ Mirrors the args `A2AClient.send()` accepts. `conversation_id` is **not** here.
   "plan_approved": false,
   "plan_rejected": false,
   "workflow_id": null,
+  "workflow_inputs": null,
+  "selection_source": null,
   "upload_ids": [
     { "upload_id": "u-1a2b", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 40213 }
   ]
@@ -126,6 +131,55 @@ A follow-up submission reuses the same endpoint with `followup_answers` populate
 ```json
 { "query": "Perform a thermal analysis of SS316", "followup_answers": { "temp_c": 400 } }
 ```
+
+A workflow run with its inputs sends `workflow_id` and `workflow_inputs`. The keys are the
+`WorkflowInputField.id`s of `GET /api/workflows/{workflow_id}`:
+
+```json
+{ "query": "", "workflow_id": "comprehensive_material_analysis",
+  "workflow_inputs": { "material_id": "SS316", "context.temperature_c": 300 } }
+```
+
+The backend sends `workflow_inputs` to the client-agent as its `followup_answers`, so the run
+starts with these values. A `workflow_id` counts as content, so `query` can be empty.
+
+A workflow attached to a message in the chat composer sends `selection_source: "composer"` with
+the message as `query`. The backend passes it to the client-agent, whose model fills the
+workflow's inputs from the message, as for a workflow slash command's free-text args:
+
+```json
+{ "query": "Comprehensive analysis of SS316 at 350 °C",
+  "workflow_id": "comprehensive_material_analysis", "selection_source": "composer" }
+```
+
+The client-agent matches each `workflow_inputs` key to a declared input, required or
+optional, by its full path or by its leaf key (`temperature_c` for `context.temperature_c`). A
+nested object, for example `{"context": {"temperature_c": 300}}`, matches like its dotted form. The
+client-agent coerces each value by the field's type, as it coerces a follow-up answer. A value
+that does not parse, for example `"ten"` for a `number` field, is discarded. For a `number` or
+`integer` field, a boolean, a non-finite value (`"nan"`, `"Infinity"`) and, for `integer`, a
+value with a fraction (`8760.5`) do not parse; a whole float such as `8760.0` becomes `8760`.
+Follow-up answers obey the same rule. A discarded required input is
+missing, so the follow-up form asks for it again. A discarded optional input is dropped, and the
+form does not ask for it.
+
+| Request | Result |
+|---|---|
+| `workflow_id` and every required input | No follow-up form: `plan_ready` when the workflow has `requires_approval`, else the run's result. |
+| `workflow_id` and some required inputs | `needs_info`; `followup_questions` holds only the missing required inputs. |
+| `workflow_id` and no `workflow_inputs` (or `workflow_inputs: {}`), with any `query`, empty included, and no `selection_source` | `needs_info` for every required input. A workflow with no required input runs, as in the first row. |
+| `workflow_id`, `selection_source: "composer"` and a non-blank `query` | The model calls the workflow with the inputs it reads from `query`. `needs_info` asks for the required inputs it leaves out. With an empty or blank `query`, the result is that of `workflow_id` with no `workflow_inputs` and no `selection_source`. With uploads and an empty `query`, the same: the backend doesn't put its default upload query (`Please process the uploaded file(s).`) in, so it isn't read as the workflow's inputs. |
+| A `selection_source` other than `"composer"` | `422`, FastAPI's validation error. |
+| A value that does not parse as its field type | A required input counts as missing: `needs_info` asks for it again, as for a follow-up answer, and its `help` starts with the reason (`The value you sent isn't a number.`, or `isn't a whole number.` for an `integer`). An optional input is dropped and not asked for. |
+| `workflow_id`, `workflow_inputs`, and a `query` that is a workflow slash command with free-text args | The slash command's workflow runs, also when it differs from `workflow_id`. The values fill that workflow's call, and the model fills only the inputs that the values leave out. Without `workflow_id`, the backend answers the `422` below. |
+| `workflow_inputs` without `workflow_id` | `422` with `{"detail": "workflow_inputs needs a workflow_id."}` |
+| `workflow_inputs` and `followup_answers` together | `422` with `{"detail": "Send workflow_inputs or followup_answers, not both."}` |
+| `workflow_inputs` and `plan_approved` or `plan_rejected` | `422` with `{"detail": "Send workflow_inputs without a plan decision."}` |
+| `workflow_inputs` over 64 KiB as JSON | `422` with `{"detail": "workflow_inputs is over 64 KiB as JSON."}` |
+| Empty `query`, and no `followup_answers`, `workflow_id`, `workflow_inputs`, plan decision or uploads | `422` with `{"detail": "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."}` |
+
+The four `workflow_inputs` `422` checks apply to any `workflow_inputs` that is not `null`,
+`{}` included. They run before the turn starts, so the agent is not called.
 
 Plan approval / rejection:
 
@@ -194,6 +248,31 @@ as in `completed`:
   "message": "Here's my plan",
   "plan": { "steps": [{ "agent": "thermal-agent", "description": "…" }] },
   "auto_approve": false
+}
+```
+
+`plan` is relayed from the client-agent unchanged. Its `steps` are the stable
+part: every client can list them. The orchestrator's task plan
+(`docs/design/orchestrator-task-plan.md`) has `"kind": "task_plan"`, `steps` as
+strings, and a `task_plan` with the structure for a richer view (`previous_titles`
+maps a removed or retitled task's id to its approved title); a client that
+doesn't know it lists `steps`:
+
+```json
+{
+  "kind": "task_plan",
+  "intent": "A PNG with the word",
+  "steps": ["Create the SVG", "Convert it to PNG (after 1)"],
+  "task_plan": {
+    "goal": "A PNG with the word",
+    "version": 0,
+    "tasks": [
+      { "id": "1", "title": "Create the SVG", "status": "pending", "depends_on": [] },
+      { "id": "2", "title": "Convert it to PNG", "status": "pending", "depends_on": ["1"] }
+    ],
+    "changes": { "added": [], "removed": [], "skipped": [], "retitled": [], "restored": [] },
+    "previous_titles": {}
+  }
 }
 ```
 
@@ -329,14 +408,16 @@ lockstep). Note two folds: SVG (`image/svg+xml`) classifies as `image`, and the
 | `image` | image | `image/png`, `image/jpeg`, `image/svg+xml` (SVG folds in), … |
 | `json` | CollapsibleJson | `application/json`, inline `json_body` (CSV/TSV → `table`, not JSON) |
 | `ifc` | IFCViewer | `model/ifc`, `.ifc` |
+| `cad` | CadViewer (three.js, OpenCascade wasm in the browser) | STEP (`model/step`, `application/step`, `application/x-step`), IGES (`model/iges`, `application/iges`), BREP (`model/x-brep`). The names `.stp`/`.step`, `.igs`/`.iges` and `.brep`/`.brp` decide only when the MIME type is absent, `application/octet-stream`, `binary/octet-stream` or `text/plain`/`text/markdown`; any other declared MIME type keeps its own hint, and tags never select `cad`. STEP-XML and zipped STEP (`model/step+xml`, `model/step+zip`, `application/step+xml`, `application/step+zip`) stay `file` |
 | `mesh` | MeshViewer | Exodus (`application/x-exodus`, `.exo`/`.e`), STL |
 | `mermaid` | MermaidViewer | `text/x-mermaid` |
 | `thermal` | ThermalAnalysisViewer | `json_type == prometheus.thermal_analysis.result.v1` |
 | `report` | markdown (rendered inline) | `text/markdown`, `text/plain`, `.md` |
+| `html` | HtmlViewer (sandboxed frame, scripts off) | `text/html`, `application/xhtml+xml` (MIME parameters such as `; charset=utf-8` are ignored), `.html`/`.htm`. The name decides only when the MIME type does not: a `.html`/`.htm` name with `text/plain` or `text/markdown` stays `report`, while one with no MIME, `application/octet-stream` or an unrecognized MIME is `html`. An inline `text_body` page downloads as `.html`. The content routes serve it under a sandbox CSP (see below) |
 | `code` | source text, syntax-highlighted (rendered inline, not Markdown) | YAML (`application/yaml`, `application/x-yaml`, `text/yaml`, `text/x-yaml`, `.yaml`/`.yml`); MOOSE input (`.i` or the vendor `text/x-moose` MIME); and source/config files by MIME or extension: Python, TOML, INI/`.cfg`/`.conf`, XML (`.xml`/`.xsd`/`.xdmf`), C/C++, Fortran, CMake, Makefile, shell, Dockerfile, SQL, JavaScript/TypeScript, diff/patch, `.jsonc`. Whole file names `Dockerfile`, `Containerfile`, `Makefile`, `GNUmakefile`, `CMakeLists.txt` also route here. A source name or extension wins over `text/plain`/`text/markdown` (which would otherwise be `report`), except the generic `.txt`/`.log` names: those reach `code` only when the MIME type does not decide (no MIME, or a generic or unrecognized one), so default-named text replies (`artifact.txt`) stay `report`. `application/json` / `.json` stay `json`. |
 | `table` | sortable table with a raw-text toggle (first 1000 rows shown; the full file via download) | `text/csv`, `application/csv`, `text/tab-separated-values`, `.csv`/`.tsv` (also wins over `report` when `text/plain` or `text/markdown` is paired with a `.csv`/`.tsv` name; the MIME wins over a `data` tag) |
 | `reference` | citation card | `reference`/`citation` tag; source/section/page in `citation` |
-| `file` | download | CAD/STEP, `application/octet-stream`, zip/gzip |
+| `file` | download | `application/octet-stream`, zip/gzip, STEP-XML and zipped STEP |
 | `unknown` | download fallback | anything unclassified |
 
 The classifier lives in `classify_render_hint` / `to_artifact_meta`
@@ -543,10 +624,36 @@ another tab of the same login opens a different conversation. Any miss (not
 readable, soft-deleted, not in the catalog, Valkey down) is one **404**, so a guess
 can't tell the cases apart.
 
+Every content response carries `X-Content-Type-Options: nosniff`, so the browser uses
+the declared type and never sniffs one from the bytes.
+
+An HTML response (`render_hint` `html`, or a `text/html` / `application/xhtml+xml`
+response MIME, whatever the hint) also carries a sandbox CSP:
+
+```text
+Content-Security-Policy: sandbox allow-popups; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'
+```
+
+An `html` artifact is served `Content-Disposition: inline`. The disposition follows the
+hint alone, while the CSP follows the hint or the MIME, so an HTML body under another
+hint (an explicit `json_type`, for example) keeps that hint's disposition and still gets
+the CSP.
+
+An `html` artifact whose own MIME type is not an HTML type (a `.html`/`.htm` name with
+no MIME, `application/octet-stream` or an unrecognized MIME) is served as `text/html`,
+not as raw text.
+
+Agent HTML is untrusted. The `sandbox` directive gives the page an opaque origin and
+turns scripts off. The page cannot run code with the user's session, in the viewer
+frame or in a new tab opened on this URL. Inline styles and `data:` images and fonts
+load. Every remote load and every form submit is blocked. A link clicked in a new tab
+opened on this URL opens inside the same sandbox. No other response carries
+the CSP. The session-scoped route below serves the same headers.
+
 ## `GET /api/conversations/{conversation_id}/artifacts/{artifact_id}/mesh`
 
 Returns the MeshViewer props for a mesh artifact (`datasetId`, `baseUrl`, `manifest`,
-`metadata`, …: the same shape a live turn puts in `json_body`), converting the
+`metadata`, …: the object the viewer mounts with), converting the
 Exodus/STL source on first request. Mesh artifacts with a URI, in a known conversation,
 name this route in `ArtifactMeta.mesh_url`. Same access rule and 404 as the content
 route; **404** also when the artifact is not a mesh, **422** when it has no URI or can't
@@ -882,13 +989,77 @@ When Valkey is unreachable, the route answers `503` with
 }
 ```
 
+## `GET /api/auth/me` → `MeResponse`
+
+The signed-in user (`app/routers/auth.py`), with the [organizations](#organizations)
+they belong to and the [roles](#roles) they hold there and in those organizations'
+projects, each role with its permissions. The UI reads it to decide what to show, such as
+which organizations and projects to offer and which actions to enable. `401` without a
+valid session. As for organizations, `MeResponse` is defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is its machine definition, and
+`frontend/src/lib/api/types.ts` mirrors it as `Me`.
+
+- **Unchanged fields:** `identifier`, `role` (`admin` for a platform admin, otherwise
+  `user`) and `provider`. Login and bootstrap still return only these three.
+- **`organizations`:** sorted by name, each with:
+  - `is_admin`: whether the user holds the organization's Admin role, which lets them
+    see every project in it (every write still needs the platform `admin` role)
+  - `roles`: the organization roles the user holds
+  - `projects`: the organization's projects where the user holds a role, each with its
+    `roles`. A project the user sees only as an Admin isn't listed here;
+    `GET /api/organizations/{org_id}/projects` lists those.
+- **Each role** has `id`, `name`, `is_admin` and `permissions`, a list of
+  `{resource, action}` names in the [catalog's](#permissions) order. The Admin role lists
+  the whole catalog. Roles and projects are sorted by name.
+- **Only direct grants count.** Roles held through a group are added with group grants
+  (PPLT-692).
+- **Empty `organizations`** for a user with no memberships, or one deactivated since
+  signing in.
+- **Bounded:** the response takes a fixed number of queries, however many memberships
+  the user has.
+
+```json
+{
+  "identifier": "alice",
+  "role": "user",
+  "provider": "credentials",
+  "organizations": [
+    {
+      "id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "name": "Reactor Design",
+      "is_admin": false,
+      "roles": [],
+      "projects": [
+        {
+          "id": "b7e2d4a1-5c3f-4e8b-9a6d-1f0c2e4b6a83",
+          "name": "Core Design",
+          "roles": [
+            {
+              "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36",
+              "name": "Design Engineer",
+              "is_admin": false,
+              "permissions": [
+                { "resource": "artifact", "action": "create" },
+                { "resource": "artifact", "action": "read" },
+                { "resource": "artifact", "action": "update" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Organizations
 
 The platform's tenants and their members (`app/routers/organizations.py`, with the rules
-and queries in `app/services/rbac.py`). Unlike the sections above, these request and
-response models are defined in the router, not in `app/contract.py`; the generated
-`openapi/openapi.json` is their machine definition. The frontend doesn't call these
-routes yet (the admin UI that will is PPLT-39).
+and queries in `app/services/rbac.py`). Unlike the chat and session sections above (but
+like `GET /api/auth/me`), these request and response models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these
+routes yet. The admin UI that will call them is tracked as PPLT-39.
 
 **Authentication.** These routes use the session cookie. A request without a valid
 session answers `401`.
@@ -928,7 +1099,7 @@ organization.
       "oidc_provider_id": "6f1c1a8e-3f6d-4c1e-9a55-2b7f0c9d4e21",
       "metadata": { "site": "Example Site" },
       "deeplynx_organization_id": 7,
-      "created_at": "2026-12-04T17:02:11.204518+00:00"
+      "created_at": "2026-12-04T17:02:11.204518Z"
     }
   ]
 }
@@ -937,7 +1108,8 @@ organization.
 ### `POST /api/organizations` → `201 OrganizationOut`
 
 Creates an organization, with no members. Requires the `admin` role. `name` (1 to 500
-characters, trimmed) and `oidc_provider_id` are required.
+characters, trimmed) and `oidc_provider_id` are required. The organization also gets
+its [Admin role](#roles) in the same request.
 
 ```json
 { "name": "Reactor Design", "oidc_provider_id": "6f1c1a8e-3f6d-4c1e-9a55-2b7f0c9d4e21" }
@@ -971,7 +1143,10 @@ is cleared. Don't send `null` for fields you aren't changing. `description`, `me
 
 ### `GET /api/organizations/{org_id}/members` → `MemberList`
 
-The organization's members, sorted by username. Open to members and platform admins.
+The organization's members, sorted by username, each with the organization roles they
+hold (`roles`, sorted by name, with `is_admin` marking the Admin role). Roles granted in
+the organization's projects aren't listed here; each project lists its own members. Open
+to members and platform admins.
 
 ```json
 {
@@ -981,7 +1156,8 @@ The organization's members, sorted by username. Open to members and platform adm
       "username": "alice",
       "display_name": "Alice",
       "email": "alice@example.com",
-      "joined_at": "2026-12-04T17:05:42.118930+00:00"
+      "joined_at": "2026-12-04T17:05:42.118930Z",
+      "roles": [{ "id": "1c7a5e93-4b2d-4f8e-a6c0-9d3b2e1f7a54", "name": "Admin", "is_admin": true }]
     }
   ]
 }
@@ -991,7 +1167,7 @@ The organization's members, sorted by username. Open to members and platform adm
 
 Adds an existing user to the organization. Requires the `admin` role. Membership grants
 no permissions by itself; roles do, once granted. A deactivated user can be added, and
-still sees nothing until reactivated.
+still sees nothing until reactivated. The new member's `roles` is empty.
 
 ```json
 { "user_id": "9a2c4e6f-1b3d-4f5a-8c7e-0d2b4f6a8c1e" }
@@ -1005,18 +1181,385 @@ still sees nothing until reactivated.
 ### `DELETE /api/organizations/{org_id}/members/{user_id}` → `204 No Content`
 
 Removes a user from the organization. Requires the `admin` role. Refused while the member
-still belongs to one of the organization's groups or holds an organization role, including
-one granted by a concurrent request.
+still belongs to one of the organization's groups, or holds an organization role or a
+role in one of its projects, including one granted by a concurrent request. Without that,
+a removed member would keep their project roles.
 
 | Status | `detail` |
 |---|---|
 | `404` | `Organization not found`, `User is not a member of this organization` |
-| `409` | `Remove the member's group memberships and organization roles first` |
+| `409` | `Remove the member's group memberships, organization roles and project roles first` |
+
+### `PUT /api/organizations/{org_id}/members/{user_id}/roles/{role_id}` → `204 No Content`
+
+Grants one of the organization's own roles to a member, the Admin role included. Requires
+the `admin` role. Granting a role the member already holds changes nothing, so the
+request is safe to repeat. `DELETE` on the same path revokes it, and revoking a role the
+member doesn't hold also answers `204`. A grant's path is its key, so it has no id of its
+own. A role defined on the organization is granted in one of its projects with the
+[project grant route](#projects) instead.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found`, `User is not a member of this organization`, `Role not found` |
+| `422` | `The role isn't one of this organization's own roles` (`PUT` only), or a validation error |
 
 **Related admin deletes.** Organizations reference users and OIDC providers, so
 `DELETE /api/admin/users/{id}` answers `409` while the user is an organization member or
 holds a project role, and `DELETE /api/admin/oidc-providers/{id}` answers `409` while an
 organization uses the provider.
+
+## Projects
+
+Workspaces inside an organization (`app/routers/projects.py`, with the rules and queries
+in `app/services/rbac.py`). As for organizations, these models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these routes yet. The admin UI that will call them is
+tracked as PPLT-39.
+
+**Paths.** The collection is nested under its organization, because a project is created
+in and listed by one: `/api/organizations/{org_id}/projects`. A single project is reached
+by its id alone, `/api/projects/{project_id}`: the id is globally unique, and the
+project's organization is stored on its row, so the server checks that organization
+itself rather than trusting one sent in the path.
+
+**Authentication, roles and errors** are as for [organizations](#organizations): the
+session cookie, reads for whoever can see the project (see "Who sees a project"), and
+writes for the `admin` role. `POST` raises no `422` of its own, so its `422` is always FastAPI's validation error;
+`PATCH` can answer either shape.
+
+**Who sees a project.** A project is visible to the users who hold a role in it, to the
+holders of its organization's Admin role and to platform admins. Belonging to the
+organization isn't enough, and an ordinary organization role doesn't reach into its
+projects. Only roles granted to the user directly count for now: roles held through a
+group will count once group grants exist (PPLT-692). A project the caller can't see
+answers `404` with `Project not found`, the same as one that doesn't exist.
+
+**Members.** A project has no member table: its members are the users who hold a role in
+it. A user whose last role there is revoked is no longer a member.
+
+**Fixed organization.** A project's organization is set at creation and can't change:
+the update has no `organization_id` field, and one sent in the body is ignored.
+
+**Unique names.** A project's `name` is unique within its organization, not across
+organizations, so two organizations can each have a project of the same name.
+
+**DeepLynx id.** `deeplynx_project_id` is the id of a project that already exists in
+DeepLynx, an integer from `1` to `2^63 - 1`, stored as given, as for
+[organizations](#organizations). Using it as the project's egress target is PPLT-555.
+
+### `GET /api/organizations/{org_id}/projects` → `ProjectList`
+
+The organization's projects the caller can see, sorted by name: the ones where they hold
+a role, or all of them for a holder of the organization's Admin role or a platform admin.
+An organization the caller can't see answers `404`.
+
+```json
+{
+  "projects": [
+    {
+      "id": "b7e2d4a1-5c3f-4e8b-9a6d-1f0c2e4b6a83",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "name": "Core Design",
+      "description": "Main design work",
+      "metadata": { "phase": "concept" },
+      "deeplynx_project_id": 11,
+      "created_at": "2026-12-10T17:12:03.552190Z"
+    }
+  ]
+}
+```
+
+### `POST /api/organizations/{org_id}/projects` → `201 ProjectOut`
+
+Creates a project in the organization. Requires the `admin` role. `name` (1 to 500
+characters, trimmed) is required.
+
+```json
+{ "name": "Core Design" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found` |
+| `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
+
+### `GET /api/projects/{project_id}` → `ProjectOut`
+
+One project, for whoever can see it (see "Who sees a project"). `404` otherwise.
+
+### `PATCH /api/projects/{project_id}` → `ProjectOut`
+
+A partial update with JSON Merge Patch (RFC 7396) semantics, as for organizations.
+Requires the `admin` role. `description`, `metadata` and `deeplynx_project_id` can be
+cleared with `null`; `name` can't. Renaming to the project's own name, or re-sending its
+own DeepLynx id, isn't a conflict.
+
+```json
+{ "name": "Core Design and Safety" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Project not found` |
+| `409` | `Another project in this organization already has this name`, `Another project already uses this DeepLynx project id` |
+| `422` | `name can't be cleared`, or a validation error |
+
+### `GET /api/projects/{project_id}/members` → `ProjectMemberList`
+
+The users who hold a role in the project, sorted by username, each with their roles there
+sorted by name. Open to whoever can see the project.
+
+```json
+{
+  "members": [
+    {
+      "user_id": "9a2c4e6f-1b3d-4f5a-8c7e-0d2b4f6a8c1e",
+      "username": "carol",
+      "display_name": "Carol",
+      "email": "carol@example.com",
+      "roles": [{ "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36", "name": "SME Reviewer", "is_admin": false }]
+    }
+  ]
+}
+```
+
+### `PUT /api/projects/{project_id}/members/{user_id}/roles/{role_id}` → `204 No Content`
+
+Grants a role to a user in the project. Requires the `admin` role. The user must be a
+member of the project's organization. The role can be the project's own or one of its
+organization's roles, except the Admin role, which already covers every project.
+Granting a role the user already holds there changes nothing, so the request is safe to
+repeat. `DELETE` on the same path revokes it, and revoking a role the user doesn't hold
+there also answers `204`.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Project not found`, `User not found`, `Role not found` |
+| `422` | `The user isn't a member of the project's organization`, `The role belongs neither to this project nor to its organization`, `The Admin role is granted on the organization, not in a project` (`PUT` only), or a validation error |
+
+## Permissions
+
+The permission catalog (`app/routers/permissions.py`, with the queries in
+`app/services/rbac.py`): the permissions that roles bundle, and the resources and
+actions they're built from. A permission is one action on one resource, such as `read`
+on `project`. As for organizations, these models are defined in the router, not in
+`app/contract.py`; the generated `openapi/openapi.json` is their machine definition.
+The frontend doesn't call these routes yet; the role editor that will call them is
+tracked as PPLT-39.
+
+**Read-only.** Migrations seed the catalog, and there are no routes to change it: route
+checks refer to its names (PPLT-489), so an entry added or renamed at runtime would match
+no route or lock every caller out of one. Names are unique and stable. Ids are stable
+too: every deployment derives the same id from the same name, so a client may rely on
+them. What a role allows is changed through the role's permission set (PPLT-537), not
+here.
+
+**Vocabulary.** The names are defined in `app/permission_catalog.py` and seeded by
+migration `dad9af4c5e4a`.
+
+| Action | Covers | Method |
+|---|---|---|
+| `create` | Creating an object | `POST` |
+| `read` | Viewing and listing | `GET` |
+| `update` | Changing an existing object, including archiving it | `PATCH`, `PUT` |
+| `delete` | Deleting an object | `DELETE` |
+
+The actions are separate so a role can edit something without being able to delete it.
+A role that should do both holds both.
+
+Resources are singular snake_case nouns: `artifact`, `organization`, `permission`,
+`project`, `role`, `user` and `workflow`. Each takes all four actions, except
+`permission`, which is read-only and so has `read` only. Agents aren't resources:
+per-user agent access is ABAC, through sensitivity tags (PPLT-705).
+
+**Authentication.** These routes use the session cookie. Any signed-in user can read the
+catalog; it has no role or tenant restriction, because it holds names only. Errors are the shared `401`.
+
+**Caching.** The catalog changes only when the platform is upgraded, so a client can
+cache it for the length of a session.
+
+### `GET /api/permissions` → `PermissionList`
+
+Every permission, with its resource and action, sorted by resource name and then action
+name. A role's permission set (PPLT-537) refers to permissions by `id`.
+
+```json
+{
+  "permissions": [
+    {
+      "id": "a577944e-71dd-57ef-8d99-2f7bc6829b66",
+      "resource": { "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" },
+      "action": { "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }
+    }
+  ]
+}
+```
+
+### `GET /api/permissions/resources` → `ResourceList`
+
+Every resource, sorted by name, including any that no permission uses yet.
+
+```json
+{ "resources": [{ "id": "d8ca0978-606d-550e-b74c-8759b81cdfeb", "name": "project" }] }
+```
+
+### `GET /api/permissions/actions` → `ActionList`
+
+Every action, sorted by name, including any that no permission uses yet.
+
+```json
+{ "actions": [{ "id": "f191486d-e9dc-52af-957f-a7074a47d55d", "name": "read" }] }
+```
+
+## Roles
+
+Named sets of permissions (`app/routers/roles.py`, with the rules and queries in
+`app/services/rbac.py`). As for organizations, these models are defined in the router,
+not in `app/contract.py`; the generated `openapi/openapi.json` is their machine
+definition. The frontend doesn't call these routes yet; the role editor that will call
+them is tracked as PPLT-39. Roles are granted to users with the grant routes under
+[organizations](#organizations) and [projects](#projects).
+
+**Scope.** A role belongs to one organization or one project: exactly one of
+`organization_id` and `project_id` is set. The scope is the URL the role is created at,
+and it can't change afterwards. An organization's roles don't include its projects'
+roles; each project lists its own.
+
+**Paths.** The collections are nested under their scope:
+`/api/organizations/{org_id}/roles` and `/api/projects/{project_id}/roles`. A single
+role is reached by its id alone, `/api/roles/{role_id}`, as a project is: the server
+checks the role's scope from its own row rather than trusting one sent in the path.
+
+**Authentication, roles and errors** are as for [organizations](#organizations): the
+session cookie, reads for whoever can see the role's organization or project (the
+organization's members and platform admins for an organization role; see "Who sees a
+project" for a project role), and writes for the `admin` role. A role the caller can't
+see answers `404` with `Role not found`, the same as one that doesn't exist.
+
+**Unique names.** A role's `name` is unique within its organization or project, so two
+organizations, or an organization and one of its projects, can each have a role of the
+same name. The database enforces it, so two concurrent creates can't both succeed.
+
+**Permissions.** A new role has none. `PUT /api/roles/{role_id}/permissions` sets the
+whole set at once, using permission ids from [the catalog](#permissions), which are the
+same on every deployment.
+
+**The Admin role.** Every organization has exactly one Admin role, created with it. It
+is meant to grant everything in the organization and all of its projects, but not
+sensitivity tag eligibility. Today it lets its holders see every project in the
+organization, but every write still needs the platform `admin` role (PPLT-489 adds the
+write checks). An Admin still needs
+a tag grant to use a tagged agent (PPLT-705). It's recognized by its name for now, so
+the name is protected:
+
+- `Admin` is reserved, ignoring case and surrounding spaces. No role can be created
+  with it, in an organization or a project, and no role can be renamed to it.
+- The Admin role can't be renamed or deleted, and its permission set can't be changed.
+  Its description can.
+- It has every permission, so `GET /api/roles/{role_id}/permissions` lists the whole
+  catalog.
+- `RoleOut.is_admin` is `true` for it and `false` for every other role. Use that field
+  rather than comparing names.
+
+### `GET /api/organizations/{org_id}/roles` → `RoleList`
+
+The organization's own roles, sorted by name. The organization's Admin role is always
+among them. `GET /api/projects/{project_id}/roles` lists a project's roles the same way.
+An organization or project the caller can't see answers `404` with
+`Organization not found` or `Project not found`.
+
+```json
+{
+  "roles": [
+    {
+      "id": "1c7a5e93-4b2d-4f8e-a6c0-9d3b2e1f7a54",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "project_id": null,
+      "name": "Admin",
+      "description": "Every permission in this organization and all of its projects.",
+      "is_admin": true,
+      "created_at": "2026-12-16T17:10:41.118204Z"
+    },
+    {
+      "id": "6e0b3f2a-9c4d-4b1e-8a7f-2d5c1e9b0a36",
+      "organization_id": "3f1d9c2e-7b4a-4c8e-9f0a-2d6b1e5c8a47",
+      "project_id": null,
+      "name": "Design Engineer",
+      "description": "Designs cores",
+      "is_admin": false,
+      "created_at": "2026-12-16T17:12:03.552190Z"
+    }
+  ]
+}
+```
+
+### `POST /api/organizations/{org_id}/roles` → `201 RoleOut`
+
+Creates an organization role. Requires the `admin` role. `name` (1 to 500 characters,
+trimmed) is required. `POST /api/projects/{project_id}/roles` creates a project role
+the same way.
+
+```json
+{ "name": "Design Engineer" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Organization not found` (or `Project not found`) |
+| `409` | `Another role in this organization or project already has this name` |
+| `422` | `Admin is a reserved role name`, or a validation error |
+
+### `GET /api/roles/{role_id}` → `RoleOut`
+
+One role, for whoever can see its organization or project. `404` otherwise.
+
+### `PATCH /api/roles/{role_id}` → `RoleOut`
+
+A partial update with JSON Merge Patch (RFC 7396) semantics, as for organizations.
+Requires the `admin` role. `description` can be cleared with `null`; `name` can't.
+Renaming a role to its own name isn't a conflict. The scope can't change, so
+`organization_id` and `project_id` in the body are ignored.
+
+```json
+{ "name": "Senior Design Engineer" }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `Another role in this organization or project already has this name`, `The Admin role can't be renamed` |
+| `422` | `name can't be cleared`, `Admin is a reserved role name`, or a validation error |
+
+### `DELETE /api/roles/{role_id}` → `204 No Content`
+
+Deletes the role and its permission set. Requires the `admin` role.
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `Revoke the role's grants first`: a user or group still holds the role. `The Admin role can't be deleted` |
+
+### `GET /api/roles/{role_id}/permissions` → `PermissionList`
+
+The permissions the role grants, in the [catalog's](#permissions) shape and order. For
+the Admin role, that's the whole catalog. Open to whoever can see the role.
+
+### `PUT /api/roles/{role_id}/permissions` → `PermissionList`
+
+Replaces the role's whole permission set and answers with the new one. Requires the
+`admin` role. A permission left out is removed, repeated ids count once, and an empty
+list removes every permission. Sending the same set again changes nothing.
+
+```json
+{ "permission_ids": ["a577944e-71dd-57ef-8d99-2f7bc6829b66"] }
+```
+
+| Status | `detail` |
+|---|---|
+| `404` | `Role not found` |
+| `409` | `The role's permissions changed during this request; send it again`, `The Admin role has every permission, so its permissions can't be changed` |
+| `422` | `permission_ids names a permission that isn't in the catalog` (nothing changes), or a validation error |
 
 ## Workflows
 
@@ -1083,10 +1626,29 @@ absent.
 
 **Detail fields (`WorkflowDetail`).** The detail has every `Workflow` field, plus:
 
-- `inputs` (`WorkflowInputs`): `required` and `optional`, the input paths that the definition
-  declares.
+- `inputs` (`WorkflowInputs`): `required` and `optional`, each a list of `WorkflowInputField`.
+  `required` holds the inputs that the definition declares as required, then the paths that the
+  compiler adds (`required_input_paths`), sorted. `optional` holds the declared optional inputs
+  that are not required. A template with no inputs answers
+  `{"required": [], "optional": []}`.
 - `graph` (`WorkflowGraph`): `workflow_id`, `mode` (`dag`, `sequential` or `parallel`, from
   `execution.mode`), `nodes` in definition order, and `edges`.
+
+**Inputs (`WorkflowInputField`).** A `WorkflowInputField` has every key of the follow-up
+form's `FormField`, plus `unit` and `example`. Every key is always present; a nullable field is
+`null`, never absent.
+
+- `id` is the input path, for example `context.temperature_c`. It is the key of the value in
+  `ChatMessageRequest.workflow_inputs`.
+- `required` is `true` in `inputs.required` and `false` in `inputs.optional`.
+- `input_type` is a `FieldInputType`. An unknown value validates as `text`.
+- `unit` (string or null) is the unit of the value, for example `C` or `MPa`.
+- `example` (any JSON value or null) is an example value for the input.
+- `default`, `placeholder` and `rows` are `null`.
+
+The client-agent takes each field from the template's `ui.input_overrides` first, then from the
+step skill's `inputSchema`, then from a label made from the path. The
+site page `platform/docs/docs/workflow-templates.md` (section `ui`) gives the full rule and the type mapping.
 
 **Nodes (`GraphNode`).** One node per step. `node_id` is the step id, and it contains no `.`.
 `kind` is `skill`, `checkpoint` or `qa_gate`; every library step is a `skill` node today.
@@ -1098,6 +1660,8 @@ workflow's result.
 
 **Node inputs (`GraphNodeInput`).** One entry per step parameter, in parameter order. `port`
 is the parameter name; a nested parameter joins its keys with `.` (`tool_results.radiation`).
+A list parameter is one entry with a `null` source, even when its items bind sources, so it
+draws no data edge.
 `source` is one of:
 
 - `input.<path>`: a workflow input.
@@ -1156,8 +1720,14 @@ library does not have answers `404` with `{"detail": "Workflow not found"}`. Whe
 cannot be read or is off, the route answers `503` with
 `{"detail": "Workflow library is unavailable"}`.
 
-The example shows two of the five nodes of `comprehensive_material_analysis`, two inputs of
-each, and two of its seven edges (three `order`, four `data`).
+Ship the backend and the client-agent together: the `inputs` shape changed, and a backend
+with a mismatched client-agent reads the workflow library as unavailable.
+
+The example shows part of `comprehensive_material_analysis`. Of its five graph nodes, it
+shows two, each with two input ports. Of its five workflow inputs, it shows one required and
+one optional input. Of its seven edges (three `order`, four `data`), it shows two.
+The `inputs` values come from the client-agent's
+`tests/golden/comprehensive_material_analysis.template.json`.
 
 ```json
 {
@@ -1175,8 +1745,22 @@ each, and two of its seven edges (three `order`, four `data`).
   "agent_count": 5,
   "checkpoint_count": 0,
   "inputs": {
-    "required": ["material_id", "context.temperature_c"],
-    "optional": ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"]
+    "required": [
+      {
+        "id": "material_id", "label": "Material ID", "input_type": "text", "required": true,
+        "options": null, "default": null, "help": "Material identifier from the materials database.",
+        "placeholder": null, "rows": null, "min": null, "max": null, "step": null,
+        "unit": null, "example": "SS316"
+      }
+    ],
+    "optional": [
+      {
+        "id": "context.operating_hours", "label": "Operating duration", "input_type": "number",
+        "required": false, "options": null, "default": null,
+        "help": "Expected operating duration in hours.", "placeholder": null, "rows": null,
+        "min": null, "max": null, "step": 1, "unit": "h", "example": 8760
+      }
+    ]
   },
   "graph": {
     "workflow_id": "comprehensive_material_analysis",

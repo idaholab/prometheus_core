@@ -20,7 +20,16 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Code, DocPage, DocSection, Panel } from "@/dev/storybook-docs/DocPage";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { contentPair, isColor, tokenNames, tokenValue, type ThemeTokens } from "./themeTokens";
+import {
+  contentPair,
+  isColor,
+  isPairOf,
+  markPair,
+  textPair,
+  tokenNames,
+  tokenValue,
+  type ThemeTokens,
+} from "./themeTokens";
 import {
   COLOR_NOTES,
   HEADING_NOTE,
@@ -42,16 +51,16 @@ const THEMES = ["light", "dark"] as const;
 const APP_FONT: CSSProperties = { fontFamily: "inherit" };
 
 /** The CSS properties the pages measure: each reads as a string. */
-type MeasuredProperty = "backgroundColor" | "fontSize" | "fontFamily" | "width";
+type MeasuredProperty = "backgroundColor" | "color" | "fontSize" | "fontFamily" | "width";
 
 /** A computed style of the element, read after render (it's empty in jsdom).
- * The ref is always attached by then: a layout effect runs after React sets
- * refs, and every caller renders the element it measures. */
+ * A layout effect runs after React sets refs; it reads nothing when the caller
+ * didn't render the element (a color with no -ink or -mark). */
 function useComputed<T extends HTMLElement>(property: MeasuredProperty) {
   const ref = useRef<T>(null);
   const [value, setValue] = useState("");
   useLayoutEffect(() => {
-    const measure = () => setValue(getComputedStyle(ref.current!)[property]);
+    const measure = () => ref.current && setValue(getComputedStyle(ref.current)[property]);
     measure();
     // A size or font read before the web fonts finish loading can be the
     // fallback font's, so measure again once they have. live stops a late
@@ -77,51 +86,68 @@ function toHex(color: string): string {
   return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The hex of the color an element's background renders as, for comparing with Figma. */
-function useRenderedHex<T extends HTMLElement>() {
-  const [ref, background] = useComputed<T>("backgroundColor");
-  return [ref, background ? toHex(background) : ""] as const;
+/** The hex an element's background (or text) color renders as, for comparing with Figma. */
+function useRenderedHex<T extends HTMLElement>(property: "backgroundColor" | "color" = "backgroundColor") {
+  const [ref, color] = useComputed<T>(property);
+  return [ref, color ? toHex(color) : ""] as const;
 }
 
 /** A token's name or value, as plain mono text. */
 const Mono = ({ children }: { children: ReactNode }) => (
-  <code className="font-mono text-xs text-base-content/70">{children}</code>
+  <code className="font-mono text-xs text-content-muted">{children}</code>
 );
 
 /** What a token is for, in plain text under its name. */
 function Note({ note }: { note: TokenNote | undefined }) {
   const shown = note ?? MISSING_NOTE;
   return (
-    <span className={`grid gap-0.5 ${note ? "" : "text-warning"}`}>
+    <span className={`grid gap-0.5 ${note ? "" : "text-warning-ink"}`}>
       <span className="text-sm">{shown.use}</span>
-      {shown.detail ? <span className="text-xs text-base-content/60">{shown.detail}</span> : null}
+      {shown.detail ? <span className="text-xs text-content-subtle">{shown.detail}</span> : null}
     </span>
   );
 }
 
-const SURFACES = ["--color-base-100", "--color-base-200", "--color-base-300", "--color-base-content"];
+const SURFACES = [
+  "--color-base-100",
+  "--color-base-200",
+  "--color-base-300",
+  "--color-base-content",
+  "--color-content-muted",
+  "--color-content-subtle",
+];
+
+/** The see-through lines, fills and tints, shown in their own group. */
+const isLineOrFill = (name: string) => /^--color-(line|fill-|tint-|overlay)/.test(name);
 
 /** One theme's value of a color: its swatch, scoped to that theme, with its
- * -content text on it when it has one; its value as index.css writes it; and
- * its hex as rendered, to compare with Figma. */
+ * -content text on it when it has one, and its -ink color as text and its
+ * -mark color as a dot on the page when it has them; its value as index.css
+ * writes it; and each one's hex as rendered, to compare with Figma. */
 function Swatch({
   theme,
   name,
   value,
   content,
+  text,
+  mark,
 }: {
   theme: string;
   name: string;
   value: string | undefined;
   content: string | null;
+  text: string | null;
+  mark: string | null;
 }) {
   const [swatch, hex] = useRenderedHex<HTMLSpanElement>();
+  const [textRef, textHex] = useRenderedHex<HTMLSpanElement>("color");
+  const [markRef, markHex] = useRenderedHex<HTMLSpanElement>();
   return (
     <div className="grid min-w-0 gap-1.5" aria-label={`${theme}: ${value ?? "not set"}`} role="group">
       <span
         data-theme={theme}
         style={APP_FONT}
-        className="flex h-14 items-center justify-center rounded-field border border-base-content/25 bg-base-100"
+        className="flex h-14 items-center justify-center rounded-field border border-line-strong bg-base-100"
       >
         <span
           ref={swatch}
@@ -131,12 +157,30 @@ function Swatch({
         >
           {content ? "Aa" : null}
         </span>
+        {text ? (
+          <span
+            ref={textRef}
+            className="flex h-full shrink-0 items-center pl-3 text-sm font-semibold"
+            style={{ color: `var(${text})` }}
+            aria-hidden
+          >
+            Aa
+          </span>
+        ) : null}
+        {mark ? (
+          <span className="flex h-full shrink-0 items-center px-3" aria-hidden>
+            <span ref={markRef} className="size-2 rounded-full" style={{ background: `var(${mark})` }} />
+          </span>
+        ) : null}
       </span>
       <span className="grid gap-0.5">
-        <span className="text-[10px] tracking-wide text-base-content/70 uppercase">{theme}</span>
+        <span className="text-[10px] tracking-wide text-content-muted uppercase">{theme}</span>
         {/* Skipped when index.css already writes the hex */}
         {hex && hex !== value?.toLowerCase() ? <Mono>{hex}</Mono> : null}
-        <span className={`break-all ${value ? "" : "text-warning"}`}>
+        {textHex ? <Mono>text {textHex}</Mono> : null}
+        {/* The mark is an alias of -ink today, so its hex shows only once they differ */}
+        {markHex && markHex !== textHex ? <Mono>mark {markHex}</Mono> : null}
+        <span className={`break-all ${value ? "" : "text-warning-ink"}`}>
           <Mono>{value ?? "not set in this theme"}</Mono>
         </span>
       </span>
@@ -145,7 +189,19 @@ function Swatch({
 }
 
 /** One color token: what it's for, then its light and dark values side by side. */
-function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens; content: string | null }) {
+function ColorRow({
+  name,
+  tokens,
+  content,
+  text,
+  mark,
+}: {
+  name: string;
+  tokens: ThemeTokens;
+  content: string | null;
+  text: string | null;
+  mark: string | null;
+}) {
   const nameId = useId();
   // The group sits inside the li, so the list keeps its items; it's named by the token
   return (
@@ -161,6 +217,8 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
               {name.replace("--color-", "")}
             </span>
             {content ? <Mono>+ {content.replace("--color-", "")}</Mono> : null}
+            {text ? <Mono>+ {text.replace("--color-", "")}</Mono> : null}
+            {mark ? <Mono>+ {mark.replace("--color-", "")}</Mono> : null}
           </span>
           <Note note={COLOR_NOTES[name]} />
         </div>
@@ -172,6 +230,8 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
               name={name}
               value={tokenValue(tokens, theme, name)}
               content={content}
+              text={text}
+              mark={mark}
             />
           ))}
         </div>
@@ -182,11 +242,15 @@ function ColorRow({ name, tokens, content }: { name: string; tokens: ThemeTokens
 
 export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
   const colors = tokenNames(tokens, isColor);
-  // A -content color is shown on its base color, not as its own row
-  const rows = colors.filter((name) => !colors.some((base) => contentPair(base) === name));
+  // A -content, -ink or -mark color is shown on its base color's row, not as its own
+  const rows = colors.filter((name) => !isPairOf(colors, name));
   const groups = [
     { title: "Surfaces and text", names: rows.filter((name) => SURFACES.includes(name)) },
-    { title: "Brand and status", names: rows.filter((name) => !SURFACES.includes(name)) },
+    { title: "Lines, fills and tints", names: rows.filter(isLineOrFill) },
+    {
+      title: "Brand and status",
+      names: rows.filter((name) => !SURFACES.includes(name) && !isLineOrFill(name)),
+    },
   ];
   return (
     <DocPage
@@ -205,15 +269,19 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
       <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
         <Rule title="Pairs">
           A fill and the text color made for it, shown as "Aa" on the swatch. Use the two together, as a
-          filled button or badge does.
+          filled button or badge does. The "Aa" beside it is the color's -ink, for the color as text on the
+          page: links, outline and soft buttons. The dot after it is the color's -mark, for a status dot or
+          progress bar.
         </Rule>
         <Rule title="Surfaces stack">
-          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Lighter text is
-          base-content made partly see-through.
+          The page is base-100, a panel on it base-200, and base-300 is mostly for borders. Text is
+          base-content, content-muted for body text, or content-subtle for labels and hints. Borders, fills
+          and tints are line, fill-hover, fill-selected or a tone's tint. Never an opacity of your own.
         </Rule>
         <Rule title="Status colors carry meaning">
-          As text or a dot they need 4.5:1 contrast for text, 3:1 for a dot. In the light theme, success,
-          warning and secondary fall short, and new values are being picked.
+          As text they need 4.5:1 contrast, as a dot or bar 3:1. For text, use the color's -ink, such as{" "}
+          <Code>text-success-ink</Code>; for a dot or bar, its -mark, such as <Code>bg-success-mark</Code>.
+          Both pass on every surface in both themes.
         </Rule>
       </ul>
       {groups.map((group) => (
@@ -225,6 +293,8 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
                 name={name}
                 tokens={tokens}
                 content={colors.includes(contentPair(name)) ? contentPair(name) : null}
+                text={colors.includes(textPair(name)) ? textPair(name) : null}
+                mark={colors.includes(markPair(name)) ? markPair(name) : null}
               />
             ))}
           </Panel>
@@ -237,9 +307,9 @@ export function ColorTokens({ tokens }: { tokens: ThemeTokens }) {
 /** One short rule for reading a page, as a card. */
 function Rule({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <li className="grid content-start gap-1 rounded-box border border-base-content/10 bg-base-200/50 p-4">
+    <li className="grid content-start gap-1 rounded-box border border-line bg-base-200 p-4">
       <span className="text-sm font-semibold">{title}</span>
-      <span className="text-sm text-base-content/70">{children}</span>
+      <span className="text-sm text-content-muted">{children}</span>
     </li>
   );
 }
@@ -297,13 +367,13 @@ function FontCard({
   mono?: boolean;
 }) {
   return (
-    <li className="grid content-start gap-3 rounded-box border border-base-content/10 p-5">
+    <li className="grid content-start gap-3 rounded-box border border-line p-5">
       <span className={`text-4xl leading-none ${mono ? "font-mono" : ""}`} aria-hidden>
         {sample}
       </span>
       <span className="grid gap-0.5">
         <span className="text-sm font-semibold">{name}</span>
-        <span className="text-sm text-base-content/70">{use}</span>
+        <span className="text-sm text-content-muted">{use}</span>
       </span>
     </li>
   );
@@ -349,7 +419,7 @@ export function TypeTokens() {
             use="Only for text someone might copy or compare character by character: IDs, versions, code, raw field names."
           />
         </ul>
-        <p className="m-0 font-mono text-xs text-base-content/70">JOB-4829 · v1.4 · S3_BUCKET</p>
+        <p className="m-0 font-mono text-xs text-content-muted">JOB-4829 · v1.4 · S3_BUCKET</p>
       </DocSection>
       <DocSection title="Headings">
         <Panel label="Headings">
@@ -461,12 +531,12 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
         </DocSection>
         <div className="grid content-start gap-10">
           <DocSection title="In use">
-            <div className="rounded-box border border-base-content/10 p-5">
+            <div className="rounded-box border border-line p-5">
               <ShapeExamples />
             </div>
           </DocSection>
           <DocSection title="Shape tokens">
-            <p className="m-0 text-sm text-base-content/70">
+            <p className="m-0 text-sm text-content-muted">
               These are DaisyUI's: they set the corner radius, size, border and shading of its components (
               <Code>btn</Code>, <Code>input</Code>, <Code>card</Code>, ...), so changing one changes every
               component that reads it. Each row says which, with its light and dark values.
@@ -478,10 +548,7 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                   <li key={name} className="flex items-start gap-4 p-4">
                     <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden>
                       {sample ? (
-                        <span
-                          className="block border-base-content/40 bg-base-200"
-                          style={sample.style(name)}
-                        />
+                        <span className="block border-line-strong bg-base-200" style={sample.style(name)} />
                       ) : null}
                     </span>
                     <span className="grid min-w-0 gap-1.5">
@@ -491,8 +558,8 @@ export function SpacingTokens({ tokens }: { tokens: ThemeTokens }) {
                         {THEMES.map((theme) => {
                           const value = tokenValue(tokens, theme, name);
                           return (
-                            <span key={theme} className={value ? "" : "text-warning"}>
-                              <span className="text-[10px] tracking-wide text-base-content/70 uppercase">
+                            <span key={theme} className={value ? "" : "text-warning-ink"}>
+                              <span className="text-[10px] tracking-wide text-content-muted uppercase">
                                 {theme}{" "}
                               </span>
                               <Mono>{value ?? "not set in this theme"}</Mono>

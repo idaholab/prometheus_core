@@ -91,7 +91,7 @@ whether admin-db has an active key:
 - **`USER_IDENTITY_PRIVATE_KEY` set**: the startup step creates nothing.
   `mint_for_user()` uses the static key (hand-generated,
   `prometheus-identity-keygen` or `openssl`) until an admin activates a key
-  under Admin > Signing Keys.
+  under Org settings > Signing keys.
 - **After a key is active in admin-db** (created at startup or by an admin):
   Postgres becomes authoritative. `mint_for_user()` prefers the active
   `SigningKey` row, cached in-process for ~60s (invalidated immediately on
@@ -137,6 +137,8 @@ agent-side picture (this page is the platform-side companion to it).
 | Identity signing key | Agents can no longer verify new tokens once the old key is gone from the JWKS; already-issued tokens verify until they expire, then fail. | Zero-downtime via the admin UI + `JWKS_URL` (see above); manual and disruptive via static `USER_IDENTITY_PUBLIC_KEY`. |
 | `ADMIN_DB_ENCRYPTION_KEY` | Every `SigningKey.private_key_encrypted` and `OidcProvider.client_secret_encrypted` row becomes permanently undecryptable (`EncryptionError`, `app/crypto.py`) — the ciphertext is still in the table, but nothing can read it back. Recovery is regenerating signing keys and re-entering every OIDC provider's client secret, not data recovery. | Same failure mode as losing it, for every row encrypted under the *old* key — re-encrypting existing rows under a new key isn't automated (see `docs/dev-docs/multi-user-setup.md` for the operational note). New rows written after rotation are fine. |
 | Local password hash | N/A — nothing to lose; it's derived, not stored reversibly. | N/A — "rotating" a password hash is just a user changing their password. |
+| `REDIS_PASSWORD` | Nothing is lost: set a new one. Valkey and every app must restart with it. | Valkey reads it only at start. `make up` restarts everything; on the cluster the apps and Valkey roll together when `.env` (or, in `generated` mode, `secrets.values`) changes. With `existing` Secrets, restart them yourself. |
+| `ADMIN_DB_PASSWORD` | The backend can't log in to `admin-db`. Set a new one inside the database, as below, then put it in `.env`. | Postgres sets it only when the database is first created, so changing it in `.env` alone locks the backend out. Change it in the database first, where `psql` needs no password: `docker compose exec admin-db psql -U admin -d prometheus -c "ALTER ROLE admin PASSWORD '<new>'"` (on the cluster, `kubectl exec -n prometheus admin-db-0 -- psql …` with the same arguments). Then set it in `.env` and restart the backend. |
 
 `ADMIN_DB_ENCRYPTION_KEY` is the one secret in this list that is **not**
 optional the moment you use signing keys or OIDC providers, but is easy to
@@ -144,6 +146,9 @@ forget because local-password login works fine without it. `make up`/`make
 restart` generate one into `.env` automatically if it's blank (see
 `scripts/init_env.py`) — see it once, in `.env`, and
 back that file up; there's no recovery path for encrypted rows without it.
+On Kubernetes with the chart's `secrets.mode=generated`, the chart generates
+it instead, and its only copy is the `prometheus-env-private` Secret: back it
+up from there (`configuration-reference.md`, "Secrets modes").
 
 ## Cross-references
 

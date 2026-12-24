@@ -10,7 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* Admin > Users with the real RTK Query cache and a stubbed fetch: its loading,
+/* Org settings > Members & roles with the real RTK Query cache and a stubbed fetch: its loading,
  * error and empty states, editing and deleting a user (and each being
  * rejected), a create the backend rejects, how often it fetches (the /admin loader's prefetch is
  * not fetched again, a list older than LIST_MAX_AGE_SECONDS is), and that
@@ -105,6 +105,68 @@ test("an empty list says there are no users", async () => {
   fetchMock.mockResolvedValueOnce(respond(200, []));
   renderUsers();
   expect(await screen.findByText("No users yet.")).toBeInTheDocument();
+});
+
+test("each user's row has a text Edit and an error Delete button named for that user", async () => {
+  const user_ = userEvent.setup();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  fetchMock.mockResolvedValueOnce(respond(200, [user("alice"), user("bob")]));
+  renderUsers();
+  await screen.findByRole("cell", { name: "alice" });
+
+  const table = screen.getByRole("table", { name: "Users" });
+  for (const username of ["alice", "bob"]) {
+    for (const action of ["Edit", "Delete"]) {
+      const button = within(table).getByRole("button", { name: `${action} ${username}` });
+      // The visible label is a bare text node; the username is in an sr-only
+      // span (Button's srLabel), not in an aria-label
+      const label = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+      expect(label?.textContent).toBe(action);
+      expect(button).not.toHaveAttribute("aria-label");
+      expect(within(button).getByText(username)).toHaveClass("sr-only");
+    }
+    expect(within(table).getByRole("button", { name: `Delete ${username}` })).toHaveClass("btn-error");
+    expect(within(table).getByRole("button", { name: `Edit ${username}` })).not.toHaveClass("btn-error");
+  }
+
+  // Each body row holds exactly these buttons, in this order. screen.getByRole
+  // throws unless the name is unique on the page, so no two rows share a button name
+  const rows = within(within(table).getAllByRole("rowgroup")[1]).getAllByRole("row");
+  expect(rows).toHaveLength(2);
+  ["alice", "bob"].forEach((username, i) => {
+    expect(within(rows[i]).getAllByRole("button")).toEqual(
+      ["Edit", "Delete"].map((label) => screen.getByRole("button", { name: `${label} ${username}` })),
+    );
+  });
+
+  // Delete still asks first, naming the user; cancelled, nothing is sent
+  await user_.click(within(table).getByRole("button", { name: "Delete bob" }));
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"bob"'));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("each row shows its user's status and last login, or never", async () => {
+  const lastLogin = "2026-03-04T05:06:07Z";
+  fetchMock.mockResolvedValueOnce(
+    respond(200, [
+      { ...user("carol"), last_login_at: lastLogin },
+      { ...user("dave"), is_active: false },
+    ]),
+  );
+  renderUsers();
+  await screen.findByRole("cell", { name: "carol" });
+
+  const table = screen.getByRole("table", { name: "Users" });
+  const rowOf = (username: string) =>
+    within(table).getByRole("cell", { name: username }).closest("tr") as HTMLElement;
+
+  const carol = rowOf("carol");
+  expect(within(carol).getByRole("cell", { name: "active" })).toBeInTheDocument();
+  expect(within(carol).getByRole("cell", { name: new Date(lastLogin).toLocaleString() })).toBeInTheDocument();
+
+  const dave = rowOf("dave");
+  expect(within(dave).getByRole("cell", { name: "inactive" })).toBeInTheDocument();
+  expect(within(dave).getByRole("cell", { name: "never" })).toBeInTheDocument();
 });
 
 test("a failed load shows the backend's message", async () => {

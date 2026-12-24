@@ -17,8 +17,8 @@ import type { CheckpointMetric, MetricStatus } from "./types";
  * so it passes AA in both themes: success and warning are too light to read as
  * text on the light theme's cards (same approach as StatusPill). */
 const STATUS_STYLES: Record<MetricStatus, { icon: LucideIcon; pill: string; iconClass: string }> = {
-  pass: { icon: CheckCircle2, pill: "bg-success/10", iconClass: "text-success" },
-  warn: { icon: AlertTriangle, pill: "bg-warning/15", iconClass: "text-warning" },
+  pass: { icon: CheckCircle2, pill: "bg-tint-success", iconClass: "text-success-ink" },
+  warn: { icon: AlertTriangle, pill: "bg-tint-warning", iconClass: "text-warning-ink" },
 };
 
 interface MetricCardProps {
@@ -37,10 +37,10 @@ export function MetricCard({ metric }: MetricCardProps) {
   return (
     <article
       aria-label={name}
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-base-content/10 bg-base-200 px-3 py-2.5"
+      className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-base-200 px-3 py-2.5"
     >
       <div className="flex min-w-0 items-start justify-between gap-2">
-        <h4 className="m-0 min-w-0 wrap-break-word text-xs font-normal text-base-content/80">{name}</h4>
+        <h4 className="m-0 min-w-0 wrap-break-word text-xs font-normal text-base-content">{name}</h4>
         {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
         <span
           className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] uppercase leading-3 text-base-content ${pill}`}
@@ -51,7 +51,7 @@ export function MetricCard({ metric }: MetricCardProps) {
       </div>
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-2 gap-y-1">
         <span className="min-w-0 wrap-break-word text-sm font-bold text-base-content">{value}</span>
-        <span className="shrink-0 text-[10px] uppercase leading-4 text-base-content/50">
+        <span className="shrink-0 text-[10px] uppercase leading-4 text-content-subtle">
           Threshold: {threshold}
         </span>
       </div>

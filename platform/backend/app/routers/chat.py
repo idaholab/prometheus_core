@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import uuid
 from typing import Any, Optional
@@ -35,7 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, status as 
 
 from app import identity
 from app.a2a_client import A2AClient
-from app.api_responses import AUTH_RESPONSES, error
+from app.api_responses import AUTH_RESPONSES, error, unprocessable
 from app.config import settings
 from app.contract import (
     TURN_ID_PATTERN,
@@ -131,6 +132,15 @@ def _get_a2a_client() -> A2AClient:
 
 _TURN_ID_REUSED = "This turn id was already used; send a new turn with a new id."
 _NO_SUCH_TURN = "No such turn."
+_INPUTS_NEED_WORKFLOW = "workflow_inputs needs a workflow_id."
+_INPUTS_WITH_ANSWERS = "Send workflow_inputs or followup_answers, not both."
+_INPUTS_WITH_PLAN_DECISION = "Send workflow_inputs without a plan decision."
+# The inputs are copied into the conversation state that Valkey and the database keep.
+WORKFLOW_INPUTS_MAX_BYTES = 64 * 1024
+_INPUTS_TOO_LARGE = f"workflow_inputs is over {WORKFLOW_INPUTS_MAX_BYTES // 1024} KiB as JSON."
+_EMPTY_REQUEST = (
+    "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+)
 
 
 async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
@@ -149,17 +159,49 @@ async def _keep_turn_alive(store, sid: str, turn_id: str) -> None:
 @router.post(
     "/messages",
     response_model=ChatMessageResponse,
-    responses=error(
-        http_status.HTTP_409_CONFLICT,
-        "This session already sent a turn with this `turn_id`; the agent is not run again.",
-        _TURN_ID_REUSED,
-    ),
+    responses={
+        **error(
+            http_status.HTTP_409_CONFLICT,
+            "This session already sent a turn with this `turn_id`; the agent is not run again.",
+            _TURN_ID_REUSED,
+        ),
+        **unprocessable(
+            "The body is empty, or sends `workflow_inputs` without a `workflow_id`, with `followup_answers` or "
+            "with a plan decision, or sends `workflow_inputs` over 64 KiB as JSON.",
+            _EMPTY_REQUEST,
+            _INPUTS_NEED_WORKFLOW,
+            _INPUTS_WITH_ANSWERS,
+            _INPUTS_WITH_PLAN_DECISION,
+            _INPUTS_TOO_LARGE,
+        ),
+    },
 )
 async def post_message(
     request: Request,
     body: ChatMessageRequest,
     claims: TokenClaims = Depends(current_claims),
 ) -> ChatMessageResponse:
+    if body.workflow_inputs is not None and not body.workflow_id:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_NEED_WORKFLOW,
+        )
+    if body.workflow_inputs is not None and body.followup_answers is not None:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_WITH_ANSWERS,
+        )
+    if body.workflow_inputs is not None and (body.plan_approved or body.plan_rejected):
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_WITH_PLAN_DECISION,
+        )
+    if body.workflow_inputs is not None and len(json.dumps(body.workflow_inputs)) > WORKFLOW_INPUTS_MAX_BYTES:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_INPUTS_TOO_LARGE,
+        )
+
     store = get_store(request)
 
     # A conversation is normally started via POST /api/sessions; tolerate a
@@ -171,17 +213,21 @@ async def post_message(
     if (
         not query
         and not body.followup_answers
+        and not body.workflow_id
         and not body.plan_approved
         and not body.plan_rejected
         and not body.upload_ids
     ):
         raise HTTPException(
             status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Request must include a query, followup_answers, a plan decision, or uploads.",
+            detail=_EMPTY_REQUEST,
         )
     # Uploads with no caption is a supported flow (T-1): supply the neutral default
     # query the agent expects (ports message_handler.py:227) so the turn isn't empty.
-    if not query and body.upload_ids:
+    # Not for a workflow attached in the composer: its query is the workflow's
+    # free-text arguments, and without any the workflow starts from its inputs alone.
+    composer_workflow = body.workflow_id and body.selection_source == "composer"
+    if not query and body.upload_ids and not composer_workflow:
         query = "Please process the uploaded file(s)."
 
     turn_id = body.turn_id or str(uuid.uuid4())
@@ -202,10 +248,12 @@ async def post_message(
             claims.sid,
             turn_id=turn_id,
             query=query,
-            followup_answers=body.followup_answers,
+            # `workflow_inputs` and `followup_answers` never come together (422 above).
+            followup_answers=body.workflow_inputs if body.workflow_inputs is not None else body.followup_answers,
             plan_approved=body.plan_approved,
             plan_rejected=body.plan_rejected,
             workflow_id=body.workflow_id,
+            selection_source=body.selection_source,
             uploaded_files=chat_service.upload_descriptors_to_dicts(body.upload_ids),
             auto_approve=settings.auto_approve_steps,
             on_status=on_status,

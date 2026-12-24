@@ -69,7 +69,8 @@ class ConversationRequest(BaseModel):
     )
     workflow_id: Optional[str] = None  # Explicit workflow template selection
     workflow_version: Optional[str] = None  # Optional explicit workflow version
-    selection_source: Optional[str] = None  # catalog|matcher|dynamic_router
+    # catalog|matcher|dynamic_router|composer; with composer, a non-blank query fills the inputs
+    selection_source: Optional[str] = None
     uploaded_files: Optional[List[Dict[str, Any]]] = (
         None  # Raw files attached by the user this turn
     )

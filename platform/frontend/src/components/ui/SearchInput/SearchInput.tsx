@@ -28,7 +28,7 @@ type Props = {
 export function SearchInput({ placeholder, label, value, onChange }: Props) {
   return (
     <label className="input input-sm w-full">
-      <Search size={14} aria-hidden="true" className="text-base-content/50" />
+      <Search size={14} aria-hidden="true" className="text-content-subtle" />
       <input
         type="search"
         className="grow"

@@ -19,10 +19,361 @@
         document.documentElement.setAttribute("data-theme", choice);
       })();
     </script>
-    <title>Prometheus Assistant</title>
+    <!-- Shown before the app loads and on the sign-in screens. Inside the app
+         the tab shows the project's short name (features/shell/store/branding.ts). -->
+    <title>Prometheus</title>
+    <!-- The loader inside #root (Figma column L). It shows from the first paint,
+         before any JavaScript, and React replaces it on its first render; the
+         router shows a copy while the sign-in checks run (app/startupLoader.tsx).
+         Plain CSS here, since src/index.css isn't loaded yet: the colors are the
+         light and dark themes' base-100, base-content, primary and primary-ink
+         from src/index.css, and the lockup is the sidebar's (BrandHeader.tsx) at
+         about 1.8x (1.4x on a phone), sized to the Figma frames. The theme script above has set data-theme by the
+         time it paints. Every animation delay adds --t, which the router's copy
+         sets so the animation and the 4 s and 15 s messages carry on, not
+         restart. It is the page's main landmark, "Loading Prometheus", until
+         the app renders; "Starting Prometheus" is its one status message. -->
+    <style>
+      @property --app-loader-p {
+        syntax: "<number>";
+        inherits: true;
+        initial-value: 0;
+      }
+      .app-loader {
+        --l-bg: oklch(98% 0.003 247.858);
+        --l-text: oklch(5% 0.042 265.755);
+        --l-ink: #4f46e5;
+        --l-primary: #4f46e5;
+        --l-muted: color-mix(in oklab, var(--l-text) 70%, transparent);
+        --l-subtle: color-mix(in oklab, var(--l-text) 60%, transparent);
+        position: fixed;
+        inset: 0;
+        display: flex;
+        overflow: auto;
+        box-sizing: border-box;
+        padding: 16px;
+        background-color: var(--l-bg);
+        color: var(--l-text);
+        font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        text-align: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      [data-theme="dark"] .app-loader {
+        --l-bg: oklch(20.768% 0.039 265.754);
+        --l-text: oklch(92.8% 0.007 265.754);
+        --l-ink: #818cf8;
+      }
+      .app-loader__body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+        margin: auto;
+      }
+      .app-loader__brand {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        text-align: left;
+      }
+      .app-loader__mark {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 58px;
+        height: 58px;
+        border: 1.5px solid var(--l-primary);
+        border-radius: 11px;
+        background-color: color-mix(in oklab, var(--l-primary) 15%, transparent);
+        color: var(--l-primary);
+      }
+      .app-loader__mark svg {
+        display: block;
+        width: 32px;
+        height: 32px;
+      }
+      .app-loader__org {
+        margin: 0;
+        color: var(--l-subtle);
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .app-loader__name {
+        margin: 0;
+        font-size: 32px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      /* The constellation: the orchestrator in the middle, six agents around it.
+         One 2.4 s loop: --app-loader-p runs 0 to 1 over the first 1.5 s, which
+         draws link i (0 to 5) outward from p = i/6 to (i+1)/6 and lights its
+         agent as the link reaches it; at 2.0 s the lit layer fades back to faint. */
+      .app-loader__net {
+        display: block;
+        width: 200px;
+        height: 200px;
+        margin: 32px 0 28px;
+        animation: app-loader-run 2.4s linear infinite;
+        animation-delay: var(--t, 0s);
+      }
+      .app-loader__faint {
+        fill: none;
+        stroke: color-mix(in oklab, var(--l-text) 14%, transparent);
+        stroke-width: 1;
+      }
+      .app-loader__agents {
+        fill: color-mix(in oklab, var(--l-text) 28%, transparent);
+      }
+      .app-loader__lit {
+        animation: app-loader-fade 2.4s linear infinite;
+        animation-delay: var(--t, 0s);
+      }
+      .app-loader__lit line {
+        stroke: color-mix(in oklab, var(--l-ink) 65%, transparent);
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-dasharray: 1 1;
+        stroke-dashoffset: calc(1 - clamp(0, var(--app-loader-p) * 6 - var(--i), 1));
+      }
+      .app-loader__lit circle {
+        fill: var(--l-ink);
+        opacity: clamp(0, (var(--app-loader-p) * 6 - var(--i) - 1) * 20 + 1, 1);
+      }
+      .app-loader__halo {
+        fill: color-mix(in oklab, var(--l-primary) 18%, transparent);
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: app-loader-pulse 2.4s ease-out infinite;
+        animation-delay: var(--t, 0s);
+      }
+      .app-loader__hub {
+        fill: var(--l-primary);
+      }
+      @keyframes app-loader-run {
+        0% {
+          --app-loader-p: 0;
+        }
+        62.5%,
+        100% {
+          --app-loader-p: 1;
+        }
+      }
+      @keyframes app-loader-fade {
+        0%,
+        83.333% {
+          opacity: 1;
+        }
+        95.833%,
+        100% {
+          opacity: 0;
+        }
+      }
+      @keyframes app-loader-pulse {
+        from {
+          transform: scale(1);
+          opacity: 1;
+        }
+        to {
+          transform: scale(1.35);
+          opacity: 0;
+        }
+      }
+      /* The messages share one grid cell. "Starting Prometheus" first; the hint
+         joins it at 4 s; at 15 s both give way to the slow message and Reload. */
+      .app-loader__messages {
+        display: grid;
+        width: 100%;
+        max-width: 360px;
+      }
+      .app-loader__messages > div {
+        grid-area: 1 / 1;
+      }
+      .app-loader__title {
+        margin: 0;
+        color: var(--l-muted);
+        font-weight: 500;
+      }
+      .app-loader__hint {
+        margin: 6px 0 0;
+        color: var(--l-subtle);
+        font-size: 13px;
+      }
+      .app-loader__reload {
+        display: inline-block;
+        margin-top: 6px;
+        border-radius: 4px;
+        color: var(--l-ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+      }
+      .app-loader__reload:hover {
+        text-decoration: underline;
+      }
+      .app-loader__reload:focus-visible {
+        outline: 2px solid var(--l-ink);
+        outline-offset: 2px;
+      }
+      .app-loader__starting {
+        animation: app-loader-hide 0s forwards;
+        animation-delay: calc(15s + var(--t, 0s));
+      }
+      .app-loader__later,
+      .app-loader__slow {
+        visibility: hidden;
+        opacity: 0;
+      }
+      .app-loader__later {
+        animation:
+          app-loader-show 0.3s ease-out forwards,
+          app-loader-hide 0s forwards;
+        animation-delay: calc(4s + var(--t, 0s)), calc(15s + var(--t, 0s));
+      }
+      .app-loader__slow {
+        animation: app-loader-show 0.3s ease-out forwards;
+        animation-delay: calc(15s + var(--t, 0s));
+      }
+      @keyframes app-loader-show {
+        from {
+          visibility: visible;
+          opacity: 0;
+        }
+        to {
+          visibility: visible;
+          opacity: 1;
+        }
+      }
+      @keyframes app-loader-hide {
+        to {
+          visibility: hidden;
+        }
+      }
+      @media (max-width: 639px) {
+        .app-loader__brand {
+          gap: 14px;
+        }
+        .app-loader__mark {
+          width: 45px;
+          height: 45px;
+          border-radius: 8.5px;
+        }
+        .app-loader__mark svg {
+          width: 25px;
+          height: 25px;
+        }
+        .app-loader__org {
+          font-size: 14px;
+        }
+        .app-loader__name {
+          font-size: 25px;
+        }
+        .app-loader__net {
+          width: 140px;
+          height: 140px;
+          margin: 24px 0 20px;
+        }
+        .app-loader__messages {
+          max-width: 280px;
+        }
+      }
+      /* No movement: the constellation stands still with every agent lit. The
+         messages still appear on time. */
+      @media (prefers-reduced-motion: reduce) {
+        .app-loader__net,
+        .app-loader__lit,
+        .app-loader__halo {
+          animation: none;
+        }
+        .app-loader__net {
+          --app-loader-p: 1;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="app-loader" aria-label="Loading Prometheus">
+        <div class="app-loader__body">
+          <div class="app-loader__brand">
+            <div class="app-loader__mark">
+              <!-- lucide's Atom, the sidebar's default logo -->
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <circle cx="12" cy="12" r="1" />
+                <path
+                  d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z"
+                />
+                <path
+                  d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z"
+                />
+              </svg>
+            </div>
+            <div>
+              <p class="app-loader__org">INL</p>
+              <p class="app-loader__name">Prometheus</p>
+            </div>
+          </div>
+          <svg class="app-loader__net" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+            <g class="app-loader__faint">
+              <polygon points="100,28 162.35,64 162.35,136 100,172 37.65,136 37.65,64" />
+              <path
+                d="M100 100V28M100 100L162.35 64M100 100L162.35 136M100 100V172M100 100L37.65 136M100 100L37.65 64"
+              />
+            </g>
+            <g class="app-loader__agents">
+              <circle cx="100" cy="28" r="5.5" />
+              <circle cx="162.35" cy="64" r="5.5" />
+              <circle cx="162.35" cy="136" r="5.5" />
+              <circle cx="100" cy="172" r="5.5" />
+              <circle cx="37.65" cy="136" r="5.5" />
+              <circle cx="37.65" cy="64" r="5.5" />
+            </g>
+            <g class="app-loader__lit">
+              <line style="--i: 0" x1="100" y1="100" x2="100" y2="28" pathLength="1" />
+              <line style="--i: 1" x1="100" y1="100" x2="162.35" y2="64" pathLength="1" />
+              <line style="--i: 2" x1="100" y1="100" x2="162.35" y2="136" pathLength="1" />
+              <line style="--i: 3" x1="100" y1="100" x2="100" y2="172" pathLength="1" />
+              <line style="--i: 4" x1="100" y1="100" x2="37.65" y2="136" pathLength="1" />
+              <line style="--i: 5" x1="100" y1="100" x2="37.65" y2="64" pathLength="1" />
+              <circle style="--i: 0" cx="100" cy="28" r="5.5" />
+              <circle style="--i: 1" cx="162.35" cy="64" r="5.5" />
+              <circle style="--i: 2" cx="162.35" cy="136" r="5.5" />
+              <circle style="--i: 3" cx="100" cy="172" r="5.5" />
+              <circle style="--i: 4" cx="37.65" cy="136" r="5.5" />
+              <circle style="--i: 5" cx="37.65" cy="64" r="5.5" />
+            </g>
+            <circle class="app-loader__halo" cx="100" cy="100" r="20" />
+            <circle class="app-loader__hub" cx="100" cy="100" r="9" />
+          </svg>
+          <div class="app-loader__messages">
+            <div class="app-loader__starting">
+              <p class="app-loader__title" role="status">Starting Prometheus</p>
+              <p class="app-loader__hint app-loader__later">
+                Loading the workspace. The first load can take a few seconds.
+              </p>
+            </div>
+            <div class="app-loader__slow">
+              <p class="app-loader__title">This is taking longer than usual</p>
+              <p class="app-loader__hint">The app hasn't finished loading. Reloading usually fixes it.</p>
+              <a class="app-loader__reload" href="">Reload</a>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

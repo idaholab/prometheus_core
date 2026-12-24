@@ -300,6 +300,8 @@ ENV_GOALS = {
     "build",
     "build-plain",
     "up-e2e",
+    "cluster-dev",
+    "cluster-deploy",
 }
 
 

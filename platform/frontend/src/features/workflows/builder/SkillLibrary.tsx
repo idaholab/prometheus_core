@@ -39,12 +39,12 @@ interface SkillLibraryItemProps {
  */
 export function SkillLibraryItem({ name, tone }: SkillLibraryItemProps) {
   return (
-    <div className="flex h-8.5 items-center gap-2.5 rounded-md border border-base-content/10 bg-base-100 pr-2 pl-3">
+    <div className="flex h-8.5 items-center gap-2.5 rounded-md border border-line bg-base-100 pr-2 pl-3">
       <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${SKILL_TONE_DOT_CLASSES[tone]}`} />
       <span className="min-w-0 flex-1 truncate text-xs text-base-content" title={name}>
         {name}
       </span>
-      <GripVertical size={12} aria-hidden="true" className="shrink-0 text-base-content/40" />
+      <GripVertical size={12} aria-hidden="true" className="shrink-0 text-content-subtle" />
     </div>
   );
 }
@@ -63,8 +63,8 @@ export function SkillLibrary({ groups, locked = false }: { groups: SkillGroup[];
     <div className="flex flex-col gap-4">
       <SectionLabel variant="panel">Skill Library</SectionLabel>
       {locked && (
-        <p className="m-0 flex gap-2.5 rounded-md border border-info/40 bg-info/10 p-3 text-[11px] leading-snug text-base-content">
-          <Lock aria-hidden="true" size={12} className="mt-0.5 shrink-0 text-base-content/70" />
+        <p className="m-0 flex gap-2.5 rounded-md border border-line-info bg-tint-info p-3 text-[11px] leading-snug text-base-content">
+          <Lock aria-hidden="true" size={12} className="mt-0.5 shrink-0 text-content-muted" />
           Adding, wiring and removing steps changes the template. Switch to "the template" to do that.
         </p>
       )}

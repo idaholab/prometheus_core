@@ -17,6 +17,7 @@ import {
   type SourceStatus,
 } from "./store/dataManagement";
 import { Database } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Button } from "@/components/ui/Button";
@@ -55,14 +56,12 @@ export function LayoutDataManagement({
   onToggleSource,
 }: Props) {
   if (status === "loading") {
-    return <div className="flex-1 min-w-0 p-4 text-sm text-base-content/50">Loading...</div>;
+    return <div className="flex-1 min-w-0 p-4 text-sm text-content-subtle">Loading...</div>;
   }
   if (status === "error") {
     return (
       <div className="flex-1 min-w-0 p-4">
-        <div role="alert" className="alert alert-error text-xs">
-          Data could not be loaded.
-        </div>
+        <Alert tone="error">Data could not be loaded.</Alert>
       </div>
     );
   }

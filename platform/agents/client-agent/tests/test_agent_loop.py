@@ -19,10 +19,12 @@ import copy
 import inspect
 import json
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import pytest
+import yaml
 
 import runtime_stub  # noqa: F401  (installs prometheus_api.agent stubs)
 
@@ -31,6 +33,8 @@ from prometheus_api.llm_client import ChatResponse, parse_finish_reason, parse_t
 from capability_cache import AgentCapability
 from orchestrator import agent_loop, chat_flow, runtime
 from orchestrator.models import ConversationRequest
+from workflow_library.input_fields import describe_inputs
+from workflow_library.registry import WorkflowRegistry
 
 CONV = "conv-loop"
 
@@ -615,7 +619,19 @@ def test_unparseable_number_asks_again(harness) -> None:
 
     assert response.status == "needs_info"
     assert [q["field"] for q in response.followup_questions] == ["temperature_c"]
+    (question,) = response.followup_questions
+    assert question["description"] == "The value you sent isn't a number. Operating temperature."
     assert harness.invocations == []
+
+
+def test_a_blank_answer_is_asked_again_without_a_reason(harness) -> None:
+    harness.script([reply(calls=[tool_call("analyze_thermal", {"material_id": "SS316"}, "c1")])])
+
+    send(query="Analyze thermal fatigue for SS316")
+    response = send(followup_answers={"temperature_c": "  "})
+
+    (question,) = response.followup_questions
+    assert question["description"] == "Operating temperature."
 
 
 def test_coerce_answer_treats_unparseable_values_as_absent() -> None:
@@ -623,6 +639,66 @@ def test_coerce_answer_treats_unparseable_values_as_absent() -> None:
     assert agent_loop.coerce_answer("ten", "number") is None
     assert agent_loop.coerce_answer("2.5", "integer") is None
     assert agent_loop.coerce_answer("3", "integer") == 3
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "expected"),
+    [
+        pytest.param(10**400, "number", None, id="int-too-large-for-float"),
+        pytest.param(10**400, "integer", 10**400, id="large-int-kept"),
+        pytest.param("9007199254740993", "integer", 9007199254740993, id="integer-string-past-2**53"),
+        pytest.param(" 42 ", "integer", 42, id="integer-string-padded"),
+        pytest.param("3.0", "integer", 3, id="whole-float-string"),
+        pytest.param("1" + "0" * 400, "number", None, id="number-string-overflows-to-inf"),
+        pytest.param("nan", "number", None, id="nan"),
+        pytest.param(True, "integer", None, id="bool"),
+    ],
+)
+def test_coerce_answer_keeps_integers_exact_and_never_raises(value, kind, expected) -> None:
+    assert agent_loop.coerce_answer(value, kind) == expected
+
+
+@pytest.mark.parametrize("required", [("a.b", "a"), ("a", "a.b")], ids=["leaf-first", "parent-first"])
+def test_start_values_fills_a_parent_and_its_leaf_from_one_object(required) -> None:
+    spec = agent_loop.ToolSpec(
+        name="w",
+        kind="workflow",
+        target="w",
+        label="w",
+        agent_name="",
+        description="",
+        parameters={},
+        user_required=required,
+    )
+    values = {"a": {"b": 1, "c": 2}}
+
+    inputs, extra = agent_loop.start_values(spec, values)
+
+    assert inputs == {"a.b": 1, "a": {"b": 1, "c": 2}}
+    assert extra == {}
+    assert values == {"a": {"b": 1, "c": 2}}  # the sent values are not changed
+
+
+@pytest.mark.parametrize("answer", [True, "2.5"])
+def test_skill_follow_up_asks_again_for_a_value_that_is_not_an_integer(harness, answer) -> None:
+    # coerce_answer serves every follow-up form, not only workflow starts.
+    harness.capabilities.append(
+        _capability(
+            "count_cycles",
+            {"type": "object", "properties": {"cycles": {"type": "integer"}}, "required": ["cycles"]},
+        )
+    )
+    harness.script([reply(calls=[tool_call("count_cycles", {}, "c1")])])
+
+    send(query="Count the cycles")
+    response = send(followup_answers={"cycles": answer})
+
+    assert response.status == "needs_info"
+    assert [q["field"] for q in response.followup_questions] == ["cycles"]
+    assert response.followup_questions[0]["description"] == "The value you sent isn't a whole number."
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["status"] == "needs_args"
+    assert harness.invocations == []
 
 
 def test_resume_sends_a_bounded_transcript(harness) -> None:
@@ -1246,7 +1322,7 @@ def test_catalog_advertises_plain_schemas(harness) -> None:
 WORKFLOW_ID = "thermal.quick_check"
 
 
-def _workflow(version: str, *, approval: bool = False) -> SimpleNamespace:
+def _workflow(version: str, *, approval: bool = False, required: Sequence[str] = ("material_id",)) -> SimpleNamespace:
     definition = SimpleNamespace(
         id=WORKFLOW_ID,
         version=version,
@@ -1256,7 +1332,7 @@ def _workflow(version: str, *, approval: bool = False) -> SimpleNamespace:
         metadata=SimpleNamespace(requires_approval=approval, estimated_duration_seconds=60),
         ui=SimpleNamespace(display_name="Quick Thermal Check"),
     )
-    return SimpleNamespace(definition=definition, required_input_paths=["material_id"])
+    return SimpleNamespace(definition=definition, required_input_paths=list(required))
 
 
 def _screened(**extra: Any) -> Dict[str, Any]:
@@ -1277,15 +1353,23 @@ def _install_workflow(
     execute: Optional[Callable[..., Any]] = None,
     health_error: Optional[str] = None,
     approval: bool = False,
+    extra_fields: Sequence[Dict[str, Any]] = (),
+    material: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Install a one-step workflow registry; returns the recorded execute_workflow calls."""
-    workflows = {version: _workflow(version, approval=approval) for version in versions}
+    """Install a one-step workflow registry; returns the recorded execute_workflow calls.
+
+    ``extra_fields`` adds required inputs after ``material_id``; ``material=False`` leaves
+    ``material_id`` out.
+    """
+    material_field = {"field": "material_id", "label": "Material", "description": "Material id", "type": "string"}
+    form_fields = [*([material_field] if material else []), *extra_fields]
+    required = [form_field["field"] for form_field in form_fields]
+    workflows = {version: _workflow(version, approval=approval, required=required) for version in versions}
     newest = workflows[versions[-1]]
-    form_field = {"field": "material_id", "label": "Material", "description": "Material id", "type": "string"}
     registry = SimpleNamespace(
         list_all=lambda: [newest],
         get=lambda workflow_id, version=None: workflows.get(version) if version else newest,
-        build_input_form=lambda **kwargs: {"fields": [form_field]},
+        build_input_form=lambda **kwargs: {"fields": form_fields},
     )
     executed: List[Dict[str, Any]] = []
 
@@ -1340,6 +1424,515 @@ def test_explicit_workflow_start_runs_the_requested_version(harness, monkeypatch
 
     assert response.status == "completed"
     assert [run["version"] for run in executed] == ["1.0.0"]
+
+
+TEMPERATURE_FIELD = {
+    "field": "context.temperature_c",
+    "label": "Temperature (C)",
+    "description": "Operating temperature",
+    "type": "number",
+}
+
+
+def test_explicit_workflow_start_asks_only_missing_inputs(harness, monkeypatch) -> None:
+    """A start that carries some inputs asks only for the required ones still missing."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([reply("Screening passed.")])
+
+    first = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316"})
+
+    assert first.status == "needs_info"
+    assert [question["field"] for question in first.followup_questions] == ["context.temperature_c"]
+    assert llm.requests == []
+    assert executed == []
+
+    second = send(followup_answers={"context.temperature_c": 500})
+
+    assert second.status == "completed"
+    assert [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed] == [
+        ("SS316", {"temperature_c": 500})
+    ]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_explicit_workflow_start_with_every_input_asks_nothing(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.temperature_c": 500})
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed] == [
+        ("SS316", {"temperature_c": 500})
+    ]
+
+
+def _runs(executed: List[Dict[str, Any]]) -> List[tuple]:
+    return [(run["inputs"]["material_id"], run["inputs"]["context"]) for run in executed]
+
+
+def test_explicit_workflow_start_coerces_values_by_field_type(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.temperature_c": "300"})
+
+    assert response.status == "completed"
+    (run,) = _runs(executed)
+    assert run == ("SS316", {"temperature_c": 300.0})
+    assert isinstance(run[1]["temperature_c"], float)
+
+
+def test_explicit_workflow_start_asks_again_for_an_unparseable_value(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([])
+
+    response = send(
+        workflow_id=WORKFLOW_ID,
+        followup_answers={"material_id": "SS316", "context.temperature_c": "ten", "notes": "made-up"},
+    )
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert response.followup_questions[0]["description"].startswith("The value you sent isn't a number.")
+    assert llm.requests == []
+    assert executed == []
+    # Only a value that filled an input is the user's answer; a key that names no input is not.
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["input_sources"] == {"material_id": "user"}
+
+
+def test_explicit_workflow_start_fills_a_nested_input_from_its_leaf_key(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "temperature_c": 500})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"temperature_c": 500})]
+
+
+def test_workflow_slash_command_with_args_keeps_the_given_values(harness, monkeypatch) -> None:
+    """The model fills the inputs the slash args name; the values sent with the command stay."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    # chat_flow resolves the slash command against its own registry import.
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    llm = harness.script(
+        [
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    assert "workflow_thermal_quick_check" in llm.requests[0]["tools"]
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_composer_workflow_takes_its_inputs_from_the_message(harness, monkeypatch) -> None:
+    """A workflow attached in the chat composer: the model fills its inputs from the message."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call(
+                        "workflow_thermal_quick_check", {"material_id": "SS316", "context.temperature_c": 350}, "w1"
+                    )
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="Screen SS316 at 350 C", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "completed"
+    assert "workflow_thermal_quick_check" in llm.requests[0]["tools"]
+    assert _runs(executed) == [("SS316", {"temperature_c": 350})]
+    user = next(m for m in harness.store[CONV]["llm_messages"] if m["role"] == "user")
+    assert user["content"].startswith("Screen SS316 at 350 C")
+    assert "[Use the workflow_thermal_quick_check tool for this request.]" in user["content"]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+def test_composer_workflow_asks_for_what_the_message_leaves_out(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    harness.script([reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")])])
+
+    response = send(query="Screen SS316", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+
+
+def test_composer_workflow_with_no_message_asks_for_every_input(harness, monkeypatch) -> None:
+    _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([])
+
+    response = send(query="  ", workflow_id=WORKFLOW_ID, selection_source="composer")
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == [
+        "material_id",
+        "context.temperature_c",
+    ]
+    assert llm.requests == []
+
+
+def test_workflow_start_with_text_and_no_selection_source_does_not_ask_the_model(harness, monkeypatch) -> None:
+    """The Workflow Console's run: its text names the run, and the inputs come only as values."""
+    _install_workflow(monkeypatch)
+    llm = harness.script([])
+
+    response = send(query="Run Thermal Quick Check", workflow_id=WORKFLOW_ID)
+
+    assert response.status == "needs_info"
+    assert response.followup_questions[0]["field"] == "material_id"
+    assert llm.requests == []
+
+
+def test_workflow_slash_command_values_go_only_to_the_workflow_call(harness, monkeypatch) -> None:
+    """A call the model makes before the workflow call keeps its own arguments."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    harness.results.update(create_svg_artifact=svg_result)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call("create_svg_artifact", {"word": "x"}, "s1"),
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1"),
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    ((skill_id, params),) = harness.invocations
+    assert (skill_id, {key: value for key, value in params.items() if not key.startswith("_")}) == (
+        "create_svg_artifact",
+        {"word": "x"},
+    )
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    assert_transcript_valid(harness.store[CONV]["llm_messages"])
+
+
+@pytest.mark.parametrize(
+    ("temperature", "context"),
+    [
+        pytest.param("ten", None, id="unparseable-is-asked-again"),
+        pytest.param("300", {"temperature_c": 300.0}, id="numeric-string-is-coerced"),
+    ],
+)
+def test_explicit_workflow_start_reads_a_nested_input_value(harness, monkeypatch, temperature, context) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    llm = harness.script([] if context is None else [reply("Screening passed.")])
+
+    response = send(
+        workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context": {"temperature_c": temperature}}
+    )
+
+    if context is None:
+        assert response.status == "needs_info"
+        assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+        assert llm.requests == []
+        assert executed == []
+    else:
+        assert response.status == "completed"
+        assert _runs(executed) == [("SS316", context)]
+        assert isinstance(executed[0]["inputs"]["context"]["temperature_c"], float)
+
+
+HOURS_FIELD = {"field": "context.operating_hours", "label": "Operating hours", "type": "integer"}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param(TEMPERATURE_FIELD, "nan", id="number-nan"),
+        pytest.param(TEMPERATURE_FIELD, "Infinity", id="number-infinity"),
+        pytest.param(TEMPERATURE_FIELD, True, id="number-json-true"),
+        pytest.param(HOURS_FIELD, 8760.5, id="integer-fraction"),
+    ],
+)
+def test_explicit_workflow_start_asks_again_for_a_value_its_type_rejects(harness, monkeypatch, field, value) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[field])
+    llm = harness.script([])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", field["field"]: value})
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == [field["field"]]
+    assert llm.requests == []
+    assert executed == []
+
+
+def test_explicit_workflow_start_keeps_an_integer_value_as_an_int(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, extra_fields=[HOURS_FIELD])
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID, followup_answers={"material_id": "SS316", "context.operating_hours": 3})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"operating_hours": 3})]
+    assert type(executed[0]["inputs"]["context"]["operating_hours"]) is int
+
+
+def test_workflow_slash_command_value_wins_over_the_model_and_the_model_sees_it(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call(
+                        "workflow_thermal_quick_check", {"material_id": "SS316", "context.temperature_c": 200}, "w1"
+                    )
+                ]
+            ),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316 at 200 C", followup_answers={"context.temperature_c": 300})
+
+    assert response.status == "completed"
+    assert _runs(executed) == [("SS316", {"temperature_c": 300})]
+    (call,) = [
+        call
+        for message in harness.store[CONV]["llm_messages"]
+        for call in message.get("tool_calls") or []
+        if call["id"] == "w1"
+    ]
+    # The model's later turns read the value that ran, not its own 200.
+    assert json.loads(call["function"]["arguments"]) == {"material_id": "SS316", "context.temperature_c": 300}
+
+
+def _slash_workflow(monkeypatch) -> List[Dict[str, Any]]:
+    """The two-input workflow, reachable as ``/thermal_quick_check``."""
+    executed = _install_workflow(monkeypatch, extra_fields=[TEMPERATURE_FIELD])
+    # chat_flow resolves the slash command against its own registry import.
+    monkeypatch.setattr(chat_flow, "get_workflow_registry", agent_loop.get_workflow_registry)
+    return executed
+
+
+def test_workflow_slash_command_values_last_only_for_their_own_turn(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply("Which material grade did you mean?"),
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+        ]
+    )
+
+    first = send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+    assert first.status == "answer"
+
+    second = send(query="Screen SS316 for me.")
+
+    assert second.status == "needs_info"
+    assert [question["field"] for question in second.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+
+
+def test_unused_slash_command_values_are_logged_when_dropped(harness, monkeypatch, caplog) -> None:
+    _slash_workflow(monkeypatch)
+    harness.results.update(analyze_thermal=lambda params: {"result": {"answer": "OK."}})
+    harness.script(
+        [
+            reply(calls=[tool_call("analyze_thermal", {"material_id": "SS316", "temperature_c": 300}, "a1")]),
+            reply("Thermal check done."),
+            reply("Hello."),
+        ]
+    )
+
+    send(query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300})
+    with caplog.at_level(logging.WARNING, logger="orchestrator.agent_loop"):
+        send(query="Thanks.")
+
+    (record,) = [r for r in caplog.records if "start inputs" in r.getMessage()]
+    assert record.getMessage() == (
+        "Dropping the start inputs held for workflow_thermal_quick_check (context.temperature_c): "
+        "the model never called it"
+    )
+    assert "300" not in record.getMessage()
+
+
+def test_workflow_slash_command_keeps_an_unknown_key_as_an_argument_not_an_answer(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script([reply(calls=[tool_call("workflow_thermal_quick_check", {}, "w1")])])
+
+    response = send(
+        query="/thermal_quick_check SS316", followup_answers={"context.temperature_c": 300, "notes": "made-up"}
+    )
+
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["material_id"]
+    assert executed == []
+    (paused,) = harness.store[CONV]["pending_calls"]
+    assert paused["arguments"]["notes"] == "made-up"
+    assert paused["input_sources"] == {"context.temperature_c": "user"}
+
+
+def test_workflow_slash_command_values_fill_only_the_first_call_of_the_workflow(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(
+                calls=[
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1"),
+                    tool_call("workflow_thermal_quick_check", {"material_id": "SS347"}, "w2"),
+                ]
+            )
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316 and SS347", followup_answers={"context.temperature_c": 300})
+
+    # The second call still asks; the first holds the value and waits for it.
+    assert response.status == "needs_info"
+    assert [question["field"] for question in response.followup_questions] == ["context.temperature_c"]
+    assert executed == []
+    calls = {call["id"]: call for call in harness.store[CONV]["pending_calls"]}
+    assert calls["w1"]["arguments"] == {"material_id": "SS316", "context.temperature_c": 300}
+    assert calls["w1"]["input_sources"]["context.temperature_c"] == "user"
+    assert calls["w2"]["arguments"] == {"material_id": "SS347"}
+    assert calls["w2"]["status"] == "needs_args"
+
+
+def test_workflow_slash_command_leaf_key_fills_the_full_path(harness, monkeypatch) -> None:
+    executed = _slash_workflow(monkeypatch)
+    harness.script(
+        [
+            reply(calls=[tool_call("workflow_thermal_quick_check", {"material_id": "SS316"}, "w1")]),
+            reply("Screening passed."),
+        ]
+    )
+
+    response = send(query="/thermal_quick_check SS316", followup_answers={"temperature_c": 300})
+
+    assert response.status == "completed"
+    (run,) = executed
+    assert run["inputs"]["context"] == {"temperature_c": 300}
+    assert "temperature_c" not in run["inputs"]
+
+
+def test_explicit_start_of_a_workflow_without_inputs_runs_once(harness, monkeypatch) -> None:
+    executed = _install_workflow(monkeypatch, material=False)
+    harness.script([reply("Screening passed.")])
+
+    response = send(workflow_id=WORKFLOW_ID)
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert len(executed) == 1
+
+
+def _install_workflow_with_optional_input(monkeypatch, tmp_path) -> List[Dict[str, Any]]:
+    """A real template loaded by the real registry: two required inputs and one optional,
+    each typed as a number in ``ui.input_overrides``; returns the recorded execute_workflow calls."""
+    template = {
+        "id": WORKFLOW_ID,
+        "name": "Quick Thermal Check",
+        "version": "1.0.0",
+        "description": "Thermal screening.",
+        "matching": {"patterns": ["x"]},
+        "inputs": {"required": ["material_id", "context.temperature_c"], "optional": ["context.pressure_mpa"]},
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [
+            {
+                "id": "s1",
+                "skill_id": "analyze_thermal",
+                "params": {
+                    "material_id": {"from": "input.material_id"},
+                    "temperature_c": {"from": "input.context.temperature_c"},
+                    "pressure_mpa": {"from": "input.context.pressure_mpa", "optional": True},
+                },
+            }
+        ],
+        "ui": {
+            "input_overrides": {
+                "context.temperature_c": {"label": "Temperature", "type": "number"},
+                "context.pressure_mpa": {"label": "Pressure", "type": "number", "unit": "MPa"},
+            }
+        },
+    }
+    (tmp_path / "quick_thermal_check.yaml").write_text(yaml.safe_dump(template))
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=True)
+    assert registry.refresh(list(CAPABILITIES))["errors"] == []
+    executed: List[Dict[str, Any]] = []
+
+    async def fake_execute_workflow(
+        workflow, input_params, context, invoke_skill, conversation_id, completed_steps=None
+    ):
+        executed.append({"inputs": copy.deepcopy(input_params)})
+        return _screened()
+
+    async def health(workflow):
+        return None
+
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    monkeypatch.setattr(agent_loop, "get_workflow_registry", lambda: registry)
+    monkeypatch.setattr(agent_loop, "execute_workflow", fake_execute_workflow)
+    monkeypatch.setattr(agent_loop, "verify_workflow_source_health", health)
+    return executed
+
+
+@pytest.mark.parametrize(
+    ("pressure", "context"),
+    [
+        pytest.param("15.5", {"temperature_c": 300, "pressure_mpa": 15.5}, id="numeric-string-is-coerced"),
+        pytest.param("high", {"temperature_c": 300}, id="unparseable-is-dropped-and-not-asked"),
+    ],
+)
+def test_explicit_workflow_start_coerces_an_optional_input_by_its_declared_type(
+    harness, monkeypatch, tmp_path, pressure, context
+) -> None:
+    executed = _install_workflow_with_optional_input(monkeypatch, tmp_path)
+    harness.script([reply("Screening passed.")])
+
+    response = send(
+        workflow_id=WORKFLOW_ID,
+        followup_answers={"material_id": "SS316", "context.temperature_c": 300, "context.pressure_mpa": pressure},
+    )
+
+    assert response.status == "completed"
+    assert not response.followup_questions
+    assert _runs(executed) == [("SS316", context)]
+    # Equality alone would not catch a numeric string; no value may reach the run as text.
+    assert all(not isinstance(value, str) for value in executed[0]["inputs"]["context"].values())
+
+
+SHIPPED_WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "comprehensive_material_analysis.yaml"
+
+
+def test_shipped_workflow_describes_the_inputs_the_start_form_asks_for(tmp_path) -> None:
+    """With nothing given, the API describes the inputs a start asks for, in the same order and
+    with the same labels."""
+    (tmp_path / SHIPPED_WORKFLOW.name).write_text(SHIPPED_WORKFLOW.read_text())
+    skill_ids = {step["skill_id"] for step in yaml.safe_load(SHIPPED_WORKFLOW.read_text())["steps"]}
+    capabilities = {skill_id: _capability(skill_id, {"type": "object", "properties": {}}) for skill_id in skill_ids}
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=True)
+    assert registry.refresh(list(capabilities.values()))["errors"] == []
+    (workflow,) = registry.list_all()
+
+    described = describe_inputs(workflow, capabilities)
+    asked = registry.build_input_form(
+        workflow_id=workflow.definition.id, version=None, capabilities_by_skill=capabilities, include_optional=True
+    )["fields"]
+
+    assert [field["id"] for field in described["required"]] == ["material_id", "context.temperature_c"]
+    assert [
+        (field["id"], field["label"], field["required"]) for field in described["required"] + described["optional"]
+    ] == [(field["field"], field["label"], field["required"]) for field in asked]
 
 
 def test_approval_gate_for_a_workflow_names_the_workflow(harness, monkeypatch) -> None:
@@ -1699,3 +2292,449 @@ def test_early_store_failure_keeps_the_turn(harness, monkeypatch, caplog) -> Non
     ]
     warnings = [r for r in caplog.records if r.name == "orchestrator.chat_flow" and r.levelno == logging.WARNING]
     assert any(CONV in r.getMessage() for r in warnings), "no warning names the conversation id"
+
+
+# --------------------------------------------------------------------------- #
+# Task plan (ORCHESTRATOR_TASK_PLAN)
+# --------------------------------------------------------------------------- #
+
+PLAN = {
+    "goal": "A PNG with the word",
+    "tasks": [{"id": "1", "title": "Create the SVG"}, {"id": "2", "title": "Convert it to PNG", "depends_on": ["1"]}],
+}
+
+
+@pytest.fixture
+def planning(harness, monkeypatch):
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
+    harness.results.update(create_svg_artifact=svg_result, convert_svg_to_png=png_result)
+    return harness
+
+
+def system_prompt(request: Dict[str, Any]) -> str:
+    return request["messages"][0]["content"]
+
+
+def last_result(request: Dict[str, Any]) -> Dict[str, Any]:
+    return json.loads(request["messages"][-1]["content"])
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("0", False),
+        ("1", True),
+        ("true", True),
+        ("TRUE", True),
+        ("yes", True),
+    ],
+)
+def test_task_plan_is_off_unless_the_flag_says_on(monkeypatch, value: Optional[str], enabled: bool) -> None:
+    if value is None:
+        monkeypatch.delenv("ORCHESTRATOR_TASK_PLAN", raising=False)
+    else:
+        monkeypatch.setenv("ORCHESTRATOR_TASK_PLAN", value)
+
+    assert runtime.task_plan_enabled() is enabled
+
+
+def test_task_plan_off_leaves_the_tools_and_prompt_alone(harness, monkeypatch) -> None:
+    # Set here, so an ORCHESTRATOR_TASK_PLAN in the shell running the suite doesn't matter
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+    llm = harness.script([reply("Hello!")])
+
+    send(query="Hi")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL not in llm.requests[0]["tools"]
+    assert "TASK PLAN" not in system_prompt(llm.requests[0])
+
+
+def test_with_the_task_plan_off_a_plan_call_is_an_unknown_tool(harness, monkeypatch) -> None:
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+
+    def sees_unknown_tool(request):
+        assert last_result(request) == {"status": "failed", "error": "Unknown tool 'propose_plan'."}
+        return reply("Hello!")
+
+    harness.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), sees_unknown_tool])
+
+    assert send(query="Make a PNG").status == "answer"
+    assert harness.invocations == []
+
+
+def test_turning_the_task_plan_off_drops_the_stored_plan(planning, monkeypatch) -> None:
+    approved_plan(planning, reply("Planned."))
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", False)
+    planning.script([reply("Hello!")])
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None
+
+
+def test_proposed_plan_waits_for_approval_then_steers_every_step(planning) -> None:
+    def sees_approved_plan(request):
+        assert last_result(request)["status"] == "approved"
+        assert "1. [pending] Create the SVG\n2. [pending] Convert it to PNG (after 1)" in system_prompt(request)
+        return reply(calls=[tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2")])
+
+    def still_sees_plan(request):
+        assert "Goal: A PNG with the word" in system_prompt(request)
+        return reply(calls=[tool_call("convert_svg_to_png", {"artifact_id": "svg-1"}, "c3")])
+
+    llm = planning.script(
+        [
+            reply("Here is my plan.", calls=[tool_call("propose_plan", PLAN, "c1")]),
+            sees_approved_plan,
+            still_sees_plan,
+            reply("Here is the PNG."),
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+
+    assert agent_loop.PROPOSE_PLAN_TOOL in llm.requests[0]["tools"]
+    assert first.status == "plan_ready"
+    assert first.message == "Here is my plan."
+    assert first.plan["kind"] == "task_plan"
+    assert first.plan["intent"] == "A PNG with the word"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+    assert planning.invocations == []
+    assert planning.store[CONV]["task_plan"] is None
+
+    second = send(plan_approved=True)
+
+    assert second.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact", "convert_svg_to_png"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1
+    assert [task["title"] for task in plan["tasks"]] == ["Create the SVG", "Convert it to PNG"]
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_rejected_proposal_keeps_the_approved_plan(planning) -> None:
+    def sees_open_plan(request):
+        assert "1. [pending] Create the SVG" in system_prompt(request)
+        return reply(calls=[tool_call("propose_plan", {"goal": "Other", "tasks": [{"id": "1", "title": "x"}]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), reply("Plan approved."), sees_open_plan])
+
+    send(query="Create a PNG image with the word Popelnase")
+    send(plan_approved=True)
+    send(query="Do something else instead")
+    response = send(plan_rejected=True)
+
+    assert response.status == "answer"
+    assert planning.store[CONV]["task_plan"]["goal"] == "A PNG with the word"
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+    assert planning.invocations == []
+
+
+def test_reply_to_a_proposal_gets_a_revised_one(planning) -> None:
+    def revises(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed"
+        assert "only the SVG" in result["message"]
+        return reply(calls=[tool_call("propose_plan", {"goal": "An SVG", "tasks": [PLAN["tasks"][0]]}, "c2")])
+
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "c1")]), revises])
+
+    send(query="Create a PNG image with the word Popelnase")
+    response = send(query="only the SVG please")
+
+    assert response.status == "plan_ready"
+    assert response.plan["steps"] == ["Create the SVG"]
+    assert planning.invocations == []
+
+
+def test_plan_proposal_runs_alone(planning) -> None:
+    def sees_held_calls(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert [r["status"] for r in results] == ["approved", "not_executed", "not_executed"]
+        assert results[1]["message"] == "Wait for the plan to be approved before running steps."
+        return reply("Starting now.")
+
+    planning.script(
+        [
+            reply(
+                calls=[
+                    tool_call("propose_plan", PLAN, "c1"),
+                    tool_call("create_svg_artifact", {"word": "Popelnase"}, "c2"),
+                    tool_call("propose_plan", PLAN, "c3"),
+                ]
+            ),
+            sees_held_calls,
+        ]
+    )
+
+    first = send(query="Create a PNG image with the word Popelnase")
+    assert first.status == "plan_ready"
+    assert first.message == "Proposed plan: A PNG with the word"
+    assert first.plan["steps"] == ["Create the SVG", "Convert it to PNG (after 1)"]
+
+    second = send(plan_approved=True)
+
+    assert second.status == "answer"
+    assert planning.invocations == []
+    assert_transcript_valid(planning.store[CONV]["llm_messages"])
+
+
+def test_malformed_proposal_is_an_error_for_the_model(planning) -> None:
+    def sees_error(request):
+        assert last_result(request) == {"status": "failed", "error": "tasks must be a non-empty list."}
+        return reply("I could not draft a plan.")
+
+    planning.script([reply(calls=[tool_call("propose_plan", {"goal": "g", "tasks": []}, "c1")]), sees_error])
+
+    assert send(query="Do two things").status == "answer"
+
+
+def test_finished_plan_is_dropped_when_the_next_request_starts(planning) -> None:
+    done = agent_loop.task_plan.approve(agent_loop.task_plan.propose("g", [{"id": "1", "title": "a"}]), None)
+    done["tasks"][0]["status"] = "completed"
+    planning.store[CONV] = {"task_plan": done}
+
+    def sees_no_plan(request):
+        assert "CURRENT PLAN\n(no approved plan)" in system_prompt(request)
+        return reply("Hello!")
+
+    planning.script([sees_no_plan])
+
+    send(query="Hi")
+
+    assert planning.store[CONV]["task_plan"] is None
+
+
+def approved_plan(planning, *steps: Any) -> None:
+    """Propose PLAN, approve it, then continue with *steps* in the same request."""
+    planning.script([reply(calls=[tool_call("propose_plan", PLAN, "p1")]), *steps])
+    send(query="Create a PNG image with the word Popelnase")
+    planning.response = send(plan_approved=True)
+
+
+def progress(statuses: Sequence[str], **extra: Any) -> Dict[str, Any]:
+    tasks = [{"id": str(i), "status": status} for i, status in enumerate(statuses, start=1)]
+    return {"tasks": tasks, **extra}
+
+
+def test_progress_updates_ride_with_skill_calls_and_never_pause(planning, monkeypatch) -> None:
+    lines: List[str] = []
+    monkeypatch.setattr(runtime, "store_status_update", lambda conv_id, text, **kwargs: lines.append(text))
+
+    def sees_progress(request):
+        assert last_result(request)["status"] == "succeeded"  # the PNG conversion
+        assert "1. [completed] Create the SVG" in system_prompt(request)
+        return reply("Here is the PNG.", calls=[tool_call("update_plan", progress(["completed", "completed"]), "u3")])
+
+    approved_plan(
+        planning,
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["in_progress", "pending"]), "u1"),
+                tool_call("create_svg_artifact", {"word": "Popelnase"}, "c1"),
+            ]
+        ),
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["completed", "in_progress"]), "u2"),
+                tool_call("convert_svg_to_png", {"artifact_id": "svg-1"}, "c2"),
+            ]
+        ),
+        sees_progress,
+        reply("Here is the PNG."),
+    )
+
+    assert planning.response.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact", "convert_svg_to_png"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1
+    assert [task["status"] for task in plan["tasks"]] == ["completed", "completed"]
+    assert "Plan: 1 of 2 tasks done." in lines and "Plan: 2 of 2 tasks done." in lines
+    # The plan tools are the orchestrator's own: only skill calls are announced as next steps
+    assert [line for line in lines if line.startswith("Next step:")] == [
+        "Next step: 'create_svg_artifact'.",
+        "Next step: 'convert_svg_to_png'.",
+    ]
+
+
+def test_progress_waits_for_its_batch_and_a_rejected_batch_drops_it(planning) -> None:
+    planning.results.update(review_document=lambda params: {"result": {"answer": "Reviewed."}})
+    approved_plan(
+        planning,
+        reply(
+            calls=[
+                tool_call("update_plan", progress(["completed", "in_progress"]), "u1"),
+                tool_call("review_document", {"title": "PNG"}, "r1"),
+            ]
+        ),
+    )
+
+    # The skill's own card shows only the skill; the progress has not applied yet
+    assert [step["name"] for step in planning.response.plan["steps"]] == ["Review Document"]
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+
+    send(plan_rejected=True)
+
+    assert [task["status"] for task in planning.store[CONV]["task_plan"]["tasks"]] == ["pending", "pending"]
+    assert planning.invocations == []
+
+
+def test_only_the_first_plan_update_in_a_message_counts(planning) -> None:
+    first = {"tasks": [{"id": "1"}, {"id": "2"}, {"id": "3", "title": "Render a JPEG"}], "reason": "Add a JPEG."}
+    second = {"tasks": [{"id": "1"}], "reason": "Drop the PNG."}
+
+    def sees_second_held(request):
+        results = [json.loads(m["content"]) for m in request["messages"] if m["role"] == "tool"]
+        assert results[-2]["status"] == "approved"
+        assert results[-1] == {
+            "status": "not_executed",
+            "message": "Send one update_plan per message, with the whole list.",
+        }
+        return reply("Done.")
+
+    approved_plan(
+        planning, reply(calls=[tool_call("update_plan", first, "u1"), tool_call("update_plan", second, "u2")])
+    )
+
+    assert planning.response.plan["intent"] == "Add a JPEG."
+    planning.script([sees_second_held])
+    send(plan_approved=True)
+
+    assert [task["title"] for task in planning.store[CONV]["task_plan"]["tasks"]] == [
+        "Create the SVG",
+        "Convert it to PNG",
+        "Render a JPEG",
+    ]
+
+
+def test_a_change_of_plan_waits_for_approval_with_its_first_call(planning) -> None:
+    revision = {
+        "tasks": [
+            {"id": "1", "status": "completed"},
+            {"id": "2", "status": "skipped"},
+            {"id": "3", "title": "Render a JPEG", "status": "in_progress", "depends_on": ["1"]},
+        ],
+        "reason": "PNG conversion is unavailable.",
+    }
+    approved_plan(
+        planning,
+        reply(
+            "The PNG converter is down; I'd render a JPEG.",
+            calls=[
+                tool_call("update_plan", revision, "u1"),
+                tool_call("create_svg_artifact", {"word": "JPEG"}, "c1"),
+            ],
+        ),
+    )
+
+    assert planning.response.status == "plan_ready"
+    assert planning.response.message == "The PNG converter is down; I'd render a JPEG."
+    assert planning.response.plan["intent"] == "PNG conversion is unavailable."
+    assert planning.response.plan["steps"] == [
+        "Create the SVG (completed)",
+        "Convert it to PNG (after 1; skipped)",
+        "Render a JPEG (after 1; new)",
+    ]
+    assert planning.response.plan["task_plan"]["changes"]["added"] == ["3"]
+    assert planning.invocations == []
+    assert planning.store[CONV]["task_plan"]["version"] == 1
+
+    planning.script([reply("Rendered the JPEG.")])
+    response = send(plan_approved=True)
+
+    assert response.status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["create_svg_artifact"]
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 2
+    assert [task["status"] for task in plan["tasks"]] == ["completed", "skipped", "in_progress"]
+
+
+def test_a_reply_to_a_change_of_plan_keeps_the_approved_plan(planning) -> None:
+    revision = {"tasks": [{"id": "1"}, {"id": "2", "status": "skipped"}], "reason": "Skip the PNG."}
+
+    def follows_the_reply(request):
+        result = last_result(request)
+        assert result["status"] == "not_executed" and "keep the PNG" in result["message"]
+        assert "2. [pending] Convert it to PNG" in system_prompt(request)
+        return reply("Keeping the PNG.")
+
+    approved_plan(planning, reply(calls=[tool_call("update_plan", revision, "u1")]))
+    assert planning.response.status == "plan_ready"
+
+    planning.script([follows_the_reply])
+    send(query="No, keep the PNG")
+
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1 and plan["tasks"][1]["status"] == "pending"
+    assert planning.invocations == []
+
+
+def test_a_rejected_change_keeps_the_approved_plan(planning) -> None:
+    approved_plan(
+        planning,
+        reply(calls=[tool_call("update_plan", {"tasks": [{"id": "1", "status": "pending"}]}, "u1")]),
+    )
+    assert planning.response.message == "Please review the change of plan:"
+    assert planning.response.plan["steps"] == ["Create the SVG", "Convert it to PNG (removed)"]
+
+    response = send(plan_rejected=True)
+
+    assert response.status == "answer"
+    plan = planning.store[CONV]["task_plan"]
+    assert plan["version"] == 1 and len(plan["tasks"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({"tasks": [{"id": "1", "status": "done"}]}, "unknown status 'done'"),
+        ({"tasks": "all done"}, "tasks must be a non-empty list."),
+    ],
+)
+def test_malformed_update_is_an_error_for_the_model(planning, arguments, error) -> None:
+    def sees_error(request):
+        assert error in last_result(request)["error"]
+        return reply("Done.")
+
+    approved_plan(planning, reply(calls=[tool_call("update_plan", arguments, "u1")]), sees_error)
+
+    assert planning.response.status == "answer"
+
+
+def test_update_without_an_approved_plan_is_an_error(planning) -> None:
+    def sees_error(request):
+        assert last_result(request)["error"] == "There is no approved plan to update; call propose_plan first."
+        return reply("Hello!")
+
+    planning.script([reply(calls=[tool_call("update_plan", progress(["completed"]), "u1")]), sees_error])
+
+    assert send(query="Hi").status == "answer"
+
+
+def test_a_skill_that_requires_approval_still_asks_after_the_plan_change(planning) -> None:
+    planning.results.update(review_document=lambda params: {"result": {"answer": "Reviewed."}})
+    revision = progress(["completed", "completed"])
+    revision["tasks"].append({"id": "3", "title": "Review the result", "status": "in_progress"})
+    revision["reason"] = "  The user\n wants a review. "
+    approved_plan(
+        planning,
+        reply(calls=[tool_call("update_plan", revision, "u1"), tool_call("review_document", {"title": "PNG"}, "r1")]),
+    )
+    assert planning.response.plan["kind"] == "task_plan"
+    assert planning.response.message == "Change of plan: The user wants a review."
+
+    second = send(plan_approved=True)
+
+    assert second.status == "plan_ready"
+    assert second.plan["skills"] == ["review_document"]
+    assert [step["name"] for step in second.plan["steps"]] == ["Review Document"]
+    assert planning.store[CONV]["task_plan"]["version"] == 2
+    assert planning.invocations == []
+
+    planning.script([reply("Reviewed.")])
+    assert send(plan_approved=True).status == "completed"
+    assert [skill for skill, _ in planning.invocations] == ["review_document"]

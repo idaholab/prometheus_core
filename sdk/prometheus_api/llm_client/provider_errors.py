@@ -30,6 +30,21 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _LITELLM_PREFIX_RE = re.compile(r"^litellm\.\w+:\s*(\w+:\s*)?\w*Exception\s*-\s*")
 _BEARER_RE = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+")
 
+# A request over the context window is a 400 or 413. A 429 is throttling, even when it
+# talks about tokens (Bedrock: "Too many tokens, please wait before trying again").
+_OVERFLOW_STATUS_CODES = (400, 413)
+_OVERFLOW_PHRASES = (
+    "contextwindowexceedederror",
+    "context_length_exceeded",
+    "context length",
+    "context window",
+    "maximum context",
+    "maximum model length",
+    "prompt is too long",
+    "input is too long",
+    "too many input tokens",
+)
+
 
 def _clip(text: str) -> str:
     text = " ".join(text.split())
@@ -82,6 +97,23 @@ def summarize_body(body: Any) -> str:
         text = json.dumps(body, default=str)
     # Redact bearer tokens first: the generic rule would only replace the word "Bearer".
     return _clip(redact_secrets(_BEARER_RE.sub(r"\1[REDACTED]", text)))
+
+
+def is_context_overflow(status_code: int, body: Any) -> bool:
+    """Whether a provider error says the request exceeded the model's context window.
+
+    Reads the whole body, so it must run before ``summarize_body`` clips it.
+    """
+    if status_code not in _OVERFLOW_STATUS_CODES:
+        return False
+    if isinstance(body, (bytes, bytearray)):
+        text = body.decode("utf-8", errors="replace")
+    elif isinstance(body, str):
+        text = body
+    else:
+        text = json.dumps(body, default=str)
+    text = text.lower()
+    return any(phrase in text for phrase in _OVERFLOW_PHRASES)
 
 
 def litellm_error_body(exc: BaseException) -> Any:

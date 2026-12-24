@@ -46,10 +46,7 @@ function detail(nodes: GraphNode[], edges: GraphEdge[], overrides: Partial<Workf
   return {
     ...SEED,
     ...overrides,
-    inputs: {
-      required: ["material_id", "context.temperature_c"],
-      optional: ["context.pressure_mpa", "context.neutron_flux_n_cm2_s", "context.operating_hours"],
-    },
+    inputs: SEED_DETAIL.inputs,
     graph: { workflow_id: SEED.workflow_id, mode: "dag", nodes, edges },
   };
 }
@@ -166,15 +163,15 @@ describe("workflow_plan_from_graph", () => {
     assert.equal(plan.requiresApproval, true);
   });
 
-  test("the seed plan shows its DAG mode and its required, then optional, inputs", () => {
+  test("the seed plan shows its DAG mode and its required, then optional, inputs by label and unit", () => {
     const plan = toPlan(SEED_DETAIL);
     assert.equal(plan.status, "Orchestrator: Active | Mode: DAG");
     assert.deepEqual(plan.inputs, [
-      "material_id",
-      "context.temperature_c",
-      "context.pressure_mpa (optional)",
-      "context.neutron_flux_n_cm2_s (optional)",
-      "context.operating_hours (optional)",
+      "Material ID",
+      "Coolant temperature (C)",
+      "System pressure (MPa) (optional)",
+      "Neutron flux (optional)",
+      "Operating duration (h) (optional)",
     ]);
   });
 

@@ -17,7 +17,7 @@ export type ChatType = (typeof CHAT_TYPES)[number];
 export const DEFAULT_CHAT_TYPE: ChatType = "Beginner";
 
 export const CHAT_TYPE_DESCRIPTIONS: Record<ChatType, string> = {
-  Beginner: "This profile provides some suggestions on how to get started.",
+  Beginner: "This profile shows suggestions on how to get started, when the deployment sets them.",
   Advanced: "This profile doesn't provide any suggestions.",
 };
 

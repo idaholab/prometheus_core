@@ -14,7 +14,9 @@
  * shape (Figma J.1). Tabs.dom.test.tsx covers names, selection and keys. */
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { setTheme, THEMES, token } from "@/test/browserColors";
+// The real keyboard (Playwright), so CSS :focus-visible applies.
+import { userEvent } from "vitest/browser";
+import { contrastRatio, setTheme, THEMES, token } from "@/test/browserColors";
 import { Tabs } from "./Tabs.tsx";
 
 const TABS = [
@@ -32,10 +34,10 @@ for (const theme of THEMES) {
     setTheme(theme);
     render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" />);
 
-    expect(badge("17").backgroundColor).toBe(token("primary", 20));
+    expect(badge("17").backgroundColor).toBe(token("tint-primary-strong"));
     expect(badge("17").color).toBe(token("base-content"));
     expect(badge("1").backgroundColor).toBe(token("base-300"));
-    expect(badge("1").color).toBe(token("base-content", 70));
+    expect(badge("1").color).toBe(token("content-muted"));
   });
 }
 
@@ -58,3 +60,80 @@ test("the count is a 16px monospace pill that keeps the row height", () => {
     without + 2,
   );
 });
+
+const px = (value: string) => Number.parseFloat(value);
+
+for (const variant of ["underline", "pill"] as const) {
+  for (const theme of THEMES) {
+    // Behavior: a tab reached with the keyboard shows the shared 2px
+    // primary-mark focus ring with rounded corners, set off the label, not the
+    // browser's default box tight on the text.
+    test(`keyboard focus shows the shared ring on a ${variant} tab (${theme} theme)`, async () => {
+      setTheme(theme);
+      render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" variant={variant} />);
+
+      await userEvent.keyboard("{Tab}");
+      const tab = screen.getByRole("tab", { name: "All 17" });
+      expect(document.activeElement).toBe(tab);
+      const s = getComputedStyle(tab);
+
+      expect(s.outlineStyle).toBe("solid");
+      expect(px(s.outlineWidth)).toBe(2);
+      expect(s.outlineColor).toBe(token("primary-mark"));
+      expect(px(s.outlineOffset)).toBeGreaterThanOrEqual(2);
+      expect(px(s.borderTopLeftRadius)).toBeGreaterThan(0);
+    });
+  }
+}
+
+// Behavior: the room made for the focus ring doesn't move the tabs. The first
+// tab still starts at the row's left edge and sits on the rule, as before the
+// ring was added.
+test("the focus ring's room doesn't shift the tabs", () => {
+  const { container } = render(<Tabs tabs={TABS} selected="all" onChange={() => {}} label="Job status" />);
+  const row = (container.firstElementChild as HTMLElement).getBoundingClientRect();
+  const first = screen.getByRole("tab", { name: "All 17" }).getBoundingClientRect();
+
+  expect(first.top).toBeCloseTo(row.top, 0);
+  expect(first.left).toBeCloseTo(row.left, 0);
+  expect(first.bottom).toBeCloseTo(row.bottom, 0);
+});
+for (const theme of THEMES) {
+  // Behavior: a divider's label is small capitals that still meet 4.5:1 on the
+  // page, and adding a divider doesn't change the row's height.
+  test(`a divider's label is readable and keeps the row height (${theme} theme)`, () => {
+    setTheme(theme);
+    const plain = render(
+      <Tabs
+        tabs={[{ id: "members", label: "Members" }]}
+        selected="members"
+        onChange={() => {}}
+        label="Plain"
+      />,
+    );
+    const without = plain.container.getBoundingClientRect().height;
+    plain.unmount();
+
+    const { container } = render(
+      <div className="bg-base-100">
+        <Tabs
+          tabs={[
+            { id: "members", label: "Members" },
+            { id: "keys", label: "Signing keys", divider: "Platform" },
+          ]}
+          selected="members"
+          onChange={() => {}}
+          label="Org settings"
+        />
+      </div>,
+    );
+    const label = getComputedStyle(screen.getByText("Platform"));
+
+    expect(label.textTransform).toBe("uppercase");
+    expect(contrastRatio(label.color, token("base-100"))).toBeGreaterThanOrEqual(4.5);
+    expect(label.color).toBe(token("content-muted"));
+    const rule = screen.getByText("Platform").previousElementSibling!;
+    expect(getComputedStyle(rule).backgroundColor).toBe(token("line-strong"));
+    expect(container.getBoundingClientRect().height).toBeCloseTo(without, 0);
+  });
+}

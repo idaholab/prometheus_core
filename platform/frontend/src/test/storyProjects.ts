@@ -12,11 +12,15 @@
 
 /* The story test projects' names. vitest.storybook.config.ts creates the
  * projects with the same names, spelled out there because that file is
- * type-checked on its own; storyProjects.test.ts checks the two agree.
+ * type-checked on its own; storyProjects.test.ts checks the two agree. Both
+ * take the themes from a11yConfig.ts.
  * a11yWarnings.ts reads the theme back from them. */
 
-export const STORY_THEMES = ["light", "dark"] as const;
-export type StoryTheme = (typeof STORY_THEMES)[number];
+import { A11Y_THEMES, type A11yTheme } from "./a11yConfig";
+
+/** The themes the stories run in: every theme the checks share. */
+export const STORY_THEMES = A11Y_THEMES;
+export type StoryTheme = A11yTheme;
 
 /** A story with this tag has a known accessibility problem on purpose. It's
  * left out of the normal runs and checked in its own project, to prove the

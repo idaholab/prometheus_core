@@ -15,7 +15,9 @@
 Ports the *keep* half of ``frontend/components/message_handler.py``'s upload path:
 
 - ``_guess_upload_mime`` (message_handler.py:62) — stable MIME resolution including
-  the CAD ``.stp``/``.step`` → ``model/step`` mapping and the generic-MIME fallback.
+  the CAD ``.stp``/``.step`` → ``model/step`` mapping (extended here with IGES
+  ``.igs``/``.iges`` → ``model/iges`` and BREP ``.brep``/``.brp`` → ``model/x-brep``)
+  and the generic-MIME fallback.
 - ``_capture_uploaded_file`` (message_handler.py:84) — size limit + ``stage_upload``,
   requiring an ``upload_id`` in the staging response.
 
@@ -35,17 +37,21 @@ from typing import Optional
 from app.a2a_client import A2AClient
 from app.config import settings
 from app.contract import UploadDescriptor
+from app.services.mime import GENERIC_UPLOAD_MIMETYPES
 
 logger = logging.getLogger(__name__)
 
-# Ported verbatim from message_handler.py / plugins.upload_contract. Re-declared here
+# Ported from message_handler.py / plugins.upload_contract; the backend adds the IGES and
+# BREP extensions to the CAD map, which had only .stp/.step. Re-declared here
 # rather than imported so backend stays decoupled from the Chainlit ``plugins``
 # package (task ground rule: port, don't couple).
-GENERIC_UPLOAD_MIMETYPES = {"", "application/octet-stream", "binary/octet-stream"}
-
 CAD_EXTENSION_MIMETYPES = {
     ".stp": "model/step",
     ".step": "model/step",
+    ".igs": "model/iges",
+    ".iges": "model/iges",
+    ".brep": "model/x-brep",
+    ".brp": "model/x-brep",
 }
 
 MAX_UPLOAD_BYTES = settings.max_upload_bytes
@@ -78,7 +84,8 @@ def _normalize_mime_type(mime_type: Optional[str]) -> str:
 def guess_upload_mime(filename: str, element_mime: Optional[str] = None) -> str:
     """Return a stable MIME type for an uploaded file, including CAD extensions.
 
-    Ported verbatim from ``message_handler._guess_upload_mime``: a concrete
+    Ported from ``message_handler._guess_upload_mime``, whose CAD map the backend
+    extends with IGES and BREP: a concrete
     client-provided MIME wins; otherwise fall back to the CAD extension map, then
     ``mimetypes.guess_type``, then ``application/octet-stream``.
     """

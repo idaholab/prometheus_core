@@ -13,12 +13,13 @@
 import { segmentFill } from "./jobProgress";
 import type { JobSegment, StepState } from "./types";
 
-/** Each segment in its own step's status color, the StatusPill tones (Figma J.1). */
+/** Each segment in its own step's status mark color, the StatusPill tones (Figma J.1), which
+ * passes 3:1 on the track in both themes. */
 const FILL: Record<StepState, string> = {
-  done: "bg-success",
-  running: "bg-primary",
-  paused: "bg-warning",
-  failed: "bg-error",
+  done: "bg-success-mark",
+  running: "bg-primary-mark",
+  paused: "bg-warning-mark",
+  failed: "bg-error-mark",
   stopped: "",
   pending: "",
 };

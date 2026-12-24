@@ -110,7 +110,7 @@ def test_registered_and_sent_artifact_agree(skill_id):
     spec = SAMPLES[skill_id]
     ref = run.registered
     assert ref.name == spec.filename and ref.mime_type == spec.mime_type
-    assert ref.tags == ["debug", "code", spec.language]
+    assert ref.tags == ["debug", spec.tag, spec.language]
     assert ref.artifact_id == run.result["artifact_id"]
     args, kwargs = run.sent
     assert kwargs["text"] == ref.text_body
@@ -148,6 +148,19 @@ def test_csv_rows_all_have_the_header_column_count(lines):
 def test_csv_sample_is_named_and_typed_for_the_table_viewer():
     ref = _run("render_csv_sample").registered
     assert ref.name == "sample.csv" and ref.mime_type == "text/csv"
+
+
+def test_html_sample_is_named_and_typed_for_the_html_viewer():
+    # html_sample_named_and_typed: a .txt name or a text/plain MIME would route it to the report viewer.
+    ref = _run("render_html_sample").registered
+    assert ref.name == "sample.html" and ref.mime_type == "text/html"
+    assert ref.tags == ["debug", "html", "html"]
+    assert "HTML viewer" in ref.description
+    body = ref.text_body
+    assert 'href="https://example.com"' in body and "inl.gov" not in body
+    assert 'id="script-probe"' in body and "<script" in body
+    assert "data:image/svg+xml" in body and "data:image/png;base64," in body
+    assert 'src="http' not in body  # self-contained: nothing loads from the network
 
 
 def test_json_natural_sample_is_valid_json():
@@ -258,3 +271,26 @@ def test_parse_lines():
     for bad in ("inf", "nan", "1e999"):  # not integers, and must not escape as OverflowError
         with pytest.raises(ValueError, match="integer"):
             parse_lines(bad)
+
+
+def test_html_padding_stays_inside_the_body():
+    """Padding a page past its natural length puts the filler before </body>, so a large
+    page is still one well-formed page that ends with </body></html>."""
+    natural = len(_run("render_html_sample").registered.text_body.splitlines())
+    body = _run("render_html_sample", lines=natural + 50).registered.text_body
+    rows = body.splitlines()
+
+    assert len(rows) == natural + 50
+    assert rows[-2:] == ["</body>", "</html>"]
+    last_pad = max(i for i, row in enumerate(rows) if "padding line" in row)
+    assert last_pad < rows.index("</body>")
+
+
+def test_closing_body_index_finds_the_last_body_end_or_none():
+    """The HTML padding point: the last line holding </body> (any case), else None, so a
+    page without one is padded at the end like any other sample."""
+    closing_body_index = _MODULE._closing_body_index
+
+    assert closing_body_index(["<p>a</p>", "</BODY>", "</html>"]) == 1
+    assert closing_body_index(["<p>a</p>", "</body>", "<!-- x -->", "</body>"]) == 3
+    assert closing_body_index(["<p>no body end</p>"]) is None

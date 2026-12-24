@@ -386,6 +386,10 @@ ENV_HEADER = (
     "# Created by setup_agent.py from ../platform/.env.",
     "# Contains shared platform secrets needed by this agent.",
 )
+ENV_PLATFORM_BLOCK = (
+    "# Uncomment to join a platform started under another COMPOSE_PROJECT_NAME",
+    "#PROMETHEUS_PLATFORM_PROJECT=prometheus_platform",
+)
 ENV_EXTERNAL_BLOCK = (
     "# Uncomment this for external network mode",
     "#EXTERNAL_AGENT_HOST=prometheus.host.internal",
@@ -417,7 +421,7 @@ def is_managed_env_key(key: str) -> bool:
 
 def read_own_env_lines(env_path: Path) -> list[str]:
     """Return the lines of an existing agent .env that setup_agent.py doesn't write."""
-    generated = {*ENV_HEADER, *ENV_EXTERNAL_BLOCK, OWN_LINES_HEADING}
+    generated = {*ENV_HEADER, *ENV_PLATFORM_BLOCK, *ENV_EXTERNAL_BLOCK, OWN_LINES_HEADING}
     kept: list[str] = []
     for line in env_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -439,7 +443,7 @@ def write_agent_env(output_dir: Path, selected_values: dict[str, str], own_lines
     """
     lines = [*ENV_HEADER, ""]
     lines.extend(f"{key}={value}" for key, value in selected_values.items())
-    lines.extend(["", *ENV_EXTERNAL_BLOCK])
+    lines.extend(["", *ENV_PLATFORM_BLOCK, "", *ENV_EXTERNAL_BLOCK])
     if own_lines:
         lines.extend(["", OWN_LINES_HEADING, *own_lines])
 

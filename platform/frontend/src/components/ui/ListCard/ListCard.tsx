@@ -25,10 +25,10 @@ export type ListCardState = ListCardTone | "selected";
 
 /** Fill and border per state (Figma ListCard 2383:676). A 1px border in every state, so selecting never shifts the layout. */
 const STATE_CLASSES: Record<ListCardState, string> = {
-  neutral: "border-base-content/10 bg-base-200 hover:border-base-content/25",
-  selected: "border-primary bg-primary/10",
-  warning: "border-warning bg-warning/8 hover:bg-warning/12",
-  error: "border-error bg-error/8 hover:bg-error/12",
+  neutral: "border-line bg-base-200 hover:border-line-strong",
+  selected: "border-primary-mark bg-tint-primary",
+  warning: "border-warning-mark bg-tint-warning hover:bg-tint-warning-strong",
+  error: "border-error-mark bg-tint-error hover:bg-tint-error-strong",
 };
 
 interface ListCardProps {
@@ -76,24 +76,24 @@ export function ListCard({
       onClick={onSelect}
       aria-current={selected || undefined}
       data-state={state}
-      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${STATE_CLASSES[state]}`}
+      className={`flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-mark ${STATE_CLASSES[state]}`}
     >
       {/* Figma's top row: icon, then the ID over the title (2px apart), then the
           status, all aligned to the top. Sizes go on each span: the base layer
           sets span font-size, so it isn't inherited. */}
       <span className="flex w-full min-w-0 items-start gap-2.5">
         {icon && (
-          <span aria-hidden="true" className="flex size-4 shrink-0 text-base-content/70">
+          <span aria-hidden="true" className="flex size-4 shrink-0 text-content-muted">
             {icon}
           </span>
         )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          {itemId && <span className="truncate font-mono text-[11px] text-base-content/70">{itemId}</span>}
+          {itemId && <span className="truncate font-mono text-[11px] text-content-muted">{itemId}</span>}
           <span className="wrap-break-word text-sm font-semibold text-base-content">{title}</span>
         </span>
         {status && <StatusPill label={status.label} tone={status.tone} />}
       </span>
-      {meta && <span className="min-w-0 text-xs text-base-content/70">{meta}</span>}
+      {meta && <span className="min-w-0 text-xs text-content-muted">{meta}</span>}
       {children}
     </button>
   );

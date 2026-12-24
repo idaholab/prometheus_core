@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import type { ArtifactMeta } from "@/lib/api/types";
-import { artifactToElement, artifactsToElements } from "./artifactAdapter.ts";
+import { artifactToElement, artifactsToElements, canOpenInPanel } from "./artifactAdapter.ts";
 import { dedupeElements } from "./elementDeduplication.ts";
 
 function jsonArtifact(overrides: Partial<ArtifactMeta>): ArtifactMeta {
@@ -82,6 +82,75 @@ test("an artifact's content_url wins over the session-scoped route", () => {
   );
 
   assert.equal(element.props?.url, "/api/conversations/c1/artifacts/art-1/content");
+});
+
+test("an html artifact routes to HtmlViewer with its content URL and title, and opens in the panel", () => {
+  const artifact = jsonArtifact({
+    render_hint: "html",
+    name: "report.html",
+    mime_type: "text/html",
+    content_url: "/api/conversations/c1/artifacts/h1/content",
+  });
+  const element = artifactToElement(artifact);
+
+  assert.equal(element.type, "custom");
+  assert.equal(element.name, "HtmlViewer");
+  assert.equal(element.props?.url, "/api/conversations/c1/artifacts/h1/content");
+  assert.equal(element.props?.title, "report.html");
+  assert.equal(canOpenInPanel(artifact), true);
+  assert.equal(element.props?.source, "");
+});
+
+test("an html artifact with an inline string body passes it to HtmlViewer as its source", () => {
+  const page = "<!doctype html><html><body><h1>Made-up report</h1></body></html>";
+  const element = artifactToElement(
+    jsonArtifact({ render_hint: "html", name: "report.html", json_body: page }),
+  );
+
+  assert.equal(element.name, "HtmlViewer");
+  assert.equal(element.props?.source, page);
+});
+
+test("a cad artifact routes to CadViewer with its content URL, file name and MIME type, and opens in the panel", () => {
+  const artifact = jsonArtifact({
+    render_hint: "cad",
+    name: "bracket_assembly.step",
+    mime_type: "model/step",
+    content_url: "/api/conversations/c1/artifacts/s1/content",
+  });
+  const element = artifactToElement(artifact);
+
+  assert.equal(element.type, "custom");
+  assert.equal(element.name, "CadViewer");
+  assert.equal(element.url, "/api/conversations/c1/artifacts/s1/content");
+  assert.equal(element.props?.fileUrl, element.url);
+  assert.equal(element.props?.filename, "bracket_assembly.step");
+  assert.equal(element.props?.mimeType, "model/step");
+  assert.equal(canOpenInPanel(artifact), true);
+});
+
+test("a cad artifact passes its uri to CadViewer, and no file name when it has no name", () => {
+  const named = artifactToElement(
+    jsonArtifact({ render_hint: "cad", name: "Bracket", mime_type: null, uri: "file:///out/bracket.igs" }),
+  );
+  assert.equal(named.props?.uri, "file:///out/bracket.igs");
+  assert.equal(named.props?.filename, "Bracket");
+  assert.equal(named.props?.mimeType, null);
+
+  const nameless = artifactToElement(
+    jsonArtifact({ render_hint: "cad", name: "", mime_type: null, uri: "file:///out/bracket.igs" }),
+  );
+  assert.equal(nameless.props?.uri, "file:///out/bracket.igs");
+  assert.equal(nameless.props?.filename, undefined);
+
+  const noUri = artifactToElement(jsonArtifact({ render_hint: "cad", name: "part.step" }));
+  assert.equal(noUri.props?.uri, null);
+});
+
+test("ifc and mesh artifacts still do not open in the panel", () => {
+  for (const render_hint of ["ifc", "mesh"] as const) {
+    assert.equal(canOpenInPanel(jsonArtifact({ render_hint })), false, render_hint);
+  }
 });
 
 test("a mesh with a mesh_url but no inline manifest mounts the viewer to fetch it", () => {

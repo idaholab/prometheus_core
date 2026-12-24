@@ -57,12 +57,13 @@ test("Updates has no logo", () => {
   expect(screen.queryByRole("img")).not.toBeInTheDocument();
 });
 
-test("an update shows its date, ticket and what to do", () => {
+test("an update shows its date, ticket, PR and what to do", () => {
   render(
     <UpdatesPage
       updates={[
         {
           date: "2026-12-08",
+          pr: 598,
           title: "New thing",
           ticket: "PPLT-1",
           summary: "It changed.",
@@ -74,16 +75,42 @@ test("an update shows its date, ticket and what to do", () => {
   const entry = within(screen.getByRole("list", { name: "Updates" })).getByRole("listitem");
   expect(within(entry).getByRole("heading", { name: "New thing" })).toBeInTheDocument();
   expect(within(entry).getByText("PPLT-1")).toBeInTheDocument();
+  expect(within(entry).getByRole("link", { name: "PR #598 (opens in a new tab)" })).toHaveAttribute(
+    "href",
+    "https://github.com/idaholab/prometheus_core/pull/598",
+  );
   expect(within(entry).getByText("Dec 8, 2026")).toHaveAttribute("dateTime", "2026-12-08");
   expect(within(entry).getByText("Nothing.")).toBeInTheDocument();
+});
+
+test("an update pushed straight to devel has a date but no PR link", () => {
+  render(
+    <UpdatesPage
+      updates={[
+        {
+          date: "2026-12-08",
+          pr: null,
+          title: "Direct",
+          ticket: "PPLT-3",
+          summary: "Pushed.",
+          action: "Nothing.",
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("Dec 8, 2026")).toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
 test("an update whose PR hasn't merged says it's in review instead of a date", () => {
   render(
     <UpdatesPage
-      updates={[{ date: null, title: "Pending", ticket: "PPLT-2", summary: "Soon.", action: "Wait." }]}
+      updates={[
+        { date: null, pr: null, title: "Pending", ticket: "PPLT-2", summary: "Soon.", action: "Wait." },
+      ]}
     />,
   );
   expect(screen.getByText("In review")).toBeInTheDocument();
   expect(screen.queryByRole("time")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });

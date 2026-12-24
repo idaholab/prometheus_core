@@ -2,7 +2,7 @@
 
 | Suite | Marker | Command | Needs |
 |-------|--------|---------|-------|
-| Static | `not integration` | `make test-static` | Nothing: reads the compose files, `.env.example` and the code |
+| Static | `not integration` | `make test-static` | [helm](https://helm.sh/docs/intro/install/), to render the chart; otherwise only reads the compose files, `.env.example` and the code |
 | Integration | `integration` | `make test-integration` | Docker; uses a running stack, or starts its own |
 | System | `system` | `make test-system` | A full stack with real LLM and DeepLynx credentials |
 

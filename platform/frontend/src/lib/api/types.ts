@@ -35,10 +35,12 @@ export type RenderHint =
   | "image"
   | "json"
   | "ifc"
+  | "cad"
   | "mesh"
   | "mermaid"
   | "thermal"
   | "report"
+  | "html"
   | "code"
   | "table"
   | "reference"
@@ -139,6 +141,10 @@ export interface ChatMessageRequest {
   plan_approved?: boolean;
   plan_rejected?: boolean;
   workflow_id?: string | null;
+  /** Input values for the run that `workflow_id` starts, keyed by input path. */
+  workflow_inputs?: Record<string, unknown> | null;
+  /** How the user chose `workflow_id`: `composer` when attached to the message, whose inputs the model fills from `query`. */
+  selection_source?: "composer" | null;
   upload_ids?: UploadDescriptor[] | null;
   /** Client-made id for this turn (see `backend/CONTRACT.md`, "Delivery"). */
   turn_id?: string | null;
@@ -251,6 +257,43 @@ export interface User {
   identifier: string;
   role: string;
   provider: string;
+}
+
+/** One permission a role grants, by name (see the backend's permission catalog). */
+export interface MePermission {
+  resource: string;
+  action: string;
+}
+
+/** A role the signed-in user holds, with its permissions. The Admin role lists the whole catalog. */
+export interface MeRole {
+  id: string;
+  name: string;
+  is_admin: boolean;
+  permissions: MePermission[];
+}
+
+/** A project where the signed-in user holds at least one role. */
+export interface MeProject {
+  id: string;
+  name: string;
+  roles: MeRole[];
+}
+
+/** An organization the signed-in user belongs to. */
+export interface MeOrganization {
+  id: string;
+  name: string;
+  /** Holds the organization's Admin role, so sees every project in it. Writes still need the platform admin role. */
+  is_admin: boolean;
+  roles: MeRole[];
+  /** Only projects where the user holds a role; GET /api/organizations/{id}/projects lists every visible one. */
+  projects: MeProject[];
+}
+
+/** GET /api/auth/me: the user, plus their memberships and role grants. Login and bootstrap return a plain User. */
+export interface Me extends User {
+  organizations: MeOrganization[];
 }
 
 export interface SetupStatus {
@@ -405,10 +448,16 @@ export interface WorkflowGraph {
   edges: GraphEdge[];
 }
 
-/** The input paths a workflow declares. */
+/** One workflow input as a form field: `id` is the input path; `unit` and `example` are null when unknown. */
+export interface WorkflowInputField extends FormField {
+  unit: string | null;
+  example: unknown;
+}
+
+/** The inputs a workflow declares, as form fields: the required ones, then the optional ones. */
 export interface WorkflowInputs {
-  required: string[];
-  optional: string[];
+  required: WorkflowInputField[];
+  optional: WorkflowInputField[];
 }
 
 /** `GET /api/workflows/{workflow_id}`: one template with its inputs and graph. */

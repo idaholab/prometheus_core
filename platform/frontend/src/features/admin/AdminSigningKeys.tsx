@@ -11,12 +11,15 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { SigningKey } from "@/lib/api/types";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useActivateSigningKeyMutation,
   useGenerateSigningKeyMutation,
   useListSigningKeysQuery,
@@ -31,8 +34,12 @@ const KEY_STATUS_TONE: Record<"active" | "inactive" | "retired", StatusPillTone>
   retired: "neutral",
 };
 
+function keyStatus(key: SigningKey): keyof typeof KEY_STATUS_TONE {
+  return key.retired_at ? "retired" : key.is_active ? "active" : "inactive";
+}
+
 /**
- * Admin > Signing Keys. Generate/activate/retire RS256 keys for the identity
+ * Org settings > Signing keys. Generate/activate/retire RS256 keys for the identity
  * plane (app/identity.py::mint_for_user() -- see backend/app/routers/admin_keys.py).
  * No modal needed here (unlike AdminUsers) -- generate takes no input, and
  * activate/retire are one-click actions on an existing row.
@@ -44,7 +51,7 @@ export function AdminSigningKeys() {
   const list = useListSigningKeysQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load signing keys") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load signing keys") : "";
   const keys = list.error ? null : (list.data ?? null);
   const [generateKey] = useGenerateSigningKeyMutation();
   const [activateKey] = useActivateSigningKeyMutation();
@@ -52,7 +59,6 @@ export function AdminSigningKeys() {
   const [actionError, setActionError] = useState("");
   const [generating, setGenerating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -60,7 +66,7 @@ export function AdminSigningKeys() {
     try {
       await generateKey().unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not generate key"));
+      setActionError(apiErrorMessage(err, "Could not generate key"));
     } finally {
       setGenerating(false);
     }
@@ -72,7 +78,7 @@ export function AdminSigningKeys() {
     try {
       await activateKey(key.id).unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not activate key"));
+      setActionError(apiErrorMessage(err, "Could not activate key"));
     } finally {
       setBusyId(null);
     }
@@ -84,28 +90,69 @@ export function AdminSigningKeys() {
     try {
       await retireKey(key.id).unwrap();
     } catch (err) {
-      setActionError(errorMessage(err, "Could not retire key"));
+      setActionError(apiErrorMessage(err, "Could not retire key"));
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleCopy = async (key: SigningKey) => {
-    try {
-      await navigator.clipboard.writeText(key.public_key_pem);
-      setCopiedId(key.id);
-      setTimeout(() => setCopiedId((id) => (id === key.id ? null : id)), 1500);
-    } catch {
-      /* clipboard access denied -- not worth surfacing as an error banner */
-    }
-  };
+  const columns: DataTableColumn<SigningKey>[] = [
+    { id: "kid", header: "Key ID", value: (key) => key.kid, className: "font-mono text-xs" },
+    {
+      id: "status",
+      header: "Status",
+      cell: (key) => <StatusPill label={keyStatus(key)} tone={KEY_STATUS_TONE[keyStatus(key)]} />,
+    },
+    {
+      id: "created",
+      header: "Created",
+      value: (key) => new Date(key.created_at).toLocaleString(),
+      className: "text-content-subtle",
+    },
+    {
+      id: "retired",
+      header: "Retired",
+      value: (key) => (key.retired_at ? new Date(key.retired_at).toLocaleString() : "—"),
+      className: "text-content-subtle",
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (key) => (
+        <div className="flex items-center gap-1">
+          <CopyButton text={key.public_key_pem} ariaLabel="Copy key" srLabel={key.kid} />
+          {!key.is_active && !key.retired_at && (
+            <Button
+              size="xs"
+              outline
+              label="Activate"
+              srLabel={key.kid}
+              disabled={busyId === key.id}
+              onClick={() => handleActivate(key)}
+            />
+          )}
+          {!key.retired_at && (
+            <Button
+              size="xs"
+              variant="error"
+              outline
+              label="Retire"
+              srLabel={key.kid}
+              disabled={busyId === key.id}
+              onClick={() => handleRetire(key)}
+            />
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h3>Signing Keys</h3>
-          <p className="text-xs text-base-content/50">
+          <h3>Signing keys</h3>
+          <p className="text-xs text-content-subtle">
             Point every agent's <code>JWKS_URL</code> at this backend's <code>/.well-known/jwks.json</code>{" "}
             instead of distributing a public key by hand.
           </p>
@@ -120,88 +167,20 @@ export function AdminSigningKeys() {
         />
       </div>
 
-      {actionError && (
-        <div role="alert" className="alert alert-error text-xs">
-          {actionError}
-        </div>
-      )}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
 
       {loadError ? (
-        <div role="alert" className="alert alert-error text-xs">
-          {loadError}
-        </div>
+        <Alert tone="error">{loadError}</Alert>
       ) : keys === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Key ID</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Retired</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((key) => {
-                const status: keyof typeof KEY_STATUS_TONE = key.retired_at
-                  ? "retired"
-                  : key.is_active
-                    ? "active"
-                    : "inactive";
-                return (
-                  <tr key={key.id}>
-                    <td className="font-mono text-xs">{key.kid}</td>
-                    <td>
-                      <StatusPill label={status} tone={KEY_STATUS_TONE[status]} />
-                    </td>
-                    <td className="text-base-content/60">{new Date(key.created_at).toLocaleString()}</td>
-                    <td className="text-base-content/60">
-                      {key.retired_at ? new Date(key.retired_at).toLocaleString() : "—"}
-                    </td>
-                    <td className="flex gap-1 justify-end">
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        icon={copiedId === key.id ? <Check /> : <Copy />}
-                        ariaLabel={`Copy public key ${key.kid}`}
-                        onClick={() => handleCopy(key)}
-                      />
-                      {!key.is_active && !key.retired_at && (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          label="Activate"
-                          disabled={busyId === key.id}
-                          onClick={() => handleActivate(key)}
-                        />
-                      )}
-                      {!key.retired_at && (
-                        <Button
-                          variant="error"
-                          soft
-                          size="xs"
-                          label="Retire"
-                          disabled={busyId === key.id}
-                          onClick={() => handleRetire(key)}
-                        />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {keys.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="text-center text-base-content/50">
-                    No signing keys yet -- generate one, then activate it.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={keys}
+          columns={columns}
+          rowId={(key) => key.id}
+          label="Signing keys"
+          empty="No signing keys yet -- generate one, then activate it."
+        />
       )}
     </div>
   );

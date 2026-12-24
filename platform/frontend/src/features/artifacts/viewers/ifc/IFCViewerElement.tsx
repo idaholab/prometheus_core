@@ -93,7 +93,11 @@ export function IFCViewerElement({ element }: ViewerProps) {
   const [panMode, setPanMode] = useState(false);
   const [projectionMode, setProjectionMode] = useState<ProjectionMode>("Perspective");
 
+  // Reset the viewer for a new file. Kept as an effect: it also runs after a hot
+  // reload in development, which reloads the model, so the file doesn't have to
+  // be regenerated after every code change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- see above
     setShowViewer(false);
     setVisibility(defaultVisibility());
     setPresentCategories(allCategoryKeys);
@@ -228,7 +232,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   if (!fileUrl) {
     return (
-      <div className="text-sm text-error/70 bg-error/10 rounded px-3 py-2 my-2">
+      <div className="text-sm text-error-ink bg-tint-error rounded px-3 py-2 my-2">
         No IFC file URL was provided to the viewer.
       </div>
     );
@@ -238,7 +242,7 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
   return (
     <div
-      className="ifc-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200/40"
+      className="ifc-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200"
       style={{ height }}
     >
       {showViewer && (
@@ -284,8 +288,8 @@ export function IFCViewerElement({ element }: ViewerProps) {
 
       {!showViewer && (
         <div className="absolute inset-2 flex flex-col items-center justify-center gap-4 bg-base-100 rounded-md z-10">
-          <span className="loading loading-spinner w-24 h-24 text-primary" />
-          <p className="text-lg text-base-content/70">Loading 3D viewer…</p>
+          <span className="loading loading-spinner w-24 h-24 text-primary-ink" />
+          <p className="text-lg text-content-muted">Loading 3D viewer…</p>
         </div>
       )}
 

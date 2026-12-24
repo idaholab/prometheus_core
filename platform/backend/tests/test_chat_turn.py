@@ -24,6 +24,8 @@ therefore *re-read* the session after the call — which is also the stronger ch
 it proves the mutation reached Valkey rather than a local object.
 """
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -361,6 +363,36 @@ async def test_map_plan_ready_carries_auto_approve(session_store):
         response, "t1", session_store, SID, conversation_id="c1", auto_approve=False
     )
     assert mapped_off.auto_approve is False
+
+
+async def test_map_plan_ready_passes_a_task_plan_through_unchanged(session_store):
+    # The orchestrator's task plan (docs/design/orchestrator-task-plan.md) is opaque here
+    await _seed(session_store)
+    plan = {
+        "kind": "task_plan",
+        "intent": "A PNG with the word",
+        "steps": ["Create the SVG", "Convert it to PNG (after 1)"],
+        "task_plan": {
+            "goal": "A PNG with the word",
+            "version": 0,
+            "tasks": [
+                {"id": "1", "title": "Create the SVG", "status": "pending", "depends_on": []},
+                {"id": "2", "title": "Convert it to PNG", "status": "pending", "depends_on": ["1"]},
+            ],
+            "changes": {"added": [], "removed": [], "skipped": [], "retitled": [], "restored": []},
+        },
+    }
+
+    mapped = await chat_service.map_response(
+        _resp(status="plan_ready", message="Proposed plan", plan=plan),
+        "t1",
+        session_store,
+        SID,
+        conversation_id="c1",
+        auto_approve=False,
+    )
+
+    assert mapped.plan == plan
 
 
 async def test_map_backgrounded_registers_awaited_task(session_store):
@@ -765,9 +797,230 @@ def test_post_message_uploads_only_uses_default_query(monkeypatch):
     assert captured["query"] == "Please process the uploaded file(s)."
 
 
+def _capture_turn(monkeypatch) -> list[dict]:
+    """Replace ``handle_turn`` with a fake that records the arguments of each call."""
+    calls: list[dict] = []
+
+    async def capture(client_arg, store_arg, sid_arg, *, turn_id, query, **kwargs):
+        calls.append({"query": query, **kwargs})
+        return ChatMessageResponse(turn_id=turn_id, status=ChatStatus.ANSWER, response_text="ok")
+
+    monkeypatch.setattr(chat_service, "handle_turn", capture)
+    return calls
+
+
+def test_post_message_forwards_workflow_inputs_as_followup_answers(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}},
+    )
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["followup_answers"] == {"material_id": "SS316"}
+    assert calls[0]["workflow_id"] == "w"
+
+
+def test_post_message_with_workflow_id_and_query_only_sends_no_followup_answers(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": "run it", "workflow_id": "w"})
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["followup_answers"] is None
+    assert calls[0]["workflow_id"] == "w"
+    assert calls[0]["selection_source"] is None
+
+
+def test_post_message_forwards_a_composer_selection(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={"query": "SS316 at 350", "workflow_id": "w", "selection_source": "composer"},
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["selection_source"] == "composer"
+    assert calls[0]["query"] == "SS316 at 350"
+
+
+@pytest.mark.parametrize(
+    ("body", "query"),
+    [
+        pytest.param({"selection_source": "composer"}, "", id="composer-keeps-the-empty-query"),
+        pytest.param({}, "Please process the uploaded file(s).", id="console-run-gets-the-default"),
+    ],
+)
+def test_a_composer_workflow_sent_with_only_files_keeps_its_empty_query(monkeypatch, body, query):
+    """The default upload query would be the composer workflow's free-text arguments."""
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post(
+        "/api/chat/messages",
+        json={
+            "query": "",
+            "workflow_id": "w",
+            "upload_ids": [{"upload_id": "u1", "name": "part.stl", "mime_type": "model/stl", "size_bytes": 10}],
+            **body,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert calls[0]["query"] == query
+
+
+def test_post_message_rejects_an_unknown_selection_source(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": "q", "workflow_id": "w", "selection_source": "matcher"})
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        pytest.param(
+            {"query": "", "workflow_inputs": {"material_id": "SS316"}},
+            "workflow_inputs needs a workflow_id.",
+            id="no-workflow-id",
+        ),
+        pytest.param(
+            {
+                "query": "",
+                "workflow_id": "w",
+                "workflow_inputs": {"material_id": "SS316"},
+                "followup_answers": {"material_id": "SS304"},
+            },
+            "Send workflow_inputs or followup_answers, not both.",
+            id="with-followup-answers",
+        ),
+        pytest.param(
+            {"query": "x", "workflow_inputs": {}},
+            "workflow_inputs needs a workflow_id.",
+            id="empty-inputs-no-workflow-id",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {}, "followup_answers": {"material_id": "SS304"}},
+            "Send workflow_inputs or followup_answers, not both.",
+            id="empty-inputs-with-followup-answers",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}, "plan_approved": True},
+            "Send workflow_inputs without a plan decision.",
+            id="with-plan-approved",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"material_id": "SS316"}, "plan_rejected": True},
+            "Send workflow_inputs without a plan decision.",
+            id="with-plan-rejected",
+        ),
+        pytest.param(
+            {"query": "", "workflow_id": "w", "workflow_inputs": {"notes": "x" * (64 * 1024)}},
+            "workflow_inputs is over 64 KiB as JSON.",
+            id="too-large",
+        ),
+    ],
+)
+def test_post_message_rejects_invalid_workflow_inputs_before_the_turn(monkeypatch, session_store, body, detail):
+    client, sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json=body)
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == detail
+    assert calls == []
+    # Rejected before the route mints a conversation for the session.
+    assert asyncio.run(session_store.get(sid)) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"query": "", "workflow_id": "w"}, id="workflow-id-only"),
+        pytest.param({"query": "", "workflow_id": "w", "workflow_inputs": {}}, id="empty-inputs"),
+        pytest.param({"query": "   ", "workflow_id": "w"}, id="whitespace-query"),
+    ],
+)
+def test_post_message_starts_a_workflow_with_no_query(monkeypatch, body):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json=body)
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0]["workflow_id"] == "w"
+    assert calls[0]["query"] == ""
+    # Sent inputs are forwarded as sent, `{}` included; none sent forwards none.
+    assert calls[0]["followup_answers"] == body.get("workflow_inputs")
+
+
+def test_post_message_rejects_an_empty_request_with_its_detail(monkeypatch):
+    client, _sid = _authed_client(monkeypatch)
+    calls = _capture_turn(monkeypatch)
+
+    resp = client.post("/api/chat/messages", json={"query": ""})
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == (
+        "Request must include a query, followup_answers, workflow_id, workflow_inputs, a plan decision, or uploads."
+    )
+    assert calls == []
+
+
 def test_post_message_requires_auth(monkeypatch):
     from app.main import app
 
     client = TestClient(app)
     resp = client.post("/api/chat/messages", json={"query": "hi"})
     assert resp.status_code == 401
+
+
+async def test_a_turn_returns_meshes_unconverted_with_a_mesh_url(monkeypatch, session_store):
+    """A live turn never waits on VTK: the mesh comes back as the agent sent it, with a
+    ``mesh_url`` the viewer fetches when it scrolls into view."""
+    from app.services.mesh import service as mesh_service
+
+    from app import uri_resolver
+
+    conversions: list[str] = []
+
+    async def _record(*a, **_k):
+        conversions.append(str(a[0]) if a else "?")
+        return None
+
+    # Every conversion downloads its source and runs the VTK pool, whichever code path
+    # calls it. They are recorded, not made to raise: the shared conversion task logs
+    # and swallows errors, so a raise would never reach this test.
+    monkeypatch.setattr(uri_resolver, "resolve_to_local_path", _record)
+    monkeypatch.setattr(mesh_service, "_convert_offloop", _record)
+    await _seed(session_store)
+    mesh = {"artifact_id": "m1", "name": "out.e", "mime_type": "application/x-exodus", "uri": "file:///tmp/out.e"}
+
+    class _Client:
+        async def send(self, **_kwargs):
+            return _resp(status="completed", report="done", artifacts=[mesh], new_artifacts=[mesh])
+
+    mapped = await chat_service.handle_turn(
+        _Client(),  # type: ignore[arg-type]
+        session_store,
+        SID,
+        turn_id="t1",
+        query="mesh please",
+    )
+
+    (artifact,) = mapped.artifacts or []
+    assert artifact.json_body is None
+    assert artifact.mesh_url == "/api/conversations/c1/artifacts/m1/mesh"
+    assert conversions == []

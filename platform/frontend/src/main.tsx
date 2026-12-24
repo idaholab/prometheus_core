@@ -11,10 +11,12 @@
 // SPDX-License-Identifier: MIT
 
 import "@fontsource-variable/geist";
-import "@fontsource-variable/roboto";
+import "@fontsource-variable/geist-mono";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { renderRoot } from "./app/renderRoot";
+import { restoreSavedBranding } from "./app/restoreBranding";
+import { keepStartupLoader } from "./app/startupLoaderMarkup";
 import { startThemeSync } from "./lib/useTheme";
 import "./index.css";
 
@@ -22,7 +24,14 @@ import "./index.css";
 // OS setting and other tabs.
 startThemeSync();
 
-const root = ReactDOM.createRoot(document.getElementById("root")!);
+// The branding this browser last saved, before the first render, so the
+// sidebar and the browser tab never show the placeholder first
+await restoreSavedBranding();
+
+const container = document.getElementById("root")!;
+// The loader index.html painted, for the router to show until the first screen
+keepStartupLoader(container);
+const root = ReactDOM.createRoot(container);
 
 // Dev-only review pages, opened with ?harness=<name>. The import() sits behind
 // import.meta.env.DEV, so production builds drop it and the page with it.

@@ -12,12 +12,21 @@
 
 // What the rest of the app may import from features/artifacts. Anything else
 // in this folder is internal to it.
+export { ArtifactViewerBody } from "./ArtifactViewerBody";
 export { ElementList } from "./ElementRenderer";
-export {
-  artifactToElement,
-  artifactsToElements,
-  canOpenInPanel,
-  inlineArtifacts,
-  isPanelOnly,
-} from "./artifactAdapter";
+export { artifactsToElements, canOpenInPanel, inlineArtifacts, isPanelOnly } from "./artifactAdapter";
 export type { AnyElement } from "./elements";
+export { LayoutArtifacts } from "./library/LayoutArtifacts";
+export {
+  filterArtifacts,
+  filtersFromQuery,
+  queryFromFilters,
+  searchArtifacts,
+  sortNewestFirst,
+  statusCounts,
+  typeOptions,
+  type ArtifactFilters,
+} from "./library/artifactLibrary";
+export type { ArtifactTab } from "./library/ArtifactTabs";
+export { DEFAULT_PROVENANCE_VIEW, type ProvenanceView } from "./library/provenance/familyTree";
+export type { ArtifactOrigin, LibraryArtifact } from "./library/types";

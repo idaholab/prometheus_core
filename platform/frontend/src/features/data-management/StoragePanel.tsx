@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: MIT
 
+import { Fragment, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import type { ArtifactType } from "./store/dataManagement";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -46,19 +47,39 @@ const CHIPS: { id: typeof ALL | ArtifactType; label: string }[] = [
   { id: "result", label: "Results" },
 ];
 
+/**
+ * The text with a `<wbr>` after each `_`, `-`, `.` and `/`, so a wrapping cell breaks a long
+ * name there (or at a space) before it breaks inside a word. `<wbr>` adds no text, so the
+ * accessible name stays the same.
+ */
+function breakAfterSeparators(text: string): ReactNode {
+  // A character loop rather than a lookbehind split, which Safari before 16.4 cannot parse.
+  const parts = [""];
+  for (const char of text) {
+    parts[parts.length - 1] += char;
+    if ("_-./".includes(char)) parts.push("");
+  }
+  // A trailing separator leaves an empty last part, which needs no break before it
+  return parts.filter(Boolean).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 const COLUMNS: DataTableColumn<ArtifactRow>[] = [
   {
     id: "name",
     header: "Artifact Name",
     value: (row) => row.name,
+    wrap: true,
     cell: (row) => (
-      <span className="flex min-w-0 max-w-32 items-center gap-2">
-        <span className="shrink-0 text-primary">
+      <span className="flex items-start gap-2">
+        <span className="shrink-0 text-accent">
           <FileText size={14} aria-hidden="true" />
         </span>
-        <span className="truncate" title={row.name}>
-          {row.name}
-        </span>
+        <span>{breakAfterSeparators(row.name)}</span>
       </span>
     ),
   },
@@ -66,11 +87,8 @@ const COLUMNS: DataTableColumn<ArtifactRow>[] = [
     id: "agent",
     header: "Generating Agent",
     value: (row) => row.agent,
-    cell: (row) => (
-      <span className="block max-w-32 truncate" title={row.agent}>
-        {row.agent}
-      </span>
-    ),
+    wrap: true,
+    cell: (row) => breakAfterSeparators(row.agent),
   },
   {
     id: "run",
@@ -104,7 +122,7 @@ export function StoragePanel({
       <div className="card min-w-0 bg-base-200 border border-base-300">
         <div className="card-body gap-2.5 p-4">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-base-content/60">ARTIFACT STORAGE PERSISTENCE</span>
+            <span className="text-xs font-semibold text-content-subtle">ARTIFACT STORAGE PERSISTENCE</span>
             <span className="font-mono text-xs text-base-content">
               {usedLabel} / {totalLabel} USED ({percent}%)
             </span>
@@ -120,7 +138,7 @@ export function StoragePanel({
 
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-base-content/60">GENERATED ARTIFACTS REGISTRY</span>
+          <span className="text-xs font-semibold text-content-subtle">GENERATED ARTIFACTS REGISTRY</span>
           <FilterChips chips={CHIPS} selected={selectedType} label="Artifact types" onSelect={onSelectType} />
         </div>
         <DataTable

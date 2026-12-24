@@ -15,7 +15,8 @@
  * reaches it, so raw HTML in the text must never become markup. */
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 import { Markdown } from "./Markdown.tsx";
 
 afterEach(() => {
@@ -45,6 +46,59 @@ test("a GitHub-style table becomes a table with column headers", () => {
       .map((th) => th.textContent),
   ).toEqual(["Alloy", "Rate"]);
   expect(within(table).getByRole("cell", { name: "316L" })).toBeInTheDocument();
+});
+
+// Behavior: a chat table is drawn with DataTable's small classes (its frame,
+// rules, body-row hover and header type), headers keep their case, and a cell
+// keeps its inline Markdown. Approval prompts (untrusted) draw the same table.
+test.each([
+  ["a trusted", false],
+  ["an untrusted", true],
+])("%s Markdown table draws with DataTable's sm classes", (_, untrusted) => {
+  const shared = dataTableClasses("sm", { uppercaseHeaders: false });
+  const tokens = (classes: string) => classes.split(" ");
+  render(<Markdown untrusted={untrusted}>{"| Alloy | Rate |\n| --- | --- |\n| `316L` | 0.2 |"}</Markdown>);
+
+  const table = screen.getByRole("table");
+  expect(table.className).toBe(dataTableClasses("sm").table);
+  expect(table.parentElement).toHaveClass(...tokens(shared.frame));
+
+  const [thead, tbody] = within(table).getAllByRole("rowgroup");
+  expect(thead).not.toHaveClass("bg-base-300");
+  // Only body rows hover, as in DataTable.
+  expect(within(thead).getByRole("row")).not.toHaveClass("hover:bg-fill-hover");
+  for (const row of within(tbody).getAllByRole("row")) {
+    expect(row).toHaveClass(...tokens(shared.tr));
+  }
+  // Headers keep their case and read stronger than the muted body text.
+  for (const th of within(table).getAllByRole("columnheader")) {
+    expect(th).toHaveClass(...tokens(shared.th), "font-semibold", "text-base-content");
+    expect(th).not.toHaveClass("uppercase");
+  }
+
+  const cell = within(table).getByRole("cell", { name: "316L" });
+  expect(cell).toHaveClass(...tokens(shared.td));
+  expect(within(cell).getByText("316L").tagName).toBe("CODE");
+});
+
+// Behavior: a column aligned in the GFM delimiter row (:- left, -: right) is
+// aligned in its header and body cells, and only the body row hovers.
+test("a Markdown table keeps GFM column alignment and hovers only body rows", () => {
+  render(<Markdown>{"|a|b|\n|:-|-:|\n|1|2|"}</Markdown>);
+
+  const table = screen.getByRole("table");
+  const [headerRow, bodyRow] = within(table).getAllByRole("row");
+  expect(headerRow).not.toHaveClass("hover:bg-fill-hover");
+  expect(bodyRow).toHaveClass("hover:bg-fill-hover");
+
+  const columns = [
+    ["a", "1", "left"],
+    ["b", "2", "right"],
+  ];
+  for (const [header, value, align] of columns) {
+    expect(within(table).getByRole("columnheader", { name: header }).style.textAlign).toBe(align);
+    expect(within(table).getByRole("cell", { name: value }).style.textAlign).toBe(align);
+  }
 });
 
 // Behavior: a link opens in a new tab without giving that page access back to
@@ -112,19 +166,70 @@ test.each(["```\n```", "```bash\n```"])("an empty fenced block %j shows no text"
   expect(container.querySelector("pre")).toHaveTextContent(/^$/);
 });
 
-// Behavior: the copy button puts the block's code on the clipboard (without the
-// trailing newline), is named "Copied" for two seconds, then "Copy code" again.
-test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-  render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
+describe("markdown_code_copy", () => {
+  // Behavior: the copy button puts the block's code on the clipboard (without
+  // the trailing newline) and announces "Copied" for two seconds. Its name
+  // stays "Copy code", so the result is read from the status region.
+  test("copying a code block puts its code on the clipboard and confirms briefly", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    render(<Markdown>{"```bash\nnpm ci\nmake check\n```"}</Markdown>);
 
-  await user.click(screen.getByRole("button", { name: "Copy code" }));
-  expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
-  expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(writeText).toHaveBeenCalledWith("npm ci\nmake check");
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "copied");
 
-  await act(() => vi.advanceTimersByTimeAsync(2000));
-  expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole("status")).toHaveTextContent(/^$/);
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "idle");
+  });
+
+  // Behavior: the button hides until hover or focus, but stays shown while a
+  // result shows (the pointer may have left) and always on a touch screen.
+  test("the copy button stays shown while its result shows, and on a touch screen", () => {
+    render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+    const wrapper = copyWrapper();
+    expect(wrapper).toHaveClass("opacity-0", "group-hover:opacity-100", "focus-within:opacity-100");
+    expect(wrapper).toHaveClass(
+      "data-[state=copied]:opacity-100",
+      "data-[state=failed]:opacity-100",
+      "[@media(hover:none)]:opacity-100",
+    );
+  });
+
+  // Behavior: a refused copy says "Couldn't copy" instead of failing silently,
+  // and the rejection is caught, never left unhandled.
+  test("a refused copy says it couldn't copy", async () => {
+    const user = userEvent.setup();
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
+    render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+
+    await user.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(writeText).toHaveBeenCalledWith("make check");
+    await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"));
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+    expect(copyWrapper()).toHaveAttribute("data-state", "failed");
+  });
 });
+
+// Behavior: the copy button's tooltip opens to the left, so it never covers
+// the first line of the code it sits on.
+test("the code block's copy tooltip opens to the left", () => {
+  render(<Markdown>{"```bash\nmake check\n```"}</Markdown>);
+  const tooltip = screen.getByRole("button", { name: "Copy code" }).closest("[data-tip]");
+  expect(tooltip).toHaveAttribute("data-tip", "Copy code");
+  expect(tooltip).toHaveClass("tooltip-left");
+});
+
+/** The CopyButton wrapper of the one code block, which carries its state and its show/hide classes. */
+function copyWrapper(): HTMLElement {
+  const wrapper = screen.getByRole("button", { name: "Copy code" }).closest<HTMLElement>("[data-state]");
+  if (!wrapper) throw new Error("no CopyButton wrapper with data-state");
+  return wrapper;
+}

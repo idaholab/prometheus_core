@@ -20,8 +20,8 @@ import type { ReactNode } from "react";
 export type SectionLabelVariant = "default" | "panel";
 
 const VARIANT_CLASSES: Record<SectionLabelVariant, string> = {
-  default: "text-xs text-base-content/60",
-  panel: "font-mono text-[9px] tracking-[0.04em] text-base-content/50",
+  default: "text-xs text-content-subtle",
+  panel: "font-mono text-[9px] tracking-[0.04em] text-content-subtle",
 };
 
 interface SectionLabelProps {

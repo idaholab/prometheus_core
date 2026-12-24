@@ -43,6 +43,20 @@ test("reads_each_theme_block_and_its_tokens_in_order", () => {
   assert.equal(tokenValue(tokens, "light", "--radius-box"), "1rem");
 });
 
+test("adds_the_tokens_written_once_for_every_theme_to_each_theme", () => {
+  const tokens = parseThemeTokens(`
+    @plugin "daisyui/theme" { name: "light"; --color-base-100: white; }
+    @plugin "daisyui/theme" { name: "dark"; --color-base-100: black; }
+    :root,
+    [data-theme] { /* shared */ --color-line: color-mix(in oklab, red 10%, transparent); }
+  `);
+  assert.deepEqual(
+    tokens.themes.light.map((token) => token.name),
+    ["--color-base-100", "--color-line"],
+  );
+  assert.equal(tokenValue(tokens, "dark", "--color-line"), "color-mix(in oklab, red 10%, transparent)");
+});
+
 test("skips_a_theme_block_with_no_name", () => {
   assert.deepEqual(parseThemeTokens(`@plugin "daisyui/theme" { --color-primary: red; }`).themes, {});
 });

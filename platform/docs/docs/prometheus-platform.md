@@ -78,11 +78,14 @@ The backend reads `backend/app/config.yml`:
 
 ```yaml
 chat-intro: "Welcome to the Prometheus Platform."
-chat-suggestion-title: "What would you like to do today?"
 
-workflow-suggestions:
-  - "Design a Rankine cycle based power generation system"
-  - "Run FTL Safety Analysis"
+# Suggestion cards on the chat's welcome screen (Beginner chat type). Off unless
+# set: the shipped config has none. To turn them on, add a title and prompts:
+chat-suggestion-title: ""
+workflow-suggestions: []
+#   chat-suggestion-title: "What would you like to do today?"
+#   workflow-suggestions:
+#     - "Perform a thermal analysis of SS316 at 400C"
 
 agent-url: "http://localhost:8001"
 agent-secret: ""
@@ -126,7 +129,10 @@ Uploads are sent to the backend; the frontend renders each type with the matchin
 - `.e` / `.exo` (Exodus) -- rendered client-side with MeshViewer (VTK.js)
 - `.stl` (STL) -- rendered client-side with MeshViewer (VTK.js)
 - `.ifc` -- rendered with IFCViewer
+- `.step` / `.stp` (STEP), `.iges` / `.igs` (IGES), `.brep` / `.brp` (BREP) -- rendered in the browser with the CAD viewer
 - `.pdf` -- displayed inline
+
+The first time you view a mesh, the backend prepares it for the viewer, which can take a minute for a large file; the viewer says "Preparing mesh…" meanwhile, and later views open at once. If preparing fails, the viewer offers **Retry** and **Download original file**.
 
 ## Frontend components
 

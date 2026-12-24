@@ -11,15 +11,22 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Check that every tracked Dockerfile and compose file pins its images by digest.
+"""Check that every tracked Dockerfile, compose file and Helm values file pins its images by digest.
 
 A pinned image ends in ``@sha256:`` and 64 hex digits, such as
 ``node:22.19.0-bookworm-slim@sha256:...``. Keep the tag in front so Dependabot
-can update both. Not checked:
+can update both. In a Helm values file, an image is either one string under a
+key ending in ``image`` or ``Image`` (``waitImage: busybox:1.37.0@sha256:...``),
+checked like a compose ``image:``, or an ``image:`` map. A map that sets its own
+``registry`` or ``tag`` is a third-party image and needs a ``digest:
+sha256:...`` too. Not checked:
 
 - ``FROM`` an earlier stage of the same Dockerfile, or ``scratch``
 - an image built from variables, such as the agents'
   ``${PROMETHEUS_API_BASE_IMAGE_REPO}:${PROMETHEUS_API_BASE_IMAGE_HASH}``
+- an ``image:`` map with only a ``repository``: a first-party image, which
+  takes the release tag from ``global.image.tag``
+- an ``image:`` map with no ``repository``, such as the defaults in ``global.image``
 
     check_image_pins.py   # list unpinned images, exit 1 if there are any
 
@@ -37,6 +44,8 @@ from pathlib import Path
 
 DOCKERFILES = ["*Dockerfile", "*Dockerfile.*", "*.Dockerfile"]
 COMPOSE_FILES = ["*docker-compose*.yml", "*docker-compose*.yaml", "*compose.yml", "*compose.yaml"]
+# The chart's values*.yaml and each agent's helm-values.yaml
+VALUES_FILES = ["values*.yaml", "helm-values.yaml"]
 EXCLUDE = [
     # Syntax-highlighting fixtures for the code-render agent, not real files
     "platform/agents/debug-agents/code-render-debug-agent/samples/*",
@@ -47,6 +56,8 @@ DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 FROM = re.compile(r"^\s*FROM\s+((?:--\S+\s+)*)(\S+)(?:\s+AS\s+(\S+))?\s*$", re.IGNORECASE)
 # image: name, optionally quoted, ignoring a trailing comment
 IMAGE = re.compile(r"""^\s*image:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$""")
+# key: value in a values file, with the value unquoted and any trailing comment dropped
+VALUES_KEY = re.compile(r"""^(\s*)([A-Za-z0-9_]+):\s*["']?([^"'\s#]*)["']?\s*(?:#.*)?$""")
 
 
 def is_pinned(image: str) -> bool:
@@ -80,6 +91,37 @@ def check_compose(text: str) -> list[tuple[int, str]]:
     return unpinned
 
 
+def check_values(text: str) -> list[tuple[int, str]]:
+    """Return the line number and image of each unpinned image in a Helm values file."""
+    lines = text.splitlines()
+    unpinned = []
+    for number, line in enumerate(lines, 1):
+        match = VALUES_KEY.match(line)
+        if not match or not (match.group(2) == "image" or match.group(2).endswith("Image")):
+            continue
+        indent, value = len(match.group(1)), match.group(3)
+        if value:
+            if not is_pinned(value):
+                unpinned.append((number, value))
+            continue
+        # A map: its keys are the lines indented further, up to the next line that isn't
+        fields: dict[str, str] = {}
+        for child in lines[number:]:
+            if not child.strip() or child.lstrip().startswith("#"):
+                continue
+            if len(child) - len(child.lstrip()) <= indent:
+                break
+            if field := VALUES_KEY.match(child):
+                fields.setdefault(field.group(2), field.group(3))
+        # No repository: the defaults (global.image), not an image
+        if not fields.get("repository") or not (fields.get("registry") or fields.get("tag")):
+            continue
+        reference = f"{fields.get('registry', '')}/{fields.get('repository', '')}:{fields.get('tag', '')}".lstrip("/")
+        if not DIGEST.search("@" + fields.get("digest", "")):
+            unpinned.append((number, reference))
+    return unpinned
+
+
 def tracked_files(root: Path) -> list[str]:
     """Return the repository's tracked files, relative to ``root``, minus ``EXCLUDE``."""
     out = subprocess.run(["git", "ls-files"], cwd=root, check=True, capture_output=True, text=True)
@@ -93,7 +135,7 @@ def matches(name: str, patterns: list[str]) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Check every tracked Dockerfile and compose file; return 1 if any image is unpinned."""
+    """Check every tracked Dockerfile, compose and values file; return 1 if any image is unpinned."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.parse_args(argv)
 
@@ -113,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
             check = check_dockerfile
         elif matches(name, COMPOSE_FILES):
             check = check_compose
+        elif matches(name, VALUES_FILES):
+            check = check_values
         else:
             continue
         checked += 1

@@ -80,6 +80,12 @@ def registry_name(agent_dir: Path) -> str:
     return card["name"].lower().replace(" ", "-")
 
 
+# Every URL checked is on localhost. urllib sends localhost through http_proxy
+# too unless no_proxy lists it, and the registry check carries AGENT_SECRET, so
+# proxy settings are ignored rather than trusted to have the exemption.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def get(url: str, headers: dict[str, str] | None = None) -> bytes:
     """GET ``url`` and return the body.
 
@@ -95,7 +101,7 @@ def get(url: str, headers: dict[str, str] | None = None) -> bytes:
         urllib.error.URLError: The connection failed or timed out.
     """
     request = urllib.request.Request(url, headers=headers or {})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with _DIRECT.open(request, timeout=10) as response:
         return response.read()
 
 

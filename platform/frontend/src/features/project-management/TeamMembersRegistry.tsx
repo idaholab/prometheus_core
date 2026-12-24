@@ -55,7 +55,7 @@ export function TeamMembersRegistry({
 
   const columns: DataTableColumn<TeamMember>[] = [
     { id: "name", header: "Name", value: (m) => m.name, className: "font-semibold text-base-content" },
-    { id: "email", header: "Email Address", value: (m) => m.email, className: "text-base-content/60" },
+    { id: "email", header: "Email Address", value: (m) => m.email, className: "text-content-subtle" },
     {
       id: "role",
       header: "Role",
@@ -73,19 +73,15 @@ export function TeamMembersRegistry({
       id: "lastActive",
       header: "Last Active",
       value: (m) => m.lastActive,
-      className: "text-base-content/60",
+      className: "text-content-subtle",
     },
     {
       id: "actions",
       header: "Actions",
       cell: (m) => (
         <div className="flex gap-1">
-          <button type="button" className="btn btn-outline btn-xs" aria-label={`Edit ${m.name}`}>
-            Edit
-          </button>
-          <button type="button" className="btn btn-outline btn-error btn-xs" aria-label={`Revoke ${m.name}`}>
-            Revoke
-          </button>
+          <Button size="xs" outline label="Edit" srLabel={m.name} />
+          <Button size="xs" variant="error" outline label="Revoke" srLabel={m.name} />
         </div>
       ),
     },

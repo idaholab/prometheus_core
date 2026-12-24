@@ -46,6 +46,12 @@ interface LayoutJobsConsoleProps {
   onSelect: (id: string) => void;
   /** Cancels a job, after the user confirms. */
   onCancel: (id: string) => void;
+  /** Runs a job again with the same inputs. */
+  onRerun: (id: string) => void;
+  /** Opens a job a record links to, clearing filters that would hide it. */
+  onOpenJob: (id: string) => void;
+  /** IDs of every job on the page, before filters, which a record's links can open. */
+  knownJobs: ReadonlySet<string>;
   /** Where the empty page's and the detail's buttons go. */
   paths: JobDetailPaths;
 }
@@ -68,6 +74,9 @@ export function LayoutJobsConsole({
   selectedId,
   onSelect,
   onCancel,
+  onRerun,
+  onOpenJob,
+  knownJobs,
   paths,
 }: LayoutJobsConsoleProps) {
   const list = useRef<HTMLDivElement>(null);
@@ -81,6 +90,10 @@ export function LayoutJobsConsole({
     canceling.current = false;
     if (!selectedShown) list.current?.focus();
   }, [jobs, selectedShown]);
+  // Set when Re-run or a link opens another job. The old panel, and the
+  // control that had focus, unmount with it, so the new panel focuses its
+  // heading. Read once by the panel it opens.
+  const openedFromPanel = useRef(false);
 
   if (!hasJobs) {
     return (
@@ -140,10 +153,10 @@ export function LayoutJobsConsole({
             />
           </div>
           <div className="flex items-center justify-between gap-4 font-mono text-[11px] uppercase">
-            <span className="font-mono text-[11px] text-base-content/70">
+            <span className="font-mono text-[11px] text-content-muted">
               {tabLabel} jobs · {rangeLabel}
             </span>
-            <span className="font-mono text-[11px] text-base-content/50">Sort: Needs attention first</span>
+            <span className="font-mono text-[11px] text-content-subtle">Sort: Needs attention first</span>
           </div>
         </div>
       }
@@ -159,7 +172,7 @@ export function LayoutJobsConsole({
             className="outline-none"
           >
             {jobs.length === 0 ? (
-              <p className="m-0 py-8 text-center text-sm text-base-content/60">No matching jobs.</p>
+              <p className="m-0 py-8 text-center text-sm text-content-subtle">No matching jobs.</p>
             ) : (
               <ul className="m-0 flex list-none flex-col gap-2 p-0">
                 {jobs.map((job) => (
@@ -182,6 +195,16 @@ export function LayoutJobsConsole({
               canceling.current = true;
               onCancel(id);
             }}
+            onRerun={(id) => {
+              openedFromPanel.current = true;
+              onRerun(id);
+            }}
+            onOpenJob={(id) => {
+              openedFromPanel.current = true;
+              onOpenJob(id);
+            }}
+            focusOnOpenRef={openedFromPanel}
+            knownJobs={knownJobs}
           />
         )
       }

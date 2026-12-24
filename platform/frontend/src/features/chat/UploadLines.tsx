@@ -15,7 +15,8 @@ import { canOpenInPanel } from "@/features/artifacts";
 import { artifactContentUrl } from "@/lib/api/client";
 import type { ArtifactMeta } from "@/lib/api/types";
 import { chatStore } from "./store/chat";
-import { formatBytes, type UploadLine } from "./store/uploadLines";
+import { formatBytes } from "@/lib/bytes";
+import type { UploadLine } from "./store/uploadLines";
 import { UploadThumb } from "./UploadThumb";
 
 const ROW = "flex w-full max-w-sm items-center gap-3 rounded-lg border bg-base-200 px-3 py-2.5 text-left";
@@ -29,10 +30,10 @@ function metaText(line: UploadLine): string {
 }
 
 const META_CLASS: Record<UploadLine["status"], string> = {
-  saving: "text-base-content/50",
-  saved: "text-success",
+  saving: "text-content-subtle",
+  saved: "text-success-ink",
   not_saved: "text-error",
-  unknown: "text-warning",
+  unknown: "text-warning-ink",
 };
 
 /** The thumbnail or icon, the name and the meta line. Spans only, since a button holds
@@ -70,14 +71,14 @@ function UploadLineRow({ line }: { line: UploadLine }) {
   if (!artifact) {
     const border =
       line.status === "not_saved"
-        ? "border-error/40"
+        ? "border-line-error"
         : line.status === "unknown"
-          ? "border-warning/40"
+          ? "border-line-warning"
           : "border-base-300";
     return <div className={`${ROW} ${border}`}>{body}</div>;
   }
 
-  const interactive = `${ROW} border-base-300 transition-colors hover:border-primary/40 hover:bg-base-300`;
+  const interactive = `${ROW} border-base-300 transition-colors hover:border-line-primary hover:bg-base-300`;
   if (canOpenInPanel(artifact)) {
     return (
       <button

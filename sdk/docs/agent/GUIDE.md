@@ -133,6 +133,37 @@ that point: the cancel handler owns the canceled status.
 
 ---
 
+## Stopping external work on cancel
+
+`CancelTask` cancels the coroutine running `_execute`. A job it submitted elsewhere, such
+as an HPC pipeline, keeps running unless the agent stops it in `on_cancel`. Name the job
+after the task, so that `on_cancel` can find it without the coroutine's help:
+
+```python
+class SimulationAgent(PrometheusAgent):
+    async def _execute(self, params, context, event_queue):
+        await self.scheduler.submit(params, name=context.task_id)
+        return await self.scheduler.wait(name=context.task_id)
+
+    async def on_cancel(self, context):
+        await self.scheduler.cancel(name=context.task_id)
+```
+
+- It runs only for a `CancelTask`, never on a shutdown or when the caller's connection
+  drops: those leave the job running for the caller to come back to. It also runs for a
+  task paused at an `INPUT_REQUIRED` form, unless the agent restarted since: some a2a-sdk
+  versions then cancel the stored task without calling the agent.
+- `_execute` is cancelled before, during or after `on_cancel`, depending on the a2a-sdk
+  version. Don't drop in a `finally` what `on_cancel` needs, and expect a job whose
+  submission was cut off to appear a moment later.
+- The canceled status has already been sent, and any status `_execute` still emits is
+  dropped.
+- The cancel request carries no user identity, so use the agent's own credentials or keep
+  an authenticated client.
+- Raising, or taking longer than 10 s, is logged and changes nothing else.
+
+---
+
 ## The `_execute` Contract
 
 ### Signature

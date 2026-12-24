@@ -64,7 +64,7 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
       <MeshCrashBoundary
         fallback={
           <div className="my-2 flex w-full flex-col items-center gap-2 rounded-lg border border-base-300 p-4 text-sm">
-            <span role="alert" className="text-error/80">
+            <span role="alert" className="text-error-ink">
               The mesh viewer crashed.
             </span>
             {download}
@@ -79,14 +79,14 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
   return (
     <div
       ref={placeholderRef}
-      className="my-2 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-base-300 bg-base-200/40 p-4 text-sm"
+      className="my-2 flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-base-300 bg-base-200 p-4 text-sm"
       style={{ minHeight: height }}
       aria-busy={state.kind === "loading"}
     >
       <span className="font-medium text-base-content">{title}</span>
       {state.kind === "failed" && (
         <>
-          <span role="alert" className="text-error/80">
+          <span role="alert" className="text-error-ink">
             {state.message}
           </span>
           <span className="flex gap-2">
@@ -94,14 +94,14 @@ export function LazyMeshProps({ meshUrl, downloadUrl, title, height, children }:
             {download}
           </span>
           {downloadUrl && (
-            <span className="text-xs text-base-content/50">
+            <span className="text-xs text-content-subtle">
               The original file opens in a mesh tool such as ParaView.
             </span>
           )}
         </>
       )}
       {state.kind === "loading" && (
-        <span className="flex items-center gap-2 text-base-content/60">
+        <span className="flex items-center gap-2 text-content-subtle">
           <span className="loading loading-spinner loading-xs" />
           Preparing mesh… the first view can take a minute.
         </span>

@@ -121,6 +121,16 @@ def test_a_json_prompt_returns_the_file_by_url_not_inline():
     assert "json_body" not in artifact
 
 
+def test_an_html_prompt_returns_the_report_by_url():
+    result, _ = _execute({"query": "show me the html report", "conversation_id": "conv-1"})
+
+    (artifact,) = result["new_artifacts"]
+    assert result["response_text"] == "Here is the report."
+    assert artifact["name"] == "report.html"
+    assert artifact["mime_type"] == "text/html"
+    assert artifact["uri"] == f"{_MODULE.SAMPLES_BASE_URL}/report.html"
+
+
 def test_each_artifact_gets_its_own_id():
     first, _ = _execute({"query": "mesh"})
     second, _ = _execute({"query": "mesh"})

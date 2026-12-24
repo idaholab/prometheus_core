@@ -250,6 +250,58 @@ def _validate_dependencies(step_ids: List[str], steps: List[Dict[str, Any]]) -> 
                 raise WorkflowCompileError(f"Unknown depends_on reference '{dep}' in step '{step.get('id')}'")
 
 
+def _extract_step_binding_refs(value: Any, refs: List[str]) -> None:
+    """Collect every `step.*` `from` source in a binding tree (dicts and lists)."""
+    if isinstance(value, dict):
+        source = value.get("from")
+        if isinstance(source, str):
+            if source.startswith("step."):
+                refs.append(source)
+            return
+        if "literal" in value:
+            return
+        for item in value.values():
+            _extract_step_binding_refs(item, refs)
+    elif isinstance(value, list):
+        for item in value:
+            _extract_step_binding_refs(item, refs)
+
+
+def _validate_step_sources(definition: WorkflowDefinition, steps: List[Dict[str, Any]]) -> None:
+    """Reject `step.*` sources the executor could not resolve, in every execution mode.
+
+    A `step.<id>.*` source in a step's params must name a known step that is an ancestor
+    of the reading step through `depends_on`. An `outputs.final.from` that starts with
+    `step.` must name a known step; it resolves after every step, so no ancestor rule applies.
+    The executor resolves a bare `outputs.final.from` (`<id>.result`) against the step results,
+    so its first segment must name a known step too.
+    """
+    known = {str(step["id"]) for step in steps}
+    ancestors_by_step = _build_ancestor_map(steps)
+    for step in definition.steps:
+        refs: List[str] = []
+        _extract_step_binding_refs(step.params, refs)
+        for source in refs:
+            source_id = source[len("step.") :].split(".", 1)[0]
+            if source_id not in known:
+                raise WorkflowCompileError(
+                    f"Workflow '{definition.id}' step '{step.id}' reads unknown step '{source_id}' in source '{source}'"
+                )
+            if source_id not in ancestors_by_step.get(step.id, set()):
+                raise WorkflowCompileError(
+                    f"Workflow '{definition.id}' step '{step.id}' reads source '{source}' "
+                    f"but '{source_id}' is not an ancestor through depends_on"
+                )
+    final = definition.outputs.final.get("from")
+    if isinstance(final, str) and final:
+        final_path = final[len("step.") :] if final.startswith("step.") else final
+        final_id = final_path.split(".", 1)[0]
+        if final_id not in known:
+            raise WorkflowCompileError(
+                f"Workflow '{definition.id}' outputs.final reads unknown step '{final_id}' in source '{final}'"
+            )
+
+
 def _detect_cycles(step_ids: List[str], steps: List[Dict[str, Any]]) -> None:
     graph: Dict[str, List[str]] = {}
     for step in steps:
@@ -288,10 +340,14 @@ def compile_workflow(
     step_ids = [step.id for step in definition.steps]
     if len(step_ids) != len(set(step_ids)):
         raise WorkflowCompileError(f"Workflow '{definition.id}' has duplicate step IDs")
+    for step_id in step_ids:
+        if "." in step_id:
+            raise WorkflowCompileError(f"Workflow '{definition.id}' step id '{step_id}' contains a '.'")
 
     steps_raw = [step.model_dump() for step in definition.steps]
     _validate_dependencies(step_ids, steps_raw)
     _detect_cycles(step_ids, steps_raw)
+    _validate_step_sources(definition, steps_raw)
 
     compiled_patterns: List[CompiledPattern] = []
     for pattern in definition.matching.patterns:

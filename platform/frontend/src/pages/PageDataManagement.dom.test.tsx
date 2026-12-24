@@ -54,18 +54,18 @@ test("data management: type chips filter the artifacts, a source switch flips an
     expect(artifactNames()).toHaveLength(6);
 
     await user.click(chip("Meshes"));
-    expect(screen.getByRole("checkbox", { name: SWITCH_NAME })).toBeChecked();
-    await user.click(screen.getByRole("checkbox", { name: SWITCH_NAME }));
-    expect(screen.getByRole("checkbox", { name: SWITCH_NAME })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: SWITCH_NAME })).toBeChecked();
+    await user.click(screen.getByRole("switch", { name: SWITCH_NAME }));
+    expect(screen.getByRole("switch", { name: SWITCH_NAME })).not.toBeChecked();
 
     unmount();
     render(<PageDataManagement />);
-    expect(screen.getByRole("checkbox", { name: SWITCH_NAME })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: SWITCH_NAME })).not.toBeChecked();
     expect(chip("All")).toHaveAttribute("aria-pressed", "true");
     expect(artifactNames()).toHaveLength(6);
   } finally {
     // The store is a module singleton: leave the placeholder state for the other tests.
-    const box = screen.queryByRole<HTMLInputElement>("checkbox", { name: SWITCH_NAME });
+    const box = screen.queryByRole<HTMLInputElement>("switch", { name: SWITCH_NAME });
     if (box && !box.checked) act(() => toggleSource(SOURCE_ID));
   }
 });

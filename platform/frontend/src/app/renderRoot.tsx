@@ -18,8 +18,9 @@ import type { Root } from "react-dom/client";
  *
  * StrictMode (dev only) mounts every component twice, to show effects that
  * don't clean up. It was off from May 2026 because the old Chainlit client
- * loaded twice; the startup calls are idempotent now (see LayoutApp). In dev,
- * Login's provider list and Chat History's first load are fetched twice.
+ * loaded twice; the startup calls are idempotent now (see LayoutApp), RTK
+ * Query shares one request between both mounts, and an effect that fetches
+ * cancels its request in the cleanup, so each loads once.
  */
 export function renderRoot(root: Pick<Root, "render">, tree: ReactNode): void {
   root.render(<StrictMode>{tree}</StrictMode>);

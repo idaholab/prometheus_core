@@ -145,6 +145,9 @@ function Console({ initial, tab }: { initial: Job[]; tab: JobTab }) {
       selectedId={selectedId}
       onSelect={setSelectedId}
       onCancel={(id) => setJobs((all) => all.map((j) => (j.id === id ? cancelJob(j) : j)))}
+      onRerun={() => {}}
+      onOpenJob={() => {}}
+      knownJobs={new Set()}
       paths={{ conversation: "/chat", workflows: "/workflows", approvalQueue: "/approval-queue" }}
     />
   );
@@ -244,6 +247,45 @@ test("Open conversation and View workflow go where they say", async () => {
   await router.navigate("/jobs");
   await user.click(await screen.findByRole("button", { name: "Open conversation" }));
   expect(router.state.location.pathname).toBe("/chat");
+});
+
+// Behavior: a running job's Artifacts tab lists what it's made so far, with
+// no later jobs yet, since it has no record; it opens on Steps.
+test("a running job's Artifacts tab, before it has a record", async () => {
+  const user = userEvent.setup();
+  renderConsole([BY_STAGE]);
+
+  expect(details().getByRole("tab", { name: "Steps" })).toHaveAttribute("aria-selected", "true");
+  expect(details().queryByRole("tab", { name: "Provenance" })).not.toBeInTheDocument();
+  await user.click(details().getByRole("tab", { name: "Artifacts 1" }));
+
+  expect(details().getByRole("listitem", { name: "material_data.json" })).toHaveTextContent("Step 1");
+  expect(details().getByText("No later jobs used these outputs.")).toBeInTheDocument();
+});
+
+// Behavior: a finished chat turn's Provenance has no workflow row, since it
+// didn't come from one; its Versions start with the steps.
+test("a chat turn's Provenance has no workflow row", () => {
+  renderConsole([
+    {
+      ...CHAT_TURN,
+      status: "finished",
+      detail: {
+        ...CHAT_TURN.detail!,
+        artifacts: [{ name: "materials.json", type: "JSON", step: 1 }],
+        record: {
+          inputs: [{ name: "alloys", value: "SS316, Alloy 690" }],
+          versions: [{ label: "step 1", value: "Data Agent v1.0" }],
+          events: [],
+          usedBy: [],
+        },
+      },
+    },
+  ]);
+
+  const versions = details().getByRole("region", { name: "Versions" });
+  expect(versions).not.toHaveTextContent("workflow");
+  expect(versions).toHaveTextContent("step 1Data Agent v1.0");
 });
 
 // Behavior: picking another job switches the whole panel to it.

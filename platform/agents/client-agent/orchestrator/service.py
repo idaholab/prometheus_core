@@ -252,7 +252,8 @@ class OrchestratorAgent(PrometheusAgent):
         workflow_id = str(request.path_params.get("workflow_id") or "").strip()
         body = await request.json()
         query = body.get("query") or f"Start workflow {workflow_id}"
-        conversation_id = body.get("conversation_id")
+        # The id is fixed here, not in chat(), so the turn below can name it.
+        conversation_id = body.get("conversation_id") or str(uuid.uuid4())
         workflow_version = body.get("workflow_version")
         form_values = body.get("inputs") if isinstance(body.get("inputs"), dict) else None
         artifacts = body.get("artifacts") if isinstance(body.get("artifacts"), list) else None
@@ -276,7 +277,11 @@ class OrchestratorAgent(PrometheusAgent):
             workflow_version=workflow_version,
             selection_source="catalog",
         )
+        # One turn per request, as on the A2A path: every store of this request then
+        # tags its messages with the same turn id.
+        task_tracking.begin_turn(conversation_id, query)
         response = await chat(chat_request)
+        task_tracking.finish_turn(getattr(response, "status", "") or "")
         return JSONResponse(response.model_dump(exclude_none=True))
 
     def _collect_artifact_reference_payloads(self, payload: Any) -> List[Any]:

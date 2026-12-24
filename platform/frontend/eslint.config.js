@@ -52,6 +52,13 @@ const SERVER_DATA_IMPORTS = ["@/lib/api/client", "@/lib/api/client.ts"].map((nam
   message: 'Read server data through RTK Query; see "Server data" in platform/frontend/README.md',
 }));
 
+/* OpenCascade (occt-import-js, LGPL-2.1) ships as its own unmodified files under /vendor/occt/
+ * (occtVendor in vite.config.ts), which the CAD viewer's worker loads by URL. An import, even a
+ * ?url one, would bundle it into the app. */
+const OCCT_MESSAGE = "occt-import-js is served from /vendor/occt/, never bundled: see THIRD_PARTY_NOTICES.md";
+const OCCT_IMPORT = { name: "occt-import-js", message: OCCT_MESSAGE };
+const OCCT_SUBPATHS = { group: ["occt-import-js/*"], message: OCCT_MESSAGE };
+
 /* Files that still import api, each mapped to the api methods it may call today, with its
  * reason. The PPLT-504 subtask that moves a call to RTK Query deletes its method, and the file's
  * entry when none is left. */
@@ -68,19 +75,7 @@ const SERVER_DATA_ALLOWLIST = {
     "getTurn",
     // permanent: the session check after the event stream closes (onStreamError)
     "me",
-    // until PPLT-529: config and session setup
-    "getConfig",
-    "createSession",
-    "resumeConversation",
   ],
-  // until PPLT-529: uploads and slash commands
-  "src/features/chat/Chat.tsx": ["uploadFile", "listCommands"],
-  // until PPLT-529: the history list
-  "src/features/chat/ChatHistory.tsx": ["getRecentConversations"],
-  // until PPLT-529: rename and delete
-  "src/features/chat/ChatHistoryItem.tsx": ["renameConversation", "deleteConversation"],
-  // until PPLT-530: approval requests
-  "src/features/user-approval/store.ts": ["listPendingInteractions", "answerInteraction"],
 };
 
 /* The method rule matches the identifier api, so an allowlisted file imports api under its own
@@ -105,8 +100,8 @@ function importRules(own, serverData) {
     "no-restricted-imports": [
       "error",
       {
-        ...(serverData === true ? { paths: SERVER_DATA_IMPORTS } : {}),
-        patterns: [NO_PARENT_IMPORTS, ...featureBoundary(own)],
+        paths: [OCCT_IMPORT, ...(serverData === true ? SERVER_DATA_IMPORTS : [])],
+        patterns: [NO_PARENT_IMPORTS, OCCT_SUBPATHS, ...featureBoundary(own)],
       },
     ],
   };
@@ -153,12 +148,6 @@ export default defineConfig([
     plugins: { "react-refresh": reactRefresh },
     rules: {
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
-      // react-hooks 7 adds rules for the React Compiler, which this app doesn't
-      // use. This one flags setState called directly in an effect, which costs
-      // an extra render but is correct; the five existing cases (auth reset,
-      // chat prefill, viewer resets, text loading) work as intended. Rewriting
-      // them changes behaviour, so it's left for when the compiler is adopted
-      "react-hooks/set-state-in-effect": "off",
     },
   },
   {

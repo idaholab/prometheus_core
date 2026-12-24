@@ -198,6 +198,8 @@ Tips:
 - Use `"description"` on every property — these descriptions are read by the LLM when constructing calls.
 - Use `"enum"` for fixed-value fields to prevent the orchestrator from guessing.
 - Add `"x_input_source": "runtime"` to a property whose value will be provided by a previous agent's output rather than by the user directly.
+- When a workflow template runs your skill, the same properties build the workflow's input form: `title` becomes the label, `description` the help text, `type` the field type, `enum` a select list, and `minimum`/`maximum` the bounds. Add `unit` (for example `"C"`) and `example` (or `examples`) to show them on the form. A template's `ui.input_overrides` wins over all of these. See [Workflow templates](https://github.com/idaholab/prometheus_core/blob/devel/platform/docs/docs/workflow-templates.md).
+- In a workflow, the template decides which inputs the user must give, not your `required` list: its `inputs.required` paths, every `input.*` binding not marked `optional`, and each of your required properties that it binds from a `context.*` value no earlier step writes. A required property that the template fills from a `literal` or an earlier step's output, or does not bind at all, is not asked for.
 
 **Fill in the specifics.** If you used `setup_agent.py`, the name, skill id, and skill name are already set — you still need to refine the `description`, `usage_notes`, `output_format`, and the `inputSchema` properties for your agent. If you copied the template by hand, replace the `TEMPLATE_*` placeholders too.
 
@@ -717,7 +719,7 @@ The Makefile includes `docker-compose.net_internal.yml`:
 networks:
   agent-network:
     external: true
-    name: prometheus_platform_agent-network
+    name: ${PROMETHEUS_PLATFORM_PROJECT:-prometheus_platform}_agent-network
 ```
 
 `external: true` means "this network was created by someone else; don't try to
@@ -725,7 +727,9 @@ create it yourself." The `name` must match what the platform actually created.
 
 > **Note:** The network name is `<COMPOSE_PROJECT_NAME>_agent-network`. The
 > platform defaults to `prometheus_platform` (the directory name), giving
-> `prometheus_platform_agent-network`.
+> `prometheus_platform_agent-network`. To join a platform started under another
+> `COMPOSE_PROJECT_NAME`, set `PROMETHEUS_PLATFORM_PROJECT` to that project name
+> in your agent's `.env`.
 
 Start your agent after the platform is running:
 
@@ -1007,6 +1011,7 @@ bindings, and output mapping.
 id: my_agent.example_workflow
 name: My Agent Example Workflow
 version: "1.0.0"
+description: Runs the primary skill of My Agent.
 steps:
   - id: run_primary_skill
     skill_id: my_skill

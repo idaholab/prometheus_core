@@ -11,12 +11,14 @@
 // SPDX-License-Identifier: MIT
 
 import { useRef, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { OidcProvider } from "@/lib/api/types";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { apiErrorMessage } from "@/lib/api/baseApi";
 import {
-  errorMessage,
   useCreateOidcProviderMutation,
   useDeleteOidcProviderMutation,
   useListOidcProvidersQuery,
@@ -27,7 +29,7 @@ import {
 const DEFAULT_SCOPES = "openid profile email";
 
 /**
- * Admin > Identity Providers. CRUD for OIDC providers
+ * Org settings > Identity providers. CRUD for OIDC providers
  * (backend/app/routers/admin_oidc.py) -- client_secret is write-only, never
  * shown back; provider_id is immutable after creation (no field for it in
  * the edit dialog). Same table + native <dialog> pattern as AdminUsers.tsx.
@@ -39,7 +41,7 @@ export function AdminOidcProviders() {
   const list = useListOidcProvidersQuery(undefined, { refetchOnMountOrArgChange: LIST_MAX_AGE_SECONDS });
   // A failed load shows its error in place of the table, never rows from before
   // it. RTK keeps the error while the list refetches, so it stays up until a load succeeds
-  const loadError = list.error ? errorMessage(list.error, "Could not load identity providers") : "";
+  const loadError = list.error ? apiErrorMessage(list.error, "Could not load identity providers") : "";
   const providers = list.error ? null : (list.data ?? null);
   const [createProvider] = useCreateOidcProviderMutation();
   const [updateProvider] = useUpdateOidcProviderMutation();
@@ -107,7 +109,7 @@ export function AdminOidcProviders() {
       }).unwrap();
       createDialogRef.current?.close();
     } catch (err) {
-      setCreateError(errorMessage(err, "Could not create provider"));
+      setCreateError(apiErrorMessage(err, "Could not create provider"));
     } finally {
       setCreating(false);
     }
@@ -145,7 +147,7 @@ export function AdminOidcProviders() {
       }).unwrap();
       editDialogRef.current?.close();
     } catch (err) {
-      setEditError(errorMessage(err, "Could not update provider"));
+      setEditError(apiErrorMessage(err, "Could not update provider"));
     } finally {
       setSaving(false);
     }
@@ -158,16 +160,66 @@ export function AdminOidcProviders() {
     try {
       await deleteProvider(provider.id).unwrap();
     } catch (err) {
-      setDeleteError(errorMessage(err, "Could not delete provider"));
+      setDeleteError(apiErrorMessage(err, "Could not delete provider"));
     }
   };
+
+  const columns: DataTableColumn<OidcProvider>[] = [
+    {
+      id: "providerId",
+      header: "Provider ID",
+      value: (provider) => provider.provider_id,
+      className: "font-mono text-xs",
+    },
+    { id: "displayName", header: "Display name", value: (provider) => provider.display_name },
+    {
+      id: "issuer",
+      header: "Issuer",
+      value: (provider) => provider.issuer_url,
+      className: "text-content-subtle",
+    },
+    { id: "defaultRole", header: "Default role", value: (provider) => provider.default_role },
+    {
+      id: "status",
+      header: "Status",
+      cell: (provider) => (
+        <StatusPill
+          label={provider.is_enabled ? "enabled" : "disabled"}
+          tone={provider.is_enabled ? "success" : "neutral"}
+        />
+      ),
+    },
+    {
+      id: "actions",
+      header: "Actions",
+      cell: (provider) => (
+        <div className="flex gap-1">
+          <Button
+            size="xs"
+            outline
+            label="Edit"
+            srLabel={provider.display_name}
+            onClick={() => openEdit(provider)}
+          />
+          <Button
+            size="xs"
+            variant="error"
+            outline
+            label="Delete"
+            srLabel={provider.display_name}
+            onClick={() => handleDelete(provider)}
+          />
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h3>Identity Providers</h3>
-          <p className="text-xs text-base-content/50">
+          <h3>Identity providers</h3>
+          <p className="text-xs text-content-subtle">
             Generic OIDC only. Redirect URI to register with the provider: this backend's{" "}
             <code>/api/auth/callback/&lt;provider_id&gt;</code>.
           </p>
@@ -175,73 +227,20 @@ export function AdminOidcProviders() {
         <Button variant="primary" size="sm" icon={<Plus />} label="New provider" onClick={openCreate} />
       </div>
 
-      {deleteError && (
-        <div role="alert" className="alert alert-error text-xs">
-          {deleteError}
-        </div>
-      )}
+      {deleteError && <Alert tone="error">{deleteError}</Alert>}
 
       {loadError ? (
-        <div role="alert" className="alert alert-error text-xs">
-          {loadError}
-        </div>
+        <Alert tone="error">{loadError}</Alert>
       ) : providers === null ? (
-        <div className="text-sm text-base-content/50">Loading...</div>
+        <div className="text-sm text-content-subtle">Loading...</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th>Provider ID</th>
-                <th>Display name</th>
-                <th>Issuer</th>
-                <th>Default role</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {providers.map((provider) => (
-                <tr key={provider.id}>
-                  <td className="font-mono text-xs">{provider.provider_id}</td>
-                  <td>{provider.display_name}</td>
-                  <td className="text-base-content/60">{provider.issuer_url}</td>
-                  <td>{provider.default_role}</td>
-                  <td>
-                    <StatusPill
-                      label={provider.is_enabled ? "enabled" : "disabled"}
-                      tone={provider.is_enabled ? "success" : "neutral"}
-                    />
-                  </td>
-                  <td className="flex gap-1 justify-end">
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon={<Pencil />}
-                      ariaLabel={`Edit ${provider.display_name}`}
-                      onClick={() => openEdit(provider)}
-                    />
-                    <Button
-                      variant="error"
-                      soft
-                      size="xs"
-                      icon={<Trash2 />}
-                      ariaLabel={`Delete ${provider.display_name}`}
-                      onClick={() => handleDelete(provider)}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {providers.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="text-center text-base-content/50">
-                    No identity providers configured.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={providers}
+          columns={columns}
+          rowId={(provider) => provider.id}
+          empty="No identity providers configured."
+          label="Identity providers"
+        />
       )}
 
       <dialog ref={createDialogRef} className="modal" aria-labelledby="oidc-create-title">
@@ -250,11 +249,7 @@ export function AdminOidcProviders() {
             New identity provider
           </h3>
           <div className="space-y-3">
-            {createError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {createError}
-              </div>
-            )}
+            {createError && <Alert tone="error">{createError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="oidc-create-provider-id">
                 <span className="label-text text-xs uppercase tracking-wider">Provider ID</span>
@@ -267,7 +262,7 @@ export function AdminOidcProviders() {
                 onChange={(e) => setCreateProviderId(e.target.value)}
                 autoFocus
               />
-              <span className="text-xs text-base-content/40 mt-1">
+              <span className="text-xs text-content-subtle mt-1">
                 Lowercase letters, digits, hyphens. Cannot be changed later.
               </span>
             </div>
@@ -371,11 +366,7 @@ export function AdminOidcProviders() {
             Edit {editing?.display_name}
           </h3>
           <div className="space-y-3">
-            {editError && (
-              <div role="alert" className="alert alert-error text-xs">
-                {editError}
-              </div>
-            )}
+            {editError && <Alert tone="error">{editError}</Alert>}
             <div className="form-control">
               <label className="label pb-1" htmlFor="oidc-edit-display-name">
                 <span className="label-text text-xs uppercase tracking-wider">Display name</span>

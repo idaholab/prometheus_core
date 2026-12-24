@@ -41,7 +41,7 @@ export function LayoutApprovalQueue({ counters, checkpoints, selectedId }: Appro
         <QueueSummary counters={counters} />
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <SectionLabel>System approval checkpoint queue</SectionLabel>
-          <span className="text-[11px] uppercase text-base-content/50">Sorted by: Most urgent first</span>
+          <span className="text-[11px] uppercase text-content-subtle">Sorted by: Most urgent first</span>
         </div>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {checkpoints.map((checkpoint) => (
@@ -59,7 +59,7 @@ export function LayoutApprovalQueue({ counters, checkpoints, selectedId }: Appro
         {selected ? (
           <CheckpointDetail checkpoint={selected} />
         ) : (
-          <p className="m-0 text-sm text-base-content/50">Select a checkpoint to review it.</p>
+          <p className="m-0 text-sm text-content-subtle">Select a checkpoint to review it.</p>
         )}
       </section>
     </div>

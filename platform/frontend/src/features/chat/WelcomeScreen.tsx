@@ -15,22 +15,19 @@
  * strip, a hero, and a grid of suggestion cards.
  *
  * Visuals come from the redesign's `HomeWelcome`; the content is real —
- * intro/suggestion copy from the backend `/api/config` payload (falling back
- * to `src/config.ts`), gated to the Beginner chat profile exactly as the
- * pre-redesign welcome screen was. It renders *above* Chat's own composer, so
+ * intro/suggestion copy from the backend `/api/config` payload, gated to the
+ * Beginner chat profile exactly as the pre-redesign welcome screen was. The
+ * intro falls back to `src/config.ts`; the cards and their title don't, so a
+ * deployment that sets no `workflow-suggestions` shows none (PPLT-640). It renders *above* Chat's own composer, so
  * there is deliberately no input here: file uploads, the stop button, and the
  * upload-descriptor path all stay on the single real composer.
  */
 
 import { Atom, Flame, Network, ShieldCheck, SplitSquareHorizontal } from "lucide-react";
-import {
-  chatIntro as fallbackIntro,
-  chatSuggestionTitle as fallbackSuggestionTitle,
-  workflowSuggestions as fallbackSuggestions,
-} from "@/config";
+import { chatIntro as fallbackIntro } from "@/config";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { useChatType } from "./useChatType";
-import { useChatState } from "./store/chat";
+import { useGetConfigQuery } from "./chatApi";
 import { SuggestionCard } from "./SuggestionCard";
 
 // `config.workflow_suggestions` is a plain string[], so icons are decorative
@@ -44,33 +41,30 @@ const CARD_ICONS = [
 
 export function WelcomeScreen({ onSelect }: { onSelect: (text: string) => void }) {
   const [chatType] = useChatType();
-  const { config } = useChatState();
-  const showSuggestions = chatType === "Beginner";
+  const { data: config } = useGetConfigQuery();
   const intro = config?.chat_intro || fallbackIntro;
-  const suggestionTitle = config?.chat_suggestion_title || fallbackSuggestionTitle;
-  const suggestions = config?.workflow_suggestions?.length
-    ? config.workflow_suggestions
-    : fallbackSuggestions;
+  const suggestions = chatType === "Beginner" ? (config?.workflow_suggestions ?? []) : [];
+  const suggestionTitle = suggestions.length > 0 ? config?.chat_suggestion_title : "";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="flex shrink-0 items-center justify-between px-6 pb-4 pt-6">
         <div>
           <p className="m-0 text-base font-bold text-base-content">New Session</p>
-          <p className="m-0 text-xs text-base-content/60">Initialize reactor planner agent</p>
+          <p className="m-0 text-xs text-content-subtle">Initialize reactor planner agent</p>
         </div>
         <StatusPill tone="neutral" label="Idle" />
       </div>
 
       <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-10">
-        <div className="rounded-full border border-primary bg-primary/10 p-3">
-          <Atom size={28} className="text-primary" />
+        <div className="rounded-full border border-primary bg-tint-primary p-3">
+          <Atom size={28} className="text-accent" />
         </div>
         <div className="max-w-md space-y-2 text-center">
           <h2 className="m-0 text-2xl font-bold text-base-content">{intro}</h2>
-          {showSuggestions && <p className="m-0 text-sm text-base-content/60">{suggestionTitle}</p>}
+          {suggestionTitle && <p className="m-0 text-sm text-content-subtle">{suggestionTitle}</p>}
         </div>
-        {showSuggestions && (
+        {suggestions.length > 0 && (
           <div className="grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2">
             {suggestions.map((suggestion, i) => (
               <SuggestionCard

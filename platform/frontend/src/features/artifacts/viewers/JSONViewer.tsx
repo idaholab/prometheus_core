@@ -10,8 +10,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useMemo, useState } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronRight, Copy, FileJson } from "lucide-react";
+import { useMemo, useState } from "react";
+import { AlertCircle, ChevronDown, ChevronRight, FileJson } from "lucide-react";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { toPrettyJson, tokenizeJsonLine, type JsonToken } from "./jsonSyntax";
 import type { ViewerProps } from "@/features/artifacts/elements";
 import { useArtifactText } from "./useArtifactText";
@@ -21,14 +22,14 @@ import { useArtifactText } from "./useArtifactText";
 const MAX_HIGHLIGHT_CHARS = 1_000_000;
 
 const TOKEN_CLASS: Record<JsonToken["type"], string> = {
-  key: "text-primary",
-  string: "text-success",
-  number: "text-info",
-  boolean: "text-warning",
-  null: "text-base-content/50 italic",
-  punct: "text-base-content/60",
+  key: "text-primary-ink",
+  string: "text-success-ink",
+  number: "text-info-ink",
+  boolean: "text-warning-ink",
+  null: "text-content-subtle italic",
+  punct: "text-content-subtle",
   space: "",
-  text: "text-base-content/80",
+  text: "text-base-content",
 };
 
 export function JSONViewer({ element }: ViewerProps) {
@@ -51,7 +52,6 @@ export function JSONViewer({ element }: ViewerProps) {
   const source = hasInline ? data : fetched;
 
   const [expanded, setExpanded] = useState(!defaultCollapsed);
-  const [copied, setCopied] = useState(false);
 
   const { text, valid } = useMemo(() => toPrettyJson(source), [source]);
   const ready = loadState === "idle" && text !== "";
@@ -61,47 +61,31 @@ export function JSONViewer({ element }: ViewerProps) {
     [lines, valid, text],
   );
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard can fail (permissions, insecure context) — fail quietly.
-    }
-  }, [text]);
-
   return (
     <div className="rounded-box border border-base-300 bg-base-200 overflow-hidden text-sm">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-base-300/40">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-base-300">
         <button
           type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          className="flex items-center gap-1.5 text-base-content/80 hover:text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary rounded"
+          className="flex min-w-0 items-center gap-1.5 text-base-content focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-mark rounded"
         >
-          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <FileJson size={14} className="text-base-content/50" />
-          <span className="font-medium">{name}</span>
+          {expanded ? (
+            <ChevronDown size={14} className="shrink-0" />
+          ) : (
+            <ChevronRight size={14} className="shrink-0" />
+          )}
+          <FileJson size={14} className="text-content-subtle shrink-0" />
+          <span className="font-medium truncate">{name}</span>
           {ready && <span className="badge badge-sm badge-ghost">{lines.length} lines</span>}
           {ready && !valid && <span className="badge badge-sm badge-warning badge-outline">unparsed</span>}
         </button>
-        {ready && (
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="btn btn-ghost btn-xs gap-1"
-            aria-label="Copy JSON"
-          >
-            {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        )}
+        {ready && <CopyButton text={text} label="Copy" srLabel="JSON" className="shrink-0" />}
       </div>
 
       {expanded && loadState === "loading" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Loading…</span>
+          <span className="text-xs text-content-subtle">Loading…</span>
         </div>
       )}
       {expanded && loadState === "error" && (
@@ -114,14 +98,14 @@ export function JSONViewer({ element }: ViewerProps) {
       )}
       {expanded && loadState === "idle" && text === "" && (
         <div className="bg-base-100 px-4 py-3 text-sm">
-          <span className="text-xs text-base-content/50">Empty file</span>
+          <span className="text-xs text-content-subtle">Empty file</span>
         </div>
       )}
       {expanded && ready && (
         <div className="overflow-y-auto overflow-x-hidden font-mono leading-relaxed" style={{ maxHeight }}>
           {lines.map((line, i) => (
-            <div key={i} className="flex items-start px-3 hover:bg-base-300/20">
-              <span className="w-8 shrink-0 text-right pr-3 pt-px text-base-content/30 select-none">
+            <div key={i} className="flex items-start px-3 hover:bg-fill-hover">
+              <span className="w-8 shrink-0 text-right pr-3 pt-px text-content-subtle select-none">
                 {i + 1}
               </span>
               <span className="whitespace-pre-wrap wrap-break-word min-w-0">

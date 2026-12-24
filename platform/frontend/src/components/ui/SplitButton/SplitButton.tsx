@@ -242,7 +242,7 @@ export function SplitButton({
                       ? // DaisyUI's menu focus style brightens the text and adds a
                         // fill, which made a focused disabled option look enabled
                         "focus-visible:bg-transparent focus-visible:text-base-content/20"
-                      : "hover:bg-primary/15 hover:text-base-content focus-visible:bg-primary/15 focus-visible:text-base-content",
+                      : "hover:bg-tint-primary-strong hover:text-base-content focus-visible:bg-tint-primary-strong focus-visible:text-base-content",
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -253,7 +253,7 @@ export function SplitButton({
                     // stretch the menu far past the button
                     <span
                       id={descriptionId}
-                      className={`whitespace-normal text-xs text-base-content/60 ${style.wide ? "" : "max-w-64"}`}
+                      className={`whitespace-normal text-xs text-content-subtle ${style.wide ? "" : "max-w-64"}`}
                     >
                       {option.description}
                     </span>
@@ -261,7 +261,7 @@ export function SplitButton({
                   {reasonId && (
                     // Dimmer than an enabled label but above the 20% DaisyUI
                     // gives disabled text, so the reason stays readable
-                    <span id={reasonId} className="text-xs text-base-content/60">
+                    <span id={reasonId} className="text-xs text-content-subtle">
                       {option.disabledReason}
                     </span>
                   )}

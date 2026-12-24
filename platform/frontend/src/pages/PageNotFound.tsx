@@ -18,7 +18,7 @@ export function PageNotFound() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
       <h2 className="m-0 text-lg font-semibold text-base-content">This page does not exist</h2>
-      <p className="m-0 text-sm text-base-content/60">Check the address, or go back to Home.</p>
+      <p className="m-0 text-sm text-content-subtle">Check the address, or go back to Home.</p>
       <Link to={PATHS.home} className="link link-primary text-sm">
         Go to Home
       </Link>

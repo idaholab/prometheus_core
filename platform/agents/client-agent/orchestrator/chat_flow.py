@@ -101,6 +101,7 @@ def _new_state(conv_id: str, existing: Optional[Dict[str, Any]]) -> AgentState:
     state.setdefault("missing_info", [])
     state.setdefault("awaiting_approval", False)
     state.setdefault("final_report", None)
+    state.setdefault("task_plan", None)
     return cast(AgentState, state)
 
 
@@ -291,7 +292,10 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
                     f"Workflow '{workflow_id}' is unavailable.",
                     f"Workflow '{workflow_id}' is unavailable.",
                 )
-            args = workflow_slash["args"] if workflow_slash else ""
+            # A workflow attached to the message in the chat composer: the message is its
+            # free-text arguments, as a workflow slash command's are.
+            composer_text = (request.query or "").strip() if request.selection_source == "composer" else ""
+            args = workflow_slash["args"] if workflow_slash else composer_text
             query = request.query if not workflow_slash else (args or f"Start workflow {workflow_id}")
             query = query or f"Start workflow {workflow_id}"
             if has_pending:
@@ -301,12 +305,14 @@ async def chat(request: ConversationRequest) -> ConversationResponse:
             if args:
                 # Free-text arguments: let the model fill the workflow's inputs from them.
                 state["llm_messages"][-1]["content"] += f"\n\n[Use the {spec.name} tool for this request.]"
+                if request.followup_answers:
+                    agent_loop.hold_start_inputs(state, spec, request.followup_answers)
             else:
                 agent_loop.inject_tool_call(
                     state,
                     catalog,
                     spec,
-                    dict(request.followup_answers or {}),
+                    request.followup_answers or {},
                     f"Running workflow '{workflow_id}'.",
                     workflow_version=request.workflow_version,
                     selection_source=request.selection_source or ("slash_command" if workflow_slash else None),

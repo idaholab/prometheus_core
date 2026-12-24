@@ -58,7 +58,7 @@ export function SlashCommandMenu({ id, state, commands, activeIndex, onSelect }:
   // is no option, so the textarea's aria-controls always points at it
   return (
     <div className="menu-panel absolute bottom-full left-0 z-20 mb-2 max-h-72 w-full overflow-y-auto p-1">
-      <p role="status" aria-live="polite" className="px-3 py-1.5 text-sm text-base-content/60 empty:hidden">
+      <p role="status" aria-live="polite" className="px-3 py-1.5 text-sm text-content-subtle empty:hidden">
         {status}
       </p>
       <ul
@@ -87,7 +87,7 @@ export function SlashCommandMenu({ id, state, commands, activeIndex, onSelect }:
                   className={`flex flex-col items-start gap-0 ${active ? "bg-base-300" : ""}`}
                 >
                   <span className="font-mono text-sm">{command.usage}</span>
-                  <span className="text-xs text-base-content/60">{command.description}</span>
+                  <span className="text-xs text-content-subtle">{command.description}</span>
                 </div>
               </li>
             );

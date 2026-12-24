@@ -33,7 +33,6 @@ vi.mock("@/features/chat", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/chat")>();
   return {
     conversationUploads: actual.conversationUploads,
-    formatBytes: actual.formatBytes,
     UploadThumb: actual.UploadThumb,
     chatStore: actual.chatStore,
     useChatState: () => ({ ...mocks.state, artifactRequest: actual.useChatState().artifactRequest }),
@@ -41,10 +40,9 @@ vi.mock("@/features/chat", async (importOriginal) => {
 });
 vi.mock("@/features/artifacts", async (importOriginal) => ({
   canOpenInPanel: (await importOriginal<typeof import("@/features/artifacts")>()).canOpenInPanel,
-  artifactToElement: (a: ArtifactMeta) => ({ id: a.artifact_id, name: a.name }),
   isPanelOnly: (a: ArtifactMeta) => a.display === "panel",
-  ElementList: ({ elements }: { elements: { id: string; name: string }[] }) => (
-    <section aria-label="Artifact viewer">{elements.map((e) => e.name).join(",")}</section>
+  ArtifactViewerBody: ({ artifact }: { artifact: ArtifactMeta }) => (
+    <section aria-label="Artifact viewer">{artifact.name}</section>
   ),
 }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -437,4 +435,60 @@ describe("tabs and the collapsed rail", () => {
     await user.click(screen.getByRole("button", { name: "Expand status panel" }));
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
+});
+
+test("as a drawer below lg, an X closes the panel in place of the collapse toggle", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  mocks.state = stateWith([]);
+  render(
+    <StatusPanel
+      collapsed={false}
+      onCollapse={onCollapse}
+      onExpand={onExpand}
+      onViewerOpenChange={onViewerOpenChange}
+      onClose={onClose}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Collapse status panel" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Close status panel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onCollapse).not.toHaveBeenCalled();
+});
+
+// Below lg the panel is never collapsed, so expanding can't bring it on screen;
+// it asks for the drawer to open instead (review-panel USER-1).
+test("as a drawer, an upload line clicked in the chat and a panel-only arrival each ask to reveal it", () => {
+  const onReveal = vi.fn();
+  const panel = () => (
+    <StatusPanel
+      collapsed={false}
+      onCollapse={onCollapse}
+      onExpand={onExpand}
+      onViewerOpenChange={onViewerOpenChange}
+      onClose={() => {}}
+      onReveal={onReveal}
+    />
+  );
+  mocks.state = withPlot();
+  const { rerender } = render(panel());
+  expect(onReveal).not.toHaveBeenCalled();
+
+  act(() => chatStore.openArtifact("plot.png"));
+  expect(onReveal).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("plot.png");
+
+  // The reply gains a panel-only artifact, which the chat no longer shows inline
+  mocks.state = {
+    ...withPlot(),
+    items: withPlot().items.map((item) =>
+      item.kind === "assistant"
+        ? { ...item, artifacts: [...item.artifacts, artifact("moose", { display: "panel" })] }
+        : item,
+    ),
+  };
+  rerender(panel());
+  expect(onReveal).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("region", { name: "Artifact viewer" })).toHaveTextContent("moose.txt");
+  expect(onExpand).not.toHaveBeenCalled();
 });

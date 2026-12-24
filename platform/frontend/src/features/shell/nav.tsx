@@ -11,7 +11,18 @@
 // SPDX-License-Identifier: MIT
 
 import type { ReactNode } from "react";
-import { Cpu, Database, GitBranch, Home, ShieldCheck, Shield, Terminal, Users } from "lucide-react";
+import {
+  Cpu,
+  Database,
+  Files,
+  GitBranch,
+  Home,
+  Settings,
+  ShieldCheck,
+  Shield,
+  Terminal,
+  Users,
+} from "lucide-react";
 
 /**
  * Primary navigation model for the app shell's left sidebar (Figma nav list).
@@ -23,10 +34,12 @@ export type NavId =
   | "agent-registry"
   | "workflows"
   | "approval-queue"
+  | "artifacts"
   | "project-management"
   | "data-management"
   | "jobs-console"
-  | "admin";
+  | "project-settings"
+  | "org-settings";
 
 export interface NavItem {
   id: NavId;
@@ -39,14 +52,27 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "agent-registry", label: "Agent Registry", icon: <Cpu size={18} /> },
   { id: "workflows", label: "Workflows", icon: <GitBranch size={18} /> },
   { id: "approval-queue", label: "Approval Queue", icon: <ShieldCheck size={18} /> },
+  { id: "artifacts", label: "Artifacts", icon: <Files size={18} /> },
   { id: "project-management", label: "Project Management", icon: <Users size={18} /> },
   { id: "data-management", label: "Data Management", icon: <Database size={18} /> },
   { id: "jobs-console", label: "Jobs Console", icon: <Terminal size={18} /> },
 ];
 
-/** Role-gated, pinned to the bottom of the sidebar. Not in the Figma nav list. */
-export const ADMIN_NAV_ITEM: NavItem = { id: "admin", label: "Admin", icon: <Shield size={18} /> };
+/** Pinned to the bottom of the sidebar, above Org settings (Figma G′.6). Shown to
+ * every signed-in user for now. */
+export const PROJECT_SETTINGS_NAV_ITEM: NavItem = {
+  id: "project-settings",
+  label: "Project settings",
+  icon: <Settings size={18} />,
+};
+
+/** Role-gated, pinned to the bottom of the sidebar (Figma F′.4). */
+export const ADMIN_NAV_ITEM: NavItem = {
+  id: "org-settings",
+  label: "Org settings",
+  icon: <Shield size={18} />,
+};
 
 export function navLabel(id: NavId): string {
-  return [...NAV_ITEMS, ADMIN_NAV_ITEM].find((n) => n.id === id)?.label ?? "";
+  return [...NAV_ITEMS, PROJECT_SETTINGS_NAV_ITEM, ADMIN_NAV_ITEM].find((n) => n.id === id)?.label ?? "";
 }

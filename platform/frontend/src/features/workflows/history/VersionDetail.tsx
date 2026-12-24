@@ -45,8 +45,16 @@ export interface WorkflowVersionDetail {
  * to read on the light theme's base, so there it stays base-content.
  */
 const CHANGE_MARKERS = {
-  added: { glyph: "+", label: "Added", className: "border-success/40 bg-success/15 dark:text-success" },
-  changed: { glyph: "~", label: "Changed", className: "border-warning/40 bg-warning/20 dark:text-warning" },
+  added: {
+    glyph: "+",
+    label: "Added",
+    className: "border-line-success bg-tint-success dark:text-success-ink",
+  },
+  changed: {
+    glyph: "~",
+    label: "Changed",
+    className: "border-line-warning bg-tint-warning dark:text-warning-ink",
+  },
 } as const;
 
 interface VersionDetailProps {
@@ -67,7 +75,7 @@ export function VersionDetail({ detail }: VersionDetailProps) {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="m-0 text-xl text-base-content">{version}</h2>
-          <p className="m-0 wrap-break-word font-mono text-[11px] text-base-content/60">
+          <p className="m-0 wrap-break-word font-mono text-[11px] text-content-subtle">
             {workflowId}
             {derivedFrom && ` · derived from ${derivedFrom}`}
           </p>
@@ -85,7 +93,7 @@ export function VersionDetail({ detail }: VersionDetailProps) {
             return (
               <li
                 key={change.text}
-                className="flex min-w-0 items-start gap-2.5 text-[13px] text-base-content/90"
+                className="flex min-w-0 items-start gap-2.5 text-[13px] text-base-content"
               >
                 {/* Sizes go on each span: the base layer sets span font-size, so it isn't inherited. */}
                 <span
@@ -107,8 +115,8 @@ export function VersionDetail({ detail }: VersionDetailProps) {
           <SectionLabel variant="panel" as="h3">
             Invalidated by this change
           </SectionLabel>
-          <p className="m-0 flex min-w-0 items-start gap-2.5 rounded-lg border border-error/50 bg-error/10 px-4 py-3 text-xs text-error">
-            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning" />
+          <p className="m-0 flex min-w-0 items-start gap-2.5 rounded-lg border border-line-error bg-tint-error px-4 py-3 text-xs text-error-ink">
+            <AlertTriangle aria-hidden="true" size={14} className="mt-px shrink-0 text-warning-ink" />
             <span className="min-w-0 wrap-break-word text-xs">{invalidated}</span>
           </p>
         </section>
@@ -125,13 +133,13 @@ export function VersionDetail({ detail }: VersionDetailProps) {
           ))}
         </div>
         <div className="flex flex-col gap-1.5">
-          <p className="m-0 font-mono text-[10px] text-base-content/60">Run in:</p>
+          <p className="m-0 font-mono text-[10px] text-content-subtle">Run in:</p>
           <ul aria-label="Run in" className="m-0 flex list-none flex-col gap-1.5 p-0">
             {runIn.map(({ project, runs }) => (
               <li key={project} className="flex min-w-0 items-center gap-2.5">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-                <span className="min-w-0 flex-1 wrap-break-word text-xs text-base-content/90">{project}</span>
-                <span className="shrink-0 font-mono text-[10px] text-base-content/60">{runs}</span>
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary-mark" />
+                <span className="min-w-0 flex-1 wrap-break-word text-xs text-base-content">{project}</span>
+                <span className="shrink-0 font-mono text-[10px] text-content-subtle">{runs}</span>
               </li>
             ))}
           </ul>

@@ -41,7 +41,10 @@ fi
 
 args=(--config "$root/infrastructure/local/k3d-config.yaml")
 # containerd trusts every certificate in /etc/ssl/certs. Mounted from a stable
-# path because the node keeps referring to it across restarts.
+# path because the node keeps referring to it across restarts. No :z for
+# SELinux: k3d runs its nodes privileged, and Docker and Podman both turn off
+# SELinux separation for a privileged container, so the node reads the file
+# without a relabel.
 [ -f "$ca" ] && args+=(--volume "$ca:/etc/ssl/certs/CAINLROOT_B64.crt@server:*")
 
 # In-cluster traffic must never go through the proxy.
@@ -49,7 +52,8 @@ cluster_no_proxy="localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0
 proxy_set=false
 for var in HTTP_PROXY HTTPS_PROXY; do
   value="${!var:-}"
-  [ -z "$value" ] && value="$(printenv "${var,,}" || true)"
+  # tr, not ${var,,}: macOS ships bash 3.2, which has no case conversion
+  [ -z "$value" ] && value="$(printenv "$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')" || true)"
   if [ -n "$value" ]; then
     args+=(--env "$var=$value@server:*")
     proxy_set=true

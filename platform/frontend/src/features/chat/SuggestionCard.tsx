@@ -31,18 +31,18 @@ export function SuggestionCard({ icon, title, description, onClick }: Props) {
     <button
       type="button"
       onClick={onClick}
-      className="card w-full bg-base-200 border border-base-300 text-left transition-colors hover:border-primary/40 hover:bg-base-300 cursor-pointer"
+      className="card w-full bg-base-200 border border-base-300 text-left transition-colors hover:border-line-primary hover:bg-base-300 cursor-pointer"
     >
       <div className="card-body gap-2.5 p-4">
         <div className="flex items-center gap-2.5">
           {icon && (
-            <span className="flex items-center justify-center rounded-md bg-primary/10 p-1.5 text-primary">
+            <span className="flex items-center justify-center rounded-md bg-tint-primary p-1.5 text-accent">
               {icon}
             </span>
           )}
           <span className="font-semibold text-base-content">{title}</span>
         </div>
-        {description && <p className="m-0 text-xs leading-snug text-base-content/60">{description}</p>}
+        {description && <p className="m-0 text-xs leading-snug text-content-subtle">{description}</p>}
       </div>
     </button>
   );

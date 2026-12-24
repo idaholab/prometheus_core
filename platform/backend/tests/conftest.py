@@ -28,11 +28,18 @@ fixture to reach the objects that were installed.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any, AsyncIterator, Iterator
 
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+# `app.config` reads the cookie name once, when it is first imported. A developer
+# who runs a second stack and has BACKEND_COOKIE_NAME exported would otherwise
+# fail the tests that expect the default name, so drop it before `app` loads.
+# test_config.py sets it with monkeypatch where it needs a value.
+os.environ.pop("BACKEND_COOKIE_NAME", None)
 
 from app.db import Base
 from app.db import models  # noqa: F401  (registers models on Base.metadata)

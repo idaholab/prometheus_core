@@ -37,10 +37,30 @@ Artifact references are stored in Redis (conversation-scoped hashes) with in-mem
 | STL mesh | `model/stl` | MeshViewer | VTK surface mesh (static geometry) |
 | PDF report | `application/pdf` | Inline PDF viewer | Generated reports |
 | Mermaid diagram | `text/mermaid` | MermaidViewer | Architecture/flow diagrams |
+| HTML page | `text/html`, `application/xhtml+xml` (or a `.html`/`.htm` name) | HtmlViewer (sandboxed frame) | A self-contained report page; see "HTML pages" below |
 | Plain text | `text/plain` | Text display | Narrative responses |
 | File | *(by extension)* | `cl.File` download | Downloadable files (`.csv`, `.xlsx`, `.zip`, `.tar`, `.gz`, `.txt`, `.log`, `.inp`, `.i`) |
 | Reference | *(by tags)* | Citation markdown | Literature references and citations with source, section, and page metadata |
 | Visualization | *(by tags)* | MeshViewer / IFCViewer / MermaidViewer | Generic visualization artifacts routed to a viewer by tags |
+
+## HTML pages
+
+An agent can return a report as one self-contained HTML page. The backend gives it the
+`html` render hint, and the chat shows it inline, and in the Status Panel, in a
+sandboxed frame:
+
+- Scripts do not run and the page has an opaque origin, so it cannot use the user's
+  session, in the frame or when opened in a new tab (the content route sends a sandbox
+  `Content-Security-Policy`).
+- Nothing loads from the network. Inline every style (`<style>`), image and font
+  (`data:` URIs).
+- `http`, `https` and `mailto` links open in a new tab, and `#id` links scroll the page.
+  Other links (`javascript:`, `data:`, relative paths) are shown as plain text.
+- The frame is 600 px high; the user drags it taller or presses **Expand**. A page over
+  20 M characters is not previewed: the card offers Open and Download.
+
+`backend/CONTRACT.md` ("render_hint" and the artifact content route) has the exact
+MIME rules and headers.
 
 ## Returning artifacts from an agent
 
@@ -175,7 +195,7 @@ the classification below. Any value other than `panel` means inline. See
 The frontend inspects artifact metadata and routes to the appropriate viewer:
 
 1. **IFC files**: Rendered with `IFCViewer.jsx` -- a ThatOpen/OBC-based 3D viewer with orbit controls, section planes, and property inspection
-2. **Mesh files (Exodus, STL)**: Rendered with `MeshViewer.jsx` -- a VTK.js-based mesh viewer. Exodus gets timestep playback, variable selection, and color presets; STL renders as static geometry (the viewer hides the timestep/variable controls when there are none)
+2. **Mesh files (Exodus, STL)**: Rendered with `MeshViewer.jsx` -- a VTK.js-based mesh viewer. Exodus gets timestep playback, variable selection, and color presets; STL renders as static geometry (the viewer hides the timestep/variable controls when there are none). The backend converts a mesh to VTP on request: the artifact carries a `mesh_url`, and the viewer fetches it when it comes into view, so the first view of a mesh waits for the conversion and later views read the cached result
 3. **PDF files**: Rendered inline using Chainlit's built-in `cl.Pdf` element
 4. **Mermaid diagrams**: Rendered with `MermaidViewer.jsx` using the Mermaid.js library
 5. **JSON/text data**: Displayed as formatted text in the chat message

@@ -20,7 +20,7 @@ export type SkillTone = "data" | "analysis" | "control";
 
 /** Shared by the library's items and the canvas's skill nodes, so their dots match. */
 export const SKILL_TONE_DOT_CLASSES: Record<SkillTone, string> = {
-  data: "bg-info",
-  analysis: "bg-success",
-  control: "bg-primary",
+  data: "bg-info-mark",
+  analysis: "bg-success-mark",
+  control: "bg-primary-mark",
 };

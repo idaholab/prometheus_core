@@ -51,7 +51,7 @@ import hmac
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Dict, List, Optional, cast
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, cast
 
 import anyio
 import httpx
@@ -59,7 +59,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from redis.asyncio.client import Pipeline
-from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from app.agent_identity import SPIFFE_INDEX_KEY, caller_spiffe_id
 from app.agent_store import REGISTRY_KEY, load_all, load_entry
@@ -74,6 +74,9 @@ logger = logging.getLogger(__name__)
 # Matches the client-agent's own dispatch timeout (tool_discovery.call_a2a_agent):
 # research agents can run for minutes, and the proxy must not be the first to give up.
 A2A_PROXY_TIMEOUT_S = 900.0
+# Bounds the shielded cleanup of a relayed stream, so a hung Valkey or upstream close
+# cannot keep the request task from being cancelled.
+RELAY_CLOSE_BUDGET_S = 10.0
 
 # Hop-by-hop or recomputed headers that must not be copied between the two legs.
 _DROP_RESPONSE_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding"}
@@ -253,18 +256,23 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
         raise HTTPException(status_code=502, detail=f"Agent '{agent_name}' is unreachable") from exc
 
     async def _close() -> None:
-        await upstream.aclose()
-        await client.aclose()
+        try:
+            await upstream.aclose()
+        finally:
+            await client.aclose()
 
     content_type = (upstream.headers.get("content-type") or "").lower()
     response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _DROP_RESPONSE_HEADERS}
     if "text/event-stream" in content_type or "ndjson" in content_type:
-        return StreamingResponse(
-            _iter_bytes(upstream, InteractionStore(redis, getattr(request.app.state, "event_bus", None))),
-            status_code=upstream.status_code,
-            headers=response_headers,
-            background=BackgroundTask(_close),
-        )
+        relay = _iter_bytes(upstream, InteractionStore(redis, getattr(request.app.state, "event_bus", None)))
+
+        async def _close_relay() -> None:
+            try:
+                await relay.aclose()
+            finally:
+                await _close()
+
+        return _RelayResponse(relay, _close_relay, status_code=upstream.status_code, headers=response_headers)
 
     try:
         body = await upstream.aread()
@@ -276,7 +284,26 @@ async def proxy_a2a(agent_name: str, request: Request, redis: RedisClient = Depe
         return StreamingResponse(iter([body]), status_code=upstream.status_code, headers=response_headers)
 
 
-async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) -> AsyncIterator[bytes]:
+class _RelayResponse(StreamingResponse):
+    """Streams the relay, then closes it and the upstream however the response ended.
+
+    Starlette skips ``background`` when streaming raises, and does not close a body
+    iterator a disconnect left suspended at its ``yield``, where its cleanup never runs.
+    """
+
+    def __init__(self, relay: AsyncGenerator[bytes, None], close: Callable[[], Awaitable[None]], **kwargs: Any) -> None:
+        super().__init__(relay, **kwargs)
+        self._close_relay = close
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.move_on_after(RELAY_CLOSE_BUDGET_S, shield=True):
+                await self._close_relay()
+
+
+async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) -> AsyncGenerator[bytes, None]:
     """Relay the agent's stream; when it ends, cancel approvals its tasks left pending.
 
     Once a specialist's stream to its caller ends, an answer can no longer change the
@@ -296,12 +323,14 @@ async def _iter_bytes(upstream: httpx.Response, interactions: InteractionStore) 
     finally:
         # Shielded: when the caller disconnects, Starlette cancels this body (ASGI spec
         # 2.3), and anyio would cancel the cleanup again at its first Valkey round trip.
-        with anyio.CancelScope(shield=True):
+        with anyio.move_on_after(RELAY_CLOSE_BUDGET_S, shield=True) as cleanup:
             for task_id in sniffer.task_ids:
                 try:
                     await interactions.cancel_for_task(task_id, "system")
                 except Exception as exc:  # noqa: BLE001 - cleanup only
                     logger.warning("could not cancel pending approval of task %s: %s", task_id, exc)
+        if cleanup.cancelled_caught:
+            logger.warning("gave up cancelling pending approvals of tasks %s", sorted(sniffer.task_ids))
 
 
 class _TaskIdSniffer:

@@ -288,7 +288,9 @@ async def test_removing_a_member_in_a_group_conflicts(monkeypatch, wire_db_sessi
 
     resp = client.delete(f"/api/organizations/{org.id}/members/{bob.id}")
     assert resp.status_code == 409
-    assert resp.json()["detail"] == "Remove the member's group memberships and organization roles first"
+    assert resp.json()["detail"] == (
+        "Remove the member's group memberships, organization roles and project roles first"
+    )
 
 
 async def test_removing_a_member_with_an_org_role_conflicts(monkeypatch, wire_db_session):

@@ -42,7 +42,7 @@ export function DocPage({
           <h1 ref={titleRef} className="m-0 text-3xl">
             {title}
           </h1>
-          <div className="grid max-w-3xl gap-2 text-base text-base-content/70 [&_p]:m-0">{lead}</div>
+          <div className="grid max-w-3xl gap-2 text-base text-content-muted [&_p]:m-0">{lead}</div>
         </header>
         {children}
       </div>
@@ -69,7 +69,7 @@ export function Panel({ label, children }: { label?: string; children: ReactNode
   return (
     <ul
       aria-label={label}
-      className="m-0 list-none rounded-box border border-base-content/10 p-0 [&>li:not(:first-child)]:border-t [&>li]:border-base-content/10"
+      className="m-0 list-none rounded-box border border-line p-0 [&>li:not(:first-child)]:border-t [&>li]:border-line"
     >
       {children}
     </ul>

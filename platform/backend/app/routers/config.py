@@ -37,7 +37,7 @@ BEGINNER_PROFILE = "Beginner Chat"
 CHAT_PROFILES: list[ChatProfile] = [
     ChatProfile(
         name=BEGINNER_PROFILE,
-        markdown_description="This profile provides some suggestions on how to get started.",
+        markdown_description="This profile shows suggestions on how to get started, when the deployment sets them.",
         icon="https://picsum.photos/id/29/200",
     ),
     ChatProfile(

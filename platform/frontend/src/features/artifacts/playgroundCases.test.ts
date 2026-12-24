@@ -50,9 +50,18 @@ function fetchedUrls(element: AnyElement): string[] {
   return urls;
 }
 
-test("the glob loads the mesh, IFC, Mermaid and JSON cases", () => {
+test("the glob loads the mesh, IFC, CAD, Mermaid, JSON and HTML cases", () => {
   const names = cases.map(([name]) => name);
-  for (const expected of ["ifc.case.ts", "json.case.ts", "mermaid.case.ts", "mesh.case.ts"]) {
+  for (const expected of [
+    "cad-brep.case.ts",
+    "cad-iges.case.ts",
+    "cad-step.case.ts",
+    "html.case.ts",
+    "ifc.case.ts",
+    "json.case.ts",
+    "mermaid.case.ts",
+    "mesh.case.ts",
+  ]) {
     assert.ok(names.includes(expected), `${expected} missing from ${JSON.stringify(names)}`);
   }
 });
@@ -93,6 +102,15 @@ test("the JSON case element carries the content URL that CollapsibleJson fetches
   assert.ok(Object.keys(c.files).includes(props.url as string));
 });
 
+test("the HTML case element carries the content URL that HtmlViewer fetches", () => {
+  const c = caseNamed("html.case.ts");
+  const props = artifactToElement(c.artifact).props ?? {};
+
+  assert.equal(props.source, "");
+  assert.equal(typeof props.url, "string");
+  assert.ok(Object.keys(c.files).includes(props.url as string));
+});
+
 test("the IFC case element carries the file URL that IFCViewer fetches", () => {
   const c = caseNamed("ifc.case.ts");
   const props = artifactToElement(c.artifact).props ?? {};
@@ -100,6 +118,19 @@ test("the IFC case element carries the file URL that IFCViewer fetches", () => {
   assert.equal(typeof props.fileUrl, "string");
   assert.ok(Object.keys(c.files).includes(props.fileUrl as string));
 });
+
+test.each(["cad-step.case.ts", "cad-iges.case.ts", "cad-brep.case.ts"])(
+  "the %s element carries the file URL that CadViewer fetches",
+  (file) => {
+    const c = caseNamed(file);
+    const element = artifactToElement(c.artifact);
+    const props = element.props ?? {};
+
+    assert.equal(element.name, "CadViewer");
+    assert.equal(typeof props.fileUrl, "string");
+    assert.ok(Object.keys(c.files).includes(props.fileUrl as string));
+  },
+);
 
 test("the mesh case element carries a manifest with at least one file", () => {
   const c = caseNamed("mesh.case.ts");

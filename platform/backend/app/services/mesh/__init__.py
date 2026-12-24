@@ -15,7 +15,7 @@
 Restores the mesh pipeline that lived in the old Chainlit frontend
 (``frontend/components/exodus/*`` + ``mesh_view.py`` + ``stl_integration.py``),
 deleted in the ``old-frontend-removal`` cutover. The React viewer
-(``frontend/src/viewers/mesh/*``) was rebuilt and is already wired; it only needs
+(``frontend/src/features/artifacts/viewers/mesh/*``) was rebuilt and is already wired; it only needs
 the ``.vtp`` timesteps + manifest this package produces.
 
 Layout:
@@ -24,7 +24,7 @@ Layout:
   - ``vtk_pipeline`` / ``stl`` / ``converter`` — the VTK-dependent conversion library
     (``import vtk``). Imported lazily by :mod:`service` so the app (and the offline
     test suite) never pulls VTK just to mount the router.
-  - ``service`` — the app-facing async enrichment (``enrich_mesh_artifacts``) plus the
+  - ``service`` — the app-facing on-request conversion (``mesh_props``) plus the
     cache-root/URL helpers the artifacts router shares. It owns the spawn-based
     ``ProcessPoolExecutor`` that the VTK-dependent modules actually run in, so a crash
     in them costs one artifact rather than the web process.

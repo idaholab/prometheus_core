@@ -12,6 +12,7 @@
 
 import { StatusPill, type StatusPillTone } from "@/components/ui/StatusPill";
 import { Tag } from "@/components/ui/Tag";
+import { Toggle } from "@/components/ui/Toggle";
 
 interface Props {
   /** Confluence connector_class, shown as the type tag. */
@@ -49,17 +50,16 @@ export function SourceCard({
           <span className="min-w-0 flex-1 basis-40 break-words font-semibold text-base-content">{name}</span>
           <div className="flex shrink-0 items-center gap-2.5">
             <StatusPill tone={statusTone} label={statusLabel} />
-            <input
-              type="checkbox"
-              className="toggle toggle-primary"
+            <Toggle
+              label={`Enable ${name}`}
+              hideLabel
               checked={enabled}
               onChange={onToggle}
               readOnly={!onToggle}
-              aria-label={`Enable ${name}`}
             />
           </div>
         </div>
-        <div className="flex min-w-0 flex-wrap justify-between gap-x-6 gap-y-1 text-xs text-base-content/60">
+        <div className="flex min-w-0 flex-wrap justify-between gap-x-6 gap-y-1 text-xs text-content-subtle">
           <span className="min-w-0">
             LAST SYNC: <span className="font-mono text-base-content">{lastSync}</span>
           </span>

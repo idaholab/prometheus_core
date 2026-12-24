@@ -91,6 +91,21 @@ function buildElement(artifact: ArtifactMeta): AnyElement {
         props: { fileUrl: url, filename: artifact.name || "model.ifc" },
       };
 
+    case "cad":
+      return {
+        ...base,
+        type: "custom",
+        name: "CadViewer",
+        url,
+        props: {
+          fileUrl: url,
+          // The viewer names a nameless file itself; only a real name may give the format.
+          filename: artifact.name || undefined,
+          mimeType: artifact.mime_type ?? null,
+          uri: artifact.uri ?? null,
+        },
+      };
+
     case "mesh": {
       const manifest = meshManifestProps(artifact.json_body);
       if (manifest) {
@@ -172,6 +187,19 @@ function buildElement(artifact: ArtifactMeta): AnyElement {
         },
       };
 
+    case "html":
+      return {
+        ...base,
+        type: "custom",
+        name: "HtmlViewer",
+        // Inline body when present; otherwise HtmlViewerElement fetches the page from `url`.
+        props: {
+          source: typeof artifact.json_body === "string" ? artifact.json_body : "",
+          title: artifact.name,
+          url,
+        },
+      };
+
     case "table":
       return {
         ...base,
@@ -218,7 +246,7 @@ export function isPanelOnly(artifact: Pick<ArtifactMeta, "display">): boolean {
 }
 
 /** Render hints with an in-panel viewer; others open the raw file in a tab. */
-const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf"]);
+const PANEL_VIEWABLE = new Set(["code", "report", "json", "table", "image", "pdf", "html", "cad"]);
 
 /** True when the artifact's `render_hint` has a viewer in the side panel. */
 export function canOpenInPanel(artifact: ArtifactMeta): boolean {

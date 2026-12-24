@@ -32,7 +32,7 @@ export function UploadThumb({ artifact }: { artifact: ArtifactMeta | null }) {
     );
   }
   return (
-    <span className="flex h-10 w-16 shrink-0 items-center justify-center text-base-content/60">
+    <span className="flex h-10 w-16 shrink-0 items-center justify-center text-content-subtle">
       <FileText size={20} />
     </span>
   );

@@ -39,39 +39,142 @@ export const COLOR_NOTES: Record<string, TokenNote> = {
   "--color-base-content": {
     use: "Text and icons on any base surface.",
     detail:
-      "Lighter text is this color made partly see-through (the app uses 40–80% strength, most often 50–60%). Thin borders use 10%.",
+      "Full-strength text: headings and values. For lighter text use content-muted or content-subtle, and for a border use line, never an opacity of your own.",
+  },
+  "--color-content-muted": {
+    use: "Body and secondary text: descriptions, card summaries, helper text.",
+    detail: "base-content at 70%. Passes 4.5:1 on every surface in both themes.",
+  },
+  "--color-content-subtle": {
+    use: "The lightest text: labels, timestamps, hints, captions.",
+    detail:
+      "base-content at 60%, the lowest that passes 4.5:1 on base-100, base-200, base-300 and a menu in both themes. Lighter only for disabled text, or a hidden item shown struck through.",
+  },
+  "--color-line": {
+    use: "The default border or divider: cards, tables, tabs, tags.",
+    detail:
+      "base-content at 10%, so it reads on every surface. Figma tint/base-content-a100. Use border-line, never border-base-content/N.",
+  },
+  "--color-line-strong": {
+    use: "A hovered or emphasized border: a hovered card or outline button, a dashed drop area.",
+    detail: "base-content at 20%. Figma tint/base-content-a200.",
+  },
+  "--color-fill-hover": {
+    use: "The faintest fill: a hovered row or tab, an inset panel, a card's header strip.",
+    detail: "base-content at 5%. Figma tint/base-content-a050.",
+  },
+  "--color-fill-selected": {
+    use: "A neutral selected or counted state: a selected pill tab, a neutral status pill, a count, a hovered menu item.",
+    detail: "base-content at 10%. Gray text passes 4.5:1 on it over every surface.",
+  },
+  "--color-overlay": {
+    use: "A frosted control over a 3D view or canvas, and a drag preview.",
+    detail: "base-100 at 90%, usually with backdrop-blur.",
+  },
+  "--color-tint-primary": {
+    use: "The primary tint: the fill behind a selected card or version, a drop target, an icon tile.",
+    detail:
+      "primary at 10%. Gray text passes on it over every surface. primary-ink passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-primary-strong": {
+    use: "A selected or hovered control in primary (an active nav item, a selected chip or tab count, an active icon button), or a decorative brand fill (the default logo mark, the initials circle, the sign-in glow). Never a status at rest.",
+    detail: "primary at 15%.",
+  },
+  "--color-line-primary": {
+    use: "A soft border in primary: a primary notice, or a hover in the tone.",
+    detail:
+      "primary at 50%. A border that means something on its own, such as a selected card's, uses primary-mark.",
+  },
+  "--color-tint-info": {
+    use: "The info tint: the fill behind an informational notice or pill.",
+    detail:
+      "info at 10%. Gray text passes on it over every surface. info-ink passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-info-strong": {
+    use: "A hovered control in info: a hovered info card or badge. Never a status at rest, which uses the plain tint.",
+    detail: "info at 15%.",
+  },
+  "--color-line-info": {
+    use: "A soft border in info: an info notice, or a hover in the tone.",
+    detail:
+      "info at 50%. A border that means something on its own, such as a selected card's, uses info-mark.",
+  },
+  "--color-tint-success": {
+    use: "The success tint: the fill behind a passed or done state.",
+    detail:
+      "success at 10%. Gray text passes on it over every surface. success-ink passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-line-success": {
+    use: "A soft border in success: a success notice, or a hover in the tone.",
+    detail:
+      "success at 50%. A border that means something on its own, such as a selected card's, uses success-mark.",
+  },
+  "--color-tint-warning": {
+    use: "The warning tint: the fill behind a state that needs attention.",
+    detail:
+      "warning at 10%. Gray text passes on it over every surface. warning-ink passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-warning-strong": {
+    use: "A hovered control in warning: a hovered warning card or badge. Never a status at rest, which uses the plain tint.",
+    detail: "warning at 15%.",
+  },
+  "--color-line-warning": {
+    use: "A soft border in warning: a warning notice, or a hover in the tone.",
+    detail:
+      "warning at 50%. A border that means something on its own, such as a selected card's, uses warning-mark.",
+  },
+  "--color-tint-error": {
+    use: "The error tint: the fill behind a failed state or an error notice.",
+    detail:
+      "error at 10%. Gray text passes on it over every surface. error-ink passes over base-100 and base-200, not over light base-300.",
+  },
+  "--color-tint-error-strong": {
+    use: "A hovered control in error: a hovered error card or badge. Never a status at rest, which uses the plain tint.",
+    detail: "error at 15%.",
+  },
+  "--color-line-error": {
+    use: "A soft border in error: an error notice, or a hover in the tone.",
+    detail:
+      "error at 50%. A border that means something on its own, such as a selected card's, uses error-mark.",
   },
   "--color-primary": {
     use: "The main action and the selected state: primary buttons, links, the active tab and nav item, focus.",
-    detail: "Indigo, the same in both themes.",
+    detail:
+      "Indigo, the same in both themes. For text, use primary-ink, a lighter indigo in dark, where this one is too dark to read; for a dot or progress bar, primary-mark.",
   },
   "--color-secondary": {
     use: "Not used by the app yet.",
-    detail: "A spare color from the component library. Too light for text in the light theme.",
+    detail:
+      "A spare color from the component library. Too light for text in the light theme; use secondary-ink.",
   },
   "--color-accent": {
-    use: "Not used by the app yet.",
-    detail: "Nearly the same as base-100 in dark, so it can't be told apart there.",
+    use: "Decorative accents: an icon beside its label, the logo mark.",
+    detail:
+      "An alias of primary (the brand indigo), so a theme can give accents their own color in one place. It has no -ink or -mark of its own: text or an icon that means something on its own uses primary-ink.",
   },
   "--color-neutral": {
     use: "Dark, quiet fills: the neutral button and badge.",
-    detail: "Barely used. Same value in both themes.",
+    detail: "Barely used. Same value in both themes. For text, use neutral-ink.",
   },
   "--color-info": {
     use: "Informational states: invited, notices, tips. Cyan.",
-    detail: "One of the status pill colors. As small text in the light theme, it's a little too light.",
+    detail:
+      "One of the status pill colors. A little too light for small text or a dot in the light theme; use info-ink for text and info-mark for a dot.",
   },
   "--color-success": {
     use: "Something worked: active, online, finished.",
-    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
+    detail:
+      "One of the status pill colors. Too light as text or a dot in the light theme; use success-ink for text and success-mark for a dot or bar.",
   },
   "--color-warning": {
     use: "Needs attention but isn't broken: inactive keys, warnings.",
-    detail: "One of the status pill colors. Too light as text or a dot in the light theme.",
+    detail:
+      "One of the status pill colors. Too light as text or a dot in the light theme; use warning-ink for text and warning-mark for a dot or bar.",
   },
   "--color-error": {
     use: "Something failed or is destructive: errors, Delete, disconnected.",
-    detail: "Darker red in light and brighter in dark, so red text stays readable in both.",
+    detail:
+      "Darker red in the light theme and brighter in dark, so red text stays readable in both. error-ink is the same color.",
   },
 };
 
@@ -136,9 +239,9 @@ export const OFF_SCALE_NOTE: TokenNote = {
 };
 
 export const HEADING_NOTE: TokenNote = {
-  use: "Headings are Geist; everything else is the body font.",
+  use: "Headings and body text are both Geist; headings are semibold.",
   detail:
-    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14, and Figma uses Geist for body text too; the app is being changed to match.",
+    "Figma's heading styles are H1 22, H2 18, H3 16, H4 14. The app's are still 24, 20, 18 and 16 until the type scale is matched to Figma.",
 };
 
 export const SPACING_NOTE: TokenNote = {

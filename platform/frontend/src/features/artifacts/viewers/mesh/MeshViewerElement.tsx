@@ -153,6 +153,8 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
     const fileInfo = files.find((f) => f.timestep_index === currentTimestep) || files[currentTimestep];
     if (!fileInfo || !baseUrl) return;
 
+    // Clears the last timestep's error as this load starts in VTK, outside React
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setError(null);
     meshRef.current
       ?.loadTimestep(`${baseUrl}/${fileInfo.filename}`)
@@ -212,10 +214,10 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
   return (
     <div
       ref={viewerContainerRef}
-      className="mesh-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200/40 flex flex-col"
+      className="mesh-viewer-root relative my-2 w-full max-w-full rounded-lg overflow-hidden border border-base-300 bg-base-200 flex flex-col"
       style={isFullscreen ? undefined : undefined}
     >
-      <div className="flex items-center justify-between px-4 py-2 border-b border-base-300 bg-base-200/40">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-base-300 bg-fill-hover">
         <div className="flex items-center gap-2 text-sm font-medium text-base-content">
           <span>{title}</span>
           <span className="badge badge-sm badge-primary badge-outline">{datasetId}</span>
@@ -244,13 +246,13 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
 
       {error ? (
         <div className="p-4">
-          <div className="text-sm text-error/80 bg-error/10 border border-error/30 rounded px-3 py-2">
+          <div className="text-sm text-error-ink bg-tint-error border border-line-error rounded px-3 py-2">
             {error}
           </div>
         </div>
       ) : (
         <div
-          className="relative w-full bg-base-300/40"
+          className="relative w-full bg-base-300"
           style={{ height: isFullscreen ? undefined : height, flex: isFullscreen ? 1 : undefined }}
         >
           <MeshViewer ref={meshRef} allowPicking={allowPicking} onPick={setPickedInfo} />
@@ -277,21 +279,21 @@ function LoadedMeshViewer({ element }: Pick<ViewerProps, "element">) {
           )}
 
           {pickedInfo && (
-            <div className="absolute bottom-3 left-3 flex items-center gap-3 bg-base-100/90 backdrop-blur border border-base-300 rounded-lg px-3 py-2 text-xs">
+            <div className="absolute bottom-3 left-3 flex items-center gap-3 bg-overlay backdrop-blur border border-base-300 rounded-lg px-3 py-2 text-xs">
               <span>
-                <span className="text-base-content/50 mr-1">Cell</span>
-                <span className="font-mono text-primary">{pickedInfo.cellId}</span>
+                <span className="text-content-subtle mr-1">Cell</span>
+                <span className="font-mono text-primary-ink">{pickedInfo.cellId}</span>
               </span>
               <span>
-                <span className="text-base-content/50 mr-1">Pos</span>
-                <span className="font-mono text-primary">
+                <span className="text-content-subtle mr-1">Pos</span>
+                <span className="font-mono text-primary-ink">
                   ({pickedInfo.position.map((p) => p.toFixed(2)).join(", ")})
                 </span>
               </span>
               {pickedInfo.value !== null && (
                 <span>
-                  <span className="text-base-content/50 mr-1">Val</span>
-                  <span className="font-mono text-primary">{pickedInfo.value.toExponential(3)}</span>
+                  <span className="text-content-subtle mr-1">Val</span>
+                  <span className="font-mono text-primary-ink">{pickedInfo.value.toExponential(3)}</span>
                 </span>
               )}
             </div>

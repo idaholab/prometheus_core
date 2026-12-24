@@ -1,0 +1,14 @@
+apiVersion: v2
+name: prometheus
+description: >-
+  Prometheus multi-agent platform: frontend, backend, client-agent orchestrator,
+  specialist agents, Valkey and Postgres.
+type: application
+version: 0.1.0
+# No appVersion: the platform has no release version yet, and image tags come
+# only from global.image.tag (or a component's image.tag)
+# The k3d cluster runs a newer Kubernetes; this is the oldest the chart's API versions allow
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/idaholab/prometheus_core
+sources:
+  - https://github.com/idaholab/prometheus_core

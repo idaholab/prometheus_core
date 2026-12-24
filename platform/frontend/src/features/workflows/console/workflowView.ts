@@ -22,7 +22,7 @@
  * unit (Node) test can cover it.
  */
 import { formatRunTime } from "@/lib/duration";
-import type { GraphNode, Workflow, WorkflowDetail, WorkflowGraph } from "@/lib/api/types";
+import type { GraphNode, Workflow, WorkflowDetail, WorkflowGraph, WorkflowInputField } from "@/lib/api/types";
 import type { WorkflowGraphNode, WorkflowGraphWire } from "@/features/workflows/graph/WorkflowGraph";
 import type { WorkflowPlan } from "./WorkflowPlanner";
 import type { WorkflowTemplate } from "./WorkflowTemplateCard";
@@ -79,9 +79,18 @@ export function toPlan(d: WorkflowDetail): WorkflowPlan {
     checkpoints: String(d.checkpoint_count),
     requiresApproval: d.requires_approval,
     templateName: d.name,
-    inputs: [...d.inputs.required, ...d.inputs.optional.map((path) => `${path} (optional)`)],
+    inputs: [
+      ...d.inputs.required.map(fieldLabel),
+      ...d.inputs.optional.map((f) => `${fieldLabel(f)} (optional)`),
+    ],
+    inputFields: d.inputs,
     outputs: PLAN_OUTPUTS,
   };
+}
+
+/** An input as the planner lists it: its label, then its unit, as "Coolant temperature (C)". */
+function fieldLabel(field: WorkflowInputField): string {
+  return field.unit ? `${field.label} (${field.unit})` : field.label;
 }
 
 function firstById<T>(items: T[], idOf: (item: T) => string): T[] {

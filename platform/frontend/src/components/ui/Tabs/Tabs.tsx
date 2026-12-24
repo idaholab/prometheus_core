@@ -10,13 +10,20 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useRef, type KeyboardEvent } from "react";
+import { Fragment, useId, useRef, type KeyboardEvent } from "react";
 
 export interface Tab<T extends string = string> {
   id: T;
   label: string;
   /** A count beside the label, e.g. how many jobs the tab holds (Figma J.1). */
   count?: number;
+  /**
+   * Starts a group: a thin rule and this small-caps label are drawn before the
+   * tab, e.g. "Platform" in Org settings (Figma F′.4). Every tab from here to
+   * the next divider is described by the label, so a screen reader hears the
+   * group too. Pass ordinary text; CSS shows it in capitals.
+   */
+  divider?: string;
 }
 
 interface TabsProps<T extends string> {
@@ -40,14 +47,19 @@ interface TabsProps<T extends string> {
 
 const TAB_CLASSES = {
   underline: {
-    tab: "border-b-2 pb-2.5 pt-1",
-    selected: "border-primary font-medium text-base-content",
-    unselected: "border-transparent text-base-content/60 hover:text-base-content",
+    // The ring sits 4px off the label so it doesn't hug the text, and rounds only
+    // while it shows, so the underline's ends stay square.
+    tab: "border-b-2 pb-2.5 pt-1 focus-visible:rounded-md focus-visible:outline-offset-4",
+    selected: "border-primary-mark font-medium text-base-content",
+    unselected: "border-transparent text-content-subtle hover:text-base-content",
+    // Level with the labels, which sit above the underline's padding
+    divider: "pb-1.5",
   },
   pill: {
-    tab: "rounded-md px-3 py-1.5",
-    selected: "bg-base-content/10 font-medium text-base-content",
-    unselected: "text-base-content/60 hover:bg-base-content/5 hover:text-base-content",
+    tab: "rounded-md px-3 py-1.5 focus-visible:outline-offset-2",
+    selected: "bg-fill-selected font-medium text-base-content",
+    unselected: "text-content-subtle hover:bg-fill-hover hover:text-base-content",
+    divider: "px-1",
   },
 } as const;
 
@@ -70,6 +82,13 @@ export function Tabs<T extends string>({
 }: TabsProps<T>) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const classes = TAB_CLASSES[variant];
+  const idPrefix = useId();
+  // The id of the divider each tab sits under (its own or the last one before
+  // it), or undefined before the first divider.
+  const groups: (string | undefined)[] = [];
+  tabs.forEach((tab, index) => {
+    groups.push(tab.divider !== undefined ? `${idPrefix}-divider-${index}` : groups[index - 1]);
+  });
 
   const handleKeyDown = (event: KeyboardEvent, index: number) => {
     const last = tabs.length - 1;
@@ -97,47 +116,67 @@ export function Tabs<T extends string>({
   // positioned too and comes later, so the selected tab's underline paints over it.
   const rule =
     variant === "underline"
-      ? "before:absolute before:inset-x-0 before:bottom-0 before:h-px before:bg-base-content/10"
+      ? "before:absolute before:inset-x-0 before:bottom-0 before:h-px before:bg-line"
       : "";
   return (
-    <div className={`relative min-w-0 ${rule} ${className}`}>
+    <div className={`relative flow-root min-w-0 ${rule} ${className}`}>
       <div
         role="tablist"
         aria-label={label}
-        className={`relative flex overflow-x-auto ${variant === "underline" ? "gap-6" : "gap-1"}`}
+        // The scroller clips, so -m/p gives the focus ring room without moving the
+        // tabs. flow-root on the wrapper keeps the margins from collapsing through it.
+        className={`relative -m-1.5 flex overflow-x-auto p-1.5 ${variant === "underline" ? "gap-6" : "gap-1"}`}
       >
         {tabs.map((tab, index) => {
           const isSelected = tab.id === selected;
+          const dividerId = groups[index];
           return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                refs.current[index] = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              aria-controls={panelId}
-              tabIndex={isSelected ? 0 : -1}
-              onClick={() => onChange(tab.id)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-              className={`shrink-0 cursor-pointer whitespace-nowrap text-[13px] transition-colors ${classes.tab} ${
-                isSelected ? classes.selected : classes.unselected
-              }`}
-            >
-              {tab.label}
-              {tab.count !== undefined && (
-                // A badge after the label, tinted primary on the selected tab (Figma J.1).
-                // The accessible name reads "Active 4" from the text, so no extra label.
-                <span
-                  className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
-                    isSelected ? "bg-primary/20 text-base-content" : "bg-base-300 text-base-content/70"
-                  }`}
-                >
-                  {tab.count}
+            <Fragment key={tab.id}>
+              {tab.divider !== undefined && (
+                // Only tabs belong in a tab list, so the divider is hidden from
+                // it; the tabs in its group name it with aria-describedby instead.
+                <span aria-hidden="true" className={`flex shrink-0 items-center gap-2 ${classes.divider}`}>
+                  <span className="h-4.5 w-px bg-line-strong" />
+                  <span
+                    id={dividerId}
+                    className="whitespace-nowrap text-[10px] font-semibold uppercase leading-[13px] tracking-[1.5px] text-content-muted"
+                  >
+                    {tab.divider}
+                  </span>
                 </span>
               )}
-            </button>
+              <button
+                ref={(el) => {
+                  refs.current[index] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls={panelId}
+                aria-describedby={dividerId}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => onChange(tab.id)}
+                onKeyDown={(event) => handleKeyDown(event, index)}
+                className={`shrink-0 cursor-pointer whitespace-nowrap text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-primary-mark ${classes.tab} ${
+                  isSelected ? classes.selected : classes.unselected
+                }`}
+              >
+                {tab.label}
+                {tab.count !== undefined && (
+                  // A badge after the label, tinted primary on the selected tab (Figma J.1).
+                  // The accessible name reads "Active 4" from the text, so no extra label.
+                  <span
+                    className={`ml-1.5 inline-block rounded-full px-1.5 py-px font-mono text-[11px] leading-3.5 ${
+                      isSelected
+                        ? "bg-tint-primary-strong text-base-content"
+                        : "bg-base-300 text-content-muted"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            </Fragment>
           );
         })}
       </div>

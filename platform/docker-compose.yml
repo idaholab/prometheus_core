@@ -134,6 +134,7 @@ services:
       LLM_CONFIG_FILE: ${LLM_CONFIG_FILE:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      ORCHESTRATOR_TASK_PLAN: ${ORCHESTRATOR_TASK_PLAN:-false}
     depends_on:
       backend:
         condition: service_healthy
@@ -177,6 +178,9 @@ services:
       # Distinct from the USER_IDENTITY_* vars below -- this signs the browser
       # session cookie, not the platform identity JWT agents verify.
       BACKEND_JWT_SECRET: ${BACKEND_JWT_SECRET:-}
+      # Browsers share cookies across ports on one host, so stacks running side
+      # by side (distinct COMPOSE_PROJECT_NAME and ports) need distinct names.
+      BACKEND_COOKIE_NAME: ${BACKEND_COOKIE_NAME:-}
       # Multi-user identity plane: only the backend mints, so only the backend
       # gets the private key. USER_IDENTITY_TTL (minted-token lifetime) is
       # likewise a minting-only concern -- agents never need it. Once an admin

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -48,6 +49,9 @@ CLIENT_AGENT_DIR = Path(__file__).resolve().parents[1]
 AGENTS_DIR = CLIENT_AGENT_DIR.parent
 COMPREHENSIVE_YAML = CLIENT_AGENT_DIR / "workflows" / "comprehensive_material_analysis.yaml"
 PATRIOTIC_YAML = AGENTS_DIR / "debug-agents" / "artifact-debug-agent" / "workflows" / "patriotic_usa_png.yaml"
+TEMPLATE_EXAMPLE_YAML = (
+    CLIENT_AGENT_DIR.parents[2] / "agent-template" / "agent_template" / "workflows" / "example_workflow.yaml.example"
+)
 COMPREHENSIVE_SKILLS = [
     "get_material_data",
     "analyze_radiation_damage",
@@ -80,6 +84,23 @@ GRAPH_KEYS = {"workflow_id", "mode", "nodes", "edges"}
 NODE_KEYS = {"node_id", "kind", "skill_id", "label", "agent_name", "is_final", "inputs"}
 NODE_INPUT_KEYS = {"port", "source", "optional"}
 EDGE_KEYS = {"edge_id", "from_node", "to_node", "kind", "port"}
+# The keys of the backend wire `WorkflowInputField` (platform/backend/app/contract.py).
+INPUT_FIELD_KEYS = {
+    "id",
+    "label",
+    "input_type",
+    "required",
+    "options",
+    "default",
+    "help",
+    "placeholder",
+    "rows",
+    "min",
+    "max",
+    "step",
+    "unit",
+    "example",
+}
 
 
 def _capability(skill_id: str, agent_id: str | None = None) -> AgentCapability:
@@ -165,6 +186,105 @@ def test_golden_template_matches_graph_output() -> None:
     assert GOLDEN_TEMPLATE.read_text(encoding="utf-8") == rendered, (
         "graph.py output changed; review the diff and rerun with UPDATE_GOLDEN=1"
     )
+
+
+def test_shipped_workflows_still_compile() -> None:
+    """Every workflow YAML shipped under platform/agents compiles in strict mode with the step-source check.
+
+    The comprehensive workflow's synthesize step reads four `step.*` sources, each a declared
+    `depends_on` ancestor, so a check that rejects a valid source fails here. Every graph edge
+    joins two nodes of the template, the property the frontend's unknown-node edge filter
+    guarded against.
+    """
+    shipped = sorted(
+        path
+        for pattern in ("**/workflows/*.yaml", "**/workflows/*.yml")
+        for path in AGENTS_DIR.glob(pattern)
+        if ".venv" not in path.parts
+    )
+    assert {COMPREHENSIVE_YAML, PATRIOTIC_YAML} <= set(shipped)
+
+    for path in shipped:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        step_ids = [step["id"] for step in raw["steps"]]
+        capabilities = _capabilities_by_skill(sorted({step["skill_id"] for step in raw["steps"]}))
+        workflow = _compile_file(path, capabilities)
+        assert workflow.id == raw["id"], path
+        assert workflow.step_ids == step_ids, path
+
+        graph = workflow_template(workflow, capabilities)["graph"]
+        node_ids = {node["node_id"] for node in graph["nodes"]}
+        for edge in graph["edges"]:
+            assert {edge["from_node"], edge["to_node"]} <= node_ids, (path, edge)
+
+
+def test_agent_template_example_workflow_compiles() -> None:
+    """The example every scaffolded agent starts from compiles once its placeholders are filled.
+
+    test_shipped_workflows_still_compile globs `*.yaml` and `*.yml`, so it never reads this
+    `.example` file. The values are the ones setup_agent.py derives for an agent named
+    "Plant Analysis".
+    """
+    text = TEMPLATE_EXAMPLE_YAML.read_text(encoding="utf-8")
+    for placeholder, value in {
+        "TEMPLATE_SLUG": "plant-analysis",
+        "TEMPLATE_NAME": "Plant Analysis",
+        "TEMPLATE_SKILL_ID": "plant_analysis_analysis",
+    }.items():
+        text = text.replace(placeholder, value)
+    assert "TEMPLATE_" not in text
+    raw = yaml.safe_load(text)
+
+    workflow = compile_workflow(
+        raw=raw,
+        source_path=TEMPLATE_EXAMPLE_YAML,
+        capabilities_by_skill=_capabilities_by_skill(["plant_analysis_analysis"]),
+        strict=True,
+    )
+
+    assert workflow.id == "plant-analysis.example_workflow"
+    assert workflow.step_ids == [step["id"] for step in raw["steps"]]
+
+
+REPO_ROOT = CLIENT_AGENT_DIR.parents[2]
+WORKFLOW_DOC_PAGES = [
+    REPO_ROOT / "platform" / "docs" / "docs" / "workflow-templates.md",
+    REPO_ROOT / "platform" / "docs" / "docs" / "dev-docs" / "adding-agents.md",
+    REPO_ROOT / "agent-template" / "TUTORIAL.md",
+    REPO_ROOT / "hackathon" / "slides" / "slides" / "04-agent-template.md",
+    REPO_ROOT / "hackathon" / ".claude" / "skills" / "how" / "references" / "workflows.md",
+]
+
+
+def _doc_workflow_examples(page: Path) -> List[Dict[str, Any]]:
+    """Return the fenced YAML blocks of a page that are whole workflows (`id` and `steps`).
+
+    A block that is not valid YAML is skipped: the slides hold YAML-styled sketches.
+    """
+    examples: List[Dict[str, Any]] = []
+    for block in re.findall(r"```ya?ml[^\n]*\n(.*?)```", page.read_text(encoding="utf-8"), re.DOTALL):
+        try:
+            raw = yaml.safe_load(block)
+        except yaml.YAMLError:
+            continue
+        if isinstance(raw, dict) and "id" in raw and "steps" in raw:
+            examples.append(raw)
+    return examples
+
+
+@pytest.mark.parametrize("page", WORKFLOW_DOC_PAGES, ids=lambda page: page.name)
+def test_doc_workflow_examples_compile(page: Path) -> None:
+    """Every whole workflow that a docs page teaches compiles, so no page teaches a dropped workflow.
+
+    A fragment (one step, a `params` block) is not compiled. Each page here has at least one
+    whole workflow; the assert fails when an edit turns the last one into a fragment.
+    """
+    examples = _doc_workflow_examples(page)
+    assert examples, page
+
+    for raw in examples:
+        workflow = compile_workflow(raw=raw, source_path=page, capabilities_by_skill={}, strict=False)
+        assert workflow.id == raw["id"], page
 
 
 def test_comprehensive_material_analysis_template_shape() -> None:
@@ -453,9 +573,99 @@ async def test_templates_route_returns_templates_with_bearer(templates_app, monk
 
 
 @pytest.mark.asyncio
+async def test_templates_route_describes_every_input_as_a_field(templates_app, monkeypatch) -> None:
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    resp = await _get_templates(templates_app, {"Authorization": f"Bearer {AGENT_SECRET}"})
+
+    assert resp.status_code == 200
+    (template,) = resp.json()["workflows"]
+    inputs = template["inputs"]
+    assert set(inputs) == {"required", "optional"}
+    for field in inputs["required"] + inputs["optional"]:
+        assert set(field) == INPUT_FIELD_KEYS
+
+    required = inputs["required"]
+    assert [field["id"] for field in required] == ["material_id", "context.temperature_c"]
+    assert [field["label"] for field in required] == ["Material ID", "Coolant temperature"]
+    assert all(field["required"] is True for field in required)
+    temperature = required[1]
+    assert temperature["input_type"] == "number"
+    assert temperature["unit"] == "C"
+
+    optional = {field["id"]: field for field in inputs["optional"]}
+    assert list(optional) == [
+        "context.pressure_mpa",
+        "context.neutron_flux_n_cm2_s",
+        "context.operating_hours",
+    ]
+    assert all(field["required"] is False for field in optional.values())
+    assert optional["context.operating_hours"]["step"] == 1
+    assert optional["context.operating_hours"]["unit"] == "h"
+
+
+def test_template_without_inputs_gives_empty_field_lists() -> None:
+    raw = {
+        "id": "no_inputs",
+        "name": "No Inputs",
+        "version": "1.0.0",
+        "description": "test",
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [{"id": "only", "skill_id": "skill_a"}],
+    }
+    capabilities = _capabilities_by_skill(["skill_a"])
+    workflow = compile_workflow(
+        raw=raw, source_path=Path("no_inputs.yaml"), capabilities_by_skill=capabilities, strict=True
+    )
+    template = workflow_template(workflow, capabilities)
+
+    assert template["inputs"] == {"required": [], "optional": []}
+
+
+@pytest.mark.asyncio
 async def test_templates_route_reports_disabled_library(templates_app, monkeypatch) -> None:
     monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", False)
     resp = await _get_templates(templates_app, {"Authorization": f"Bearer {AGENT_SECRET}"})
 
     assert resp.status_code == 200
     assert resp.json() == {"enabled": False, "workflows": [], "errors": []}
+
+
+@pytest.mark.asyncio
+async def test_catalog_route_lists_the_error_of_a_dropped_workflow(monkeypatch, tmp_path) -> None:
+    """A workflow that fails the step-source check is left out of GET /workflows/catalog, and its
+    compile error is in the response's `errors`, where a workflow author looks for it."""
+    monkeypatch.setenv("AGENT_SECRET", AGENT_SECRET)
+    monkeypatch.setenv("AGENT_SECRET_REQUIRED", "true")
+    monkeypatch.setenv("PROMETHEUS_TASK_STORE", "memory")
+    monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    bad_workflow = {
+        "id": "bad_source",
+        "name": "Bad Source",
+        "version": "1.0.0",
+        "description": "test",
+        "execution": {"mode": "sequential", "on_error": "fail_fast"},
+        "steps": [
+            {"id": "first", "skill_id": "skill_a"},
+            {"id": "second", "skill_id": "skill_b", "params": {"x": {"from": "step.missing.result"}}},
+        ],
+    }
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(bad_workflow), encoding="utf-8")
+    registry = WorkflowRegistry(workflows_dir=str(tmp_path), strict=False)
+    registry.refresh([_capability("skill_a"), _capability("skill_b")])
+    monkeypatch.setattr(service, "get_workflow_registry", lambda: registry)
+    agent = OrchestratorAgent()
+    agent.agent_card_path = str(CLIENT_AGENT_DIR / "agent_card.json")
+    app = agent.build_app(register_on_startup=False)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        resp = await client.get("/workflows/catalog", headers={"Authorization": f"Bearer {AGENT_SECRET}"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "enabled": True,
+        "workflows": [],
+        "errors": [
+            "bad.yaml: Workflow 'bad_source' step 'second' reads unknown step 'missing' in source 'step.missing.result'"
+        ],
+    }

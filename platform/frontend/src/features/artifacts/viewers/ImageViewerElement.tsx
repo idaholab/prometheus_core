@@ -35,8 +35,8 @@ export function ImageViewerElement({ element }: ViewerProps) {
   if (!url) return null;
 
   return (
-    <figure className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200/40 max-w-3xl">
-      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-base-200/60">
+    <figure className="border border-base-300 rounded-lg overflow-hidden my-2 bg-base-200 max-w-3xl">
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-base-300 bg-fill-hover">
         <figcaption className="text-sm font-medium text-base-content truncate">{name}</figcaption>
         <a
           href={url}

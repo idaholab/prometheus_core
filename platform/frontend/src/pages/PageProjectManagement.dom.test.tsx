@@ -71,3 +71,45 @@ test("project management: search and role filter the team table, no match shows 
   expect(memberNames()).toHaveLength(6);
   expect(screen.queryByText(NO_MATCH_TEXT)).not.toBeInTheDocument();
 });
+
+/** The body rows of the team table: every row with data cells, so the header row is left out. */
+function bodyRows(): HTMLElement[] {
+  const table = screen.getByRole("table", { name: "Team members" });
+  return within(table)
+    .getAllByRole("row")
+    .filter((row) => within(row).queryAllByRole("cell").length > 0);
+}
+
+/** The text of the named column in each body row of the team table. */
+function columnValues(header: string): string[] {
+  const table = screen.getByRole("table", { name: "Team members" });
+  const index = within(table)
+    .getAllByRole("columnheader")
+    .findIndex((th) => th.textContent === header);
+  expect(index, `column ${header}`).toBeGreaterThanOrEqual(0);
+  return bodyRows().map((row) => within(row).getAllByRole("cell")[index].textContent ?? "");
+}
+
+test("project management: a surname leaves one team row, a role leaves only its rows, no match shows the empty state and no rows", async () => {
+  const user = userEvent.setup();
+  render(<PageProjectManagement />);
+
+  expect(bodyRows()).toHaveLength(6);
+
+  const search = screen.getByRole("searchbox", { name: "Search team" });
+  const role = screen.getByRole("combobox", { name: "Filter by role" });
+
+  await user.type(search, "Kerimov");
+  expect(bodyRows()).toHaveLength(1);
+  expect(columnValues("Name")).toEqual(["Viktor Kerimov"]);
+
+  await user.clear(search);
+  await user.selectOptions(role, "Platform Admin");
+  expect(bodyRows()).toHaveLength(2);
+  expect(columnValues("Role")).toEqual(["Platform Admin", "Platform Admin"]);
+
+  await user.selectOptions(role, "All Roles");
+  await user.type(search, "nobody-matches-this");
+  expect(screen.getByText(NO_MATCH_TEXT)).toBeInTheDocument();
+  expect(screen.queryAllByRole("row")).toHaveLength(0);
+});

@@ -18,10 +18,11 @@
  * copy buttons, same table/heading styling.
  */
 
-import { useState, type ReactElement, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { type ReactElement, type ReactNode } from "react";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CopyButton } from "@/components/ui/CopyButton";
+import { dataTableClasses } from "@/components/ui/DataTable/dataTableStyle";
 
 type CodeProps = { children?: ReactNode; className?: string };
 
@@ -32,32 +33,34 @@ type CodeProps = { children?: ReactNode; className?: string };
  * from that inner <code>; an empty fence has no text in it.
  */
 function CodeBlock({ children }: { children: ReactElement<CodeProps> }) {
-  const [copied, setCopied] = useState(false);
   const { className, children: text } = children.props;
   const code = String(text ?? "").replace(/\n$/, "");
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
   return (
     <div className="relative group my-2">
-      <button
-        onClick={handleCopy}
-        className="absolute top-2 right-2 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-base-100/50 hover:bg-base-100 text-base-content/50 hover:text-base-content"
-        aria-label={copied ? "Copied" : "Copy code"}
-      >
-        {copied ? <Check size={13} /> : <Copy size={13} />}
-      </button>
+      <CopyButton
+        text={code}
+        ariaLabel="Copy code"
+        // Its tooltip opens to the left, so it never covers the first line of code
+        tooltipPlacement="left"
+        // Shown on hover and focus, always on a touch screen (no hover), and while
+        // a result shows, so moving the pointer away never hides the check or the X
+        className="absolute top-2 right-2 rounded bg-base-300 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 data-[state=copied]:opacity-100 data-[state=failed]:opacity-100 [@media(hover:none)]:opacity-100"
+      />
       <pre className="bg-base-300 rounded p-3 overflow-x-auto text-sm leading-5">
         <code className={className}>{code}</code>
       </pre>
     </div>
   );
 }
+
+type CellProps = { children?: ReactNode; style?: React.CSSProperties };
+
+/* A chat table is drawn with DataTable's classes, not with DataTable itself:
+ * react-markdown hands over finished cells (inline code, links) as React
+ * children, not rows and columns, so there is nothing to sort or search.
+ * Headers keep their case, and `style` carries GFM column alignment. */
+const tableClasses = dataTableClasses("sm", { uppercaseHeaders: false });
 
 const markdownComponents = {
   // react-markdown only makes a <pre> for a code block, always with one <code>
@@ -71,11 +74,26 @@ const markdownComponents = {
     <code className={`px-1 py-0.5 rounded bg-base-300 text-sm ${className ?? ""}`}>{children}</code>
   ),
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="overflow-x-auto my-2">
-      <table className="table table-sm">{children}</table>
+    <div className={`${tableClasses.frame} my-2 overflow-x-auto`}>
+      <table className={tableClasses.table}>{children}</table>
     </div>
   ),
-  thead: ({ children }: { children?: React.ReactNode }) => <thead className="bg-base-300">{children}</thead>,
+  th: ({ children, style }: CellProps) => (
+    <th className={tableClasses.th} style={style}>
+      {children}
+    </th>
+  ),
+  // Only body rows hover, as in DataTable. GFM's header row is the one row of
+  // <th> cells, so a row decides from its own cells and needs no parent.
+  tr: ({ children, node }: { children?: ReactNode } & ExtraProps) => {
+    const isHeader = node?.children.some((cell) => cell.type === "element" && cell.tagName === "th");
+    return <tr className={isHeader ? undefined : tableClasses.tr}>{children}</tr>;
+  },
+  td: ({ children, style }: CellProps) => (
+    <td className={tableClasses.td} style={style}>
+      {children}
+    </td>
+  ),
   h1: ({ children }: { children?: React.ReactNode }) => (
     <h1 className="text-xl font-bold mt-4 mb-2">{children}</h1>
   ),
@@ -102,7 +120,7 @@ const untrustedComponents = {
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
     <a href={href} target="_blank" rel="noopener noreferrer nofollow">
       {children}
-      {href && String(children) !== href && <span className="text-base-content/60"> ({href})</span>}
+      {href && String(children) !== href && <span className="text-content-subtle"> ({href})</span>}
     </a>
   ),
 };

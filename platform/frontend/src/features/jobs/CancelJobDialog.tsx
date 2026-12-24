@@ -41,11 +41,11 @@ export function CancelJobDialog({ open, jobId, title, onKeep, onConfirm }: Cance
 
   return (
     <dialog ref={ref} className="modal" aria-labelledby={titleId} aria-describedby={bodyId} onCancel={onKeep}>
-      <div className="modal-box max-w-md border border-base-content/10 bg-base-200">
+      <div className="modal-box max-w-md border border-line bg-base-200">
         <h2 id={titleId} className="m-0 text-base font-semibold">
           Cancel {jobId}?
         </h2>
-        <p id={bodyId} className="mt-3 mb-0 text-xs leading-relaxed text-base-content/70">
+        <p id={bodyId} className="mt-3 mb-0 text-xs leading-relaxed text-content-muted">
           “{title}” stops where it is. Steps already done and their artifacts are kept; the rest don’t run. A
           canceled job can’t be resumed.
         </p>

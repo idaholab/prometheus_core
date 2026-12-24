@@ -11,9 +11,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Delimited-text (CSV / TSV) parsing and sorting for the table viewer
- * (`features/artifacts/viewers/TableElement.tsx`). Pure functions with no imports, so they are unit-tested
- * directly with `node --test`.
+ * Delimited-text (CSV / TSV) parsing for the table viewer
+ * (`features/artifacts/viewers/TableElement.tsx`), plus the numeric-column check and the
+ * cell order (`compareCells`) its DataTable columns sort by. Pure functions, tested in
+ * `csv.test.ts`.
  *
  * Parsing follows RFC 4180: fields may be quoted, `""` inside a quoted field is a literal
  * quote, and quoted fields may contain delimiters and line breaks. It is also lenient the
@@ -169,26 +170,6 @@ export function compareCells(a: string, b: string): number {
   if (aNum) return -1;
   if (bNum) return 1;
   return a.localeCompare(b, undefined, { numeric: true });
-}
-
-/**
- * Rows sorted by one column (a stable sort that returns a new array). Empty cells stay
- * last in both directions.
- */
-export function sortRows(rows: string[][], column: number, direction: "asc" | "desc"): string[][] {
-  const sign = direction === "asc" ? 1 : -1;
-  return rows
-    .map((row, index) => ({ row, index }))
-    .sort((x, y) => {
-      const a = x.row[column] ?? "";
-      const b = y.row[column] ?? "";
-      if (a === "" || b === "") {
-        if (a === b) return x.index - y.index;
-        return a === "" ? 1 : -1;
-      }
-      return sign * compareCells(a, b) || x.index - y.index;
-    })
-    .map(({ row }) => row);
 }
 
 /** Per column: true when it has at least one value and every non-empty cell is numeric. */

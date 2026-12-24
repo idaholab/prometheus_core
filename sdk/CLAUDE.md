@@ -92,6 +92,7 @@ Inside `_execute`, use the helpers rather than constructing A2A events manually:
 - `send_conversation_message(...)` — durable chat-visible message
 - `send_input_required(missing_inputs=[MissingInput(...)])` — INPUT_REQUIRED with canonical payload. On resume the answers arrive merged into `params` with every original argument; there is no separate provided-inputs channel. The resume reuses the task's execution item (REQ-009-23) and does not re-emit the stored task (REQ-009-24 above), so a blocking caller gets the resumed work's result
 - `await request_user_approval(context, event_queue, message=..., timeout_seconds=900)` — pause `_execute` in place and ask the user Accept/Decline; returns `True` only on Accept. The request lives in the backend (`/v1/interactions`, via `agent/interactions.py`), never in Redis; the pause is a non-final `working` status tagged `metadata.interaction`. Raises `ApprovalUnavailable` if the backend can't create it (no identity, no `REGISTRY_URL`)
+- `async on_cancel(context)`: override to stop external work, such as a submitted HPC job, when a caller cancels the task (`CancelTask`). It doesn't run on a shutdown, has 10 s, and can't rely on `_execute` still running
 - `get_input_sources(context)` — who supplied each param (`"model"` / `"user"` / `"context"`), from `inputSources` message metadata
 - `load_context_state(...)` / `save_context_state(...)` — per-`contextId` resumable state via `ContextStateStore`
 
@@ -113,6 +114,8 @@ Flavors are deployment configuration and live in YAML; per-call capabilities liv
 
 Streaming is not supported: a truthy `stream` raises `LLMClientError` before any backend is contacted.
 
+Context compaction (spec 015) is `llm_client/budget.py` and `llm_client/compaction.py`; like `tools.py`, neither may import `client.py` at runtime. `ContextBudget.afor_alias(llm, alias)` reads the alias's window (`context_window(alias)`: `model_info.max_input_tokens` in the profile YAML, else LiteLLM's model map; `None` when unknown). A loop that owns its message list swaps its `llm.chat(...)` call for `Compactor(llm, model=alias, pinned=...).chat(messages, budget=budget, tools=...)`, which stubs old tool results, summarises when that is not enough, and retries once on `LLMContextWindowError`. It changes the list in place and keeps untouched messages as the same objects. After each call that reports its usage it also learns how many tokens the provider counts per locally counted token (`Compactor.calibration`, `ContextBudget.calibrated`), and every later estimate is scaled by that, so a threshold is held in the provider's tokens. A caller that stores its transcript elsewhere uses `Compactor.compact(...)`, which returns a `CompactionRecord` and changes nothing. The summary's `## Anchors` and `## State` sections are written by code (`summary_message`), never by the model. One `Compactor` serves one message list.
+
 ### Tests
 - `test_*.py` files at the top level of `tests/` are unit tests.
 - `test_integration.py` requires a `.env` with valid `DEEPLYNX_KEY`/`SECRET`/`ORG_ID`/`PROJECT_ID` and optionally `DEEPLYNX_DATA_SOURCE_ID` (without it, code that creates records will hit "DataSource with id 0 not found").
@@ -120,7 +123,7 @@ Streaming is not supported: a truthy `stream` raises `LLMClientError` before any
 
 ### Specs (spec-driven development)
 
-`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), and 014 (tool calling).
+`specs/` is the SDD contract, with `specs/000-index.md` as the entry point and one numbered file per capability. Requirement and behavior bullets use front-loaded stable IDs (`REQ-NNN-XX:`, `BEH-NNN-XX:`). When you change public behavior, update the owning spec in the same change: amend requirements in place, never renumber or reuse IDs, and mark inferred-but-untested requirements `⚠ untested`. Authoring rules are in `docs/SDD_SPEC_AUTHORING.md`; test traceability rules are in `docs/SDD_TESTING_STANDARD.md`. LLM specs are 005 (config/aliases), 006 (chat/embeddings), 007 (security/tracing), 014 (tool calling), and 015 (context compaction).
 
 ## Conventions
 

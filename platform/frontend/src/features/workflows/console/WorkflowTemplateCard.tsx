@@ -51,7 +51,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
   return (
     <article
       className={`card rounded-lg bg-base-200 ${
-        selected ? "border-[1.5px] border-primary" : "border border-base-content/10"
+        selected ? "border-[1.5px] border-primary-mark" : "border border-line"
       }`}
     >
       <div className="card-body min-w-0 gap-3 p-4">
@@ -63,7 +63,7 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
           <div className="flex flex-wrap items-center gap-2">
             {complexity !== null && <Tag label={complexity} />}
             {requiresApproval && <Tag label="Needs approval" icon={ShieldCheck} />}
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase leading-3 text-primary">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase leading-3 text-primary-ink">
               <Diamond aria-hidden="true" size={9} className="fill-current" />
               {checkpoints} {checkpoints === 1 ? "checkpoint" : "checkpoints"}
             </span>
@@ -73,33 +73,33 @@ export function WorkflowTemplateCard({ template, selected = false, onSelect }: W
         <dl className="m-0 flex flex-col gap-1 text-[11px]">
           {owner !== null && (
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Owner</dt>
+              <dt className="text-content-subtle">Owner</dt>
               <dd className="m-0 min-w-0 truncate text-base-content" title={owner}>
                 {owner}
               </dd>
             </div>
           )}
           <div className="flex justify-between gap-2">
-            <dt className="text-base-content/60">Agents Assigned</dt>
+            <dt className="text-content-subtle">Agents Assigned</dt>
             <dd className="m-0 text-base-content">
               {agents} {agents === 1 ? "Agent" : "Agents"}
             </dd>
           </div>
           {runtime !== null && (
             <div className="flex justify-between gap-2">
-              <dt className="text-base-content/60">Est. Runtime</dt>
+              <dt className="text-content-subtle">Est. Runtime</dt>
               <dd className="m-0 text-base-content">{runtime}</dd>
             </div>
           )}
         </dl>
 
         {speedup !== null && (
-          <div className="flex items-center justify-between gap-2 rounded bg-base-content/5 px-3 py-2">
-            <span className="inline-flex items-center gap-1 text-[10px] leading-3 text-info">
-              <Zap aria-hidden="true" size={10} className="fill-current text-warning" />
+          <div className="flex items-center justify-between gap-2 rounded bg-fill-hover px-3 py-2">
+            <span className="inline-flex items-center gap-1 text-[10px] leading-3 text-info-ink">
+              <Zap aria-hidden="true" size={10} className="fill-current text-warning-ink" />
               {speedup} faster
             </span>
-            <span className="text-[10px] leading-3 text-base-content/40">vs baseline</span>
+            <span className="text-[10px] leading-3 text-content-subtle">vs baseline</span>
           </div>
         )}
 

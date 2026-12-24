@@ -38,7 +38,7 @@ After confirmation, it creates a new directory with all files ready to go.
 
     ```bash
     cd ../<output-directory>
-    cp .env.example .env          # only if setup didn't create one
+    [ -f .env ] || cp .env.example .env   # never over an existing .env
     uv sync && source .venv/bin/activate
     AGENT_SECRET_REQUIRED=false python agent.py
     ```

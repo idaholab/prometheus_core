@@ -28,7 +28,7 @@ export function PageError() {
       className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-base-100 p-6 text-center"
     >
       <h1 className="m-0 text-lg font-semibold text-base-content">Something went wrong</h1>
-      <p className="m-0 text-sm text-base-content/60">
+      <p className="m-0 text-sm text-content-subtle">
         Reload the page to try again.{detail ? ` (${detail})` : ""}
       </p>
       <Button variant="primary" size="sm" label="Reload" onClick={() => window.location.reload()} />

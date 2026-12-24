@@ -70,7 +70,7 @@ Pydantic model for one frontend/orchestrator conversation turn. Major fields:
 - `followup_answers`: Structured form values returned by the frontend.
 - `plan_approved`: Approval flag for gated plans.
 - `artifacts`: Current conversation artifact catalog.
-- `workflow_id`, `workflow_version`, `selection_source`: Explicit workflow-template selection.
+- `workflow_id`, `workflow_version`, `selection_source`: Explicit workflow-template selection. With `selection_source: "composer"` (a workflow attached to the message in the chat composer), a non-blank `query` is the workflow's free-text arguments: the model fills the inputs it reads from it, as for a workflow slash command.
 - `uploaded_files`: Raw uploaded file payloads. These are handled in `service.py`.
 - `newly_uploaded_artifact_ids`, `received_files`: Transient fields injected after upload handling.
 
