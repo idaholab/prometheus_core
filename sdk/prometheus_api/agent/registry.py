@@ -48,14 +48,16 @@ if not any(isinstance(f, _QuietRegistryRequests) for f in _httpx_logger.filters)
 
 
 def _redact_url(url: str) -> str:
-    """``url`` without any userinfo (credentials before ``@``), for logging."""
+    """``url`` without userinfo (credentials before ``@``), query or fragment, for logging.
+
+    A token can sit in any of the three; the scheme, host, port and path are kept.
+    """
     try:
         parts = urlsplit(url)
     except ValueError:
         return "<unparseable registry URL>"
-    if "@" not in parts.netloc:
-        return url
-    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
+    netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit(parts._replace(netloc=netloc, query="", fragment=""))
 
 
 def _describe_error(error: BaseException) -> str:

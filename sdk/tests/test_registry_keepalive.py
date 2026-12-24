@@ -308,6 +308,43 @@ def test_registry_logs_never_contain_credentials(registry, caplog):
     assert "SENTINEL" not in caplog.text
 
 
+def test_registry_url_query_and_fragment_are_not_logged():
+    """A token in REGISTRY_URL's query or fragment is dropped, like userinfo."""
+    client = AgentRegistryClient("http://SENTINEL-user@registry:4000/base?token=SENTINEL#SENTINEL")
+    assert client.safe_registry_url == "http://registry:4000/base"
+
+
+def test_agent_registry_logs_never_contain_credentials(monkeypatch, registry, caplog):
+    """The agent's own path, with REGISTRY_URL and LITELLM_MASTER_KEY from the
+    environment: the startup attempt, the checks, and a background registration task
+    that dies with an httpx error whose text holds the full URL."""
+    monkeypatch.setenv("REGISTRY_URL", "http://SENTINEL-user:SENTINEL-pass@registry")
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "SENTINEL-master")
+    monkeypatch.setenv("REGISTRY_MAX_RETRIES", "0")
+    monkeypatch.setenv("REGISTRY_CHECK_INTERVAL_SECONDS", "0.001")
+    agent = PrometheusAgent(agent_name="MyAgent")
+    registry.down, registry.status = True, 401
+
+    async def fail():
+        request = httpx.Request("GET", f"{agent.registry_url()}/v1/agents")
+        httpx.Response(401, request=request).raise_for_status()
+
+    async def scenario():
+        task = asyncio.create_task(agent.keep_registered_async(_card()))
+        await _until(lambda: registry.calls.count("GET") >= 3)
+        await _stop(task)
+        failed = asyncio.create_task(fail())
+        await asyncio.wait([failed])
+        assert "SENTINEL-pass" in str(failed.exception())  # what a traceback would print
+        PrometheusAgent._log_background_registration_result(failed)
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(scenario())
+    assert "after 1 attempt(s): HTTPStatusError 401" in caplog.text
+    assert "failed unexpectedly (HTTPStatusError 401)" in caplog.text
+    assert "SENTINEL" not in caplog.text
+
+
 def test_httpx_request_lines_are_quiet_only_for_registry_requests(registry, caplog):
     """The periodic GET does not log httpx's INFO request line; other httpx use still does."""
     client = AgentRegistryClient("http://registry")

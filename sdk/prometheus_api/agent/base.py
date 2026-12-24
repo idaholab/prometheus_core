@@ -109,7 +109,7 @@ from .events import (
     task_state_name,
 )
 from .worker import PrometheusWorker
-from .registry import AgentRegistryClient
+from .registry import AgentRegistryClient, _describe_error
 from .interactions import ApprovalUnavailable, InteractionsClient
 from ..storage_client.async_client import AsyncStorageClient
 from ..storage_client.connection import ConnectionConfig
@@ -2689,8 +2689,13 @@ class PrometheusAgent:
             return
         try:
             task.result()
-        except Exception:
-            logger.exception("Background registry registration task failed unexpectedly")
+        except Exception as e:
+            # No traceback: an httpx error's text holds the full registry URL,
+            # including any credentials in REGISTRY_URL.
+            logger.error(
+                "Background registry registration task failed unexpectedly (%s)",
+                _describe_error(e),
+            )
 
     @staticmethod
     def _validate_deeplynx_configuration() -> None:

@@ -61,8 +61,9 @@ class MyAgent(PrometheusAgent):
    replicas share one entry, so give them one service address (`EXTERNAL_AGENT_URL`).
 
 4. Registry log lines no longer include exception text or credentials: a failure is logged as
-   the exception type plus the HTTP status, and any `user:password@` in `REGISTRY_URL` is
-   removed. A check that keeps failing (no registry, a rejected token) logs one WARNING, then
+   the exception type plus the HTTP status, and any `user:password@`, query or fragment in
+   `REGISTRY_URL` is removed. A background registration task that fails unexpectedly is logged
+   the same way, without a traceback. A check that keeps failing (no registry, a rejected token) logs one WARNING, then
    DEBUG until a check succeeds.
 
 ## 0.18.0
