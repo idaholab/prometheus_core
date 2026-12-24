@@ -159,6 +159,15 @@ Boris Cherny (creator of Claude Code) keeps his team's file around 100 lines. Un
 
 Prefer single-file or single-test runs during iteration. Full suites are for the final verification pass.
 
+### Specs and requirements
+
+The platform's specs live in `specs/`, indexed by `specs/000-index.md`, with requirement IDs such as `PLT-REQ-006-03`. Build them up as capabilities are implemented:
+
+- A change that adds a capability or changes behaviour adds or updates its spec in the same PR, with new requirement IDs written before the code. A requirement that isn't built yet ends with `(unimplemented: <reason>)`.
+- Check the format with `cd ../common/speccheck && uv run speccheck lint --config ../../platform/speccheck.toml`.
+- A test proves a requirement by claiming its ID with `@pytest.mark.covers("ID", "how this test proves it")`, one mark per ID. Citing an ID in a docstring or comment is not evidence. speccheck doesn't enforce the marks for the platform yet; it will in CI.
+- The spec format and claim rules are in `../common/speccheck/AGENTS.md`; which projects use speccheck so far is in `../common/speccheck/plan/README.md`.
+
 ---
 
 ## 11. Project Learnings
