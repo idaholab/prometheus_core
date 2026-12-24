@@ -488,13 +488,13 @@ class TestPrometheusAgent:
     def test_registry_url_defaults_and_strips_env(self, monkeypatch):
         """Test registry URL helper centralizes env lookup and the default value."""
         monkeypatch.delenv("REGISTRY_URL", raising=False)
-        assert PrometheusAgent.registry_url() == "http://litellm:4000"
+        assert PrometheusAgent.registry_url() == "http://backend:8000"
 
         monkeypatch.setenv("REGISTRY_URL", " http://registry:4000 ")
         assert PrometheusAgent.registry_url() == "http://registry:4000"
 
     def test_register_with_registry_retries_fallback_url_without_registry_url(self, monkeypatch):
-        """Unset REGISTRY_URL still retries the built-in LiteLLM service fallback."""
+        """Unset REGISTRY_URL still retries the built-in backend fallback."""
         agent = PrometheusAgent(agent_name="MyAgent")
         attempts = []
         sleep_delays = []
@@ -516,9 +516,9 @@ class TestPrometheusAgent:
         agent.register_with_registry(DummyAgentCard())
 
         assert attempts == [
-            ("http://litellm:4000", {}),
-            ("http://litellm:4000", {}),
-            ("http://litellm:4000", {}),
+            ("http://backend:8000", {}),
+            ("http://backend:8000", {}),
+            ("http://backend:8000", {}),
         ]
         assert sleep_delays == [2.0, 4.0]
 
@@ -578,9 +578,9 @@ class TestPrometheusAgent:
             agent.register_with_registry(DummyAgentCard())
 
         assert attempts == [
-            "http://litellm:4000",
-            "http://litellm:4000",
-            "http://litellm:4000",
+            "http://backend:8000",
+            "http://backend:8000",
+            "http://backend:8000",
         ]
         assert sleep_delays == [2.0, 4.0]
         assert "Invalid REGISTRY_MAX_RETRIES='not-an-int'; using 10" in caplog.text

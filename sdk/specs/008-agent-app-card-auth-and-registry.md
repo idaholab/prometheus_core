@@ -8,7 +8,7 @@ depends-on: 009, 012
 Let specialist agents become hosted A2A services with minimal boilerplate while preserving agent-card metadata, authentication, health/debug routes, and LiteLLM registry integration.
 
 ## Requirements
-- REQ-008-01: `PrometheusAgent.registry_url()` MUST return stripped `REGISTRY_URL` or the default `http://litellm:4000`.
+- REQ-008-01: `PrometheusAgent.registry_url()` MUST return stripped `REGISTRY_URL` or the default `http://backend:8000`.
 - REQ-008-02: `load_agent_card()` MUST load JSON from the configured path, resolving relative paths next to `__main__.__file__` when available.
 - REQ-008-03: `load_agent_card()` MUST set the runtime card URL from `EXTERNAL_AGENT_URL` or derive `http://{hostname}:{AGENT_PORT}`.
 - REQ-008-04: Loaded raw cards MUST preserve Prometheus-specific skill metadata and workflows while adding A2A-valid defaults such as `defaultInputModes`, `defaultOutputModes`, and skill `tags`.
@@ -26,7 +26,7 @@ Let specialist agents become hosted A2A services with minimal boilerplate while 
 
 ## Behavior
 - BEH-008-01: GIVEN workflow YAML next to `agent_card.json` WHEN the app serves `/api/agent-card` THEN the workflow metadata appears in the response and the card remains A2A-valid.
-- BEH-008-02: GIVEN unset `REGISTRY_URL` and transient registry failures WHEN registration runs THEN retries target `http://litellm:4000` and eventual failure does not stop the agent.
+- BEH-008-02: GIVEN unset `REGISTRY_URL` and transient registry failures WHEN registration runs THEN retries target `http://backend:8000` and eventual failure does not stop the agent.
 - BEH-008-03: GIVEN `AGENT_SECRET_REQUIRED=false` WHEN app auth is configured THEN no bearer middleware is added.
 
 ## Interfaces
