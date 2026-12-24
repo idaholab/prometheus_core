@@ -123,6 +123,17 @@ def verify_id_token(
             signing_key.key,
             algorithms=["RS256"],
             audience=provider.client_id,
+            # The expected `iss` comes from the discovery document, not from
+            # the configured issuer_url. The local Keycloak (see
+            # docker-compose.oidc.yml / docs/docs/local-oidc.md) serves
+            # discovery from keycloak:8080 but its frontchannel issuer is
+            # http://localhost:8180 — the configured issuer_url is the
+            # backchannel address so the backend can fetch discovery, while
+            # the token's `iss` matches the frontchannel one. OIDC Discovery
+            # §4.3 says the discovery issuer must equal the URL it was fetched
+            # from, so this is intentionally lax; tightening to
+            # provider.issuer_url would break local OIDC (a single-hostname
+            # setup via prometheus.host.internal would be needed instead).
             issuer=discovery.get("issuer", provider.issuer_url),
             options={"require": ["sub", "exp", "iat", "aud", "iss"]},
         )

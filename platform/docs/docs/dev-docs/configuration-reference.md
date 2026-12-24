@@ -320,6 +320,21 @@ here.
 | `DEEPLYNX_ENCRYPTION_IV` | local DeepLynx | yes | secret | generated | With `LOCAL_DEEPLYNX=true`. |
 | `DEEPLYNX_UI_SECRET` | local DeepLynx | yes | secret | generated | With `LOCAL_DEEPLYNX=true`. |
 
+## Local OIDC provider (optional)
+
+Only with `LOCAL_OIDC=true` (see [Local OIDC provider](../local-oidc.md)). Local
+development tooling, not part of a cluster deployment. Only the values taken
+from `.env` are listed; the container settings inside `docker-compose.oidc.yml`
+belong to Keycloak and are not inventoried here.
+
+| Variable | Consumers | Secret? | Class | Default | Required when |
+|---|---|---|---|---|---|
+| `LOCAL_OIDC` | Makefile | no | host | `false` | Never. Runs a Keycloak locally as an OIDC provider for the login page. |
+| `KEYCLOAK_PORT` | local Keycloak | no | host | `8180` | Never. Published on loopback only. |
+| `KEYCLOAK_ADMIN` | local Keycloak | no | host | `admin` | Never. Admin console user. |
+| `KEYCLOAK_ADMIN_PASSWORD` | local Keycloak | yes | host | `admin` | Never. A published default; Keycloak is reachable from your own machine only. |
+| `KEYCLOAK_DB_PASSWORD` | local Keycloak | yes | host | `keycloak` | Never. Do not change after the first start. |
+
 ## Intentional differences between agents
 
 The agent Compose files do not share a YAML anchor, so each carries its own
