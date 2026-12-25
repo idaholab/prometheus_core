@@ -127,6 +127,28 @@ def test_without_a_threshold_the_trigger_is_the_windows_share(live):
     assert (unknown["threshold_tokens"], unknown["summaries"], unknown["generation"]) == (None, 0, 0)
     assert unknown["prompt_tokens"] == live.off["prompt_tokens"]
     assert known["threshold_tokens"] is None and known["summaries"] >= 1
+    # The same setting in both rows; only this tells the arm that could compact from the one that could not.
+    assert (unknown["compacting"], known["compacting"]) == (False, True)
+
+
+def test_a_row_says_whether_its_arm_could_compact(live):
+    assert (live.off["compacting"], live.on["compacting"]) == (False, True)
+    # The loop builds its budget before its first call, so a conversation the model never
+    # answered knows it as well.
+    silent = {"model": LiveModel(failing=("loop",))}
+    assert _arm("on", threshold_tokens=live.threshold, **silent)["compacting"] is True
+    assert _arm("on", **silent)["compacting"] is False
+    assert _arm("off", threshold_tokens=live.threshold, **silent)["compacting"] is False
+
+
+def test_a_summary_the_provider_refused_is_not_counted(live):
+    refused = _arm("on", model=LiveModel(failing=("summary",)), threshold_tokens=live.threshold)
+
+    # Every summary call failed: none is counted, none took tokens, and each is listed.
+    assert (refused["summaries"], refused["summary_tokens"]) == (0, 0)
+    assert len(refused["failed_calls"]) >= live.on["summaries"] >= 1
+    assert refused["compacting"] is True
+    assert "| 0 | " in run_live.markdown([refused]).splitlines()[-1]
 
 
 def test_without_compaction_the_loop_trims_as_it_does_today(monkeypatch):
@@ -277,6 +299,7 @@ def _row(name: str, arm: str, **changes: Any) -> Dict[str, Any]:
         "arm": arm,
         "repeat": 0,
         "threshold_tokens": 32_000 if arm == "on" else None,
+        "compacting": arm == "on",
         "turns": 4,
         "turns_done": 4,
         "stopped": None,
@@ -326,7 +349,33 @@ def test_the_report_names_the_trigger_of_the_on_arm():
     assert "The arms that compact do so above the loop's default trigger.\n" in share
     assert "| one | on | 4 of 4 |" in share
     assert "that compact" not in off_only and "left their script" not in off_only
+    assert "Nothing could trigger" not in share + off_only
     assert "| one | off | 4 of 4 | 0 | 0 | 0 | 0 | 1 of 2 | 1 of 1 | 1 |" in off_only
+
+
+def test_the_report_names_the_conversations_whose_on_arm_could_not_compact():
+    idle = {"threshold_tokens": None, "compacting": False}
+    none = run_live.markdown([_row("one", "off"), _row("one", "on", **idle)]).splitlines()
+    some = run_live.markdown(
+        [_row("one", "on", **idle), _row("one", "on", repeat=1, **idle), _row("two", "on"), _row("zero", "on", **idle)]
+    ).splitlines()
+    note = (
+        "Nothing could trigger a compaction in the compacting arm of {}: the model's context window is unknown "
+        "and no threshold is set. Those rows trim their transcript as `off` does and compare nothing."
+    )
+
+    # No arm compacted: the report does not say that any did.
+    assert none[:4] == ["# Live compaction run", "", note.format("one"), ""]
+    assert not any("that compact do so" in line for line in none)
+    # Some did: both are said, each conversation once.
+    assert some[2:6] == ["The arms that compact do so above 32,000 tokens.", "", note.format("one, zero"), ""]
+
+
+def test_an_arm_that_could_not_compact_is_reported_as_such():
+    report = run_live.markdown([_arm("off"), _arm("on")])
+
+    assert "that compact do so" not in report
+    assert "Nothing could trigger a compaction in the compacting arm of screening:" in report
 
 
 # --- the command ---------------------------------------------------------------------
@@ -378,13 +427,18 @@ def test_the_command_takes_the_arms_and_the_repeats(command, capsys):
     assert [(row["repeat"], row["arm"]) for row in _lines(command.out / "rows.jsonl")] == [(0, "on"), (1, "on")]
 
 
-def test_without_the_setting_the_command_leaves_the_trigger_to_the_window(command, monkeypatch, capsys):
+def test_without_the_setting_or_a_known_window_the_command_reports_that_nothing_compacts(command, monkeypatch, capsys):
     monkeypatch.delenv("ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS")
 
     assert command("--arms", "on") == 0
 
-    assert [(row["threshold_tokens"], row["summaries"]) for row in _lines(command.out / "rows.jsonl")] == [(None, 0)]
-    assert "compact do so above the loop's default trigger" in capsys.readouterr().out
+    # The command's model has no known window: without the setting nothing triggers a compaction,
+    # and the report says that instead of naming a trigger.
+    rows = _lines(command.out / "rows.jsonl")
+    assert [(row["threshold_tokens"], row["summaries"], row["compacting"]) for row in rows] == [(None, 0, False)]
+    report = capsys.readouterr().out
+    assert "Nothing could trigger a compaction in the compacting arm of screening:" in report
+    assert "compact do so above" not in report
 
 
 def test_the_command_never_writes_over_an_earlier_run(command, capsys):

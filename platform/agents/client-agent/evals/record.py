@@ -44,7 +44,8 @@ script is not recorded: the next turn would mean something else.
 argument checks, its forms and its approvals are the real ones, and so is the model.
 The skills are the simulated ones (``evals/skills.py``) and the conversation is stored
 in memory. Compaction is off and the transcript is never trimmed: a recording is the
-conversation in full, and the replay applies each strategy to it.
+conversation in full, and the replay applies each strategy to it. The task plan is off
+as well, whatever ``ORCHESTRATOR_TASK_PLAN`` says where the recording is made.
 
 With ``workflows: true`` the loop is also offered the templates in ``evals/workflows``
 (YAML, the workflow library's format), each as a tool named ``workflow_<id>``. The
@@ -322,6 +323,8 @@ def _harness(
     - Every model call goes to *llm*, the one recorded client of the conversation.
     - Compaction is off and no message is trimmed, so each call sends the whole list.
       With *live* the loop compacts as *live* says, and trims where it does not compact.
+    - The task plan is off (``ORCHESTRATOR_TASK_PLAN``): with it the loop is offered two
+      more tools and another system prompt, which is another conversation.
     """
     memory = Memory() if memory is None else memory
     replaced = [
@@ -333,6 +336,9 @@ def _harness(
         (runtime, "compaction_enabled", lambda: live is not None and live.compaction),
         (runtime, "compaction_threshold_tokens", lambda: live.threshold_tokens if live else None),
         (runtime, "ENABLE_WORKFLOW_LIBRARY", library is not None),
+        # Read from the environment when the service starts; a conversation of the
+        # benchmark is the same one wherever it runs.
+        (runtime, "ENABLE_TASK_PLAN", False),
         # The registry that ``get_workflow_registry`` returns, whichever module asks.
         (workflow_registry, "_workflow_registry", library),
     ]

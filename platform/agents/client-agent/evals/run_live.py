@@ -20,7 +20,9 @@ through the loop as the service runs it, once for each arm:
 - ``on``: the loop compacts, above ``ORCHESTRATOR_COMPACTION_THRESHOLD_TOKENS`` when the
   environment sets it and at the loop's default trigger when it does not (its share of
   the model's context window, capped for a very large one). It does not trim: this is
-  what ``ORCHESTRATOR_COMPACTION=true`` gives a deployment.
+  what ``ORCHESTRATOR_COMPACTION=true`` gives a deployment. Where the model's window is
+  unknown and no threshold is set, nothing triggers a compaction and the loop trims as
+  under ``off``: the row says so (``compacting`` is false) and the report names it.
 
 The model answers each turn from what its arm left it, so a conversation can go another
 way than its script. One that does stops at that turn, and its row says so.
@@ -121,12 +123,16 @@ async def run_arm(
     calls = recorder.recording.calls
     loop = recorder.recording.loop_calls(LOOP_ALIAS)
     # The loop's alias without tools: the compactor's summary. The title is on ``small``.
-    summaries = [call for call in calls if not call.tools and call.alias == LOOP_ALIAS]
+    # A summary the provider refused is no summary; ``failed_calls`` lists it.
+    summaries = [call for call in calls if not call.tools and call.alias == LOOP_ALIAS and call.error is None]
     row: Dict[str, Any] = {
         "conversation": script.name,
         "arm": arm,
         "repeat": repeat,
         "threshold_tokens": threshold_tokens if live.compaction else None,
+        # Whether a compaction could be triggered: not without compaction, and not where the
+        # model's window is unknown and no threshold is set. Such an arm trims, as ``off`` does.
+        "compacting": live.compaction and memory.document.get("compaction_trigger") is not False,
         "turns": len(script.turns),
         "turns_done": len(script.turns) if stopped is None else stopped.turn - 1,
         "stopped": None if stopped is None else str(stopped),
@@ -157,8 +163,7 @@ async def run_arm(
     # Where compaction does not bound the transcript, the next request trims before
     # its first call, with the user's message in the list (``bounded_transcript``).
     stored = [*memory.document["llm_messages"], {"role": "user"}]
-    compacting = live.compaction and memory.document.get("compaction_trigger") is not False
-    kept = (stored if compacting else agent_loop.trim_transcript(stored))[:-1]
+    kept = (stored if row["compacting"] else agent_loop.trim_transcript(stored))[:-1]
     context = [system, *agent_loop.llm_view(kept, memory.document.get("compaction"))[0]]
     answers, grades = await question(llm, facts, follow_ups, context, loop[-1].tools)
     row["probes"] = [
@@ -234,10 +239,18 @@ def markdown(rows: Sequence[Dict[str, Any]]) -> str:
         arms.setdefault(row["arm"], []).append(row)
     lines = [_line(name, group) for (name, _), group in groups.items()]
     lines += [_line("**All**", group) for group in arms.values()]
-    thresholds = {row["threshold_tokens"] for row in rows if row["arm"] != "off"}
+    thresholds = {row["threshold_tokens"] for row in rows if row["compacting"]}
     trigger = ", ".join(f"{tokens:,} tokens" if tokens else "the loop's default trigger" for tokens in thresholds)
+    idle = sorted({row["conversation"] for row in rows if row["arm"] != "off" and not row["compacting"]})
     text = ["# Live compaction run", ""]
     text += [f"The arms that compact do so above {trigger}.", ""] if thresholds else []
+    if idle:
+        text += [
+            f"Nothing could trigger a compaction in the compacting arm of {', '.join(idle)}: the model's context "
+            "window is unknown and no threshold is set. Those rows trim their transcript as `off` does and "
+            "compare nothing.",
+            "",
+        ]
     text += ["| " + " | ".join(_HEADERS) + " |", "|" + " --- |" * len(_HEADERS)]
     text += ["| " + " | ".join(line) + " |" for line in lines]
     stopped = [row for row in rows if row["stopped"]]
