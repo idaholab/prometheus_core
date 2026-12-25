@@ -62,6 +62,11 @@ Run it from this agent's directory, with the model profile in the environment
     .venv/bin/python -m evals.record evals/scripts/screening.yaml           # record, save, check
     .venv/bin/python -m evals.record evals/scripts/screening.yaml --check   # check only: no model call
 
+``--check`` also runs the script again on the recorded replies (``stale``) and fails when
+the code as it is now would send the model something else than the recording holds. It
+still says first what the script binds to. Such a recording is recorded again, with the
+first command: the corpus keeps no recording of a conversation the code no longer gives.
+
 See ``docs/design/context-compaction-eval.md``, section 5.
 """
 
@@ -70,6 +75,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import copy
 import hashlib
 import json
 import sys
@@ -78,12 +84,13 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import yaml
-from prometheus_api.llm_client import ContextBudget
+from prometheus_api.llm_client import ChatResponse, ContextBudget, parse_tool_calls
 from prometheus_api.llm_client.compaction_eval import (
     FULL,
     Fact,
     FollowUp,
     Probe,
+    RecordedCall,
     Recording,
     RecordingClient,
     bind,
@@ -171,11 +178,12 @@ class Script:
     with ``workflows``. It does not change with ``expect``, the probes or the
     follow-ups, which can be corrected after a recording without recording again.
 
-    It does not cover the simulated skills (``evals/skills.py``) or the templates in
-    ``evals/workflows``, so ``check`` can pass a recording made before one of them
-    changed. Record again after such a change: the old recording is still a whole
-    conversation, with the tools it was offered and the results it got, but it is no
-    longer the one this script gives.
+    It does not cover the simulated skills (``evals/skills.py``), the templates in
+    ``evals/workflows`` or the loop itself, so ``check`` can pass a recording made
+    before one of them changed. ``stale`` finds that: it runs the script again on the
+    recorded replies and compares. Record again after such a change: the old recording
+    is still a whole conversation, with the tools it was offered and the results it
+    got, but it is no longer the one this script gives.
     """
 
     name: str
@@ -394,7 +402,8 @@ async def check(script: Script, recording: Recording) -> Tuple[List[Fact], List[
     Raises when the recording is of other turns than the script's, when its loop calls
     are not one list that a replay can walk, or when a probe or a follow-up points at
     something the conversation does not hold. It does not notice a change of the
-    simulated skills or of the templates since the recording (see ``Script``).
+    simulated skills, of the templates or of the loop since the recording; ``stale``
+    does.
     """
     if recording.metadata.get("script") != script.digest:
         raise ScriptError(f"{script.name}: the recording is of other turns than the script's; record it again")
@@ -405,6 +414,94 @@ async def check(script: Script, recording: Recording) -> Tuple[List[Fact], List[
     if unknown:
         raise ScriptError(f"{script.name}: the loop has no tool for the follow-ups {', '.join(unknown)}")
     return bind(script.probes, transcript), [follow_up.bound(transcript) for follow_up in script.follow_ups]
+
+
+class _Recorded:
+    """Stands in for the model of a recording: it gives the recorded replies again, in
+    their order, whatever it is sent. What is sent is what ``stale`` compares afterwards.
+
+    A reply is given as the message the loop stored for it, which the next recorded
+    call sent back. A recorded call keeps of its reply only what the kit reads, and a
+    loop stores more of it (a provider's thinking blocks, for one). A reply the loop
+    did not store (a title, an empty answer, the last of the conversation) is given as
+    the recorded call has it. A call that failed when it was recorded fails again.
+    """
+
+    def __init__(self, recording: Recording) -> None:
+        loop = recording.loop_calls(LOOP_ALIAS)
+        later = [*(call.messages for call in loop[1:]), recording.transcript(LOOP_ALIAS)]
+        self._stored = {
+            id(call): sent[len(call.messages)]
+            for call, sent in zip(loop, later)
+            if len(sent) > len(call.messages) and sent[len(call.messages)].get("role") == "assistant"
+        }
+        self._calls = list(recording.calls)
+
+    async def chat(self, messages: Any, model: Any = None, trace_tags: Any = None, **kwargs: Any) -> ChatResponse:
+        if not self._calls:
+            raise RuntimeError("the recording holds no further reply")
+        call = self._calls.pop(0)
+        if call.error is not None:
+            raise RuntimeError(call.error)
+        # A copy: the loop keeps the message as its own, and a recording is only read.
+        raw = {"choices": [{"message": copy.deepcopy(self._stored.get(id(call)) or call.answer() or {})}]}
+        return ChatResponse(
+            text=call.text,
+            model_alias=str(model),
+            provider_model=call.provider_model,
+            usage=call.usage,
+            raw=raw,
+            tool_calls=parse_tool_calls(raw),
+            finish_reason=call.finish_reason,
+        )
+
+
+# What a call sends beside its messages, as ``stale`` names it.
+_SENT = (("alias", "alias"), ("tools", "tools"), ("tool_choice", "tool choice"), ("kwargs", "settings"))
+
+
+def _difference(number: int, old: RecordedCall, new: RecordedCall) -> Optional[str]:
+    """Where call *number* now sends something else than it did, or ``None``."""
+    for field_name, label in _SENT:
+        if getattr(old, field_name) != getattr(new, field_name):
+            return f"call {number} differs from the recorded call in its {label}"
+    if len(old.messages) != len(new.messages):
+        return f"call {number} sends {len(new.messages)} messages, the recorded call {len(old.messages)}"
+    for position, (before, after) in enumerate(zip(old.messages, new.messages)):
+        if before != after:
+            return f"call {number} sends another message {position} ({before.get('role')}) than the recorded call"
+    return None
+
+
+async def stale(script: Script, recording: Recording) -> Optional[str]:
+    """Why *recording* is no longer the conversation *script* gives, or ``None`` when it is.
+
+    The script runs again through the loop with the recorded replies in place of the
+    model, so no model is called. Everything the code adds is then made by the code as
+    it is now: the system prompt, the offered tools and every tool result. Each call is
+    compared with the recorded one and the first that sends something else is named.
+    Where every call that was made sends the same, a conversation that ends another way
+    or takes another number of calls is named instead.
+
+    This notices what ``digest`` does not cover: a change of the simulated skills, of
+    the templates and of the loop, also one that is meant. A recording it names is
+    recorded again, which calls the model: the corpus's test asserts that every
+    committed recording is current (``tests/test_compaction_eval_corpus.py``).
+    """
+    recorder = RecordingClient(_Recorded(recording), name=script.name)
+    another_way = None
+    try:
+        await converse(script, recorder)
+    except ScriptError as exc:
+        another_way = f"the conversation now goes another way: {exc}"
+    again = recorder.recording.calls
+    for number, (old, new) in enumerate(zip(recording.calls, again), start=1):
+        difference = _difference(number, old, new)
+        if difference:
+            return difference
+    if another_way or len(again) == len(recording.calls):
+        return another_way
+    return f"the conversation now takes {len(again)} model calls, the recording has {len(recording.calls)}"
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -420,11 +517,19 @@ async def _run(args: argparse.Namespace) -> int:
             # Saved before it is checked: a probe that does not bind is fixed in the script.
             recording.save(out)
         facts, follow_ups = await check(script, recording)
+        # Only of a recording that was there: one made a moment ago is the current code's.
+        outdated = await stale(script, recording) if args.check else None
     except (ValueError, OSError, yaml.YAMLError) as exc:
         print(f"{args.script}: {exc}", file=sys.stderr)
         return 1
     calls = len(recording.loop_calls(LOOP_ALIAS))
     print(f"{out}: {calls} loop calls; {len(facts)} probes and {len(follow_ups)} follow-ups bound")
+    if outdated:
+        print(
+            f"{args.script}: the recording is not what the script gives now; record it again: {outdated}",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

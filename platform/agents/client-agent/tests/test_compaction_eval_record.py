@@ -32,7 +32,7 @@ from prometheus_api.llm_client import ChatResponse, ContextBudget, parse_finish_
 from prometheus_api.llm_client.compaction_eval import ProbeError, RecordedCall, Recording, RecordingClient
 
 import conversation_store
-from evals import record
+from evals import record, skills
 from evals.record import Live, Memory, Script, ScriptError, Turn, TurnError
 from evals.skills import ENVIRONMENTS, SKILLS, SimulatedSkills
 from orchestrator import agent_loop, runtime, task_tracking
@@ -1124,6 +1124,197 @@ def test_a_recording_that_a_replay_cannot_walk_is_refused():
         _check(script, trimmed)
 
 
+# --- a recording against the code as it is now ---------------------------------------
+
+
+def _stale(script: Script, recording: Recording) -> Optional[str]:
+    return asyncio.run(record.stale(script, recording))
+
+
+def _hello() -> Script:
+    return _script(turns=["Run the thermal analysis of SS316 at 550 C."], probes=[], follow_ups=[])
+
+
+def test_a_recording_of_the_code_as_it_is_now_is_not_stale(outside):
+    script = _script()
+    recording = _record(script)
+    saved = json.dumps(recording.to_dict())
+
+    assert _stale(script, recording) is None
+    # The recorded replies were enough: no model and nothing else outside was reached.
+    assert outside == []
+    assert json.dumps(recording.to_dict()) == saved
+
+
+def test_a_recording_with_templates_is_not_stale_either():
+    assert _stale(_workflow_script(), _workflow_record()) is None
+
+
+def test_a_conversation_that_ends_waiting_for_the_user_is_run_again_too():
+    script = _script(turns=[{"say": "Corrosion of SS316.", "expect": "plan_ready"}], probes=[], follow_ups=[])
+    recording = _record(script, [reply(calls=[tool_call("analyze_corrosion", SODIUM, "c1")])])
+
+    assert _stale(script, recording) is None
+
+
+def test_a_reply_is_given_again_as_the_loop_stored_it():
+    """A provider's reply holds more than a recorded call keeps of it."""
+    thinking = reply(calls=[tool_call("analyze_thermal", THERMAL, "c1")])
+    thinking["choices"][0]["message"]["thinking_blocks"] = [{"type": "thinking", "thinking": "SS316 first."}]
+    recording = _record(_hello(), [thinking, reply("The peak is 898.9 K.")])
+
+    stored = recording.loop_calls()[1].messages[-2]
+    assert stored["thinking_blocks"] and "thinking_blocks" not in recording.loop_calls()[0].answer()
+    assert _stale(_hello(), recording) is None
+
+    # The loop keeps a reply as its own: what it does to one does not reach the recording.
+    stand_in = record._Recorded(recording)
+    title, given = [asyncio.run(stand_in.chat([], model=call.alias)) for call in recording.calls[:2]]
+    assert title.text == "Alloy screening" and not title.tool_calls
+    message = given.raw["choices"][0]["message"]
+    assert message == stored and given.tool_calls[0].id == "c1"
+    message["thinking_blocks"][0]["thinking"] = message["tool_calls"][0]["id"] = "changed"
+    assert stored["thinking_blocks"] == [{"type": "thinking", "thinking": "SS316 first."}]
+    assert stored["tool_calls"][0]["id"] == "c1"
+
+
+def test_the_recorded_replies_come_back_as_they_were():
+    """Run again on its own replies, a conversation is recorded as it was."""
+    for script, recording in ((_script(), _record()), (_workflow_script(), _workflow_record())):
+        again = asyncio.run(record.record(script, record._Recorded(recording)))
+
+        assert [replace(call, seconds=0.0) for call in again.calls] == [
+            replace(call, seconds=0.0) for call in recording.calls
+        ]
+        assert again.metadata == recording.metadata
+
+
+def test_a_reply_the_loop_did_not_store_is_given_as_the_call_has_it():
+    script = _script(turns=[{"say": "Hello.", "expect": "error"}, "Hello again."], probes=[], follow_ups=[])
+    recording = _record(script, [reply(""), reply("Hello.")])
+    stand_in = record._Recorded(recording)
+
+    given = [asyncio.run(stand_in.chat([], model=call.alias)) for call in recording.calls]
+
+    # The title, an empty answer (the next message is the user's) and the last answer.
+    assert [response.raw["choices"][0]["message"] for response in given] == [
+        {"role": "assistant", "content": "Alloy screening"},
+        {},
+        {"role": "assistant", "content": "Hello."},
+    ]
+    assert [response.text for response in given] == ["Alloy screening", "", "Hello."]
+    assert _stale(script, recording) is None
+
+
+def test_a_changed_skill_result_is_named(monkeypatch):
+    recording = _record()
+    monkeypatch.setattr(skills, "_peak", lambda material_id, temperature: 900.0)
+
+    assert _stale(_script(), recording) == "call 3 sends another message 3 (tool) than the recorded call"
+
+
+def test_a_changed_tool_is_named(monkeypatch):
+    recording = _record()
+    thermal = SKILLS["analyze_thermal"]
+    capability = replace(thermal.capability, description="Steady-state thermal analysis.")
+    monkeypatch.setitem(SKILLS, "analyze_thermal", replace(thermal, capability=capability))
+
+    # The title is call 1 and offers no tool.
+    assert _stale(_script(), recording) == "call 2 differs from the recorded call in its tools"
+
+
+def test_a_changed_system_prompt_is_named(monkeypatch):
+    recording = _record()
+    prompt = agent_loop._system_prompt
+    monkeypatch.setattr(agent_loop, "_system_prompt", lambda *args: prompt(*args) + "\nBe brief.")
+
+    assert _stale(_script(), recording) == "call 2 sends another message 0 (system) than the recorded call"
+
+
+def test_a_changed_template_is_named(monkeypatch, tmp_path):
+    recording = _workflow_record()
+    monkeypatch.setattr(record, "WORKFLOWS", tmp_path)
+    (tmp_path / "peak.yaml").write_text(yaml.safe_dump(_template()), encoding="utf-8")
+
+    # The first call that differs, not the turn that ends another way because of it.
+    assert _stale(_workflow_script(), recording) == "call 2 differs from the recorded call in its tools"
+
+    (tmp_path / "peak.yaml").write_text(yaml.safe_dump(_template(steps=[])), encoding="utf-8")
+    assert _stale(_workflow_script(), recording).startswith(f"the conversation now goes another way: {tmp_path}: ")
+
+
+def test_a_script_with_other_turns_gives_another_conversation():
+    recording = _record()
+    turns = SCRIPT["turns"]
+
+    assert _stale(_script(rows=4), recording) == "call 3 sends another message 3 (tool) than the recorded call"
+    assert _stale(_script(turns=["Hello.", *turns[1:]]), recording) == (
+        "call 1 sends another message 0 (user) than the recorded call"
+    )
+    assert _stale(_script(turns=turns[:-1], probes=[], follow_ups=[]), recording) == (
+        "the conversation now takes 8 model calls, the recording has 9"
+    )
+    assert _stale(_script(turns=[*turns, "And TZM?"]), recording) == (
+        "the conversation now goes another way: pilot, turn 9: ended with error, not answer or completed: "
+        "Error processing request: the recording holds no further reply"
+    )
+
+
+class Untitled(Model):
+    """A model whose provider refuses the title of a conversation."""
+
+    async def chat(
+        self, messages: Any, model: Any = None, trace_tags: Any = None, *, tools: Any = None, **kwargs: Any
+    ) -> ChatResponse:
+        if not tools:
+            raise RuntimeError("the provider is down")
+        return await super().chat(messages, model, trace_tags, tools=tools, **kwargs)
+
+
+def test_a_call_that_failed_when_it_was_recorded_fails_again():
+    script = _script(turns=["Hello."], probes=[], follow_ups=[])
+    recording = asyncio.run(record.record(script, Untitled([reply("Hello.")])))
+    assert [call.error for call in recording.calls] == ["RuntimeError: the provider is down", None]
+
+    again = asyncio.run(record.record(script, record._Recorded(recording)))
+
+    assert again.calls[0].error.endswith("the provider is down") and again.calls[1].error is None
+    assert again.calls[1].text == "Hello."
+    assert _stale(script, recording) is None
+
+
+SENT = RecordedCall(
+    alias="medium",
+    messages=[{"role": "system", "content": "Be exact."}, {"role": "user", "content": "Hello."}],
+    tools=[{"type": "function", "function": {"name": "analyze_thermal"}}],
+    tool_choice="auto",
+    kwargs={"max_tokens": 4096},
+    text="Hello.",
+)
+
+
+@pytest.mark.parametrize(
+    ("change", "difference"),
+    [
+        ({}, None),
+        # What came back is not what a call sends.
+        ({"text": "Good morning.", "usage": {"prompt_tokens": 9}, "provider_model": "fake-2", "seconds": 2.0}, None),
+        ({"alias": "large"}, "call 4 differs from the recorded call in its alias"),
+        ({"tools": []}, "call 4 differs from the recorded call in its tools"),
+        ({"tool_choice": "required"}, "call 4 differs from the recorded call in its tool choice"),
+        ({"kwargs": {"max_tokens": 8192}}, "call 4 differs from the recorded call in its settings"),
+        ({"messages": SENT.messages[:1]}, "call 4 sends 1 messages, the recorded call 2"),
+        (
+            {"messages": [SENT.messages[0], {"role": "user", "content": "Hello!"}]},
+            "call 4 sends another message 1 (user) than the recorded call",
+        ),
+    ],
+    ids=["the same", "another reply", "alias", "tools", "tool choice", "settings", "fewer messages", "a message"],
+)
+def test_a_call_is_compared_by_what_it_sends(change, difference):
+    assert record._difference(4, SENT, replace(SENT, **change)) == difference
+
+
 # --- the command ---------------------------------------------------------------------
 
 
@@ -1276,3 +1467,26 @@ def test_a_recording_is_saved_before_its_probes_are_checked(command, capsys):
     assert command("--check") == 0
     assert capsys.readouterr().out == f"{command.out}: 8 loop calls; 2 probes and 2 follow-ups bound\n"
     assert command.model.opened == 1
+
+
+def test_check_fails_when_the_code_gives_another_conversation_now(command, monkeypatch, capsys):
+    assert command() == 0
+    bound = capsys.readouterr().out
+    monkeypatch.setattr(skills, "_peak", lambda material_id, temperature: 900.0)
+
+    assert command("--check") == 1
+
+    captured = capsys.readouterr()
+    # The script still binds to the recording, which holds the results it was made with.
+    assert captured.out == bound
+    assert captured.err == (
+        f"{command.script}: the recording is not what the script gives now; record it again: "
+        "call 3 sends another message 3 (tool) than the recorded call\n"
+    )
+    assert command.model.opened == 1
+
+
+def test_a_recording_made_a_moment_ago_is_not_run_again(command, monkeypatch):
+    monkeypatch.setattr(record, "stale", lambda *args: pytest.fail("a new recording is the current code's"))
+
+    assert command() == 0
