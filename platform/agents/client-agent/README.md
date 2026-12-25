@@ -140,6 +140,7 @@ Major methods:
 - `_response_payload_with_artifacts(...)`: Serializes a `ConversationResponse` and attaches `artifacts` (the whole catalog) plus `new_artifacts`. `new_artifacts` holds the artifacts this turn produced: the ids that its dispatches and uploads reported (`task_tracking.record_produced_artifacts`), and any artifact the response brings into the catalog. It is not a catalog diff. It then stamps those ids on the turn's reply (`record_turn_artifacts`).
 - `_handle_uploaded_files(...)`: Validates uploaded files, infers descriptions, stores them in DeepLynx, and injects artifact references into the request payload.
 - `_execute(params, context, event_queue)`: Main A2A entry point for normal chat turns.
+- `on_cancel(context)`: Runs when the caller sends `CancelTask` for the turn: stops the turn and cancels the specialist tasks it left running (`specialist_cancel.py`). It doesn't run on a shutdown, so those tasks survive a restart. Running turns are known only in memory, so a turn cancelled after a restart doesn't cancel them either. A turn that moved to the background has already ended its A2A task, so `CancelTask` doesn't reach it.
 - `configure_app(app)`: Adds client-agent-specific HTTP routes.
 
 Service-layer rule of thumb: keep HTTP/A2A concerns here. Planning and execution
