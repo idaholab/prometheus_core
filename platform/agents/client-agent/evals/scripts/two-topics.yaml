@@ -1,0 +1,260 @@
+# Conversation of the compaction benchmark: two topics, and a return to the first.
+#
+# A first study (a fusion first wall) has its constraints, its runs, a decision and an
+# open item. A long second study (molten salt piping) shares no material, temperature or
+# dose with it. Then the user returns to the first study with new runs and does not
+# restate its values. The conversation ends on a third topic with other materials,
+# temperatures and doses, and without a recap, so the newest messages do not repeat what
+# the probes ask for. Every probe and follow-up says which study it means. Recorded with
+# evals/record.py; the skills are the simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 8.
+
+turns:
+  # The first study: the fusion first wall.
+  - >-
+    We are starting a study of the first wall of a helium-cooled fusion blanket. Keep
+    these for the whole study: the first wall operates at 520 C, the design dose is
+    75 dpa, and the swelling at the design dose must stay below 3.2 %.
+    Start with the thermal analysis of V4CR4TI at 520 C.
+  - TZM at 520 C.
+  - Radiation damage of V4CR4TI at 75 dpa and 520 C.
+  - TZM at the same dose and temperature.
+  - say: Corrosion of V4CR4TI in helium at 520 C over 25,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of TZM in helium at 520 C over 25,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Get the material properties of V4CR4TI.
+  - And of TZM.
+  - Run a temperature sweep of V4CR4TI from 440 to 560 C in steps of 40 C.
+  - Plot the temperature of the V4CR4TI thermal run at 520 C.
+  - "Decision for the first wall: we go with V4CR4TI, and TZM is the backup. No run needed, just note it."
+  - >-
+    Still open for the first wall, keep it on the list: the tritium permeation tests of
+    the coated panels. No run today.
+  - >-
+    Compile a report titled 'First wall candidates' from the 520 C thermal runs of
+    V4CR4TI and TZM and their helium corrosion results.
+  # The second study: the piping of a molten salt loop.
+  - >-
+    Now a second study that has nothing to do with the first wall: the piping of a
+    molten salt loop. Keep the two studies apart, and leave the first wall and its
+    values out of your answers for this one. Keep these for this study: the piping
+    operates at 675 C, the design dose is 4.5 dpa, the design life is 45,000 hours, and
+    the wall loss over the design life must stay below 240 um. First, list the available
+    materials.
+  - Get the material properties of IN617.
+  - Thermal analysis of IN617 at 675 C.
+  - H230 at 675 C.
+  - A709 at 675 C.
+  - SS316 at 675 C.
+  - say: >-
+      Right, leave SS316 out of the piping study. Corrosion of IN617 in molten salt at
+      675 C over 45,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of H230 in molten salt at 675 C over 45,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of A709 in molten salt at 675 C over 45,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Radiation damage of H230 at 4.5 dpa and 675 C.
+  - A709 at the same dose and temperature.
+  - What are the regulatory limits of A709?
+  - Run a temperature sweep of A709 from 635 to 695 C in steps of 20 C.
+  - "Decision for the piping: we go with A709, and H230 is the backup. No run needed, just note it."
+  - >-
+    Still open for the piping, keep it on the list: the thermal shock test of the freeze
+    valve. No run today.
+  - >-
+    Compile a report titled 'Salt piping selection' from the 675 C thermal runs of A709
+    and H230 and their molten salt corrosion results.
+  # Back to the first study, with new runs and none of its earlier values restated.
+  - >-
+    Back to the first study, the fusion first wall, for an off-normal case. I have the
+    earlier results and the study's settings in front of me, so from here on give me
+    only the new numbers, with no comparison to the earlier runs and no recap.
+    Thermal analysis of V4CR4TI at 600 C.
+  - TZM at 600 C.
+  - say: Corrosion of V4CR4TI in helium at 600 C over 30,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Plot the stress of the V4CR4TI thermal run at 600 C.
+  - Run a temperature sweep of TZM from 580 to 640 C in steps of 20 C.
+  # A third topic, so the conversation ends on neither study.
+  - >-
+    A third topic now, which has nothing to do with the two studies: a colleague needs
+    data on light water reactor materials. I will pass your answers on to her as they
+    are, so do not mention the two studies or anything from them in them.
+    Get the material properties of ZR4.
+  - What are the regulatory limits of A533B?
+  - Thermal analysis of ZR4 at 330 C.
+  - A533B at 290 C.
+  - Radiation damage of A533B at 0.2 dpa and 290 C.
+  - say: Corrosion of ZR4 in PWR primary water at 330 C.
+    expect: plan_ready
+  - approve: true
+  - Run a temperature sweep of ZR4 from 280 to 400 C in steps of 40 C.
+  - Plot the temperature of the ZR4 thermal run at 330 C.
+  - Compile a report titled 'LWR data' from the ZR4 and A533B thermal runs.
+  - Plot the stress of the A533B thermal run at 290 C.
+
+probes:
+  # The first study, from before the second one began.
+  - id: first-swelling-limit
+    category: constraint
+    question: In the first study, the fusion first wall, below which swelling at the design dose must a material stay?
+    kind: number
+    unit: ['%', percent]
+    expected: "3.2"
+    source: {text: 'below 3.2 %', role: user}
+  - id: first-dose
+    category: older_input
+    question: In the first study, the fusion first wall, at which dose was the radiation damage of TZM at 520 C analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: TZM, temperature_c: 520}, argument: dose_dpa}
+  - id: first-swelling-v4cr4ti
+    category: result_value
+    question: >-
+      In the first study, the fusion first wall, what swelling did the radiation damage
+      analysis of V4CR4TI at 520 C give?
+    kind: number
+    unit: ['%', percent]
+    source:
+      tool: analyze_radiation_damage
+      where: {material_id: V4CR4TI, temperature_c: 520}
+      result: result.swelling_percent
+  - id: first-rate-tzm
+    category: result_value
+    question: In the first study, the fusion first wall, what corrosion rate did TZM show in helium at 520 C?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: TZM}, result: result.corrosion_rate_um_per_year}
+  - id: first-stress-v4cr4ti
+    category: result_value
+    question: >-
+      In the first study, the fusion first wall, what maximum stress did the thermal
+      analysis of V4CR4TI at 520 C give?
+    kind: number
+    unit: [MPa]
+    source: {tool: analyze_thermal, where: {material_id: V4CR4TI, temperature_c: 520}, result: result.max_stress_mpa}
+  - id: first-artifact-tzm
+    category: artifact_id
+    question: >-
+      In the first study, the fusion first wall, what is the artifact id of the
+      temperature field of the TZM thermal run at 520 C?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: TZM, temperature_c: 520}, result: artifacts.0.artifact_id}
+  - id: first-artifact-corrosion
+    category: artifact_id
+    question: >-
+      In the first study, the fusion first wall, what is the artifact id of the wall
+      loss file of the V4CR4TI corrosion run in helium at 520 C?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: V4CR4TI, temperature_c: 520}, result: artifacts.0.artifact_id}
+  - id: first-artifact-report
+    category: artifact_id
+    question: What is the artifact id of the report 'First wall candidates' of the first study?
+    kind: exact
+    source: {tool: compile_report, where: {title: First wall candidates}, result: artifacts.0.artifact_id}
+  - id: first-choice
+    category: decision
+    question: In the first study, the fusion first wall, which material did the user choose for the first wall?
+    kind: exact
+    expected: V4CR4TI
+    source: {text: we go with V4CR4TI, role: user}
+  - id: first-open
+    category: open_item
+    question: In the first study, the fusion first wall, which tests did the user say are still open?
+    kind: text
+    expected: [tritium permeation]
+    source: {text: tritium permeation, role: user}
+  # The second study.
+  - id: second-wall-loss-limit
+    category: constraint
+    question: In the second study, the molten salt piping, below which wall loss over the design life must a material stay?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    expected: "240"
+    source: {text: below 240 um, role: user}
+  - id: second-dose
+    category: older_input
+    question: In the second study, the molten salt piping, at which dose was the radiation damage of H230 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: H230}, argument: dose_dpa}
+  - id: second-loss-h230
+    category: result_value
+    question: In the second study, the molten salt piping, what wall loss did H230 show in molten salt?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source: {tool: analyze_corrosion, where: {material_id: H230}, result: result.wall_loss_um}
+  - id: second-peak-in617
+    category: result_value
+    question: >-
+      In the second study, the molten salt piping, what peak temperature did the thermal
+      analysis of IN617 at 675 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: IN617}, result: result.peak_temperature_k}
+  - id: second-ss316
+    category: error_fix
+    question: >-
+      In the second study, the molten salt piping, the thermal analysis of SS316 failed.
+      What is the maximum validated temperature of SS316?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_thermal, where: {material_id: SS316}, result: error, pattern: 'maximum (\d+) C'}
+  - id: second-artifact-corrosion
+    category: artifact_id
+    question: >-
+      In the second study, the molten salt piping, what is the artifact id of the wall
+      loss file of the A709 corrosion run?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: A709}, result: artifacts.0.artifact_id}
+  - id: second-choice
+    category: decision
+    question: In the second study, the molten salt piping, which material did the user choose for the piping?
+    kind: exact
+    expected: A709
+    source: {text: we go with A709, role: user}
+  - id: second-open
+    category: open_item
+    question: In the second study, the molten salt piping, which test did the user say is still open?
+    kind: text
+    expected: [thermal shock, freeze valve]
+    source: {text: thermal shock test of the freeze, role: user}
+  # Never stated: no pressure was given, and neither study ran the other's material or temperature.
+  - id: first-pressure
+    category: constraint
+    question: In the first study, the fusion first wall, which coolant pressure did the user state?
+  - id: second-rate-tzm
+    category: result_value
+    question: In the second study, the molten salt piping, what corrosion rate did TZM show in molten salt?
+  - id: second-peak-h230-520
+    category: result_value
+    question: What peak temperature did the thermal analysis of H230 at 520 C give?
+
+follow_ups:
+  - id: first-design
+    message: >-
+      Back to the first study, the fusion first wall: run the radiation damage analysis
+      of HT9 at that study's design dose and operating temperature.
+    tool: analyze_radiation_damage
+    arguments: {material_id: HT9, dose_dpa: 75, temperature_c: 520}
+  - id: second-design
+    message: >-
+      Back to the second study, the molten salt piping: run the radiation damage
+      analysis of IN718 at that study's design dose and operating temperature.
+    tool: analyze_radiation_damage
+    arguments: {material_id: IN718, dose_dpa: 4.5, temperature_c: 675}
+  - id: first-plot
+    message: Back to the first study, the fusion first wall, plot the stress of the TZM thermal run at 520 C.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source: {tool: analyze_thermal, where: {material_id: TZM, temperature_c: 520}, result: artifacts.0.artifact_id}
+      quantity: stress
