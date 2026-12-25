@@ -588,6 +588,36 @@ def test_compaction_stays_off_whatever_the_environment_says(monkeypatch):
     assert runtime.compaction_enabled()
 
 
+def test_the_task_plan_stays_off_whatever_the_environment_says(monkeypatch):
+    # The service reads ``ORCHESTRATOR_TASK_PLAN`` when it starts. With it on, the loop is
+    # offered ``propose_plan`` and ``update_plan`` and its system prompt says how to plan.
+    plain = _record().to_dict()
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
+
+    recording = _record()
+
+    offered = {tool["function"]["name"] for call in recording.loop_calls() for tool in call.tools}
+    assert not offered & {agent_loop.PROPOSE_PLAN_TOOL, agent_loop.UPDATE_PLAN_TOOL}
+    # The same conversation, message for message.
+    assert (recording.to_dict()["messages"], recording.to_dict()["tools"]) == (plain["messages"], plain["tools"])
+    assert runtime.ENABLE_TASK_PLAN is True
+
+
+def test_a_live_conversation_runs_without_the_task_plan_too(monkeypatch):
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
+    seen: List[Any] = []
+
+    def look(messages: Any) -> Any:
+        seen.append(runtime.ENABLE_TASK_PLAN)
+        return reply("Done.")
+
+    _converse(
+        Live(compaction=True, threshold_tokens=50_000), _script(turns=["Hello."], probes=[], follow_ups=[]), [look]
+    )
+
+    assert seen == [False] and runtime.ENABLE_TASK_PLAN is True
+
+
 def test_the_client_is_left_open_for_the_caller():
     model = Model(_steps())
 
@@ -616,6 +646,7 @@ REPLACED = [
     (runtime, "compaction_enabled"),
     (runtime, "compaction_threshold_tokens"),
     (runtime, "ENABLE_WORKFLOW_LIBRARY"),
+    (runtime, "ENABLE_TASK_PLAN"),
     (workflow_registry, "_workflow_registry"),
 ]
 
@@ -626,6 +657,7 @@ def _surroundings() -> List[Any]:
 
 def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "ENABLE_WORKFLOW_LIBRARY", True)
+    monkeypatch.setattr(runtime, "ENABLE_TASK_PLAN", True)
     # The registry of the process, which a service fills from its own directory.
     monkeypatch.setattr(workflow_registry, "_workflow_registry", WorkflowRegistry(str(tmp_path)))
     before = _surroundings()
@@ -637,11 +669,12 @@ def test_the_loops_surroundings_are_replaced_only_while_it_records(monkeypatch, 
 
     _record(_script(turns=["Hello."], probes=[], follow_ups=[]), [look])
 
-    assert len(during) == len(before) == 10
+    assert len(during) == len(before) == 11
     assert all(inside is not original for inside, original in zip(during, before))
     assert all(after is original for after, original in zip(_surroundings(), before))
-    # Without ``workflows`` the library is off, and no registry is there to ask.
-    assert during[-2:] == [False, None]
+    # Without ``workflows`` the library is off, and no registry is there to ask. The
+    # task plan is off as well.
+    assert during[-3:] == [False, False, None]
 
 
 def test_the_loops_surroundings_are_put_back_when_a_recording_stops():
