@@ -12,7 +12,8 @@
 
 """The compaction benchmark's committed conversations (``evals/scripts``, ``evals/recordings``).
 
-No model is called: a recording is read from its file and its script is bound to it.
+No model is called: a recording is read from its file, its script is bound to it and run
+again on the recorded replies.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import pytest
 
@@ -79,6 +80,36 @@ def test_a_script_binds_to_its_recording(path):
     said = [message for message in recording.transcript(LOOP_ALIAS) if message["role"] == "user"]
     replies = [result for result in _results(recording) if result.get("status") == "answered" and "reply" in result]
     assert len(said) + len(replies) == sum(1 for turn in script.turns if turn.say)
+
+
+# The recordings that are kept although the code has moved on since they were made; none
+# while every recording is current.
+#
+# A change of the simulated skills, of the templates or of what the loop sends (its
+# system prompt, a tool's description, the text of a result) makes the test below fail
+# for every recording it reaches, and says what differs. Then either record those again,
+# which calls the model (about 80 calls a conversation), or name them here with the
+# change that outdated them, which does not: a replay reads only the recording, so its
+# numbers stay those of the conversation as it was. ``evals.record --check`` goes on
+# naming a recording that is listed here.
+KNOWN_STALE: Tuple[str, ...] = ()
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_a_recording_is_the_conversation_the_code_gives_now(name):
+    """The script, run again on the recorded replies, sends what the recording holds."""
+    script, recording = _conversation(name)
+
+    outdated = asyncio.run(record.stale(script, recording))
+
+    if name in KNOWN_STALE:
+        assert outdated, f"{name} is the conversation the code gives now: take it out of KNOWN_STALE"
+    else:
+        assert outdated is None, f"{name}: {outdated}. Record it again or name it in KNOWN_STALE (see its comment)."
+
+
+def test_only_committed_conversations_are_known_as_stale():
+    assert set(KNOWN_STALE) <= set(CASES)
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda path: path.stem)
