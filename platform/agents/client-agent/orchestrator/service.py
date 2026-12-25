@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ from prometheus_api.agent import ArtifactReference, EventQueue, PrometheusAgent,
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+import specialist_cancel
 from artifact_handling import merge_artifact_catalogs
 from capability_cache import get_capability_cache
 from conversation_store import get_conversation, record_turn_artifacts
@@ -39,6 +41,21 @@ from .models import ConversationRequest, ConversationResponse
 # started them.
 _BACKGROUND_TASKS: set = set()
 
+# How long on_cancel() waits for the turn to stop. With CANCEL_BUDGET_SECONDS it must stay
+# under the 10 s the SDK gives on_cancel().
+_TURN_STOP_SECONDS = 1.0
+
+
+@dataclass
+class _RunningTurn:
+    """What ``on_cancel`` needs to stop a turn from outside its coroutine."""
+
+    open_calls: specialist_cancel.TurnCalls
+    conversation_id: str = ""
+    turn_task: Optional["asyncio.Task[Dict[str, Any]]"] = None
+    tracking: Optional[task_tracking._Turn] = None
+    chat_task: Optional["asyncio.Task[ConversationResponse]"] = None
+
 
 class OrchestratorAgent(PrometheusAgent):
     """A2A-native orchestrator using the shared PrometheusAgent base class."""
@@ -48,6 +65,7 @@ class OrchestratorAgent(PrometheusAgent):
             agent_name="Client Agent",
             agent_card_path="agent_card.json",
         )
+        self._running_turns: Dict[str, _RunningTurn] = {}
 
     async def _on_startup(self) -> None:
         """Initialize dynamic discovery state when the HTTP app starts."""
@@ -569,11 +587,58 @@ class OrchestratorAgent(PrometheusAgent):
         )
         return [r.artifact_id for r in refs]
 
+    async def on_cancel(self, context: RequestContext) -> None:
+        """Cancel the specialist tasks the turn has running, then stop the turn."""
+        running = self._running_turns.pop(str(context.task_id or ""), None)
+        if running is None:
+            print(f"[WARN] Cancelled turn {context.task_id} does not run here; its specialist tasks were not cancelled")
+            return
+        nodes = list(running.tracking.open_node_ids) if running.tracking is not None else []
+        if any(call.in_flight for call in running.open_calls):
+            # Before the turn stops: that closes the specialists' streams, and the gateway then
+            # withdraws a pending approval, which its agent would read as a decline.
+            try:
+                await specialist_cancel.cancel_calls(running.open_calls)
+            finally:
+                await self._stop_turn(running, nodes)
+        else:
+            # Nothing holds the turn, so it would go on and save a reply.
+            await self._stop_turn(running, nodes)
+            await specialist_cancel.cancel_calls(running.open_calls)
+
+    async def _stop_turn(self, running: _RunningTurn, open_node_ids: List[str]) -> None:
+        tasks = {task for task in (running.turn_task, running.chat_task) if task is not None}
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks, timeout=_TURN_STOP_SECONDS)
+        if running.tracking is not None:
+            task_tracking.cancel_turn(running.tracking, open_node_ids)
+        runtime.store_status_update(running.conversation_id, "Request canceled.", final=True)
+
     async def _execute(
         self,
         params: Dict[str, Any],
         context: RequestContext,
         event_queue: EventQueue,
+    ) -> Dict[str, Any]:
+        """Run one turn, listed for ``on_cancel`` until it ends."""
+        task_id = str(getattr(context, "task_id", None) or "")
+        running = _RunningTurn(open_calls=specialist_cancel.track_calls())
+        self._running_turns[task_id] = running
+        turn_task = asyncio.create_task(self._run_turn(params, context, event_queue, running))
+        turn_task.add_done_callback(lambda _: self._running_turns.pop(task_id, None))
+        running.turn_task = turn_task
+        # Shielded: a2a-sdk 1.1 cancels this coroutine before it calls on_cancel(), which
+        # has to reach the specialists while the turn still runs.
+        return await asyncio.shield(turn_task)
+
+    async def _run_turn(
+        self,
+        params: Dict[str, Any],
+        context: RequestContext,
+        event_queue: EventQueue,
+        running: _RunningTurn,
     ) -> Dict[str, Any]:
         """A2A entry point mapped to conversational orchestrator behavior."""
         request_payload = dict(params or {})
@@ -604,6 +669,7 @@ class OrchestratorAgent(PrometheusAgent):
             except Exception as exc:
                 print(f"[WARN] Ownership check failed (non-fatal): {exc}")
 
+        running.conversation_id = conversation_id
         await self.send_status_update(
             context=context,
             event_queue=event_queue,
@@ -678,17 +744,25 @@ class OrchestratorAgent(PrometheusAgent):
         # disabled — no deadline and no signaling turn — this awaits chat() to
         # completion, exactly the synchronous path.
         chat_task = asyncio.create_task(_run_chat())
+        running.tracking = turn
+        running.chat_task = chat_task
         waiters: set = {chat_task}
         bg_wait = asyncio.create_task(background_evt.wait()) if background_evt is not None else None
         if bg_wait is not None:
             waiters.add(bg_wait)
-        done, _pending = await asyncio.wait(
-            waiters,
-            timeout=deadline if deadline > 0 else None,
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        if bg_wait is not None and not bg_wait.done():
-            bg_wait.cancel()
+        try:
+            done, _pending = await asyncio.wait(
+                waiters,
+                timeout=deadline if deadline > 0 else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            await specialist_cancel.hold_while_cancelling()
+        except asyncio.CancelledError:
+            chat_task.cancel()  # asyncio.wait leaves it running
+            raise
+        finally:
+            if bg_wait is not None:
+                bg_wait.cancel()
 
         if chat_task in done:
             response = chat_task.result()
