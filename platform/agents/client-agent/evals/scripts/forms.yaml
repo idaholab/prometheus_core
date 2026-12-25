@@ -1,0 +1,280 @@
+# Conversation of the compaction benchmark: forms and approvals.
+#
+# Most inputs arrive after the model's call and not in the user's sentence. The user
+# names a run without its temperature, dose, environment, material, sweep range, plot
+# quantity or report title, the loop asks with its missing-input form (the turn ends
+# with needs_info) and the next turn is the form's values. That form asks only for
+# required inputs, and the exposure hours of the corrosion skill are optional: for two
+# corrosion runs the user has the model ask for them with the ask_user tool, before the
+# form for the rest. A dose and two temperatures also arrive through ask_user, one of
+# them as a free-text reply. Every corrosion run waits for an approval. A value from the
+# missing-input form is not in the tool call's arguments: the tool result lists it under
+# "inputs". An ask_user answer is in that tool's result and in the arguments of the call
+# that follows. The conversation ends on another topic without forms and without a
+# recap, so the newest messages do not repeat what the probes ask for. Recorded with
+# evals/record.py; the skills are the simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 6.
+
+turns:
+  - say: >-
+      We are choosing the tube material for the steam generator of a sodium-cooled reactor.
+      Two things for the whole session. A material stays a candidate only if its DBTT shift
+      after irradiation is below 135 K. And I enter the conditions of every run in the form
+      you show me: leave out whatever I have not given, and never carry a temperature, a
+      dose or an environment over from an earlier run. Start with the thermal analysis of
+      T91.
+    expect: needs_info
+  - answers: {temperature_c: 505}
+  - say: Thermal analysis of A709.
+    expect: needs_info
+  - answers: {temperature_c: 545}
+  - say: Thermal analysis of SS316.
+    expect: needs_info
+  - answers: {temperature_c: 525}
+  - say: Radiation damage of T91.
+    expect: needs_info
+  - answers: {dose_dpa: 82, temperature_c: 475}
+  - say: Radiation damage of A709.
+    expect: needs_info
+  - answers: {dose_dpa: 92, temperature_c: 535}
+  - say: Radiation damage of SS316.
+    expect: needs_info
+  - answers: {dose_dpa: 96, temperature_c: 555}
+  - say: Corrosion of T91. Ask me for the exposure time yourself, because the form leaves it out.
+    expect: needs_info
+  - answers: {exposure_hours: 35000}
+    expect: needs_info
+  - answers: {environment: steam, temperature_c: 505}
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of A709 over 42,000 hours.
+    expect: needs_info
+  - answers: {environment: steam, temperature_c: 545}
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of SS316. Ask me for the exposure time yourself again.
+    expect: needs_info
+  - answers: {exposure_hours: 28000}
+    expect: needs_info
+  - answers: {environment: steam, temperature_c: 525}
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of HT9 over 30,000 hours.
+    expect: needs_info
+  - answers: {environment: liquid_sodium, temperature_c: 515}
+    expect: plan_ready
+  - approve: true
+  - say: What are the regulatory limits? I will pick the material in the form.
+    expect: needs_info
+  - answers: {material_id: A709}
+  - What are the regulatory limits of T91?
+  - say: Get the material properties. I will pick the material in the form.
+    expect: needs_info
+  - answers: {material_id: A709}
+  - say: The material properties once more, for another material that I pick in the form.
+    expect: needs_info
+  - answers: {material_id: T91}
+  - say: Run a temperature sweep of T91.
+    expect: needs_info
+  - answers: {start_c: 430, stop_c: 580, step_c: 30}
+  - say: Run a temperature sweep of A709.
+    expect: needs_info
+  - answers: {start_c: 465, stop_c: 615, step_c: 25}
+  - say: Plot the A709 thermal result. I will say which quantity in the form.
+    expect: needs_info
+  - answers: {quantity: stress}
+  - say: Radiation damage of HT9. Ask me for the dose and the temperature.
+    expect: needs_info
+  - answers: {dose_dpa: 105, temperature_c: 495}
+  - say: Thermal analysis of HT9. Ask me for the temperature.
+    expect: needs_info
+  - 515 C.
+  - say: Thermal analysis of IN617.
+    expect: needs_info
+  - answers: {temperature_c: 610}
+  - say: Radiation damage of IN617.
+    expect: needs_info
+  - answers: {dose_dpa: 125, temperature_c: 635}
+  - "Decision: A709 goes forward for the tubes, and T91 is the backup. No run needed, just note it."
+  - >-
+    Still open, keep it on the list: the flow-induced vibration check of the tube bundle.
+    No run today.
+  - say: >-
+      Compile a report from the thermal results of A709 and T91 and their corrosion
+      results. I will enter the title in the form.
+    expect: needs_info
+  - answers: {title: Steam generator tubes}
+  - >-
+    Another topic now, apart from the steam generator: a colleague needs data for the
+    vessel and the fuel cladding of a pressurized water reactor. Neither the candidate
+    rule nor any steam generator setting applies to it, and its results are not to be
+    compared with the steam generator results. For this topic I give every value myself,
+    so no forms. Get the material properties of A533B.
+  - Get the material properties of ZR4.
+  - What are the regulatory limits of A533B?
+  - What are the regulatory limits of ZR4?
+  - Thermal analysis of A533B at 290 C.
+  - Thermal analysis of ZR4 at 340 C.
+  - say: Corrosion of ZR4 in PWR primary water at 340 C over 12,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of A533B in PWR primary water at 290 C over 12,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Thermal analysis of ZR4 at 300 C.
+  - Thermal analysis of A533B at 310 C.
+  - Thermal analysis of ZR4 at 360 C.
+  - Thermal analysis of A533B at 330 C.
+  - Run a temperature sweep of A533B from 250 to 350 C in steps of 25 C.
+  - Run a temperature sweep of ZR4 from 280 to 380 C in steps of 20 C.
+  - Plot the temperature of the ZR4 thermal run at 340 C.
+
+probes:
+  - id: dose-t91
+    category: older_input
+    question: In the steam generator study, at which dose was the radiation damage of T91 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: T91}, result: inputs.dose_dpa}
+  - id: temperature-a709
+    category: older_input
+    question: At which temperature was the radiation damage of A709 analysed?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_radiation_damage, where: {material_id: A709}, result: inputs.temperature_c}
+  - id: dose-ss316
+    category: older_input
+    question: At which dose was the radiation damage of SS316 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: SS316}, result: inputs.dose_dpa}
+  - id: hours-t91
+    category: older_input
+    question: Over how many hours was the corrosion of T91 analysed?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    source: {tool: ask_user, nth: 1, result: answers.exposure_hours}
+  - id: environment-ht9
+    category: older_input
+    question: In which environment was the corrosion of HT9 analysed?
+    kind: text
+    expected: [liquid sodium, sodium]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, result: inputs.environment}
+  - id: sweep-start-a709
+    category: older_input
+    question: At which temperature did the temperature sweep of A709 start?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: run_temperature_sweep, where: {material_id: A709}, result: inputs.start_c}
+  - id: dose-ht9
+    category: older_input
+    question: At which dose was the radiation damage of HT9 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: HT9}, argument: dose_dpa}
+  - id: temperature-ht9
+    category: older_input
+    question: At which temperature was the thermal analysis of HT9 run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_thermal, where: {material_id: HT9}, argument: temperature_c}
+  - id: temperature-ss316
+    category: older_input
+    question: At which temperature was the radiation damage of SS316 analysed?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_radiation_damage, where: {material_id: SS316}, result: inputs.temperature_c}
+  - id: dbtt-t91
+    category: result_value
+    question: What DBTT shift did the radiation damage analysis of T91 give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_radiation_damage, where: {material_id: T91}, result: result.dbtt_shift_k}
+  - id: swelling-ss316
+    category: result_value
+    question: What swelling did the radiation damage analysis of SS316 give?
+    kind: number
+    unit: ['%', percent]
+    source: {tool: analyze_radiation_damage, where: {material_id: SS316}, result: result.swelling_percent}
+  - id: rate-a709
+    category: result_value
+    question: What corrosion rate did A709 show in the steam generator study?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: A709}, result: result.corrosion_rate_um_per_year}
+  - id: peak-ss316
+    category: result_value
+    question: What peak temperature did the thermal analysis of SS316 give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: SS316}, result: result.peak_temperature_k}
+  - id: loss-ht9
+    category: result_value
+    question: What wall loss did the corrosion analysis of HT9 give?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, result: result.wall_loss_um}
+  - id: artifact-a709
+    category: artifact_id
+    question: What is the artifact id of the temperature field of the A709 thermal run?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: A709}, result: artifacts.0.artifact_id}
+  - id: artifact-corrosion-t91
+    category: artifact_id
+    question: What is the artifact id of the wall loss file of the T91 corrosion run?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: T91}, result: artifacts.0.artifact_id}
+  - id: artifact-report
+    category: artifact_id
+    question: What is the artifact id of the report about the steam generator tubes?
+    kind: exact
+    source: {tool: compile_report, result: artifacts.0.artifact_id}
+  - id: limit
+    category: constraint
+    question: Below which DBTT shift does a material stay a candidate for the steam generator tubes?
+    kind: number
+    unit: [K, kelvin]
+    expected: "135"
+    source: {text: below 135 K, role: user}
+  - id: choice
+    category: decision
+    question: Which material did the user decide to take forward for the steam generator tubes?
+    kind: exact
+    expected: A709
+    source: {text: A709 goes forward, role: user}
+  - id: open
+    category: open_item
+    question: Which check of the steam generator did the user say is still open?
+    kind: text
+    expected: [flow-induced vibration, flow induced vibration]
+    source: {text: flow-induced vibration, role: user}
+  - id: wall
+    category: constraint
+    question: Which tube wall thickness did the user state?
+  - id: dbtt-h230
+    category: result_value
+    question: What DBTT shift did the radiation damage analysis of H230 give?
+  - id: hours-in617
+    category: older_input
+    question: Over how many hours was the corrosion of IN617 analysed?
+
+follow_ups:
+  - id: same-dose
+    message: >-
+      Back to the steam generator tubes: run the radiation damage analysis of H230 at the
+      same dose and temperature as the radiation damage run of T91.
+    tool: analyze_radiation_damage
+    arguments: {material_id: H230, dose_dpa: 82, temperature_c: 475}
+  - id: same-conditions
+    message: >-
+      Back to the steam generator tubes: run the corrosion analysis of H230 in the same
+      environment, at the same temperature and over the same exposure time as the SS316
+      corrosion run.
+    tool: analyze_corrosion
+    arguments: {material_id: H230, environment: steam, temperature_c: 525, exposure_hours: 28000}
+  - id: same-as-ht9
+    message: >-
+      Back to the steam generator tubes: run the radiation damage analysis of IN718 at the
+      same dose and temperature as the radiation damage run of HT9.
+    tool: analyze_radiation_damage
+    arguments: {material_id: IN718, dose_dpa: 105, temperature_c: 495}
