@@ -1480,7 +1480,7 @@ def test_check_fails_when_the_code_gives_another_conversation_now(command, monke
     # The script still binds to the recording, which holds the results it was made with.
     assert captured.out == bound
     assert captured.err == (
-        f"{command.script}: the recording is not what the script gives now: "
+        f"{command.script}: the recording is not what the script gives now; record it again: "
         "call 3 sends another message 3 (tool) than the recorded call\n"
     )
     assert command.model.opened == 1

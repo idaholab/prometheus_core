@@ -64,7 +64,8 @@ Run it from this agent's directory, with the model profile in the environment
 
 ``--check`` also runs the script again on the recorded replies (``stale``) and fails when
 the code as it is now would send the model something else than the recording holds. It
-still says first what the script binds to.
+still says first what the script binds to. Such a recording is recorded again, with the
+first command: the corpus keeps no recording of a conversation the code no longer gives.
 
 See ``docs/design/context-compaction-eval.md``, section 5.
 """
@@ -484,9 +485,8 @@ async def stale(script: Script, recording: Recording) -> Optional[str]:
 
     This notices what ``digest`` does not cover: a change of the simulated skills, of
     the templates and of the loop, also one that is meant. A recording it names is
-    recorded again, which calls the model, or kept as the conversation it was and
-    named as such beside the corpus's test (``KNOWN_STALE`` in
-    ``tests/test_compaction_eval_corpus.py``), which does not.
+    recorded again, which calls the model: the corpus's test asserts that every
+    committed recording is current (``tests/test_compaction_eval_corpus.py``).
     """
     recorder = RecordingClient(_Recorded(recording), name=script.name)
     another_way = None
@@ -525,7 +525,10 @@ async def _run(args: argparse.Namespace) -> int:
     calls = len(recording.loop_calls(LOOP_ALIAS))
     print(f"{out}: {calls} loop calls; {len(facts)} probes and {len(follow_ups)} follow-ups bound")
     if outdated:
-        print(f"{args.script}: the recording is not what the script gives now: {outdated}", file=sys.stderr)
+        print(
+            f"{args.script}: the recording is not what the script gives now; record it again: {outdated}",
+            file=sys.stderr,
+        )
         return 1
     return 0
 
