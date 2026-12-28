@@ -8,6 +8,7 @@ other text.
 
 | Document | Status | Summary |
 | --- | --- | --- |
+| [Durable Turns: Waiting Turns Survive Logout, Reload and Restart](durable-turns.md) | Design, not built | Turn state, awaited tasks and events keyed by user instead of login session, a durable turn runner that any backend worker resumes, and a frontend that rebuilds open turns from the server, so logout, reload and restarts don't lose a waiting turn. |
 | [User Proof Chain: Passkey-Signed Approvals and Session-Bound Turns](user-proof-chain.md) | Design, not built | How the platform proves which user is behind an agent action and that they approved it: IdP MFA login, a passkey-certified session key for turns, and passkey- or IdP-signed approvals. |
 | [ADR-006 Agent Settings: Declared in the Agent Card, Overridden per User](agent-settings.md) | Proposed, not built | Agents declare typed, grouped settings in their card; the platform generates the settings UI, stores per-user overrides, and serves effective values to agents over `/v1/agent-settings`, identified by mTLS when available. |
 | [Orchestrator Task Plan: Draft, Approve, Track, Re-approve on Deviation](orchestrator-task-plan.md) | Partly built behind a flag (off) | For multi-step requests the orchestrator drafts a to-do list for approval, sees it on every step, tracks task statuses, and asks again when it adds, removes, skips, brings back or rewords a task; the loop stays dynamic. |
