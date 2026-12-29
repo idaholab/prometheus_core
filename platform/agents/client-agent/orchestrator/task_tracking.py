@@ -87,6 +87,7 @@ class _Turn:
         "started_at",
         "produced_artifact_ids",
         "uploads",
+        "open_node_ids",
     )
 
     def __init__(self, conversation_id: str, title: str) -> None:
@@ -107,6 +108,8 @@ class _Turn:
         # ``file_upload_handler.upload_records``). The response reports them and the
         # turn's user entry keeps them.
         self.uploads: List[Dict[str, Any]] = []
+        # Skill nodes whose dispatch has not ended, so a cancel can resolve them.
+        self.open_node_ids: List[str] = []
         # Set when a dispatched agent declares itself long-running (proactive
         # detach). The turn object is created once per turn and shared by
         # reference into the detached chat() task's copied context, so a deep
@@ -241,6 +244,16 @@ def finish_turn_for(conversation_id: str, root_id: Optional[str], status: str) -
         task_graph.update_own_state(conversation_id, root_id, own_state=own)
     except Exception as exc:
         logger.warning("[TASKTRACK] Failed to finalize root node: %s", exc)
+
+
+def cancel_turn(turn: _Turn, open_node_ids: List[str]) -> None:
+    """Mark a cancelled turn's root and the skills it was running canceled."""
+    node_ids = {*open_node_ids, *turn.open_node_ids, *([turn.root_id] if turn.created else [])}
+    for node_id in node_ids:
+        try:
+            task_graph.update_own_state(turn.conversation_id, node_id, own_state="canceled")
+        except Exception as exc:
+            logger.warning("[TASKTRACK] Failed to mark node %s canceled: %s", node_id, exc)
 
 
 def ensure_background_root() -> Optional[str]:
@@ -437,14 +450,25 @@ async def track_skill(
 
     tracker = SkillTracker(conv, node_id)
     token = _nested_parent.set(node_id)
+    turn = _turn.get()
+    if turn is not None:
+        turn.open_node_ids.append(node_id)
+    interrupted = False
     try:
         yield tracker
+    except asyncio.CancelledError:
+        # A user's cancel or a shutdown; only cancel_turn() knows it was the first.
+        interrupted = True
+        raise
     except Exception as exc:
         tracker.fail(exc)
         raise
     finally:
         _nested_parent.reset(token)
-        _finalize(tracker)
+        if not interrupted:
+            _finalize(tracker)
+            if turn is not None:
+                turn.open_node_ids.remove(node_id)
 
 
 def apply_result_outcome(tracker: SkillTracker, result: Dict[str, Any]) -> None:

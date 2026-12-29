@@ -25,6 +25,7 @@ import uuid
 from typing import Any, Dict, List, Literal, Optional
 
 import httpx
+import specialist_cancel
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from prometheus_api.agent import ArtifactReference, PrometheusAgent
 from prometheus_api.a2a_stream import stream_a2a_request
@@ -499,6 +500,15 @@ async def call_a2a_agent(
     # Use longer timeout for research agents that may take minutes
     timeout_seconds = 900.0  # 15 minutes
 
+    call = specialist_cancel.OpenCall(
+        endpoint,
+        headers,
+        message_id,
+        context_id=message["params"]["message"].get("contextId"),
+        task_id=message["params"]["message"].get("taskId"),
+        resumes="taskId" in message["params"]["message"],
+    )
+    await specialist_cancel.open_call(call)
     try:
         if _prefer_streaming:
             stream_message = dict(message)
@@ -513,6 +523,7 @@ async def call_a2a_agent(
                 status_callback=_status_callback if callable(_status_callback) else None,
                 background_callback=_background_callback if callable(_background_callback) else None,
                 interaction_callback=_interaction_callback if callable(_interaction_callback) else None,
+                task_callback=call.set_task_id,
             )
         else:
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:
@@ -534,6 +545,7 @@ async def call_a2a_agent(
                 else:
                     a2a_result = result_payload
 
+        await specialist_cancel.close_call(call, a2a_result)
         logger.debug("[A2A] Full result structure: %s", json.dumps(a2a_result, indent=2, default=str)[:2000])
 
         normalized_artifacts = _normalize_a2a_artifacts(
@@ -567,11 +579,13 @@ async def call_a2a_agent(
             parsed = {**parsed, "artifacts": normalized_artifacts}
         return parsed
     except httpx.TimeoutException:
+        await specialist_cancel.hold_while_cancelling()
         raise Exception(f"Agent request timed out after {timeout_seconds}s")
-    except httpx.HTTPStatusError:
-        raise
     except Exception:
+        await specialist_cancel.hold_while_cancelling()
         raise
+    finally:
+        call.in_flight = False
 
 
 @dataclass(frozen=True)
