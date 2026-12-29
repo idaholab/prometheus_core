@@ -78,7 +78,7 @@ Set `AGENT_SECRET_REQUIRED=false` only for local unauthenticated development.
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `REGISTRY_URL` | LiteLLM registry/proxy URL for auto-registration | `http://litellm:4000` | No |
+| `REGISTRY_URL` | Agent registry URL (the platform backend) for auto-registration | `http://backend:8000` | No |
 | `REGISTRY_MAX_RETRIES` | Registration retries after the first attempt, used for both explicit `REGISTRY_URL` and the built-in fallback URL. | `10` | No |
 
 Registry registration is started as a background async task during the agent app lifespan so
@@ -96,7 +96,7 @@ AGENT_SECRET=your-shared-secret-here
 AGENT_SECRET_REQUIRED=true
 
 # Registry (optional)
-REGISTRY_URL=http://litellm:4000
+REGISTRY_URL=http://backend:8000
 # REGISTRY_MAX_RETRIES=10
 ```
 
