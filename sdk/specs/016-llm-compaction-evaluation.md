@@ -1,7 +1,7 @@
 # 016 — LLM compaction evaluation kit
 
 status: implemented
-sources: prometheus_api/llm_client/compaction_eval.py, tests/test_llm_compaction_eval.py, tests/test_llm_compaction_eval_probes.py, tests/test_llm_compaction_eval_replay.py, tests/test_llm_compaction_eval_ask.py, tests/test_llm_compaction_eval_report.py
+sources: prometheus_api/llm_client/compaction_eval.py, tests/test_llm_compaction_eval.py, tests/test_llm_compaction_eval_probes.py, tests/test_llm_compaction_eval_replay.py, tests/test_llm_compaction_eval_ask.py, tests/test_llm_compaction_eval_report.py, ../platform/docs/design/context-compaction-eval.md
 depends-on: 006, 007, 014, 015
 
 ## Purpose
@@ -120,7 +120,7 @@ Give every loop that compacts its context (015) the same means to measure what c
 - Recording embedding calls.
 - Reading recordings of another `format`. A format change re-records the corpus.
 - Judging answers with a model. The graders are rules.
-- Pass thresholds. The report gives numbers; what counts as good enough is decided from a pilot run.
+- Pass thresholds. The report gives numbers; what counts as good enough is decided from a pilot run (`platform/docs/design/context-compaction-eval.md`, section 8).
 - Statistics beyond a mean and a range. With three repeats there is nothing more to say.
 
 ## Open questions
