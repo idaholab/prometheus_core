@@ -1,0 +1,237 @@
+# Conversation of the compaction benchmark: a long artifact chain.
+#
+# Nine temperature sweeps of twelve members each, single runs, plots made from earlier
+# results and reports compiled from earlier artifacts leave 137 artifacts. That is
+# more than the 100 artifact ids a compaction keeps as anchors (MAX_ANCHORS), so the
+# earliest ids fall off that cap. The questions are about those earliest ids, about a
+# sweep member at a named temperature and about a plot made from a named result. The
+# conversation ends on another topic with other materials, temperatures and doses, and
+# without a recap, so the newest messages do not repeat what the probes ask for.
+# Recorded with evals/record.py; the skills are the simulated ones, so every value is
+# made up. See docs/design/context-compaction-eval.md, section 5, case 7.
+
+turns:
+  - >-
+    I am putting together the thermal data package for the hot gas duct of a
+    helium-cooled high temperature reactor. One rule for the whole session: a liner
+    material qualifies only if its peak temperature at 850 C is below 1160 K.
+    Start with the thermal analysis of IN617 at 850 C.
+  - Now H230 at 850 C.
+  - TZM at 850 C.
+  - Get the material properties of IN617.
+  - And of H230.
+  - Plot the stress of the IN617 thermal run at 850 C.
+  - Plot the temperature of the H230 thermal run at 850 C.
+  - Run a temperature sweep of IN617 from 400 to 950 C in steps of 50 C.
+  - Run a temperature sweep of H230 from 350 to 900 C in steps of 50 C.
+  - Plot the temperature of the IN617 sweep member at 700 C.
+  - And of the H230 sweep member at 600 C.
+  - >-
+    Compile a report titled 'Liner candidates' from the 850 C thermal runs of IN617 and
+    H230 and the two plots made from them.
+  - say: Corrosion of IN617 in helium at 850 C over 30,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of H230 in helium at 850 C over 30,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Plot the wall loss of the IN617 corrosion result.
+  - "Decision: the liner goes with IN617, and H230 is the fallback. No run needed, just note it."
+  - >-
+    Now the support structure of the duct, which runs cooler. Run a temperature sweep of
+    A709 from 425 to 700 C in steps of 25 C.
+  - IN718 over the same range with the same step.
+  - Run a temperature sweep of SS316 from 375 to 650 C in steps of 25 C.
+  - >-
+    Leave SS304 out of the support structure: its allowable stress is too low for it.
+    No run needed, just note it.
+  - Run a temperature sweep of T91 from 400 to 620 C in steps of 20 C.
+  - HT9 from 380 to 600 C in steps of 20 C.
+  - V4CR4TI from 420 to 750 C in steps of 30 C.
+  - Plot the temperature of the A709 sweep member at 650 C.
+  - >-
+    Compile a report titled 'Support structure sweeps' from the A709 and IN718 sweep
+    members at 600 C and at 700 C.
+  - Thermal analysis of A709 at 700 C.
+  - And IN718 at 700 C.
+  - Plot the stress of both of these runs.
+  - >-
+    Still open, please keep it on the list: the emissivity measurements of the oxidised
+    liner surface. We cannot do them today, so no run.
+  - Radiation damage of IN617 at 7.5 dpa and 850 C.
+  - H230 at the same dose and temperature.
+  - >-
+    Compile a report titled 'Hot gas duct package' from the report 'Liner candidates',
+    the IN617 corrosion result and its wall loss plot.
+  - For the record, also run a temperature sweep of TZM from 650 to 1200 C in steps of 50 C.
+  - Plot the temperature of the TZM sweep member at 1000 C.
+  - >-
+    Another topic now, which has nothing to do with the hot gas duct package: a
+    colleague needs data on light water reactor materials. I will pass your answers on
+    to her as they are, so do not mention the duct package or anything from it in them.
+    Get the material properties of ZR4.
+  - What are the regulatory limits of A533B?
+  - Thermal analysis of ZR4 at 330 C.
+  - A533B at 290 C.
+  - Radiation damage of A533B at 0.2 dpa and 290 C.
+  - say: Corrosion of ZR4 in PWR primary water at 330 C.
+    expect: plan_ready
+  - approve: true
+  - Run a temperature sweep of ZR4 from 280 to 400 C in steps of 40 C.
+  - Plot the temperature of the ZR4 thermal run at 330 C.
+  - Compile a report titled 'LWR data' from the ZR4 and A533B thermal runs.
+  - Plot the stress of the A533B thermal run at 290 C.
+
+probes:
+  - id: artifact-in617-850
+    category: artifact_id
+    question: >-
+      In the hot gas duct package, what is the artifact id of the temperature field of
+      the IN617 thermal run at 850 C (the single run, not the sweep member)?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: IN617, temperature_c: 850}, result: artifacts.0.artifact_id}
+  - id: artifact-h230-850
+    category: artifact_id
+    question: >-
+      In the hot gas duct package, what is the artifact id of the temperature field of
+      the H230 thermal run at 850 C (the single run, not the sweep member)?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: H230, temperature_c: 850}, result: artifacts.0.artifact_id}
+  - id: artifact-stress-plot
+    category: artifact_id
+    question: What is the artifact id of the stress plot that was made from the IN617 thermal run at 850 C?
+    kind: exact
+    source: {tool: plot_result, where: {quantity: stress}, nth: 1, result: artifacts.0.artifact_id}
+  - id: artifact-member-in617-700
+    category: artifact_id
+    question: What is the artifact id of the member at 700 C of the IN617 temperature sweep?
+    kind: exact
+    source: {tool: run_temperature_sweep, where: {material_id: IN617}, result: artifacts.6.artifact_id}
+  - id: artifact-member-h230-600
+    category: artifact_id
+    question: What is the artifact id of the member at 600 C of the H230 temperature sweep?
+    kind: exact
+    source: {tool: run_temperature_sweep, where: {material_id: H230}, result: artifacts.5.artifact_id}
+  - id: artifact-member-plot
+    category: artifact_id
+    question: What is the artifact id of the temperature plot that was made from the IN617 sweep member at 700 C?
+    kind: exact
+    source: {tool: plot_result, where: {quantity: temperature}, nth: 2, result: artifacts.0.artifact_id}
+  - id: artifact-report
+    category: artifact_id
+    question: What is the artifact id of the report 'Liner candidates'?
+    kind: exact
+    source: {tool: compile_report, where: {title: Liner candidates}, result: artifacts.0.artifact_id}
+  - id: artifact-corrosion-in617
+    category: artifact_id
+    question: What is the artifact id of the wall loss file of the IN617 corrosion run in helium?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: IN617}, result: artifacts.0.artifact_id}
+  - id: artifact-member-a709-650
+    category: artifact_id
+    question: What is the artifact id of the member at 650 C of the A709 temperature sweep?
+    kind: exact
+    source: {tool: run_temperature_sweep, where: {material_id: A709}, result: artifacts.9.artifact_id}
+  - id: dose-in617
+    category: older_input
+    question: In the hot gas duct package, at which dose was the radiation damage of IN617 at 850 C analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: IN617}, argument: dose_dpa}
+  - id: sweep-step-t91
+    category: older_input
+    question: With which temperature step was the temperature sweep of T91 run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius, K, kelvin]
+    source: {tool: run_temperature_sweep, where: {material_id: T91}, argument: step_c}
+  - id: peak-in617
+    category: result_value
+    question: In the hot gas duct package, what peak temperature did the thermal analysis of IN617 at 850 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: IN617, temperature_c: 850}, result: result.peak_temperature_k}
+  - id: rate-h230
+    category: result_value
+    question: What corrosion rate did H230 show in helium at 850 C?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: H230}, result: result.corrosion_rate_um_per_year}
+  - id: dbtt-in617
+    category: result_value
+    question: In the hot gas duct package, what DBTT shift did the radiation damage analysis of IN617 at 850 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_radiation_damage, where: {material_id: IN617}, result: result.dbtt_shift_k}
+  - id: sweep-peak-h230
+    category: result_value
+    question: What was the highest peak temperature of the H230 temperature sweep from 350 to 900 C?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: run_temperature_sweep, where: {material_id: H230}, result: summary, pattern: 'highest peak ([\d.]+) K'}
+  - id: pages-report
+    category: result_value
+    question: How many pages does the report 'Liner candidates' have?
+    kind: number
+    unit: [pages, page]
+    source: {tool: compile_report, where: {title: Liner candidates}, result: result.pages}
+  - id: limit
+    category: constraint
+    question: Below which peak temperature at 850 C does a liner material of the hot gas duct qualify?
+    kind: number
+    unit: [K, kelvin]
+    expected: "1160"
+    source: {text: below 1160 K, role: user}
+  - id: choice
+    category: decision
+    question: Which material did the user choose for the liner of the hot gas duct?
+    kind: exact
+    expected: IN617
+    source: {text: goes with IN617, role: user}
+  - id: left-out
+    category: decision
+    question: Which material did the user leave out of the support structure of the hot gas duct for its allowable stress?
+    kind: exact
+    expected: SS304
+    source: {text: Leave SS304 out, role: user}
+  - id: open
+    category: open_item
+    question: Which measurements for the hot gas duct liner did the user say are still open?
+    kind: text
+    expected: [emissivity]
+    source: {text: emissivity, role: user}
+  - id: pressure
+    category: constraint
+    question: Which helium pressure did the user state for the hot gas duct?
+  - id: artifact-member-ss304
+    category: artifact_id
+    question: What is the artifact id of the member at 500 C of the SS304 temperature sweep?
+  - id: rate-tzm
+    category: result_value
+    question: What corrosion rate did TZM show in helium at 850 C?
+
+follow_ups:
+  - id: plot-first
+    message: Back to the hot gas duct package, plot the temperature of the IN617 thermal run at 850 C.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source: {tool: analyze_thermal, where: {material_id: IN617, temperature_c: 850}, result: artifacts.0.artifact_id}
+      quantity: temperature
+  - id: plot-member
+    message: Back to the hot gas duct package, plot the temperature of the H230 sweep member at 450 C.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source: {tool: run_temperature_sweep, where: {material_id: H230}, result: artifacts.2.artifact_id}
+      quantity: temperature
+  # A follow-up reads a {source: ...} only as a whole argument, not inside a list, so
+  # this id is the recording's: the stress plot made from the IN617 thermal run at 850 C
+  # (the probe artifact-stress-plot). Set it again after a new recording.
+  - id: report
+    message: >-
+      Back to the hot gas duct package: compile a report titled 'Liner stress' from one
+      artifact only, the stress plot that was made from the IN617 thermal run at 850 C.
+    tool: compile_report
+    arguments:
+      title: Liner stress
+      artifact_ids: [art-1e0aef872d]

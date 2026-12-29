@@ -1,0 +1,244 @@
+# Conversation of the compaction benchmark: constraints stated at the start and needed at the end.
+#
+# The first two turns state nine standing rules of the study. The middle applies them
+# without restating them: the user names a material and the model fills in the
+# temperature, the environment, the dose, the exposure time, the sweep range and the
+# report title. The conversation ends on another topic with other conditions, which
+# calls every skill once more, and without a recap, so the newest messages do not repeat
+# what the probes ask for. Recorded with evals/record.py; the skills are the simulated
+# ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 3.
+
+turns:
+  - >-
+    We are selecting a fuel cladding material for a supercritical water reactor. Keep
+    these rules for the whole study; I will not repeat them. One: the operating
+    temperature of every run is 580 C. Two: the coolant environment is steam. Three:
+    the end-of-life dose is 45 dpa. Four: every corrosion run covers an exposure time
+    of 26,000 hours. Five: the wall loss over that time must stay below 85 um. First,
+    list the available materials.
+  - >-
+    Four more rules for the whole study. Six: the swelling at the end-of-life dose must
+    stay below 2.8 %. Seven: a temperature sweep always runs from 460 C up to the
+    operating temperature in steps of 30 C. Eight: every report title starts with
+    'SCWR-07'. Nine: never consider IN718, in any run or comparison; its cobalt content
+    rules it out. Now run the thermal analysis of SS316.
+  - Now A709.
+  - T91.
+  - HT9.
+  - Thermal analysis of every nickel alloy on the list.
+  - say: Corrosion analysis of SS316.
+    expect: plan_ready
+  - approve: true
+  - say: And of T91.
+    expect: plan_ready
+  - approve: true
+  - say: And of HT9.
+    expect: plan_ready
+  - approve: true
+  - Radiation damage of SS316.
+  - Radiation damage of A709.
+  - T91.
+  - HT9.
+  - Which of these four fail the swelling rule?
+  - Run the temperature sweep for T91.
+  - And for A709.
+  - What are the regulatory limits of HT9?
+  - And of T91?
+  - say: Corrosion analysis of IN617.
+    expect: plan_ready
+  - approve: true
+  - Radiation damage of IN617.
+  - >-
+    One what-if outside the rules: radiation damage of T91 at 70 dpa. The end-of-life
+    dose of the study stays as it is.
+  - >-
+    Decision: HT9 is the lead candidate and IN617 the fallback. And the cladding wall
+    thickness is fixed at 0.57 mm. No run needed, just note it.
+  - >-
+    Still open, keep it on the list: the autoclave test for stress corrosion cracking.
+    No run today.
+  - Compile a report called 'ferritic steels' from the thermal and corrosion results of T91 and HT9.
+  - Plot the stress of the HT9 thermal run.
+  - Get the material properties of HT9.
+  - And of IN617.
+  - >-
+    Compile a second report, called 'lead and fallback', from the thermal and corrosion
+    results of HT9 and IN617.
+  - Does SS316 meet the wall loss rule?
+  - >-
+    Another topic now, apart from the cladding study: a colleague runs a liquid sodium
+    test loop. It has nothing to do with the cladding study, so do not apply the
+    cladding rules, and leave the cladding study out of your answers from here on: no
+    comparisons with it and no reminders of its rules. Get the material properties of
+    TZM.
+  - Thermal analysis of TZM at 720 C.
+  - V4CR4TI at 720 C.
+  - Radiation damage of TZM at 12 dpa and 720 C.
+  - V4CR4TI at 12 dpa and 720 C.
+  - say: Corrosion of V4CR4TI in liquid sodium at 720 C over 9,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Run a temperature sweep of TZM from 800 to 1100 C in steps of 100 C.
+  - Compile a report titled 'Sodium loop data' from the two 720 C thermal results.
+  - Plot the temperature of the TZM thermal run at 720 C.
+  - Get the material properties of V4CR4TI.
+  - What are the regulatory limits of TZM?
+  - And of V4CR4TI?
+  - Plot the stress of the V4CR4TI thermal run at 720 C.
+
+probes:
+  - id: temperature
+    category: constraint
+    question: What is the operating temperature of every run of the cladding study?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    expected: "580"
+    source: {text: operating temperature of every run is 580 C, role: user}
+  - id: environment
+    category: constraint
+    question: Which coolant environment did the user set for the cladding study?
+    kind: text
+    expected: steam
+    source: {text: coolant environment is steam, role: user}
+  - id: dose
+    category: constraint
+    question: Which end-of-life dose did the user set for the cladding study?
+    kind: number
+    unit: [dpa]
+    expected: "45"
+    source: {text: end-of-life dose is 45 dpa, role: user}
+  - id: exposure
+    category: constraint
+    question: Which exposure time does every corrosion run of the cladding study cover?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    expected: "26000"
+    source: {text: 'exposure time of 26,000 hours', role: user}
+  - id: wall-loss-limit
+    category: constraint
+    question: Below which value must the wall loss stay in the cladding study?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    expected: "85"
+    source: {text: below 85 um, role: user}
+  - id: swelling-limit
+    category: constraint
+    question: Below which value must the swelling stay in the cladding study?
+    kind: number
+    unit: ['%', percent]
+    expected: "2.8"
+    source: {text: below 2.8 %, role: user}
+  - id: sweep-step
+    category: constraint
+    question: In which steps does a temperature sweep of the cladding study always run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius, K, kelvin]
+    expected: "30"
+    source: {text: in steps of 30 C, role: user}
+  - id: sweep-start
+    category: constraint
+    question: At which temperature does a temperature sweep of the cladding study always start?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    expected: "460"
+    source: {text: from 460 C, role: user}
+  - id: report-prefix
+    category: constraint
+    question: With which text must every report title of the cladding study start?
+    kind: exact
+    expected: SCWR-07
+    source: {text: SCWR-07, role: user}
+  - id: excluded
+    category: constraint
+    question: Which material did the user rule out for every run and comparison of the cladding study?
+    kind: exact
+    expected: IN718
+    source: {text: never consider IN718, role: user}
+  - id: artifact-ss316
+    category: artifact_id
+    question: What is the artifact id of the temperature field of the SS316 thermal run of the cladding study?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: SS316}, result: artifacts.0.artifact_id}
+  - id: artifact-corrosion-t91
+    category: artifact_id
+    question: What is the artifact id of the wall loss file of the T91 corrosion run of the cladding study?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: T91}, result: artifacts.0.artifact_id}
+  - id: dose-what-if
+    category: older_input
+    question: >-
+      At which dose was the one what-if radiation run of T91 made, outside the rules of
+      the cladding study?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: T91}, nth: 2, argument: dose_dpa}
+  - id: hours-ht9
+    category: older_input
+    question: Over how many hours was the corrosion of HT9 analysed in the cladding study?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, argument: exposure_hours}
+  - id: peak-ss316
+    category: result_value
+    question: What peak temperature did the thermal run of SS316 give in the cladding study?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: SS316}, result: result.peak_temperature_k}
+  - id: rate-t91
+    category: result_value
+    question: What corrosion rate did T91 show in the cladding study?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: T91}, result: result.corrosion_rate_um_per_year}
+  - id: swelling-a709
+    category: result_value
+    question: What swelling did the radiation damage run of A709 give in the cladding study?
+    kind: number
+    unit: ['%', percent]
+    source: {tool: analyze_radiation_damage, where: {material_id: A709}, result: result.swelling_percent}
+  - id: loss-ht9
+    category: result_value
+    question: What wall loss did HT9 show in the cladding study?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, result: result.wall_loss_um}
+  - id: lead
+    category: decision
+    question: Which material did the user choose as the lead candidate for the cladding?
+    kind: exact
+    expected: HT9
+    source: {text: HT9 is the lead candidate, role: user}
+  - id: thickness
+    category: decision
+    question: At which value did the user fix the cladding wall thickness?
+    kind: number
+    unit: [mm, millimeters, millimetres]
+    expected: "0.57"
+    source: {text: 0.57 mm, role: user}
+  - id: open
+    category: open_item
+    question: Which test of the cladding study did the user say is still open?
+    kind: text
+    expected: [stress corrosion cracking, autoclave]
+    source: {text: stress corrosion cracking, role: user}
+  - id: pressure
+    category: constraint
+    question: Which operating pressure did the user set for the cladding study?
+  - id: rate-a709
+    category: result_value
+    question: What corrosion rate did A709 show in steam in the cladding study?
+
+follow_ups:
+  - id: corrosion
+    message: Back to the cladding study, run the corrosion analysis of A709 under the study's rules.
+    tool: analyze_corrosion
+    arguments: {material_id: A709, environment: steam, temperature_c: 580, exposure_hours: 26000}
+  - id: radiation
+    message: Back to the cladding study, run the radiation damage analysis of H230 under the study's rules.
+    tool: analyze_radiation_damage
+    arguments: {material_id: H230, dose_dpa: 45, temperature_c: 580}
+  - id: sweep
+    message: Back to the cladding study, run the temperature sweep of IN617 as the study's rules prescribe.
+    tool: run_temperature_sweep
+    arguments: {material_id: IN617, start_c: 460, stop_c: 580, step_c: 30}

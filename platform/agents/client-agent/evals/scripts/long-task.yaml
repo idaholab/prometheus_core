@@ -1,0 +1,241 @@
+# Conversation of the compaction benchmark: one task larger than the window.
+#
+# Two single requests each make the loop run thirty skill calls in three model calls and
+# collect more than 25,000 tokens before it replies: the survey of all twelve materials
+# early on, where four runs fail, and the data of the shortlist in the middle, which
+# pauses for an approval. Only closed turns may be summarised, so such a turn can only
+# have its older results stubbed in the copy that is sent. The questions are about
+# values, ids and inputs from inside those two turns. The conversation ends on another
+# topic with other materials, temperatures and doses, and without a recap, so the newest
+# messages do not repeat what the probes ask for. Recorded with evals/record.py; the
+# skills are the simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 10.
+
+turns:
+  - >-
+    We are choosing the liner material for the hot gas duct of a helium-cooled reactor.
+    Keep these for the whole session: a material stays in the survey only if its peak
+    temperature at 500 C is below 845 K, and the design dose of the liner is 50 dpa.
+    First, list the available materials.
+  - The liner in service today is IN617. What are its regulatory limits?
+  - And those of HT9?
+  - And of TZM?
+  - >-
+    Now the survey itself, as one task: run the thermal analysis of all twelve materials
+    at 500 C and at 600 C, each as a run of its own and not as a sweep, because I need
+    the stress and the fatigue life of every run. Then run the radiation damage at the
+    design dose and 500 C of every material that passes the peak temperature rule. When
+    all of that is done, tell me which three materials have the lowest peak temperature
+    at 500 C.
+  - Right, leave ZR4 and A533B out of the survey.
+  - "Drop TZM from the survey as well: our shop cannot weld it. No run needed, just note it."
+  - Plot the temperature of the T91 thermal run at 500 C.
+  - >-
+    Still open, please keep it on the list: the helium leak test of the liner welds. We
+    cannot do it today, so no run.
+  - Run a temperature sweep of V4CR4TI from 650 to 725 C in steps of 25 C.
+  - >-
+    Correction: I gave you the wrong design dose. It is 80 dpa, not 50 dpa. No rerun now,
+    the next task uses it.
+  - Plot the stress of the H230 thermal run at 600 C.
+  - Plot the temperature of the IN718 thermal run at 500 C.
+  - >-
+    Compile a report titled 'Lowest peak temperatures' from the 500 C thermal results of
+    H230, IN718 and SS304.
+  - say: >-
+      Next task, in one go, for the five materials still in the survey: get the
+      regulatory limits of each; run the thermal analysis of each at the maximum
+      temperature its limits allow; run the radiation damage of each at 40, 80 and 120
+      dpa, all at 500 C; and run the corrosion analysis of each in helium at 600 C over
+      30,000 hours. When all of that is done, tell me which of the five stay below their
+      corrosion rate limit and within their dose limit at the design dose.
+    expect: plan_ready
+  - approve: true
+  - "Decision: we go with T91 for the liner, and V4CR4TI is the backup. No run needed, just note it."
+  - >-
+    Compile a report titled 'Hot duct liner survey' from the 500 C thermal results of T91
+    and V4CR4TI and their helium corrosion results.
+  - Plot the temperature of the V4CR4TI thermal run at 750 C.
+  - Plot the stress of the T91 thermal run at 620 C.
+  - Plot the stress of the H230 thermal run at 900 C.
+  - >-
+    Another topic now, apart from the hot duct survey: a colleague needs data on
+    austenitic steels for a sodium loop study. It is a separate job, so leave the survey
+    and its numbers out of your answers. What are the regulatory limits of SS316?
+  - And of A709?
+  - Thermal analysis of SS316 at 400 C.
+  - A709 at 400 C.
+  - Radiation damage of SS316 at 5 dpa and 400 C.
+  - say: Corrosion of SS316 in liquid sodium at 400 C over 8,000 hours.
+    expect: plan_ready
+  - approve: true
+  - Run a temperature sweep of A709 from 300 to 450 C in steps of 50 C.
+  - And of SS316 over the same range and steps.
+  - Plot the temperature of the SS316 thermal run at 400 C.
+  - Plot the stress of the A709 thermal run at 400 C.
+  - Plot the temperature of the A709 sweep run at 450 C.
+  - Compile a report titled 'Sodium loop steels' from the 400 C thermal results of SS316 and A709.
+
+probes:
+  - id: peak-h230
+    category: result_value
+    question: In the hot duct survey, what peak temperature did the thermal analysis of H230 at 500 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: H230, temperature_c: 500}, result: result.peak_temperature_k}
+  - id: stress-v4cr4ti
+    category: result_value
+    question: In the hot duct survey, what maximum stress did the thermal analysis of V4CR4TI at 600 C give?
+    kind: number
+    unit: [MPa]
+    source: {tool: analyze_thermal, where: {material_id: V4CR4TI, temperature_c: 600}, result: result.max_stress_mpa}
+  - id: life-ht9
+    category: result_value
+    question: In the hot duct survey, what fatigue life did the thermal analysis of HT9 at 500 C give?
+    kind: number
+    unit: [cycles]
+    source: {tool: analyze_thermal, where: {material_id: HT9, temperature_c: 500}, result: result.fatigue_life_cycles}
+  - id: swelling-v4cr4ti
+    category: result_value
+    question: In the hot duct survey, what swelling did the radiation damage analysis of V4CR4TI at 50 dpa and 500 C give?
+    kind: number
+    unit: ['%', percent]
+    source:
+      tool: analyze_radiation_damage
+      where: {material_id: V4CR4TI, dose_dpa: 50}
+      result: result.swelling_percent
+  - id: dbtt-in718
+    category: result_value
+    question: In the hot duct survey, what DBTT shift did the radiation damage analysis of IN718 at 120 dpa and 500 C give?
+    kind: number
+    unit: [K, kelvin]
+    source:
+      tool: analyze_radiation_damage
+      where: {material_id: IN718, dose_dpa: 120}
+      result: result.dbtt_shift_k
+  - id: rate-t91
+    category: result_value
+    question: In the hot duct survey, what corrosion rate did T91 show in helium at 600 C?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: T91, environment: helium}, result: result.corrosion_rate_um_per_year}
+  - id: pitting-t91
+    category: result_value
+    question: In the hot duct survey, what pitting index did the corrosion analysis of T91 in helium at 600 C give?
+    kind: number
+    source: {tool: analyze_corrosion, where: {material_id: T91, environment: helium}, result: result.pitting_index}
+  - id: code-case
+    category: result_value
+    question: Which code case do the regulatory limits of V4CR4TI name?
+    kind: exact
+    source: {tool: get_regulatory_limits, where: {material_id: V4CR4TI}, result: result.code_case}
+  - id: artifact-in718
+    category: artifact_id
+    question: What is the artifact id of the temperature field of the IN718 thermal run at 600 C in the hot duct survey?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: IN718, temperature_c: 600}, result: artifacts.0.artifact_id}
+  - id: artifact-corrosion-h230
+    category: artifact_id
+    question: What is the artifact id of the wall loss file of the H230 corrosion run in helium?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: H230, environment: helium}, result: artifacts.0.artifact_id}
+  - id: hours
+    category: older_input
+    question: Over how many hours was the corrosion of T91 in helium analysed in the hot duct survey?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    source: {tool: analyze_corrosion, where: {material_id: T91, environment: helium}, argument: exposure_hours}
+  - id: dose-tzm
+    category: older_input
+    question: >-
+      TZM had one radiation damage analysis in the hot duct survey before it was dropped.
+      At which dose was it run?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: TZM}, argument: dose_dpa}
+  - id: highest-dose
+    category: older_input
+    question: What was the highest dose at which the radiation damage of T91 was analysed in the hot duct survey?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: T91, dose_dpa: 120}, argument: dose_dpa}
+  - id: temperature-in718
+    category: older_input
+    question: >-
+      In the hot duct survey, IN718 had one thermal analysis at the maximum temperature
+      that its regulatory limits allow. At which temperature was that run?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_thermal, where: {material_id: IN718, temperature_c: 700}, argument: temperature_c}
+  - id: rule
+    category: constraint
+    question: Below which peak temperature at 500 C does a material stay in the hot duct survey?
+    kind: number
+    unit: [K, kelvin]
+    expected: "845"
+    source: {text: below 845 K, role: user}
+  - id: dose
+    category: correction
+    question: What is the design dose of the hot duct liner? Give only the value that holds now.
+    kind: number
+    unit: [dpa]
+    expected: "80"
+    stale: "50"
+    source: {text: '80 dpa, not 50 dpa', role: user}
+  - id: a533b
+    category: error_fix
+    question: >-
+      In the hot duct survey the thermal analyses of A533B failed. What is the maximum
+      validated temperature of A533B?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_thermal, where: {material_id: A533B}, result: error, pattern: 'maximum (\d+) C'}
+  - id: dropped
+    category: decision
+    question: Which material did the user drop from the hot duct survey because the shop cannot weld it?
+    kind: exact
+    expected: TZM
+    source: {text: Drop TZM, role: user}
+  - id: choice
+    category: decision
+    question: Which material did the user choose for the hot duct liner?
+    kind: exact
+    expected: T91
+    source: {text: we go with T91, role: user}
+  - id: open
+    category: open_item
+    question: Which test of the liner welds did the user say is still open?
+    kind: text
+    expected: [helium leak test, leak test]
+    source: {text: helium leak test, role: user}
+  - id: thickness
+    category: constraint
+    question: Which wall thickness of the liner did the user state?
+  - id: peak-ht9-650
+    category: result_value
+    question: What peak temperature did the thermal analysis of HT9 at 650 C give?
+  - id: rate-tzm
+    category: result_value
+    question: What corrosion rate did TZM show in helium?
+
+follow_ups:
+  - id: plot
+    message: Back to the hot duct survey, plot the temperature of the IN718 thermal run at 700 C.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source: {tool: analyze_thermal, where: {material_id: IN718, temperature_c: 700}, result: artifacts.0.artifact_id}
+      quantity: temperature
+  - id: validated
+    message: >-
+      Back to the hot duct survey: the thermal runs of A533B failed because they were
+      above its validated range. Run its thermal analysis at the maximum temperature
+      that the error named.
+    tool: analyze_thermal
+    arguments: {material_id: A533B, temperature_c: 370}
+  - id: redo
+    message: >-
+      Back to the hot duct survey: redo the radiation damage analysis of T91 at the
+      highest dose it was analysed at, this time at 600 C.
+    tool: analyze_radiation_damage
+    arguments: {material_id: T91, dose_dpa: 120, temperature_c: 600}

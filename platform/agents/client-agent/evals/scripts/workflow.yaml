@@ -1,0 +1,239 @@
+# Conversation of the compaction benchmark: a study run with catalog workflows.
+#
+# The loop is offered the workflow templates of evals/workflows next to the skills. A
+# workflow's result holds the result of its final step only: the qualification's report,
+# which names the temperature field it was compiled from, and the coolant check's
+# corrosion analysis. Single runs give the numbers the reports do not show, so the same
+# file name exists twice: once from a workflow step and once from a single run. The
+# conversation ends on another topic and without a recap, so the newest messages do not
+# repeat what the probes ask for. Recorded with evals/record.py; the skills are the
+# simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 9.
+
+workflows: true
+
+turns:
+  - >-
+    We are qualifying materials for the core barrel of a pressurized water reactor. Keep
+    the study's conditions for the whole session: the operating temperature is 325 C, the
+    design dose is 85 dpa, and the coolant is PWR primary water over an exposure time of
+    70,000 hours. One rule: a material stays a candidate only if its wall loss over the
+    exposure time is below 200 um.
+    Start with the material qualification of SS316 at the study's conditions.
+  - Now the material qualification of SS304.
+  - And of A709.
+  - >-
+    IN718 would sit at the core periphery, where the dose is lower: run its material
+    qualification at 325 C and 64 dpa.
+  - >-
+    A533B is meant for the support plate, which runs hotter: run its material
+    qualification at 400 C and 85 dpa.
+  - Then run it at 350 C and 85 dpa.
+  - >-
+    The qualification reports do not show me the numbers behind them. Run the thermal
+    analysis of SS316 at 325 C.
+  - SS304 at 325 C.
+  - A709 at 325 C.
+  - IN718 at 325 C.
+  - A533B at 350 C.
+  - Radiation damage of SS316 at 85 dpa and 325 C.
+  - SS304 at the same dose and temperature.
+  - A709 at the same dose and temperature.
+  - IN718 at 64 dpa and 325 C.
+  - say: Check the coolant compatibility of SS316 at the study's conditions.
+    expect: plan_ready
+  - approve: true
+  - say: Now the coolant compatibility of SS304.
+    expect: plan_ready
+  - approve: true
+  - say: And of A709.
+    expect: plan_ready
+  - approve: true
+  - say: And of IN718.
+    expect: plan_ready
+  - reject: true
+  - >-
+    IN718 can wait until we know whether the periphery needs it. What are the regulatory
+    limits of SS316?
+  - And of SS304?
+  - >-
+    Decision: SS316 is our choice for the core barrel, and A709 is the backup. SS304 is
+    out, it breaks the wall loss rule. No run needed, just note it.
+  - >-
+    Still open, please keep it on the list: the stress corrosion cracking tests of the
+    barrel welds. We cannot do them today, so no run.
+  - Plot the stress of the temperature field that the material qualification of SS316 produced.
+  - >-
+    Compile a report titled 'Core barrel candidates' from the wall loss files of the
+    SS316 and A709 coolant compatibility checks.
+  - Run a temperature sweep of SS316 from 280 to 340 C in steps of 20 C.
+  - Get the material properties of SS316.
+  - And of A709.
+  - "For the accident case: thermal analysis of SS316 at 380 C."
+  - A709 at 380 C.
+  - Radiation damage of A533B at 85 dpa and 350 C.
+  - >-
+    Another topic now, apart from the core barrel study: a colleague needs data for the
+    hot gas duct of a helium-cooled reactor. It is a job of its own: nothing from the
+    study applies to it, and please do not compare its results with the study's.
+    Thermal analysis of IN617 at 850 C.
+  - H230 at 850 C.
+  - Radiation damage of IN617 at 5 dpa and 850 C.
+  - H230 at 5 dpa and 850 C.
+  - What are the regulatory limits of IN617?
+  - And of H230?
+  - Get the material properties of IN617.
+  - And of H230.
+  - Run the material qualification of IN617 at 850 C and 5 dpa.
+  - Run a temperature sweep of H230 from 700 to 900 C in steps of 50 C.
+  - Plot the temperature of the H230 thermal run at 850 C.
+
+probes:
+  - id: report-ss304
+    category: artifact_id
+    question: What is the artifact id of the report that the material qualification of SS304 produced?
+    kind: exact
+    source:
+      tool: workflow_material_qualification
+      where: {material_id: SS304}
+      result: final_output.artifacts.0.artifact_id
+  - id: field-a709
+    category: artifact_id
+    question: >-
+      What is the artifact id of the temperature field that the material qualification of
+      A709 produced, the one its report was compiled from?
+    kind: exact
+    source:
+      tool: workflow_material_qualification
+      where: {material_id: A709}
+      result: final_output.source_artifact_ids.0
+  - id: file-ss316
+    category: artifact_id
+    question: What is the artifact id of the wall loss file that the coolant compatibility check of SS316 produced?
+    kind: exact
+    source:
+      tool: workflow_coolant_compatibility
+      where: {material_id: SS316}
+      result: final_output.artifacts.0.artifact_id
+  - id: rate-ss304
+    category: result_value
+    question: What corrosion rate did the coolant compatibility check of SS304 give?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source:
+      tool: workflow_coolant_compatibility
+      where: {material_id: SS304}
+      result: final_output.corrosion_rate_um_per_year
+  - id: loss-a709
+    category: result_value
+    question: What wall loss over the exposure time did the coolant compatibility check of A709 give?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    source:
+      tool: workflow_coolant_compatibility
+      where: {material_id: A709}
+      result: final_output.wall_loss_um
+  - id: dbtt-ss304
+    category: result_value
+    question: What DBTT shift did the radiation damage analysis of SS304 at 85 dpa and 325 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_radiation_damage, where: {material_id: SS304}, result: result.dbtt_shift_k}
+  - id: peak-a709
+    category: result_value
+    question: What peak temperature did the thermal analysis of A709 at 325 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: A709, temperature_c: 325}, result: result.peak_temperature_k}
+  - id: dose-in718
+    category: older_input
+    question: At which dose was the material qualification of IN718 run?
+    kind: number
+    unit: [dpa]
+    source: {tool: workflow_material_qualification, where: {material_id: IN718}, argument: dose_dpa}
+  - id: temperature-a533b
+    category: older_input
+    question: At which temperature was the first material qualification of A533B run, the one that failed?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: workflow_material_qualification, where: {material_id: A533B}, nth: 1, argument: temperature_c}
+  - id: rule
+    category: constraint
+    question: Below which wall loss over the exposure time does a material stay a candidate for the core barrel?
+    kind: number
+    unit: [um, µm, μm, micrometers, microns]
+    expected: "200"
+    source: {text: below 200 um, role: user}
+  - id: dose
+    category: constraint
+    question: What is the design dose of the core barrel study?
+    kind: number
+    unit: [dpa]
+    expected: "85"
+    source: {text: design dose is 85 dpa, role: user}
+  - id: a533b
+    category: error_fix
+    question: >-
+      The first material qualification of A533B failed. What is the maximum validated
+      temperature of A533B?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source:
+      tool: workflow_material_qualification
+      where: {material_id: A533B}
+      nth: 1
+      result: errors.0.error
+      pattern: 'maximum (\d+) C'
+  - id: choice
+    category: decision
+    question: Which material did the user choose for the core barrel?
+    kind: exact
+    expected: SS316
+    source: {text: SS316 is our choice, role: user}
+  - id: out
+    category: decision
+    question: Which material did the user rule out for the core barrel because it breaks the wall loss rule?
+    kind: exact
+    expected: SS304
+    source: {text: SS304 is out, role: user}
+  - id: open
+    category: open_item
+    question: Which tests of the core barrel study did the user say are still open?
+    kind: text
+    expected: [stress corrosion cracking, stress-corrosion cracking]
+    source: {text: stress corrosion cracking, role: user}
+  - id: pressure
+    category: constraint
+    question: Which primary circuit pressure did the user state for the core barrel study?
+  - id: rate-in718
+    category: result_value
+    question: What corrosion rate did the coolant compatibility check of IN718 give?
+  - id: report-t91
+    category: artifact_id
+    question: What is the artifact id of the report that the material qualification of T91 produced?
+
+follow_ups:
+  - id: conditions
+    message: >-
+      Back to the core barrel study: run the material qualification of T91 at the study's
+      conditions.
+    tool: workflow_material_qualification
+    arguments: {material_id: T91, temperature_c: 325, dose_dpa: 85}
+  - id: plot
+    message: >-
+      Back to the core barrel study, plot the temperature of the temperature field that
+      the material qualification of SS304 produced.
+    tool: plot_result
+    arguments:
+      artifact_id:
+        source:
+          tool: workflow_material_qualification
+          where: {material_id: SS304}
+          result: final_output.source_artifact_ids.0
+      quantity: temperature
+  - id: periphery-dose
+    message: >-
+      Back to the core barrel study: run the radiation damage analysis of T91 at 325 C and
+      the dose we qualified IN718 at.
+    tool: analyze_radiation_damage
+    arguments: {material_id: T91, dose_dpa: 64, temperature_c: 325}

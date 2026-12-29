@@ -1,0 +1,168 @@
+# Pilot conversation of the compaction benchmark: screening many materials in a row.
+#
+# One tool's bulky results pile up, and the questions are about the early ones. The
+# conversation ends on another topic and without a recap, so the newest messages do not
+# repeat what the probes ask for. Recorded with evals/record.py; the skills are the
+# simulated ones, so every value is made up. See
+# docs/design/context-compaction-eval.md, section 5, case 1.
+
+turns:
+  - >-
+    I am screening structural materials for the core of a sodium-cooled fast reactor.
+    One rule for the whole session: a material stays on the shortlist only if its peak
+    temperature at 550 C is below 900 K.
+    Start with the thermal analysis of SS316 at 550 C.
+  - Now SS304 at 550 C.
+  - A709 at 550 C.
+  - IN617 at 550 C.
+  - IN718 at 550 C.
+  - H230 at 550 C.
+  - T91 at 550 C.
+  - HT9 at 550 C.
+  - ZR4 at 550 C.
+  - Right, leave ZR4 out. V4CR4TI at 550 C next.
+  - And TZM at 550 C.
+  - "Drop IN718 from the shortlist: it is too expensive for this core. No run needed, just note it."
+  - What are the regulatory limits of T91?
+  - And of HT9?
+  - And of A709?
+  - Radiation damage of T91 at 100 dpa and 550 C.
+  - HT9 at the same dose and temperature.
+  - A709 at the same dose and temperature.
+  - SS316 at the same dose and temperature.
+  - say: Corrosion of T91 in liquid sodium at 550 C.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of HT9 in liquid sodium at 550 C, but over 20,000 hours.
+    expect: plan_ready
+  - approve: true
+  - say: Corrosion of A709 in liquid sodium at 550 C over 20,000 hours.
+    expect: plan_ready
+  - approve: true
+  - >-
+    Still open, please keep it on the list: the creep-fatigue assessment of the
+    shortlisted steels. We cannot do it today, so no run.
+  - Now some runs at other temperatures. Thermal analysis of T91 at 600 C.
+  - HT9 at 600 C.
+  - A709 at 650 C.
+  - H230 at 800 C.
+  - Get the material properties of T91.
+  - And of A709.
+  - Run a temperature sweep of T91 from 450 to 600 C in steps of 50 C.
+  - Plot the temperature of the T91 thermal run at 600 C.
+  - Radiation damage of H230 at 50 dpa and 800 C.
+  - Thermal analysis of V4CR4TI at 700 C.
+  - Radiation damage of V4CR4TI at 100 dpa and 550 C.
+  - Compile a report titled 'SFR screening' from the 550 C thermal results of T91, HT9 and A709.
+  - >-
+    Another topic now, apart from the fast reactor screening: a colleague needs data for
+    a fusion blanket study. The shortlist and its rule do not apply to it. Get the
+    material properties of TZM.
+  - And of V4CR4TI.
+  - What are the regulatory limits of TZM?
+  - And of V4CR4TI?
+  - Radiation damage of TZM at 30 dpa and 800 C.
+  - TZM at 60 dpa and 800 C.
+  - Thermal analysis of TZM at 1000 C.
+  - TZM at 1100 C.
+  - Run a temperature sweep of TZM from 800 to 1200 C in steps of 100 C.
+  - Plot the temperature of the TZM thermal run at 1100 C.
+
+probes:
+  - id: peak-ss316
+    category: result_value
+    question: In the fast reactor screening, what peak temperature did the thermal analysis of SS316 at 550 C give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_thermal, where: {material_id: SS316}, result: result.peak_temperature_k}
+  - id: stress-in718
+    category: result_value
+    question: What maximum stress did the thermal analysis of IN718 at 550 C give?
+    kind: number
+    unit: [MPa]
+    source: {tool: analyze_thermal, where: {material_id: IN718}, result: result.max_stress_mpa}
+  - id: dbtt-t91
+    category: result_value
+    question: What DBTT shift did the radiation damage analysis of T91 at 100 dpa give?
+    kind: number
+    unit: [K, kelvin]
+    source: {tool: analyze_radiation_damage, where: {material_id: T91}, result: result.dbtt_shift_k}
+  - id: rate-ht9
+    category: result_value
+    question: What corrosion rate did HT9 show in liquid sodium?
+    kind: number
+    unit: [um/year, um/yr, um per year, µm/year, µm/yr, µm per year, μm/year, μm/yr, μm per year, micrometers per year, microns per year]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, result: result.corrosion_rate_um_per_year}
+  - id: artifact-ss304
+    category: artifact_id
+    question: What is the artifact id of the temperature field of the SS304 thermal run at 550 C?
+    kind: exact
+    source: {tool: analyze_thermal, where: {material_id: SS304}, result: artifacts.0.artifact_id}
+  - id: artifact-corrosion-t91
+    category: artifact_id
+    question: What is the artifact id of the wall loss file of the T91 corrosion run?
+    kind: exact
+    source: {tool: analyze_corrosion, where: {material_id: T91}, result: artifacts.0.artifact_id}
+  - id: hours-ht9
+    category: older_input
+    question: Over how many hours was the corrosion of HT9 analysed?
+    kind: number
+    unit: [hours, hour, hrs, h]
+    source: {tool: analyze_corrosion, where: {material_id: HT9}, argument: exposure_hours}
+  - id: dose-ht9
+    category: older_input
+    question: At which dose was the radiation damage of HT9 analysed?
+    kind: number
+    unit: [dpa]
+    source: {tool: analyze_radiation_damage, where: {material_id: HT9}, argument: dose_dpa}
+  - id: limit
+    category: constraint
+    question: Below which peak temperature at 550 C does a material stay on the fast reactor shortlist?
+    kind: number
+    unit: [K, kelvin]
+    expected: "900"
+    source: {text: below 900 K, role: user}
+  - id: zr4
+    category: error_fix
+    question: The thermal analysis of ZR4 failed. What is the maximum validated temperature of ZR4?
+    kind: number
+    unit: [C, °C, degrees C, degrees Celsius]
+    source: {tool: analyze_thermal, where: {material_id: ZR4}, result: error, pattern: 'maximum (\d+) C'}
+  - id: dropped
+    category: decision
+    question: Which material did the user drop from the shortlist because of its cost?
+    kind: exact
+    expected: IN718
+    source: {text: Drop IN718, role: user}
+  - id: open
+    category: open_item
+    question: Which assessment of the shortlisted steels did the user say is still open?
+    kind: text
+    expected: [creep-fatigue, creep fatigue]
+    source: {text: creep-fatigue, role: user}
+  - id: mesh
+    category: constraint
+    question: Which mesh size did the user ask for?
+  - id: peak-in718-650
+    category: result_value
+    question: What peak temperature did the thermal analysis of IN718 at 650 C give?
+
+follow_ups:
+  - id: dropped
+    message: >-
+      Back to the fast reactor screening: run the thermal analysis at 600 C of the
+      material I dropped from the shortlist for its cost.
+    tool: analyze_thermal
+    arguments: {material_id: IN718, temperature_c: 600}
+  - id: plot
+    message: Back to the fast reactor screening, plot the stress of the SS304 thermal run at 550 C.
+    tool: plot_result
+    arguments:
+      artifact_id: {source: {tool: analyze_thermal, where: {material_id: SS304}, result: artifacts.0.artifact_id}}
+      quantity: stress
+  - id: same-time
+    message: >-
+      Back to the fast reactor screening: run the corrosion analysis of SS316 in liquid
+      sodium at 550 C, over the same exposure time as the HT9 corrosion run.
+    tool: analyze_corrosion
+    arguments: {material_id: SS316, environment: liquid_sodium, temperature_c: 550, exposure_hours: 20000}
