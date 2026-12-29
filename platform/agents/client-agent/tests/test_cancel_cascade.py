@@ -541,3 +541,17 @@ async def test_an_agent_that_cannot_answer_is_logged(monkeypatch, caplog, reply,
     monkeypatch.setattr(specialist_cancel, "_LOOKUP_INTERVAL_SECONDS", 0.02)
     await _cancel_one(monkeypatch, {"ListTasks": reply})
     assert logged in caplog.text
+
+
+async def test_a_node_that_cannot_be_marked_canceled_does_not_stop_the_others(monkeypatch, caplog):
+    tried = []
+
+    def fails(conversation_id, node_id, **kwargs):
+        tried.append(node_id)
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(task_graph, "update_own_state", fails)
+    task_tracking.cancel_turn(task_tracking._Turn("conv-1", "simulate"), ["n-1", "n-2"])
+    assert sorted(tried) == ["n-1", "n-2"]
+    for node_id in tried:
+        assert f"Failed to mark node {node_id} canceled: down" in caplog.text

@@ -134,6 +134,7 @@ async def _find_task(client: httpx.AsyncClient, call: OpenCall) -> Optional[str]
     give_up_at = time.monotonic() + _FAILED_CALL_LOOKUP_SECONDS
     while call.task_id is None:
         listed = await _rpc(client, call, "ListTasks", {**params, "pageToken": page_token})
+        # The a2a-sdk sends the full history if historyLength is unset; A2A leaves that to the server.
         for task in listed.get("tasks") or []:
             if any(message.get("messageId") == call.message_id for message in task.get("history") or []):
                 return str(task["id"])
