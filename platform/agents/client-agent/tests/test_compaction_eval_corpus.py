@@ -12,7 +12,8 @@
 
 """The compaction benchmark's committed conversations (``evals/scripts``, ``evals/recordings``).
 
-No model is called: a recording is read from its file and its script is bound to it.
+No model is called: a recording is read from its file, its script is bound to it and run
+again on the recorded replies.
 """
 
 from __future__ import annotations
@@ -79,6 +80,25 @@ def test_a_script_binds_to_its_recording(path):
     said = [message for message in recording.transcript(LOOP_ALIAS) if message["role"] == "user"]
     replies = [result for result in _results(recording) if result.get("status") == "answered" and "reply" in result]
     assert len(said) + len(replies) == sum(1 for turn in script.turns if turn.say)
+
+
+# A change of the simulated skills, of the templates or of what the loop sends (its
+# system prompt, a tool's description, the text of a result) makes this test fail for
+# every recording it reaches, and says what differs. The corpus keeps no recording of a
+# conversation the code no longer gives: record those again in the change that outdates
+# them. That calls the model (about 80 calls a conversation) and gives other replies, so
+# what was measured on the old recording is not a result of the new one.
+@pytest.mark.parametrize("name", CASES)
+def test_a_recording_is_the_conversation_the_code_gives_now(name):
+    """The script, run again on the recorded replies, sends what the recording holds."""
+    script, recording = _conversation(name)
+
+    outdated = asyncio.run(record.stale(script, recording))
+
+    assert outdated is None, (
+        f"{name}: {outdated}. Record it again, with a model profile in the environment: "
+        f".venv/bin/python -m evals.record evals/scripts/{name}.yaml"
+    )
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda path: path.stem)
