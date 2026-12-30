@@ -1,5 +1,7 @@
 name: Coverage
-description: Write a unit's total to the job summary and upload it to Codecov
+description: >-
+  Write a unit's total to the job summary, fail a pull request or merge group whose changed lines
+  in the unit aren't all covered, and upload the report to Codecov
 inputs:
   directory:
     description: The unit's directory, relative to the repo root
@@ -29,7 +31,59 @@ runs:
         DIRECTORY: ${{ inputs.directory }}
       # Report names are relative to the unit; make them repo-root-relative
       run: sed -i "s#filename=\"#filename=\"$DIRECTORY/#" coverage.xml
+    # The check that blocks a merge on uncovered changes. It runs in the unit's own job, from the
+    # report that job just wrote, so it doesn't depend on any other job having run (Codecov's
+    # patch status waits for every unit's upload). A push has nothing to compare against
+    - name: Fetch the base commit
+      id: base
+      if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+      # The checkout has one commit. For a pull request that is the merge of the PR into its
+      # base, so the first parent is the base branch as merged, and the diff is the PR's changes
+      # alone. For a merge group it is the group's head, compared to the commit the group starts
+      # from, so the diff covers every pull request in the group
+      run: |
+        if [ "$EVENT" = pull_request ]; then
+          git fetch --no-tags --deepen=1 origin "$(git rev-parse HEAD)"
+          base=$(git rev-parse HEAD^1)
+        else
+          git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE"
+          base="$MERGE_GROUP_BASE"
+        fi
+        git cat-file -e "$base^{commit}"
+        echo "sha=$base" >> "$GITHUB_OUTPUT"
+    - name: Changed lines are covered
+      if: ${{ steps.base.outcome == 'success' }}
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        FLAG: ${{ inputs.flag }}
+        BASE: ${{ steps.base.outputs.sha }}
+        # Needs Python 3.11 or newer, which every job that calls this action has
+        DIFF_COVER_VERSION: "12.1.0"
+      # From the repo root, where the report's file names now start. Only files in the report
+      # count, so a change outside the unit, or to a file it doesn't measure, passes. The two
+      # ignore flags keep it to the commits: the job's own files (.venv, the report) aren't a diff
+      run: |
+        report="$RUNNER_TEMP/diff-cover-$FLAG.md"
+        rc=0
+        uvx --from "diff-cover==$DIFF_COVER_VERSION" diff-cover "$DIRECTORY/coverage.xml" \
+          --compare-branch "$BASE" --diff-range-notation .. \
+          --ignore-staged --ignore-unstaged \
+          --fail-under 100 --format "markdown:$report" || rc=$?
+        if [ -s "$report" ]; then
+          # The report's own title doesn't say which unit it is
+          { echo "### $FLAG: coverage of changed lines"; sed '1,2d' "$report"; } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::$FLAG has changed lines no test covers; they are listed above and in the job summary. Every new or changed line must be covered."
+        fi
+        exit "$rc"
     - name: Upload coverage
+      if: ${{ !cancelled() }}
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         token: ${{ inputs.token }}

@@ -30,18 +30,21 @@ Each step is one pull request and leaves `devel` working.
    (`platform/tests/infrastructure/test_ci_gate.py`) fails when a job is in
    neither `ci-ok`'s `needs` nor the test's `NOT_REQUIRED` list. After it
    merges, an admin replaces the ruleset's 47 job contexts with `ci ok`. The
-   four `codecov/*` contexts stay until step 2.
-2. **Coverage gates in the jobs.** The shared coverage action checks the
-   changed lines with `diff-cover` at 100% against the base commit, and each
-   unit keeps failing below the `fail_under` in its `pyproject.toml`. Codecov
-   still gets the uploads for its annotations, but every status becomes
-   informational, `after_n_builds` goes, and the `codecov/*` contexts leave
-   the ruleset. The frontend stays informational.
-3. **Nightly coverage job.** On `devel`, runs the units that report coverage
-   on every supported Python, takes each unit's lowest total rounded down to
-   one decimal, and opens or updates one issue listing the `fail_under` values
-   that can rise. A person makes the change. Pull requests never fail for
-   being above the floor.
+   four `codecov/*` contexts stay until step 3.
+2. **Changed lines checked in the jobs.** The shared coverage action checks
+   the changed lines with `diff-cover` at 100% against the base commit, on
+   pull requests and merge groups. `codecov/patch` becomes informational.
+   `codecov/project` still blocks: several `fail_under` floors are well below
+   what the unit reaches today (the sdk's is 69.7 against about 84), so they
+   can't replace it until step 3 has tightened them. The frontend stays
+   informational.
+3. **Nightly coverage job, then the floors take over.** On `devel`, runs the
+   units that report coverage on every supported Python, takes each unit's
+   lowest total rounded down to one decimal, and opens or updates one issue
+   listing the `fail_under` values that can rise. A person makes the change.
+   Pull requests never fail for being above the floor. Once the floors match
+   what the units reach, `codecov/project` becomes informational,
+   `after_n_builds` goes, and the four `codecov/*` contexts leave the ruleset.
 4. **Path filtering.** A `changes` job runs a script from this repository that
    diffs against the pull request's base, or the merge group's base, and sets
    one output per area. Jobs get an `if:` on those outputs, and the agent
@@ -83,7 +86,5 @@ Each step is one pull request and leaves `devel` working.
 
 ## To check along the way
 
-- `diff-cover` against this repository's coverage reports, whose file names
-  the coverage action rewrites to be relative to the repository root (step 2).
 - That Codecov's statuses are informational in the merge queue once they leave
-  the ruleset (step 2).
+  the ruleset (step 3).

@@ -22,12 +22,16 @@ coverage:
         informational: true
         flags:
           - frontend
-    # Every new or changed line must be covered, except in the frontend, whose
-    # uncovered lines are shown on the PR without failing it
+    # Reported, never blocking. What blocks a merge on uncovered changed lines
+    # is the "Changed lines are covered" step of each unit's own job
+    # (.github/actions/coverage), which doesn't need every unit to have
+    # uploaded. The frontend's uncovered lines are shown on the PR too, and
+    # nothing checks them
     patch:
       default:
         target: 100%
         threshold: 0%
+        informational: true
         paths:
           - "!platform/frontend/"
       frontend:

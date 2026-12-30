@@ -158,10 +158,11 @@ one (`PPLT-198: ...`).
 [CONTRIBUTING.md](CONTRIBUTING.md#5-run-the-checks) lists the commands for each
 component. A few rules matter when you plan a change:
 
-- **New and changed lines must be covered.** Codecov requires 100% patch
-  coverage and no drop in project coverage, and it annotates uncovered lines in
-  the PR diff. The `fail_under` floors in each `pyproject.toml` may be raised,
-  never lowered.
+- **New and changed lines must be covered.** Each Python unit's CI job fails
+  when a line the PR adds or changes in that unit isn't covered ("Changed lines
+  are covered", which lists them in the job's summary). Codecov requires no
+  drop in project coverage, and annotates uncovered lines in the PR diff. The
+  `fail_under` floors in each `pyproject.toml` may be raised, never lowered.
 - **Test the behavior, not the implementation.** A refactor should pass the
   existing tests without changing their assertions. If you have to change an
   assertion, the behavior changed; say so in the PR.
