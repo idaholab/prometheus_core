@@ -62,6 +62,8 @@ make build-image IMAGE_TAG=<tag>                     # local amd64+arm64 builds
 make build-local [LOCAL_IMAGE=<name:tag>] [CACHE_FROM=<image:tag>] # host-arch build into the local store (default prometheus_api:local; used by platform LOCAL_SDK=true)
 ```
 
+After a bump, run `uv lock` in `platform/backend` and `platform/tests`. Both depend on `sdk/` by path and record its version in their lockfiles, so the `uv lock` CI check fails until they are relocked.
+
 Default `IMAGE_TAG` is `git rev-parse --short HEAD`.
 
 ## Architecture Notes
