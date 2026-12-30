@@ -53,6 +53,7 @@ from .context_state import ContextStateStore
 from ..contract import ConversationRequest, ConversationResponse, ConversationStatus
 from .task_store import RedisTaskStore
 from .registry import AgentRegistryClient
+from .manifest import AgentManifest, ManifestDeclaration
 from .interactions import ApprovalUnavailable
 from .worker import PrometheusWorker
 from .request import PrometheusRequest, PrometheusRequestAgent, RequestClosedError
@@ -117,6 +118,9 @@ __all__ = [
     "ArtifactRegistry",
     "ArtifactResolver",
     "AgentRegistryClient",
+    # what the agent asks of the platform (written by `python -m prometheus_api.agent.describe`)
+    "AgentManifest",
+    "ManifestDeclaration",
     "ContextStateStore",
     "ConversationRequest",
     "ConversationResponse",

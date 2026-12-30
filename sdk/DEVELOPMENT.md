@@ -61,7 +61,7 @@ uv run pre-commit run --all-files --hook-stage pre-push
 
 ```bash
 make version                                       # prints version (uv version --short)
-make bump-patch | bump-minor | bump-major          # uv version --bump <part>
+make bump-patch | bump-minor | bump-major          # uv version --bump <part>; then `uv lock` in platform/backend and platform/tests
 make build-image IMAGE_TAG=<tag>                   # local amd64+arm64 builds
 make build-local [LOCAL_IMAGE=<name:tag>]           # host-arch build into the local store (default prometheus_api:local; used by platform LOCAL_SDK=true)
 ```

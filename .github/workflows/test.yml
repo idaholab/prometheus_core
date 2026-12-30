@@ -757,6 +757,11 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/smoke-test
         run: .venv/bin/python -m pytest --color=yes
+      - name: Describe
+        # The image build step that writes the agent's card and manifest
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}/smoke-test
+        run: .venv/bin/python -m prometheus_api.agent.describe --out "$RUNNER_TEMP/describe"
 
   sdk-docker:
     name: "sdk: docker ${{ matrix.platform }}"
@@ -2029,6 +2034,13 @@ jobs:
       - name: Test
         # Agents with a flag fail below fail_under in their pyproject.toml
         run: .venv/bin/python -m pytest --color=yes ${{ matrix.flag && '--cov --cov-report=xml' || '' }}
+      - name: Describe
+        # The image build step that writes the agent's card and manifest. It
+        # gets no settings or credentials, as in an image build. The template
+        # is described once scaffolded, in agent-template-scaffold: its card
+        # name here is a placeholder
+        if: ${{ !cancelled() && matrix.agent != 'agent-template' }}
+        run: .venv/bin/python -m prometheus_api.agent.describe --out "$RUNNER_TEMP/describe"
       - name: Coverage
         if: ${{ !cancelled() && matrix.flag }}
         uses: ./.github/actions/coverage

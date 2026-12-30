@@ -196,7 +196,9 @@ Agents outside this repository depend on the SDK, so:
 
 - **Bump the version** in `sdk/pyproject.toml` (`make bump-patch`, `bump-minor`,
   or `bump-major`) when the change affects the public API or base-agent behavior,
-  and state the new version in the PR.
+  and state the new version in the PR. Then run `uv lock` in `platform/backend`
+  and `platform/tests`: both depend on `sdk/` by path and record its version in
+  their lockfiles, so the `uv lock` check fails until they are relocked.
 - **Write migration notes.** When downstream agents have to change anything, add
   a section to [sdk/docs/agent/AGENT_MIGRATIONS.md](sdk/docs/agent/AGENT_MIGRATIONS.md)
   under the new version, with steps and a short code example.

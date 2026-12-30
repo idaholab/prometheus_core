@@ -105,6 +105,27 @@ def to_kebab_case(text: str) -> str:
     return text.lower()
 
 
+# The name an agent registers under must be an RFC 1123 label, which the image
+# build checks (python -m prometheus_api.agent.describe).
+AGENT_LABEL_PATTERN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def agent_name_problem(agent_name: str) -> str | None:
+    """Say why the platform would refuse an agent with this name, or return None.
+
+    The card is named "<agent name> Agent", and the agent registers under that
+    name lowercased with spaces as hyphens.
+    """
+    label = f"{agent_name} Agent".lower().replace(" ", "-")
+    if AGENT_LABEL_PATTERN.match(label):
+        return None
+    return (
+        f"'{agent_name}' would register as '{label}', which is not a valid agent name. "
+        "Use only letters, digits, spaces and hyphens, start with a letter or digit, "
+        "and keep it to 57 characters."
+    )
+
+
 def get_user_input(prompt: str, default: str = "", assume_defaults: bool = False) -> str:
     """Get user input with optional default value.
 
@@ -144,12 +165,20 @@ def collect_agent_info(
     print("Please provide the following information:\n")
 
     # Get agent name
-    if agent_name:
-        print(f"Agent name: {agent_name}")
-    while not agent_name:
-        agent_name = ask("Agent name (e.g., 'Plant Analysis', 'Data Validator')")
-        if not agent_name:
-            print("Error: Agent name is required.\n")
+    name = agent_name or ""
+    if name:
+        print(f"Agent name: {name}")
+    asked = False
+    while problem := agent_name_problem(name) if name else "Agent name is required.":
+        if assume_defaults:
+            # --yes can't ask again.
+            print(f"Error: {problem}", file=sys.stderr)
+            sys.exit(1)
+        if name or asked:
+            print(f"Error: {problem}\n")
+        name = ask("Agent name (e.g., 'Plant Analysis', 'Data Validator')")
+        asked = True
+    agent_name = name
 
     # Generate default values
     default_slug = to_kebab_case(agent_name)

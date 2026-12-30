@@ -32,12 +32,14 @@ from typing import (
     AsyncIterator,
     Awaitable,
     Callable,
+    ClassVar,
     Dict,
     List,
     Mapping,
     Optional,
     Sequence,
     Tuple,
+    Union,
     cast,
 )
 from datetime import datetime, timezone
@@ -110,6 +112,7 @@ from .events import (
 )
 from .worker import PrometheusWorker
 from .registry import AgentRegistryClient
+from .manifest import AgentManifest, ManifestDeclaration, build_manifest
 from .interactions import ApprovalUnavailable, InteractionsClient
 from ..storage_client.async_client import AsyncStorageClient
 from ..storage_client.connection import ConnectionConfig
@@ -911,6 +914,12 @@ class PrometheusAgent:
     #: OS-process-level isolation.  Controlled by ``USER_WORKER_IDLE_TTL`` and
     #: ``USER_WORKER_MAX`` env vars (see :mod:`prometheus_api.agent.worker_pool`).
     requires_user_isolation: bool = False
+
+    #: What this agent asks of the platform: a ``ManifestDeclaration`` or a
+    #: mapping with its fields. ``None`` means the defaults (one shared instance,
+    #: port 8000, nothing else requested). Written into the image as
+    #: ``manifest.json`` by ``python -m prometheus_api.agent.describe``.
+    manifest: ClassVar[Union[ManifestDeclaration, Mapping[str, Any], None]] = None
 
     @staticmethod
     def registry_url() -> str:
@@ -1718,6 +1727,23 @@ class PrometheusAgent:
         logger.info(f"Agent URL: {interfaces[0].url}")
 
         return agent_card
+
+    def build_manifest(self) -> AgentManifest:
+        """Return this agent's manifest, from its ``manifest`` declaration.
+
+        The agent name defaults to the name the agent registers under, which
+        comes from its card, so the card is loaded if it hasn't been.
+
+        Raises:
+            ValueError: If the declaration is not valid, or if it sets no name
+                and the name from the card is not an RFC 1123 label.
+        """
+        if self.agent_card is None:
+            self.agent_card = self.load_agent_card()
+        return build_manifest(
+            self.manifest,
+            default_agent_name=AgentRegistryClient.agent_name(self.agent_card),
+        )
 
     def _registry_client(self) -> Optional[AgentRegistryClient]:
         """Return a LiteLLM registry client, or None when registration is disabled."""
@@ -2744,6 +2770,27 @@ class PrometheusAgent:
             max_content_length: Maximum A2A request-body size in bytes. Set to
                 ``None`` to disable the default 10 MiB limit.
         """
+        return self._assemble_app(
+            register_on_startup=register_on_startup,
+            max_content_length=max_content_length,
+            authenticate=True,
+        )
+
+    def _assemble_app(
+        self,
+        *,
+        register_on_startup: bool,
+        max_content_length: Optional[int],
+        authenticate: bool,
+    ):
+        """Build the app, with or without its bearer-token authentication.
+
+        ``build_app()`` and ``prometheus_api.agent.describe`` both build the app
+        here, so the card describe writes is the card this app serves: the card
+        is complete only once ``configure_app()`` and the custom endpoints have
+        run. describe passes ``authenticate=False``, because an image build has
+        no ``AGENT_SECRET``, and never serves the app.
+        """
         logger.info(f"Starting {self.agent_name}")
 
         # Load agent card
@@ -2872,7 +2919,8 @@ class PrometheusAgent:
                 A2AContentSizeLimitMiddleware,
                 max_content_length=max_content_length,
             )
-        self._configure_auth(app)
+        if authenticate:
+            self._configure_auth(app)
 
         return app
 

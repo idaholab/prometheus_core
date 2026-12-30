@@ -442,6 +442,43 @@ def test_yes_refuses_to_overwrite_an_existing_directory(tmp_path, monkeypatch):
     assert (output_dir / "keep.txt").read_text() == "mine"
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["Weld Inspector 3.0", "R&D Helper", "Plant_Analysis", "Größe", "a" * 58],
+)
+def test_agent_name_that_would_not_register_is_refused(name, tmp_path, capsys):
+    """Such a name scaffolds an agent whose image build then fails on its name."""
+    output_dir = tmp_path / "agent"
+
+    with pytest.raises(SystemExit) as excinfo:
+        setup_agent.main(["--yes", name, str(output_dir)])
+
+    assert excinfo.value.code == 1
+    assert "is not a valid agent name" in capsys.readouterr().err
+    assert not output_dir.exists()
+
+
+@pytest.mark.parametrize("name", ["Plant Analysis", "weld-inspector 3", "X", "a" * 57])
+def test_agent_name_that_registers_is_accepted(name):
+    assert setup_agent.agent_name_problem(name) is None
+
+
+def test_agent_name_that_starts_with_a_hyphen_is_a_problem():
+    # Not through main(): the command line reads a leading hyphen as an option.
+    assert "is not a valid agent name" in setup_agent.agent_name_problem("-lead")
+
+
+def test_collect_agent_info_asks_again_for_a_name_that_would_not_register(monkeypatch, capsys):
+    # name again, description, slug, class, skill id, skill name, skill description, trim, confirm
+    prompts = _feed_input(monkeypatch, ["Weld Inspector 3", "", "", "", "", "", "", "", "yes"])
+
+    info = setup_agent.collect_agent_info("Weld Inspector 3.0", "./weld")
+
+    assert info["TEMPLATE_NAME"] == "Weld Inspector 3"
+    assert sum("Agent name" in p for p in prompts) == 1
+    assert "'weld-inspector-3.0-agent', which is not a valid agent name" in capsys.readouterr().out
+
+
 def test_yes_needs_the_agent_name():
     """--yes without an agent name is a usage error, since there is no default name."""
     with pytest.raises(SystemExit):

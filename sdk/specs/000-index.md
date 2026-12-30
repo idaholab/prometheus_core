@@ -32,7 +32,7 @@ Test coverage and `⚠ untested` handling should follow
 | 005 | LLM configuration and aliases | implemented | Installed YAML profiles, environment selection, proxy/direct aliases, and alias errors. |
 | 006 | LLM chat and embeddings | implemented | Sync/async chat and embedding calls, proxy/fallback execution, and response shaping. |
 | 007 | LLM security and tracing | implemented | Secret redaction, no credentials from A2A requests, prompt-safe debug logging, and MLflow tracing. |
-| 008 | Agent app, card, auth, and registry | implemented | Agent card loading, workflow injection, Starlette routes, bearer auth, and LiteLLM registration. |
+| 008 | Agent app, card, auth, and registry | implemented | Agent card loading, workflow injection, Starlette routes, bearer auth, LiteLLM registration, and the manifest and `describe` command that put an agent's description into its image. |
 | 009 | Agent execution, events, and workers | implemented | Executor lifecycle, heartbeats, status/background events, cancellation, blocking worker support, execution middleware, request-scoped agents (`PrometheusRequest`), and mid-run user approval (`request_user_approval`). |
 | 010 | Agent artifacts, input, and context state | implemented | Input-required payloads, artifact cataloging/resolution, DeepLynx artifact upload, and context state. |
 | 011 | A2A conversation contract and streams | implemented | Frontend/client-agent payload models plus NDJSON/SSE stream accumulation, with an `interaction_callback` for approval pauses. |

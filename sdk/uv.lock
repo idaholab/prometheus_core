@@ -1763,7 +1763,7 @@ wheels = [
 
 [[package]]
 name = "prometheus-api"
-version = "0.20.0"
+version = "0.21.0"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk", extra = ["http-server"] },

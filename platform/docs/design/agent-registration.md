@@ -90,8 +90,7 @@ by the SDK), with two files:
   "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
   "accepts_tags": ["sensitive"],
   "egress": ["api.anthropic.com:443"],
-  "port": 8000,
-  "cache": {"mount_path": "/models", "size": "10Gi"},
+  "cache": {"size": "10Gi"},
   "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}}
 }
 ```
@@ -100,6 +99,10 @@ Everything in the manifest is a **request**. The administrator's approval decide
 ([section 6](#6-approval)), and the card and manifest can narrow the approval but
 never widen it, which is ADR-007 J-14's rule. `resources` is a hint shown to the
 administrator.
+
+The manifest names no port. The platform chooses the port an instance listens on and
+sets `AGENT_PORT` when it starts it, which the SDK's `run()` reads. An image whose
+agent passes `run()` any other port fails its build.
 
 **How the files get there.** The agent's Dockerfile ends with one step that writes
 them from the agent's own code, so they can't drift from it:
@@ -231,8 +234,9 @@ cannot start a pod under the backend's ServiceAccount. Pull credentials for priv
 registries are a Secret only the registrar's Role can attach to instances.
 
 **Cache volumes.** One volume per agent, shared read-only by its instances, filled
-by a one-off job when the agent is approved. An instance has no persistent volume of
-its own.
+by a one-off job when the agent is approved. The manifest asks only for a size: the
+platform chooses where the volume is mounted and gives the agent that path in
+`PROMETHEUS_CACHE_DIR`. An instance has no persistent volume of its own.
 
 **Ready.** An instance is `ready` when its pod passes its readiness probe
 (`/healthz`). The registrar writes the instance row, including `workload_identity`
