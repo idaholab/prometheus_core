@@ -304,7 +304,9 @@ results = client.search.advanced_query(
     project_ids=[client.config.project_id],
 )
 
-# Search by tags
+# Search by tags: any of the tags, or (match_all) every tag. Tags are given by name; a name that
+# is not a tag of the project matches nothing, and a search never creates a tag. DeepLynx
+# returns every match at once, so each call fetches all of them and cuts the page here.
 results = client.search.by_tags(["important", "urgent"])
 results = client.search.by_tags(["tag1", "tag2"], match_all=True)
 
