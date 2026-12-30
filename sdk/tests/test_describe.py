@@ -14,6 +14,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import textwrap
@@ -177,6 +178,26 @@ class TestManifest:
     def test_default_name_that_is_not_a_label_is_rejected(self):
         with pytest.raises(ValidationError, match="agent_name"):
             build_manifest(None, default_agent_name="my_agent_(v2)")
+
+    def test_agent_builds_its_manifest_before_its_card_is_loaded(self, tmp_path):
+        """A caller other than describe gets the name from the card, loaded on demand."""
+        card_path = tmp_path / "agent_card.json"
+        card_path.write_text(json.dumps(CARD), encoding="utf-8")
+
+        class SampleAgent(PrometheusAgent):
+            manifest = {"port": 9000}
+
+            async def _execute(self, params, context, event_queue):
+                return {}
+
+        agent = SampleAgent(agent_name="Sample", agent_card_path=str(card_path))
+        assert agent.agent_card is None
+
+        manifest = agent.build_manifest()
+
+        assert manifest.agent_name == "sample-test-agent"
+        assert manifest.port == 9000
+        assert agent.agent_card is not None
 
     def test_json_schema_names_every_field_and_forbids_others(self):
         schema = manifest_json_schema()
@@ -373,6 +394,23 @@ class TestDescribe:
     def test_missing_entry_point_fails(self, tmp_path, capsys):
         assert describe.main(["--entry", str(tmp_path / "agent.py"), "--out", str(tmp_path)]) == 1
         assert "entry point not found" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("source, code", [(PLAIN_AGENT, 0), ("raise RuntimeError('boom')", 1)])
+    def test_running_the_module_exits_with_the_result_of_main(
+        self, tmp_path, monkeypatch, source, code
+    ):
+        """`python -m prometheus_api.agent.describe` passes main()'s result to the shell."""
+        entry = write_agent(tmp_path / "app", source)
+        out = tmp_path / "out"
+        monkeypatch.setattr(sys, "argv", ["describe", "--entry", str(entry), "--out", str(out)])
+        # runpy runs a fresh copy of the module; drop the imported one so it doesn't warn.
+        monkeypatch.delitem(sys.modules, "prometheus_api.agent.describe")
+
+        with pytest.raises(SystemExit) as exit_info:
+            runpy.run_module("prometheus_api.agent.describe", run_name="__main__")
+
+        assert exit_info.value.code == code
+        assert out.exists() == (code == 0)
 
     def test_command_runs_with_an_empty_environment_and_leaves_no_other_file(self, tmp_path):
         """The Dockerfile line itself: no credentials, no registry, no Redis."""
