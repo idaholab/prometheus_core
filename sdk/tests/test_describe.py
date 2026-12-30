@@ -220,8 +220,20 @@ class TestManifest:
         assert AgentManifest.model_validate(manifest).to_json_dict() == manifest
 
     def test_default_name_that_is_not_a_label_is_rejected(self):
-        with pytest.raises(ValidationError, match="agent_name"):
+        with pytest.raises(ValueError) as error:
             build_manifest(None, default_agent_name="my_agent_(v2)")
+
+        # Where the name came from, and both ways to fix it.
+        message = str(error.value)
+        assert "'my_agent_(v2)' is not valid" in message
+        assert "name on the agent's card" in message
+        assert "Rename the card" in message
+        assert 'manifest = ManifestDeclaration(agent_name="my-agent")' in message
+
+    def test_declared_name_replaces_a_default_that_is_not_a_label(self):
+        manifest = build_manifest({"agent_name": "weld-inspector"}, default_agent_name="weld_3.0")
+
+        assert manifest.agent_name == "weld-inspector"
 
     def test_agent_builds_its_manifest_before_its_card_is_loaded(self, tmp_path):
         """A caller other than describe gets the name from the card, loaded on demand."""
@@ -432,7 +444,8 @@ class TestDescribe:
             pytest.param(
                 PLAIN_AGENT,
                 {**CARD, "name": "Bad_Name Agent"},
-                "the agent's manifest is not valid",
+                "the agent name 'bad_name-agent' is not valid. It comes from the name on "
+                "the agent's card",
                 id="name is not a label",
             ),
             pytest.param(

@@ -31,6 +31,7 @@ The platform backend validates a manifest with the same model the SDK writes it
 with (:class:`AgentManifest`, or :func:`manifest_json_schema` for the JSON schema).
 """
 
+import re
 from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, Union
 
 from pydantic import (
@@ -49,7 +50,8 @@ MANIFEST_VERSION = 1
 Scope = Literal["shared", "user", "conversation"]
 
 # An RFC 1123 label, as the platform requires of an agent name.
-AgentName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")]
+AGENT_NAME_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+AgentName = Annotated[str, StringConstraints(pattern=AGENT_NAME_PATTERN)]
 
 # The platform reads a manifest from an image it has not approved yet, and turns
 # what it asks for into network policy, volumes and grants. So every value has one
@@ -169,8 +171,10 @@ def build_manifest(
         default_agent_name: The name to use when the declaration sets none.
 
     Raises:
-        pydantic.ValidationError: If a field is unknown or has a bad value,
-            including an agent name that is not an RFC 1123 label.
+        ValueError: If a field is unknown or has a bad value (a
+            ``pydantic.ValidationError``, which is a ``ValueError``), or if no
+            name is declared and the default one is not an RFC 1123 label. That
+            message says where the name came from and how to set one.
     """
     if declaration is None:
         declared = ManifestDeclaration()
@@ -179,7 +183,17 @@ def build_manifest(
     else:
         declared = ManifestDeclaration.model_validate(dict(declaration))
     fields = declared.model_dump(exclude_none=True)
-    fields.setdefault("agent_name", default_agent_name)
+    if "agent_name" not in fields:
+        if not re.fullmatch(AGENT_NAME_PATTERN, default_agent_name):
+            raise ValueError(
+                f"the agent name {default_agent_name!r} is not valid. It comes from the "
+                "name on the agent's card, lowercased and with spaces as hyphens. An "
+                "agent name has only lowercase letters, digits and hyphens, starts and "
+                "ends with a letter or digit, and has at most 63 characters. Rename the "
+                "card, or set a name on the agent class: "
+                'manifest = ManifestDeclaration(agent_name="my-agent")'
+            )
+        fields["agent_name"] = default_agent_name
     return AgentManifest.model_validate(fields)
 
 

@@ -51,12 +51,14 @@ What to check:
 2. Importing `agent.py` and constructing the agent need no network and no secret. That
    code now also runs during the image build, where neither exists.
 3. The agent's registry name (the card's `name`, lowercased, with spaces as hyphens) is
-   an RFC 1123 label. If it isn't, declare one (below) or the build fails.
+   an RFC 1123 label: lowercase letters, digits and hyphens, at most 63 characters. A
+   card named "Weld Inspector 3.0" or "R&D Helper" gives a name that isn't one. Rename
+   the card or declare a name (below), or the build fails and says so.
 4. Nothing else follows the line, and nothing else is written by it.
 5. The agent calls `run()` without a port, or with the value of `AGENT_PORT`. The
    platform chooses the port and sets `AGENT_PORT`, so the build fails on any other.
 
-No agent code has to change. An agent that declares nothing gets a manifest that
+An agent that meets those points needs no code change. An agent that declares nothing gets a manifest that
 matches how agents run today: one shared instance and nothing else
 requested. To ask for more, set `manifest` on the agent class:
 

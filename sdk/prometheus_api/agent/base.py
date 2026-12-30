@@ -1735,7 +1735,8 @@ class PrometheusAgent:
         comes from its card, so the card is loaded if it hasn't been.
 
         Raises:
-            pydantic.ValidationError: If the declaration is not valid.
+            ValueError: If the declaration is not valid, or if it sets no name
+                and the name from the card is not an RFC 1123 label.
         """
         if self.agent_card is None:
             self.agent_card = self.load_agent_card()
