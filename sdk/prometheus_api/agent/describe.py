@@ -33,6 +33,7 @@ import json
 import os
 import runpy
 import sys
+import traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -47,7 +48,25 @@ MANIFEST_FILE = "manifest.json"
 
 
 class DescribeError(RuntimeError):
-    """The agent could not be described. The message says what to change."""
+    """The agent could not be described. The message says what to change.
+
+    ``agent_traceback`` is the traceback of the agent's own failure, when its
+    code raised while it was loaded.
+    """
+
+    def __init__(self, message: str, agent_traceback: Optional[str] = None):
+        super().__init__(message)
+        self.agent_traceback = agent_traceback
+
+
+def _agent_traceback(exc: BaseException) -> str:
+    """Format ``exc`` from the agent's first frame on, without describe's own frames."""
+    tb = exc.__traceback__
+    # runpy is a frozen module on current Pythons, where its frames have no real path.
+    own = (__file__, runpy.__file__, "<frozen runpy>")
+    while tb is not None and tb.tb_frame.f_code.co_filename in own:
+        tb = tb.tb_next
+    return "".join(traceback.format_exception(type(exc), exc, tb))
 
 
 def load_agent(entry: Path) -> PrometheusAgent:
@@ -108,7 +127,9 @@ def load_agent(entry: Path) -> PrometheusAgent:
                 f"{entry.name} exited (code {exc.code!r}) before PrometheusAgent.run()"
             ) from exc
     except Exception as exc:
-        raise DescribeError(f"{entry.name} failed while loading: {exc!r}") from exc
+        raise DescribeError(
+            f"{entry.name} failed while loading: {exc!r}", _agent_traceback(exc)
+        ) from exc
     finally:
         PrometheusAgent.run = original_run  # type: ignore[method-assign]
         uvicorn.run = original_uvicorn_run
@@ -189,6 +210,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         agent = load_agent(Path(args.entry))
         written = write_description(agent, Path(args.out))
     except DescribeError as exc:
+        # The summary goes last, where the end of a build log shows it.
+        if exc.agent_traceback:
+            print(exc.agent_traceback, file=sys.stderr, end="")
         print(f"describe: {exc}", file=sys.stderr)
         return 1
     for path in written:

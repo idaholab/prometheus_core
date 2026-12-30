@@ -383,6 +383,9 @@ runs when `agent.py` is imported or when the agent is constructed also runs duri
 the build, so it must not need the network or a secret. Use `--entry` if the image
 starts a script other than `agent.py`.
 
+If that code raises, the build stops and its log shows the traceback and the error
+message, so don't put a secret in the text of an exception.
+
 Nothing may come after the line, and it must not write anything else into the image:
 the platform refuses an image whose last layer isn't the description.
 

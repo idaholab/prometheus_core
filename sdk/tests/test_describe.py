@@ -458,6 +458,34 @@ class TestDescribe:
         assert PrometheusAgent.run is run_before
         assert uvicorn.run is uvicorn_run_before
 
+    def test_failure_in_the_agents_code_shows_where(self, tmp_path, capsys):
+        """A missing COPY or a bug in a weights_loader is found from the build log alone."""
+        app = tmp_path / "app"
+        entry = write_agent(app, "import weights_loader\nweights_loader.load()\n")
+        (app / "weights_loader.py").write_text(
+            "def load():\n    open('/nonexistent/weights.bin')\n", encoding="utf-8"
+        )
+
+        assert describe.main(["--entry", str(entry), "--out", str(tmp_path / "out")]) == 1
+
+        lines = capsys.readouterr().err.splitlines()
+        assert lines[0] == "Traceback (most recent call last):"
+        # The agent's frames, in order, and none of describe's or runpy's.
+        files = [line.split('"')[1] for line in lines if line.startswith("  File ")]
+        assert [Path(file).name for file in files] == ["agent.py", "weights_loader.py"]
+        assert 'weights_loader.py", line 2, in load' in "\n".join(lines)
+        assert "open('/nonexistent/weights.bin')" in "\n".join(lines)
+        assert lines[-1].startswith("describe: agent.py failed while loading: FileNotFoundError")
+
+    def test_failure_that_is_not_the_agents_code_has_no_traceback(self, tmp_path, capsys):
+        entry = write_agent(tmp_path / "app", "import sys\nsys.exit(3)\n")
+
+        assert describe.main(["--entry", str(entry), "--out", str(tmp_path / "out")]) == 1
+
+        assert capsys.readouterr().err.splitlines() == [
+            "describe: agent.py exited (code 3) before PrometheusAgent.run()"
+        ]
+
     def test_missing_entry_point_fails(self, tmp_path, capsys):
         assert describe.main(["--entry", str(tmp_path / "agent.py"), "--out", str(tmp_path)]) == 1
         assert "entry point not found" in capsys.readouterr().err
