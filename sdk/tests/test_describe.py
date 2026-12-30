@@ -893,5 +893,26 @@ class TestDescribe:
         )
 
         assert result.returncode == 0, result.stderr
+        # Python warns when `-m` runs a module that the package already imported.
+        assert "RuntimeWarning" not in result.stderr
         assert sorted(path.name for path in out.iterdir()) == ["card.json", "manifest.json"]
         assert sorted(path.name for path in app.iterdir()) == ["agent.py", "agent_card.json"]
+
+    def test_importing_the_agent_package_does_not_import_describe(self):
+        """describe runs with `python -m`, so the package must not import it first."""
+        sdk_root = Path(__file__).resolve().parents[1]
+        code = (
+            "import sys, prometheus_api.agent\n"
+            "print('prometheus_api.agent.describe' in sys.modules)\n"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(sdk_root)},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "False"
