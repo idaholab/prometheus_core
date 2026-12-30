@@ -32,12 +32,14 @@ from typing import (
     AsyncIterator,
     Awaitable,
     Callable,
+    ClassVar,
     Dict,
     List,
     Mapping,
     Optional,
     Sequence,
     Tuple,
+    Union,
     cast,
 )
 from datetime import datetime, timezone
@@ -110,6 +112,7 @@ from .events import (
 )
 from .worker import PrometheusWorker
 from .registry import AgentRegistryClient
+from .manifest import AgentManifest, ManifestDeclaration, build_manifest
 from .interactions import ApprovalUnavailable, InteractionsClient
 from ..storage_client.async_client import AsyncStorageClient
 from ..storage_client.connection import ConnectionConfig
@@ -911,6 +914,12 @@ class PrometheusAgent:
     #: OS-process-level isolation.  Controlled by ``USER_WORKER_IDLE_TTL`` and
     #: ``USER_WORKER_MAX`` env vars (see :mod:`prometheus_api.agent.worker_pool`).
     requires_user_isolation: bool = False
+
+    #: What this agent asks of the platform: a ``ManifestDeclaration`` or a
+    #: mapping with its fields. ``None`` means the defaults (one shared instance,
+    #: port 8000, nothing else requested). Written into the image as
+    #: ``manifest.json`` by ``python -m prometheus_api.agent.describe``.
+    manifest: ClassVar[Union[ManifestDeclaration, Mapping[str, Any], None]] = None
 
     @staticmethod
     def registry_url() -> str:
@@ -1718,6 +1727,22 @@ class PrometheusAgent:
         logger.info(f"Agent URL: {interfaces[0].url}")
 
         return agent_card
+
+    def build_manifest(self) -> AgentManifest:
+        """Return this agent's manifest, from its ``manifest`` declaration.
+
+        The agent name defaults to the name the agent registers under, which
+        comes from its card, so the card is loaded if it hasn't been.
+
+        Raises:
+            pydantic.ValidationError: If the declaration is not valid.
+        """
+        if self.agent_card is None:
+            self.agent_card = self.load_agent_card()
+        return build_manifest(
+            self.manifest,
+            default_agent_name=AgentRegistryClient.agent_name(self.agent_card),
+        )
 
     def _registry_client(self) -> Optional[AgentRegistryClient]:
         """Return a LiteLLM registry client, or None when registration is disabled."""

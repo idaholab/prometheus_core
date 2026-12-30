@@ -1,0 +1,395 @@
+# This file is part of Prometheus
+# https://inl.gov/super-intelligence/prometheus/
+#
+# Copyright 2026 Battelle Energy Alliance, LLC
+# All rights reserved, see NOTICE.txt for full restrictions
+# https://github.com/idaholab/prometheus_core/blob/main/NOTICE.txt
+#
+# Licensed under the MIT License, please see LICENSE for details
+# https://github.com/idaholab/prometheus_core/blob/main/LICENSE
+#
+# SPDX-License-Identifier: MIT
+
+"""Tests for the agent manifest and `python -m prometheus_api.agent.describe`."""
+
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+import uvicorn
+from pydantic import ValidationError
+
+from prometheus_api.agent import PrometheusAgent
+from prometheus_api.agent import describe
+from prometheus_api.agent.manifest import (
+    AgentManifest,
+    ManifestDeclaration,
+    build_manifest,
+    manifest_json_schema,
+)
+
+# The example in platform/docs/design/agent-registration.md, section 4.
+DESIGN_EXAMPLE = {
+    "manifest_version": 1,
+    "agent_name": "corrosion-agent",
+    "scopes": ["shared", "user", "conversation"],
+    "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
+    "accepts_tags": ["sensitive"],
+    "egress": ["api.anthropic.com:443"],
+    "port": 8000,
+    "cache": {"mount_path": "/models", "size": "10Gi"},
+    "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}},
+}
+
+CARD = {
+    "name": "Sample Test Agent",
+    "description": "An agent for the describe tests.",
+    # A legacy top-level address, which the SDK and describe both drop.
+    "url": "http://somewhere-else:9999",
+    "skills": [
+        {
+            "id": "do_thing",
+            "name": "Do Thing",
+            "description": "Does the thing.",
+            "requires_approval": True,
+            "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}},
+        }
+    ],
+}
+
+PLAIN_AGENT = """
+    from prometheus_api.agent import PrometheusAgent
+
+    class SampleAgent(PrometheusAgent):
+        async def _execute(self, params, context, event_queue):
+            return {}
+
+    if __name__ == "__main__":
+        SampleAgent(agent_name="Sample").run()
+"""
+
+DECLARING_AGENT = """
+    from prometheus_api.agent import PrometheusAgent
+    from prometheus_api.agent.manifest import ManifestDeclaration
+
+    class SampleAgent(PrometheusAgent):
+        manifest = ManifestDeclaration(
+            agent_name="sample",
+            scopes=["user", "conversation"],
+            services=[{"service_type": "deeplynx", "actions": ["read_artifact"]}],
+            accepts_tags=["sensitive"],
+            egress=["api.example.com:443"],
+            port=9000,
+            cache={"mount_path": "/models", "size": "10Gi"},
+            resources={"requests": {"cpu": "250m"}},
+        )
+
+        def __init__(self):
+            super().__init__(agent_name="Sample")
+            self.add_http_endpoint("/api/extra", self.extra, endpoint_id="extra")
+
+        async def extra(self, request):
+            return None
+
+        async def _execute(self, params, context, event_queue):
+            return {}
+
+    if __name__ == "__main__":
+        SampleAgent().run(port=9000)
+"""
+
+
+def write_agent(directory: Path, source: str, card: dict | None = CARD) -> Path:
+    """Write an agent directory as an image has it and return its entry point."""
+    directory.mkdir(parents=True, exist_ok=True)
+    entry = directory / "agent.py"
+    entry.write_text(textwrap.dedent(source), encoding="utf-8")
+    if card is not None:
+        (directory / "agent_card.json").write_text(json.dumps(card), encoding="utf-8")
+    return entry
+
+
+def read_description(out: Path) -> tuple[dict, dict]:
+    return (
+        json.loads((out / "card.json").read_text(encoding="utf-8")),
+        json.loads((out / "manifest.json").read_text(encoding="utf-8")),
+    )
+
+
+class TestManifest:
+    """REQ-008-16, REQ-008-17: the manifest model, its defaults and its schema."""
+
+    def test_defaults_describe_an_agent_as_it_runs_today(self):
+        manifest = build_manifest(None, default_agent_name="my-agent")
+
+        assert manifest.to_json_dict() == {
+            "manifest_version": 1,
+            "agent_name": "my-agent",
+            "scopes": ["shared"],
+            "services": [],
+            "accepts_tags": [],
+            "egress": [],
+            "port": 8000,
+        }
+
+    def test_design_example_is_valid_and_unchanged_by_a_round_trip(self):
+        assert AgentManifest.model_validate(DESIGN_EXAMPLE).to_json_dict() == DESIGN_EXAMPLE
+
+    def test_declared_name_wins_over_the_default(self):
+        manifest = build_manifest(
+            ManifestDeclaration(agent_name="declared"), default_agent_name="from-card"
+        )
+
+        assert manifest.agent_name == "declared"
+
+    def test_mapping_declaration_is_validated_like_the_model(self):
+        manifest = build_manifest({"scopes": ["user"], "port": 8080}, default_agent_name="a")
+
+        assert (manifest.scopes, manifest.port) == (["user"], 8080)
+        with pytest.raises(ValidationError, match="scope"):
+            build_manifest({"scope": "user"}, default_agent_name="a")
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"manifest_version": 2},
+            {"scopes": ["shared", "tenant"]},
+            {"scopes": []},
+            {"agent_name": "Not A Label"},
+            {"agent_name": "under_score"},
+            {"egress": ["https://api.example.com"]},
+            {"egress": ["api.example.com"]},
+            {"port": 0},
+            {"cache": {"mount_path": "models", "size": "1Gi"}},
+            {"services": [{"actions": ["read_artifact"]}]},
+            {"surprise": True},
+        ],
+        ids=lambda change: next(iter(change)) + "=" + json.dumps(next(iter(change.values()))),
+    )
+    def test_invalid_manifest_is_rejected(self, change):
+        with pytest.raises(ValidationError):
+            AgentManifest.model_validate({**DESIGN_EXAMPLE, **change})
+
+    def test_default_name_that_is_not_a_label_is_rejected(self):
+        with pytest.raises(ValidationError, match="agent_name"):
+            build_manifest(None, default_agent_name="my_agent_(v2)")
+
+    def test_json_schema_names_every_field_and_forbids_others(self):
+        schema = manifest_json_schema()
+
+        assert set(schema["properties"]) == set(DESIGN_EXAMPLE)
+        assert schema["additionalProperties"] is False
+        assert schema["properties"]["manifest_version"]["const"] == 1
+        assert "agent_name" in schema["required"]
+
+
+class TestDescribe:
+    """REQ-008-18, REQ-008-19, REQ-008-20, BEH-008-04: the describe command."""
+
+    def test_agent_without_declarations_gets_its_card_and_the_default_manifest(self, tmp_path):
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        card, manifest = read_description(out)
+        assert sorted(path.name for path in out.iterdir()) == ["card.json", "manifest.json"]
+        assert manifest == {
+            "manifest_version": 1,
+            "agent_name": "sample-test-agent",
+            "scopes": ["shared"],
+            "services": [],
+            "accepts_tags": [],
+            "egress": [],
+            "port": 8000,
+        }
+        assert card["name"] == "Sample Test Agent"
+        # Prometheus extensions survive, as on the card the agent serves.
+        assert card["skills"][0]["requires_approval"] is True
+        assert card["skills"][0]["inputSchema"]["properties"] == {"x": {"type": "string"}}
+
+    def test_card_has_no_address(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("EXTERNAL_AGENT_URL", "http://build-host:8000")
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        card, _ = read_description(out)
+        assert "url" not in card
+        assert card["supportedInterfaces"] == [
+            {"protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+        ]
+        assert "build-host" not in json.dumps(card)
+
+    def test_other_interfaces_keep_their_configured_address(self, tmp_path):
+        card = {
+            **CARD,
+            "supportedInterfaces": [
+                {"protocolBinding": "GRPC", "url": "grpc://sample:50051", "protocolVersion": "1.0"}
+            ],
+        }
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT, card)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        interfaces = {
+            item["protocolBinding"]: item.get("url")
+            for item in read_description(out)[0]["supportedInterfaces"]
+        }
+        assert interfaces == {"JSONRPC": None, "GRPC": "grpc://sample:50051"}
+
+    def test_declarations_and_custom_endpoints_are_written(self, tmp_path):
+        entry = write_agent(tmp_path / "app", DECLARING_AGENT)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        card, manifest = read_description(out)
+        assert manifest == {
+            "manifest_version": 1,
+            "agent_name": "sample",
+            "scopes": ["user", "conversation"],
+            "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
+            "accepts_tags": ["sensitive"],
+            "egress": ["api.example.com:443"],
+            "port": 9000,
+            "cache": {"mount_path": "/models", "size": "10Gi"},
+            "resources": {"requests": {"cpu": "250m"}},
+        }
+        assert AgentManifest.model_validate(manifest).to_json_dict() == manifest
+        assert [endpoint["id"] for endpoint in card["endpoints"]] == ["extra"]
+
+    def test_output_is_the_same_bytes_on_every_run(self, tmp_path):
+        entry = write_agent(tmp_path / "app", DECLARING_AGENT)
+
+        for name in ("first", "second"):
+            assert describe.main(["--entry", str(entry), "--out", str(tmp_path / name)]) == 0
+
+        for name in ("card.json", "manifest.json"):
+            first = (tmp_path / "first" / name).read_bytes()
+            assert first == (tmp_path / "second" / name).read_bytes()
+            assert first.endswith(b"\n")
+
+    def test_relative_entry_and_imports_beside_it_work(self, tmp_path, monkeypatch):
+        app = tmp_path / "app"
+        write_agent(
+            app,
+            """
+            from helper import SampleAgent
+
+            if __name__ == "__main__":
+                SampleAgent(agent_name="Sample").run()
+            """,
+        )
+        (app / "helper.py").write_text(
+            textwrap.dedent(PLAIN_AGENT).split("if __name__")[0], encoding="utf-8"
+        )
+        monkeypatch.chdir(app)
+        monkeypatch.delitem(sys.modules, "helper", raising=False)
+
+        assert describe.main(["--out", str(tmp_path / "out")]) == 0
+        assert read_description(tmp_path / "out")[1]["agent_name"] == "sample-test-agent"
+        assert str(app) not in sys.path
+
+    def test_the_agent_is_not_served_and_patches_are_undone(self, tmp_path):
+        run_before, uvicorn_run_before = PrometheusAgent.run, uvicorn.run
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+
+        agent = describe.load_agent(entry)
+
+        # No app was built: the agent never got as far as serving.
+        assert agent.executor is None
+        assert agent.agent_card is not None
+        assert PrometheusAgent.run is run_before
+        assert uvicorn.run is uvicorn_run_before
+
+    @pytest.mark.parametrize(
+        ("source", "card", "message"),
+        [
+            pytest.param(
+                "from prometheus_api.agent import PrometheusAgent\n",
+                CARD,
+                "ended without calling PrometheusAgent.run()",
+                id="never calls run",
+            ),
+            pytest.param(
+                """
+                import uvicorn
+                if __name__ == "__main__":
+                    uvicorn.run(object(), port=1)
+                """,
+                CARD,
+                "started a server without calling PrometheusAgent.run()",
+                id="serves by itself",
+            ),
+            pytest.param(
+                "raise RuntimeError('needs a credential')\n",
+                CARD,
+                "failed while loading: RuntimeError('needs a credential')",
+                id="raises",
+            ),
+            pytest.param(
+                "import sys\nsys.exit(3)\n",
+                CARD,
+                "exited (code 3) before PrometheusAgent.run()",
+                id="exits",
+            ),
+            pytest.param(PLAIN_AGENT, None, "FileNotFoundError", id="no card"),
+            pytest.param(
+                PLAIN_AGENT,
+                {**CARD, "name": "Bad_Name Agent"},
+                "the agent's manifest is not valid",
+                id="name is not a label",
+            ),
+            pytest.param(
+                PLAIN_AGENT.replace(
+                    "async def _execute",
+                    "manifest = {'scopes': ['tenant']}\n        async def _execute",
+                ),
+                CARD,
+                "the agent's manifest is not valid",
+                id="bad declaration",
+            ),
+        ],
+    )
+    def test_failure_writes_nothing_and_says_why(self, tmp_path, capsys, source, card, message):
+        run_before, uvicorn_run_before = PrometheusAgent.run, uvicorn.run
+        entry = write_agent(tmp_path / "app", source, card)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 1
+
+        assert message in capsys.readouterr().err
+        assert not out.exists()
+        assert PrometheusAgent.run is run_before
+        assert uvicorn.run is uvicorn_run_before
+
+    def test_missing_entry_point_fails(self, tmp_path, capsys):
+        assert describe.main(["--entry", str(tmp_path / "agent.py"), "--out", str(tmp_path)]) == 1
+        assert "entry point not found" in capsys.readouterr().err
+
+    def test_command_runs_with_an_empty_environment_and_leaves_no_other_file(self, tmp_path):
+        """The Dockerfile line itself: no credentials, no registry, no Redis."""
+        app = tmp_path / "app"
+        write_agent(app, PLAIN_AGENT)
+        out = tmp_path / "out"
+        sdk_root = Path(__file__).resolve().parents[1]
+
+        result = subprocess.run(
+            [sys.executable, "-m", "prometheus_api.agent.describe", "--out", str(out)],
+            cwd=app,
+            env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(sdk_root)},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert sorted(path.name for path in out.iterdir()) == ["card.json", "manifest.json"]
+        assert sorted(path.name for path in app.iterdir()) == ["agent.py", "agent_card.json"]

@@ -23,6 +23,53 @@ Migration steps:
 REGISTRY_URL=http://litellm:4000  # only if you run your own LiteLLM registry
 ```
 
+## 0.21.0
+
+### Agent Images Describe Themselves (`describe`)
+
+The platform is moving from agents that register themselves at startup to agent images
+that an administrator approves. To approve an image, the platform reads the agent's
+card and what it asks for from the image's last layer, without pulling or running the
+image. Each agent image therefore needs that layer.
+
+Add this as the **last instruction** of the agent's Dockerfile, after `CMD`:
+
+```dockerfile
+# Last instruction: nothing may follow it
+RUN python -m prometheus_api.agent.describe --out /prometheus/agent
+```
+
+It writes `/prometheus/agent/card.json` (the card the agent serves, without an address)
+and `/prometheus/agent/manifest.json` (what the agent asks of the platform). The base
+image must be built from SDK 0.21.0 or later.
+
+What to check:
+
+1. `agent.py` builds the agent and calls `run()` under `if __name__ == "__main__":`,
+   as the template does. The command runs the script up to `run()` and stops there. Pass
+   `--entry <script>` if the image starts a different script.
+2. Importing `agent.py` and constructing the agent need no network and no secret. That
+   code now also runs during the image build, where neither exists.
+3. The agent's registry name (the card's `name`, lowercased, with spaces as hyphens) is
+   an RFC 1123 label. If it isn't, declare one (below) or the build fails.
+4. Nothing else follows the line, and nothing else is written by it.
+
+No agent code has to change. An agent that declares nothing gets a manifest that
+matches how agents run today: one shared instance on port 8000 and nothing else
+requested. To ask for more, set `manifest` on the agent class:
+
+```python
+from prometheus_api.agent import ManifestDeclaration, PrometheusAgent
+
+
+class MyAgent(PrometheusAgent):
+    manifest = ManifestDeclaration(scopes=["shared", "user"], egress=["api.example.com:443"])
+```
+
+See "Describing the Agent in Its Image" in the [PrometheusAgent Guide](GUIDE.md) and
+spec 008 (REQ-008-16..20). Running agents are not affected: nothing reads the files yet,
+and self-registration works as before.
+
 ## 0.18.0
 
 ### Stop External Work When a Task Is Cancelled (`on_cancel`)

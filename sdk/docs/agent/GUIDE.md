@@ -358,6 +358,69 @@ async def _execute(self, params, context, event_queue):
 
 ---
 
+## Describing the Agent in Its Image
+
+The platform reads what an agent is from the agent's image, without running it. The
+last layer of the image holds two files in `/prometheus/agent/`:
+
+- `card.json`: the agent card as the agent serves it, without an address. The platform
+  assigns each instance its address.
+- `manifest.json`: what the agent asks of the platform.
+
+One line at the very end of the Dockerfile writes both from the agent's own code, so
+they can't drift from it:
+
+```dockerfile
+# Last instruction: nothing may follow it
+RUN python -m prometheus_api.agent.describe --out /prometheus/agent
+```
+
+The command runs `agent.py` the way `python agent.py` does, up to
+`PrometheusAgent.run()`. The agent is built and its card loaded as at startup, but no
+server starts and nothing is registered, so the build needs no credentials. Keep the
+agent's start under `if __name__ == "__main__":` and call `run()` there. Code that
+runs when `agent.py` is imported or when the agent is constructed also runs during
+the build, so it must not need the network or a secret. Use `--entry` if the image
+starts a script other than `agent.py`.
+
+Nothing may come after the line, and it must not write anything else into the image:
+the platform refuses an image whose last layer isn't the description.
+
+### Declaring what the agent asks for
+
+An agent that declares nothing gets the defaults, which describe an agent as it runs
+today: one shared instance on port 8000, with no services, tags or outside hosts
+requested. To ask for something else, set `manifest` on the class:
+
+```python
+from prometheus_api.agent import ManifestDeclaration, PrometheusAgent
+
+
+class MyAgent(PrometheusAgent):
+    manifest = ManifestDeclaration(
+        scopes=["shared", "user"],
+        services=[{"service_type": "deeplynx", "actions": ["read_artifact"]}],
+        egress=["api.example.com:443"],
+    )
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `agent_name` | The name the agent registers under: the card's `name`, lowercased, with spaces as hyphens | The agent's name on the platform. It must be an RFC 1123 label (lowercase letters, digits and hyphens, at most 63 characters) |
+| `scopes` | `["shared"]` | Which of `shared`, `user` and `conversation` the agent supports: one instance for everyone, one per user, or one per conversation. The administrator picks one |
+| `services` | `[]` | Platform services the agent wants, each with its `service_type` and `actions` |
+| `accepts_tags` | `[]` | Content tags the agent is able to handle |
+| `egress` | `[]` | Hosts outside the platform the agent needs to reach, as `host:port` |
+| `port` | `8000` | The port the agent listens on |
+| `cache` | none | A read-only volume shared by the agent's instances: `{"mount_path": "/models", "size": "10Gi"}` |
+| `resources` | none | What the agent expects to need, for example `{"requests": {"cpu": "250m", "memory": "512Mi"}}`. A hint for the administrator |
+
+Everything in the manifest is a request. A platform administrator decides what the
+agent gets when approving the image, and the manifest can narrow that but never widen
+it. The build fails if a field is unknown or a value isn't valid.
+
+---
+
 ## Prompt Templates
 
 Put large static LLM prompts in `prompts/` next to the agent entrypoint instead
@@ -1149,7 +1212,7 @@ my-agent/
 ├── agent_card.json       # Skill definitions, capabilities, tags
 ├── prompts/              # Optional prompt templates loaded with load_prompt()
 ├── workflows/            # Optional workflow templates inserted into /api/agent-card
-├── Dockerfile
+├── Dockerfile            # Ends with: RUN python -m prometheus_api.agent.describe --out /prometheus/agent
 ├── docker-compose.yml
 └── .env                  # AGENT_PORT, REGISTRY_URL, AGENT_SECRET, etc.
 ```
