@@ -34,6 +34,7 @@ import json
 import os
 import runpy
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -166,29 +167,56 @@ def describe_card(agent: PrometheusAgent) -> Dict[str, Any]:
     return card
 
 
-def _write_json(path: Path, payload: Dict[str, Any]) -> None:
+def _to_json(payload: Dict[str, Any]) -> str:
     # Sorted keys: the same code always gives the same bytes.
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+def _write_files(out: Path, contents: Dict[str, str]) -> List[Path]:
+    """Write every file into ``out``, or none of them.
+
+    Each file is written beside its destination and then moved onto it, so a
+    failure leaves no part of the set behind, and a symlink at a destination is
+    replaced, not written through.
+    """
+    temporary: List[Path] = []
+    placed: List[Path] = []
+    try:
+        for name, text in contents.items():
+            handle, temporary_name = tempfile.mkstemp(dir=out, prefix=f".{name}.")
+            temporary.append(Path(temporary_name))
+            with os.fdopen(handle, "w", encoding="utf-8") as file:
+                file.write(text)
+            # mkstemp makes the file private; whoever reads the image may not be its owner.
+            os.chmod(temporary_name, 0o644)
+        for name, path in zip(contents, temporary):
+            os.replace(path, out / name)
+            placed.append(out / name)
+    except BaseException:
+        for path in temporary + placed:
+            path.unlink(missing_ok=True)
+        raise
+    return placed
 
 
 def write_description(agent: PrometheusAgent, out: Path) -> List[Path]:
     """Write ``card.json`` and ``manifest.json`` for a loaded agent into ``out``.
 
+    Both files are written, or neither is.
+
     Raises:
         DescribeError: If the agent's manifest declaration is not valid.
+        OSError: If a file can't be written.
     """
     card = describe_card(agent)
     try:
         manifest = agent.build_manifest().to_json_dict()
     except ValueError as exc:  # pydantic's ValidationError is a ValueError
         raise DescribeError(f"the agent's manifest is not valid: {exc}") from exc
+    contents = {CARD_FILE: _to_json(card), MANIFEST_FILE: _to_json(manifest)}
 
     out.mkdir(parents=True, exist_ok=True)
-    card_path = out / CARD_FILE
-    manifest_path = out / MANIFEST_FILE
-    _write_json(card_path, card)
-    _write_json(manifest_path, manifest)
-    return [card_path, manifest_path]
+    return _write_files(out, contents)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

@@ -418,6 +418,59 @@ class TestDescribe:
             assert first == (tmp_path / "second" / name).read_bytes()
             assert first.endswith(b"\n")
 
+    def test_symlink_at_an_output_path_is_replaced_not_written_through(self, tmp_path):
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        out = tmp_path / "out"
+        out.mkdir()
+        elsewhere = tmp_path / "elsewhere.txt"
+        elsewhere.write_text("not the card", encoding="utf-8")
+        (out / "card.json").symlink_to(elsewhere)
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        assert elsewhere.read_text(encoding="utf-8") == "not the card"
+        assert not (out / "card.json").is_symlink()
+        assert read_description(out)[0]["name"] == "Sample Test Agent"
+
+    def test_written_files_can_be_read_by_other_users(self, tmp_path):
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        for name in ("card.json", "manifest.json"):
+            assert (out / name).stat().st_mode & 0o777 == 0o644
+
+    def test_failed_second_write_leaves_no_file(self, tmp_path, monkeypatch):
+        """A card without its manifest is never left for the platform to find."""
+        agent = describe.load_agent(write_agent(tmp_path / "app", PLAIN_AGENT))
+        out = tmp_path / "out"
+        mkstemp = describe.tempfile.mkstemp
+
+        def fail_on_manifest(*args, prefix, **kwargs):
+            if "manifest" in prefix:
+                raise OSError("no space left on device")
+            return mkstemp(*args, prefix=prefix, **kwargs)
+
+        monkeypatch.setattr(describe.tempfile, "mkstemp", fail_on_manifest)
+
+        with pytest.raises(OSError, match="no space left"):
+            describe.write_description(agent, out)
+
+        assert list(out.iterdir()) == []
+
+    def test_failed_second_move_into_place_leaves_no_file(self, tmp_path):
+        agent = describe.load_agent(write_agent(tmp_path / "app", PLAIN_AGENT))
+        out = tmp_path / "out"
+        # A file can't be moved onto a directory, so the second move fails after the first.
+        (out / "manifest.json").mkdir(parents=True)
+
+        with pytest.raises(OSError):
+            describe.write_description(agent, out)
+
+        assert [path.name for path in out.iterdir()] == ["manifest.json"]
+        assert (out / "manifest.json").is_dir()
+
     def test_relative_entry_and_imports_beside_it_work(self, tmp_path, monkeypatch):
         app = tmp_path / "app"
         write_agent(
