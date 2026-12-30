@@ -1,7 +1,7 @@
 # 003 — Storage files, relationships, and timeseries
 
 status: implemented
-sources: docs/storage-client/GUIDE.md, prometheus_api/storage_client/models/file.py, prometheus_api/storage_client/models/relationship.py, prometheus_api/storage_client/models/timeseries.py, prometheus_api/storage_client/resources/files.py, prometheus_api/storage_client/resources/relationships.py, prometheus_api/storage_client/resources/timeseries.py, prometheus_api/storage_client/utils/streaming.py, prometheus_api/storage_client/async_resources/files.py, prometheus_api/storage_client/async_resources/relationships.py, prometheus_api/storage_client/async_resources/timeseries.py, tests/test_models.py, tests/test_relationships.py, tests/test_timeseries.py, tests/test_integration.py, tests/test_chunked_upload.py
+sources: docs/storage-client/GUIDE.md, prometheus_api/storage_client/models/file.py, prometheus_api/storage_client/models/relationship.py, prometheus_api/storage_client/models/timeseries.py, prometheus_api/storage_client/nexus_routing.py, prometheus_api/storage_client/resources/files.py, prometheus_api/storage_client/resources/relationships.py, prometheus_api/storage_client/resources/timeseries.py, prometheus_api/storage_client/utils/streaming.py, prometheus_api/storage_client/async_resources/files.py, prometheus_api/storage_client/async_resources/relationships.py, prometheus_api/storage_client/async_resources/timeseries.py, tests/test_models.py, tests/test_relationships.py, tests/test_timeseries.py, tests/test_integration.py, tests/test_chunked_upload.py
 depends-on: 001, 002
 
 ## Purpose
@@ -15,10 +15,10 @@ Support non-record storage workflows: binary files, large chunked uploads, relat
 - REQ-003-05: Chunked upload MUST start a session, send zero-based chunks, complete with the number of chunks actually sent (not the count the start response suggests, which truncates the file), and best-effort cancel the session if an intermediate step fails.
 - REQ-003-06: Chunked upload MUST use a generated UUID when the start response omits an upload ID.
 - REQ-003-07: Relationship create/bulk create MUST map generic model fields to DeepLynx `origin_id`, `destination_id`, `name`, `properties`, and include `dataSourceId`.
-- REQ-003-08: Relationship get/delete MUST address `/edges/{relationship_id}`.
-- REQ-003-09: `get_item_relationships(item_id, direction=None)` MUST combine outgoing and incoming relationships; explicit `outgoing`/`incoming` MUST map to `isOrigin=true/false`.
+- REQ-003-08: Relationship get/delete MUST address `/organizations/{org}/projects/{project}/edges/{relationship_id}` through the generated Nexus client. A response with no origin or destination ID MUST raise `ValueError`.
+- REQ-003-09: `get_item_relationships(item_id, direction=None)` MUST combine outgoing and incoming relationships; explicit `outgoing`/`incoming` MUST map to `isOrigin=true/false`. The list route (`GET .../records/{item_id}/edges`, via the generated client) returns only the related record and the relationship's name, so listed relationships have `id` 0, empty `properties` and the name as `relationship_type`; `get` returns the edge without a name, so its `relationship_type` is empty.
 - REQ-003-10: Relationship parsing MUST accept wrapped DeepLynx responses and MUST raise `ValueError` if required origin/destination IDs are absent. ⚠ untested
-- REQ-003-11: `get_item_graph(item_id, depth=1)` MUST return a dict response, wrapping non-dict backend responses under `{"result": ...}`. ⚠ untested
+- REQ-003-11: `get_item_graph(item_id, depth=1)` MUST `GET /organizations/{org}/projects/{project}/records/{item_id}/graph` with `depth` and return the server's graph as a dict (`nodes` and `links`, camelCase keys, unchanged), wrapping a body that is not a JSON object under `{"result": ...}`. The request is built from the generated operation and sent through the client's own `_request`, because the generated parser fails on non-object bodies.
 - REQ-003-12: Timeseries query MUST convert `record_id` with `int()` before building the path, so a value that is not a whole number raises `ValueError` or `TypeError` and sends nothing, and MUST `POST /organizations/{org}/projects/{project}/records/{record_id}/olap/query` with `viewName` as a query parameter and a JSON body holding only the options the caller provided (`query`, `limit`, `rowStride`, `startRow`, `stopRow`, `columns`), and MUST return a `TimeseriesResult` of `columns` and `data` with cells uncoerced (a missing value can arrive as `{}`). A missing or null `columns` or `data`, as for a window past the end of the data, MUST be an empty result and not an error, but a response body that is not a JSON object MUST raise `StorageClientError`. There is no timeseries upload: tabular files are uploaded through the file API.
 - REQ-003-13: Sync and async file, chunked upload, relationship, and timeseries resource pairs SHOULD remain behaviorally aligned. ⚠ untested
 - REQ-003-14: `Relationship` MUST accept `properties` as the JSON-encoded string (or `null`) that DeepLynx edge endpoints return, decoding it to a dict; a string that is not valid JSON or does not decode to an object MUST become an empty dict.
@@ -65,5 +65,5 @@ Support non-record storage workflows: binary files, large chunked uploads, relat
 - Relationship graph traversal semantics beyond forwarding `depth` are not defined here.
 
 ## Open questions
-- Relationship parser error paths and graph wrapping need focused unit tests.
+- The relationship parser's error paths need focused unit tests.
 - The sync/async parity suite currently covers item and search behavior more directly than file/relationship/timeseries behavior.
