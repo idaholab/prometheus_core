@@ -2036,3 +2036,66 @@ jobs:
           directory: ${{ matrix.path }}
           flag: ${{ matrix.flag }}
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  # The one check the branch ruleset needs to require. It passes when every job
+  # in `needs` passed or was skipped, and fails when one failed or was
+  # cancelled, so the ruleset doesn't have to list each job (and each matrix
+  # leg) by name. See platform/plans/ci/
+  #
+  # A new job goes in `needs` here, or in NOT_REQUIRED in
+  # platform/tests/infrastructure/test_ci_gate.py if it must not block a merge;
+  # that test fails until it is in one of them
+  ci-ok:
+    name: "ci ok"
+    # always(), not !cancelled(): a skipped job counts as passed for a required
+    # check, so this job must still run, and fail, when the run is cancelled or
+    # a job it needs failed
+    if: ${{ always() }}
+    needs:
+      - gitleaks
+      - ruff
+      - markings
+      - uv-lock
+      - image-pins
+      - hadolint-shellcheck
+      - k3d-cluster
+      - hackathon-slides
+      - platform-docs
+      - sdk-python
+      - sdk-install
+      - sdk-docker
+      - agent-template
+      - agent-template-scaffold
+      - agent-template-compose
+      - agent-template-platform
+      - platform-frontend-npm
+      - platform-frontend-docker
+      - platform-backend-docker
+      - platform-backend-python
+      - platform-backend-alembic
+      - platform-infrastructure
+      - platform-compose
+      - platform-up
+      - platform-up-deeplynx
+      - platform-agent
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          import sys
+
+          results = {job: need["result"] for job, need in json.loads(os.environ["NEEDS"]).items()}
+          for job, result in sorted(results.items()):
+              print(f"{result:10} {job}")
+          bad = sorted(job for job, result in results.items() if result not in ("success", "skipped"))
+          if not results:
+              sys.exit("::error::ci-ok needs no jobs, so it checked nothing")
+          if bad:
+              sys.exit(f"::error::Failed or cancelled: {', '.join(bad)}")
+          EOF
