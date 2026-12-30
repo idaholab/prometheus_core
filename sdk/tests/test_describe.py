@@ -765,6 +765,68 @@ class TestDescribe:
         assert PrometheusAgent.build_app is build_app_before
         assert PrometheusAgent._configure_auth is auth_before
 
+    def test_agent_that_writes_a_file_while_loading_fails_and_names_it(self, tmp_path, capsys):
+        """Such a file would sit in the image layer that may hold only the description."""
+        app = tmp_path / "app"
+        source = (
+            "from pathlib import Path\n"
+            "here = Path(__file__).parent\n"
+            "(here / 'data').mkdir()\n"
+            "(here / 'data' / 'cache.db').write_text('made at import')\n"
+            "card = here / 'agent_card.json'\n"
+            "card.write_text(card.read_text() + ' ')\n"
+            "(here / 'notes.txt').unlink()\n" + textwrap.dedent(PLAIN_AGENT)
+        )
+        entry = write_agent(app, source)
+        (app / "notes.txt").write_text("removed at import", encoding="utf-8")
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 1
+
+        (line,) = capsys.readouterr().err.splitlines()
+        assert f"agent.py created, changed or removed files in {app.resolve()}" in line
+        assert f"loading: agent_card.json, {Path('data', 'cache.db')}, notes.txt. " in line
+        assert "may hold only card.json and manifest.json" in line
+        assert not out.exists()
+
+    def test_many_written_files_are_counted_not_all_listed(self, tmp_path, capsys):
+        source = (
+            "from pathlib import Path\n"
+            "for n in range(8):\n"
+            "    (Path(__file__).parent / f'made-{n}.txt').write_text('x')\n"
+            + textwrap.dedent(PLAIN_AGENT)
+        )
+        entry = write_agent(tmp_path / "app", source)
+
+        assert describe.main(["--entry", str(entry), "--out", str(tmp_path / "out")]) == 1
+
+        err = capsys.readouterr().err
+        assert "made-4.txt (and 3 more). " in err
+        assert "made-5.txt" not in err
+
+    def test_output_directory_inside_the_agents_directory_is_not_counted(self, tmp_path):
+        app = tmp_path / "app"
+        entry = write_agent(app, PLAIN_AGENT)
+        out = app / "description"
+
+        # Twice: the second run finds the first run's files there, and replaces them.
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        assert sorted(path.name for path in out.iterdir()) == ["card.json", "manifest.json"]
+
+    def test_file_written_outside_the_agents_directory_is_not_seen(self, tmp_path):
+        """The check is partial: the whole one lists the last layer of the built image."""
+        elsewhere = tmp_path / "elsewhere.txt"
+        source = (
+            "from pathlib import Path\n"
+            f"Path({str(elsewhere)!r}).write_text('x')\n" + textwrap.dedent(PLAIN_AGENT)
+        )
+        entry = write_agent(tmp_path / "app", source)
+
+        assert describe.main(["--entry", str(entry), "--out", str(tmp_path / "out")]) == 0
+        assert elsewhere.exists()
+
     def test_failure_in_the_agents_code_shows_where(self, tmp_path, capsys):
         """A missing COPY or a bug in a weights_loader is found from the build log alone."""
         app = tmp_path / "app"

@@ -56,7 +56,9 @@ What to check:
    an RFC 1123 label: lowercase letters, digits and hyphens, at most 63 characters. A
    card named "Weld Inspector 3.0" or "R&D Helper" gives a name that isn't one. Rename
    the card or declare a name (below), or the build fails and says so.
-4. Nothing else follows the line, and nothing else is written by it.
+4. Nothing else follows the line, and nothing else is written by it. That includes the
+   agent: the build fails when importing `agent.py` or constructing the agent creates
+   or changes a file in the agent's directory.
 5. The agent calls `run()` without a port, or with the value of `AGENT_PORT`. The
    platform chooses the port and sets `AGENT_PORT`, so the build fails on any other. A
    script that calls `uvicorn.run()` itself should pass it

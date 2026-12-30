@@ -398,6 +398,11 @@ python -m prometheus_api.agent.describe --out /tmp/describe
 
 Nothing may come after the line, and it must not write anything else into the image:
 the platform refuses an image whose last layer isn't the description.
+That includes the agent's own code: a cache, a database or a log that `agent.py`
+creates when it is imported or when the agent is constructed would land in that layer.
+The command fails when it sees such a file appear in the agent's directory. It doesn't
+look elsewhere, such as `/tmp` or the home directory, so keep that code from writing
+files at all.
 
 ### Declaring what the agent asks for
 

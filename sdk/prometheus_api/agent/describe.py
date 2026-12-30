@@ -183,6 +183,47 @@ def load_agent(entry: Path) -> PrometheusAgent:
     return captured[0]
 
 
+def _files_under(directory: Path, skip: Path) -> Dict[str, Tuple[int, int]]:
+    """Return the size and modification time of every file under ``directory``.
+
+    ``skip`` and what is under it are left out.
+    """
+    files: Dict[str, Tuple[int, int]] = {}
+    for parent, directories, names in os.walk(directory):
+        directories[:] = [name for name in directories if Path(parent, name) != skip]
+        for name in names:
+            path = Path(parent, name)
+            status = path.lstat()
+            files[str(path.relative_to(directory))] = (status.st_size, status.st_mtime_ns)
+    return files
+
+
+def _refuse_files_written_while_loading(
+    entry: Path, before: Dict[str, Tuple[int, int]], after: Dict[str, Tuple[int, int]]
+) -> None:
+    """Fail when loading the agent created, changed or removed a file beside it.
+
+    Whatever the entry point writes lands in the image layer that should hold
+    only the description. This looks only under the entry point's directory, so
+    it is not the whole check: that is listing the layer of the built image.
+    """
+    touched = sorted(
+        name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
+    )
+    if not touched:
+        return
+    shown = ", ".join(touched[:5])
+    if len(touched) > 5:
+        shown += f" (and {len(touched) - 5} more)"
+    raise DescribeError(
+        f"{entry.name} created, changed or removed files in {entry.parent} while "
+        f"loading: {shown}. The image layer this step makes may hold only {CARD_FILE} "
+        f"and {MANIFEST_FILE}. The code that runs when {entry.name} is imported, when "
+        "the agent is constructed and in configure_app() runs in the image build, so "
+        "it must not write files."
+    )
+
+
 def describe_card(agent: PrometheusAgent) -> Dict[str, Any]:
     """Return the card the agent serves, without the address it would serve it at.
 
@@ -277,9 +318,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # Nothing but the two files may land in the image layer this step makes.
     sys.dont_write_bytecode = True
+    entry = Path(args.entry).resolve()
+    out = Path(args.out).resolve()
     try:
-        agent = load_agent(Path(args.entry))
-        written = write_description(agent, Path(args.out))
+        before = _files_under(entry.parent, skip=out)
+        agent = load_agent(entry)
+        _refuse_files_written_while_loading(entry, before, _files_under(entry.parent, skip=out))
+        written = write_description(agent, out)
     except DescribeError as exc:
         # The summary goes last, where the end of a build log shows it.
         if exc.agent_traceback:
