@@ -47,7 +47,8 @@ What to check:
 
 1. `agent.py` builds the agent and calls `run()` under `if __name__ == "__main__":`,
    as the template does. The command runs the script up to `run()` and stops there. Pass
-   `--entry <script>` if the image starts a different script.
+   `--entry <script>` if the image starts a different script. A script that calls
+   `uvicorn.run(agent.build_app())` instead of `run()` needs no change for this point.
 2. Importing `agent.py`, constructing the agent and its `configure_app()` need no
    network and no secret. That code now also runs during the image build, where
    neither exists.
@@ -57,7 +58,10 @@ What to check:
    the card or declare a name (below), or the build fails and says so.
 4. Nothing else follows the line, and nothing else is written by it.
 5. The agent calls `run()` without a port, or with the value of `AGENT_PORT`. The
-   platform chooses the port and sets `AGENT_PORT`, so the build fails on any other.
+   platform chooses the port and sets `AGENT_PORT`, so the build fails on any other. A
+   script that calls `uvicorn.run()` itself should pass it
+   `port=int(os.getenv("AGENT_PORT", "8000"))`: without a port, uvicorn listens on 8000
+   whatever the platform chose.
 6. The agent has no attribute of its own named `manifest`, on the class or set in
    `__init__`. The SDK now reads that attribute as what the agent asks of the platform
    (below), so the build fails on anything else there and says so. Rename the agent's

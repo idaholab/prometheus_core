@@ -25,7 +25,9 @@ The command runs the agent's entry point (``agent.py`` by default) the way
 ``python agent.py`` does, with ``PrometheusAgent.run()`` replaced: the agent and
 its app are built by the code that builds them at startup, so the card is the one
 the agent would serve, but the app gets no authentication, no server starts and
-nothing is registered. It needs no platform credentials.
+nothing is registered. It needs no platform credentials. An entry point that
+serves the agent itself, with ``uvicorn.run(agent.build_app())``, is stopped at
+``uvicorn.run()`` in the same way.
 """
 
 import argparse
@@ -37,7 +39,7 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import uvicorn
 
@@ -72,32 +74,39 @@ def _agent_traceback(exc: BaseException) -> str:
 
 
 def load_agent(entry: Path) -> PrometheusAgent:
-    """Run the entry point up to ``PrometheusAgent.run()`` and return that agent.
+    """Run the entry point up to where it would serve the agent, and return that agent.
 
-    The agent's app is built while the entry point is still ``__main__``, so a
-    relative card path resolves next to it, as it does when the agent starts.
+    That is ``PrometheusAgent.run()``, or ``uvicorn.run()`` given the app the
+    agent's ``build_app()`` returned. The agent's app is built while the entry
+    point is still ``__main__``, so a relative card path resolves next to it, as
+    it does when the agent starts.
 
     Raises:
         DescribeError: If the entry point is missing, fails, starts a server
-            itself, ends without calling ``PrometheusAgent.run()``, or calls it
-            with a port other than ``AGENT_PORT``.
+            with an app that isn't an agent's, ends without serving an agent,
+            or serves it on a port other than ``AGENT_PORT``.
     """
     entry = entry.resolve()
     if not entry.is_file():
         raise DescribeError(f"entry point not found: {entry}")
 
     captured: List[PrometheusAgent] = []
+    # The apps the entry point built itself, each with its agent.
+    built: List[Tuple[Any, PrometheusAgent]] = []
+
+    def check_port(port: int, call: str) -> None:
+        # The platform sets AGENT_PORT when it starts the agent, and run() without
+        # a port listens there. A port from anywhere else would ignore the platform.
+        if port != int(os.getenv("AGENT_PORT", "8000")):
+            raise DescribeError(
+                f"{entry.name} calls {call}, but the platform chooses the port and "
+                "sets AGENT_PORT when it starts the agent. Call run() without a port, "
+                "or pass the value of AGENT_PORT as the port."
+            )
 
     def capture(self: PrometheusAgent, host: str = "0.0.0.0", port: Optional[int] = None) -> None:
-        # run() without a port listens on AGENT_PORT, which the platform sets when
-        # it starts the agent. A port from anywhere else would ignore the platform.
-        platform_port = int(os.getenv("AGENT_PORT", "8000"))
-        if port is not None and port != platform_port:
-            raise DescribeError(
-                f"{entry.name} calls run(port={port}), but the platform chooses the port "
-                "and sets AGENT_PORT when it starts the agent. Call run() without a "
-                "port, or pass it the value of AGENT_PORT."
-            )
+        if port is not None:
+            check_port(port, f"run(port={port})")
         if not captured:
             # Build the app as run() does, so the card is the one it would serve:
             # configure_app() and the custom endpoints complete it. The app has no
@@ -107,18 +116,40 @@ def load_agent(entry: Path) -> PrometheusAgent:
             )
         captured.append(self)
 
-    def refuse(*args: Any, **kwargs: Any) -> None:
-        raise DescribeError(
-            f"{entry.name} started a server without calling PrometheusAgent.run(). "
-            "describe needs the entry point to build the agent and call its run()."
-        )
-
     original_run = PrometheusAgent.run
+    original_build_app = PrometheusAgent.build_app
+    original_configure_auth = PrometheusAgent._configure_auth
     original_uvicorn_run = uvicorn.run
+
+    def build_app(self: PrometheusAgent, *args: Any, **kwargs: Any) -> Any:
+        app = original_build_app(self, *args, **kwargs)
+        built.append((app, self))
+        return app
+
+    def skip_auth(self: PrometheusAgent, app: Any) -> None:
+        # A build has no AGENT_SECRET, and the app is never served.
+        return None
+
+    def serve(app: Any = None, *args: Any, **kwargs: Any) -> None:
+        # An entry point that serves the agent itself: uvicorn.run(agent.build_app()).
+        agent = next((agent for built_app, agent in built if built_app is app), None)
+        if agent is None:
+            raise DescribeError(
+                f"{entry.name} started a server with an app that describe can't tie to "
+                "an agent. Call the agent's run(), or pass uvicorn.run() the app that "
+                "the agent's build_app() returned."
+            )
+        # uvicorn listens on 8000 when it is given no port.
+        port = kwargs.get("port", 8000)
+        check_port(port, f"uvicorn.run(port={port})")
+        captured.append(agent)
+
     original_argv = sys.argv
     original_path = list(sys.path)
     PrometheusAgent.run = capture  # type: ignore[method-assign, assignment]
-    uvicorn.run = refuse
+    PrometheusAgent.build_app = build_app  # type: ignore[method-assign, assignment]
+    PrometheusAgent._configure_auth = skip_auth  # type: ignore[method-assign]
+    uvicorn.run = serve
     sys.argv = [str(entry)]
     # `python agent.py` puts the script's directory first on the path.
     sys.path.insert(0, str(entry.parent))
@@ -137,6 +168,8 @@ def load_agent(entry: Path) -> PrometheusAgent:
         ) from exc
     finally:
         PrometheusAgent.run = original_run  # type: ignore[method-assign]
+        PrometheusAgent.build_app = original_build_app  # type: ignore[method-assign]
+        PrometheusAgent._configure_auth = original_configure_auth  # type: ignore[method-assign]
         uvicorn.run = original_uvicorn_run
         sys.argv = original_argv
         sys.path[:] = original_path

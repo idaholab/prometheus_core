@@ -73,6 +73,22 @@ PLAIN_AGENT = """
         SampleAgent(agent_name="Sample").run()
 """
 
+# An entry point that serves the agent itself, as agents written before run() did.
+SERVING_AGENT = """
+    import os
+
+    import uvicorn
+    from prometheus_api.agent import PrometheusAgent
+
+    class SampleAgent(PrometheusAgent):
+        async def _execute(self, params, context, event_queue):
+            return {}
+
+    if __name__ == "__main__":
+        app = SampleAgent(agent_name="Sample").build_app()
+        uvicorn.run(app)
+"""
+
 DECLARING_AGENT = """
     from prometheus_api.agent import PrometheusAgent
     from prometheus_api.agent.manifest import ManifestDeclaration
@@ -397,6 +413,60 @@ class TestDescribe:
 
         assert "port" not in read_description(out)[1]
 
+    @pytest.mark.parametrize(
+        "serve",
+        [
+            "uvicorn.run(app)",
+            'uvicorn.run(app, host="0.0.0.0", port=8000)',
+            'uvicorn.run(app, port=int(os.getenv("AGENT_PORT", "8000")))',
+        ],
+    )
+    def test_agent_that_serves_its_own_app_is_described_without_a_secret(
+        self, tmp_path, monkeypatch, capsys, serve
+    ):
+        """uvicorn.run(agent.build_app()) keeps working: no run() and no AGENT_SECRET needed."""
+        monkeypatch.delenv("AGENT_SECRET", raising=False)
+        monkeypatch.delenv("AGENT_SECRET_REQUIRED", raising=False)
+        monkeypatch.delenv("AGENT_PORT", raising=False)
+        source = SERVING_AGENT.replace("uvicorn.run(app)", serve)
+        served = write_agent(tmp_path / "served", source)
+        ran = write_agent(tmp_path / "ran", PLAIN_AGENT)
+
+        assert describe.main(["--entry", str(served), "--out", str(tmp_path / "a")]) == 0
+        assert describe.main(["--entry", str(ran), "--out", str(tmp_path / "b")]) == 0
+
+        assert "AGENT_SECRET" not in capsys.readouterr().err
+        # The same agent, started either way, has the same description.
+        assert read_description(tmp_path / "a") == read_description(tmp_path / "b")
+
+    def test_serving_its_own_app_follows_the_platform_port(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AGENT_PORT", "9100")
+        fixed = write_agent(tmp_path / "fixed", SERVING_AGENT)
+        follows = write_agent(
+            tmp_path / "follows",
+            SERVING_AGENT.replace(
+                "uvicorn.run(app)", 'uvicorn.run(app, port=int(os.environ["AGENT_PORT"]))'
+            ),
+        )
+
+        # uvicorn's own default of 8000 is not the platform's port here.
+        assert describe.main(["--entry", str(fixed), "--out", str(tmp_path / "a")]) == 1
+        assert describe.main(["--entry", str(follows), "--out", str(tmp_path / "b")]) == 0
+
+    def test_an_app_built_outside_describe_still_needs_its_secret(self, tmp_path, monkeypatch):
+        """describe skips authentication only while it runs the entry point."""
+        monkeypatch.delenv("AGENT_SECRET", raising=False)
+        monkeypatch.delenv("AGENT_SECRET_REQUIRED", raising=False)
+        build_app_before = PrometheusAgent.build_app
+        auth_before = PrometheusAgent._configure_auth
+
+        agent = describe.load_agent(write_agent(tmp_path / "app", SERVING_AGENT))
+
+        assert PrometheusAgent.build_app is build_app_before
+        assert PrometheusAgent._configure_auth is auth_before
+        with pytest.raises(RuntimeError, match="AGENT_SECRET is not set"):
+            agent._configure_auth(object())
+
     def test_card_is_the_card_the_built_app_serves(self, tmp_path, monkeypatch):
         """Endpoints from __init__ and from configure_app() are both on the served card."""
         source = textwrap.dedent(DECLARING_AGENT).replace(
@@ -612,8 +682,14 @@ class TestDescribe:
                     uvicorn.run(object(), port=1)
                 """,
                 CARD,
-                "started a server without calling PrometheusAgent.run()",
-                id="serves by itself",
+                "started a server with an app that describe can't tie to an agent",
+                id="serves an app that is not an agent's",
+            ),
+            pytest.param(
+                SERVING_AGENT.replace("uvicorn.run(app)", "uvicorn.run(app, port=9000)"),
+                CARD,
+                "calls uvicorn.run(port=9000), but the platform chooses the port",
+                id="serves itself on its own port",
             ),
             pytest.param(
                 "raise RuntimeError('needs a credential')\n",
@@ -675,6 +751,8 @@ class TestDescribe:
     )
     def test_failure_writes_nothing_and_says_why(self, tmp_path, capsys, source, card, message):
         run_before, uvicorn_run_before = PrometheusAgent.run, uvicorn.run
+        build_app_before = PrometheusAgent.build_app
+        auth_before = PrometheusAgent._configure_auth
         entry = write_agent(tmp_path / "app", source, card)
         out = tmp_path / "out"
 
@@ -684,6 +762,8 @@ class TestDescribe:
         assert not out.exists()
         assert PrometheusAgent.run is run_before
         assert uvicorn.run is uvicorn_run_before
+        assert PrometheusAgent.build_app is build_app_before
+        assert PrometheusAgent._configure_auth is auth_before
 
     def test_failure_in_the_agents_code_shows_where(self, tmp_path, capsys):
         """A missing COPY or a bug in a weights_loader is found from the build log alone."""

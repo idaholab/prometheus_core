@@ -379,7 +379,9 @@ The command runs `agent.py` the way `python agent.py` does, up to
 `PrometheusAgent.run()`. The agent and its app are built as at startup, so the card is
 the one the agent serves, but no server starts and nothing is registered, so the build
 needs no credentials. Keep the agent's start under `if __name__ == "__main__":` and
-call `run()` there. Code that runs when `agent.py` is imported, when the agent is
+call `run()` there. An entry point that serves the agent itself, with
+`uvicorn.run(agent.build_app())`, works too, as long as `uvicorn.run()` gets the app
+that `build_app()` returned and the value of `AGENT_PORT` as its port. Code that runs when `agent.py` is imported, when the agent is
 constructed, or in `configure_app()` also runs during the build, so it must not need
 the network or a secret. Use `--entry` if the image starts a script other than
 `agent.py`.
