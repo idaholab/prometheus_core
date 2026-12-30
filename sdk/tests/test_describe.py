@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 from pydantic import ValidationError
+from starlette.testclient import TestClient
 
 from prometheus_api.agent import PrometheusAgent
 from prometheus_api.agent import describe
@@ -359,6 +360,53 @@ class TestDescribe:
 
         assert "port" not in read_description(out)[1]
 
+    def test_card_is_the_card_the_built_app_serves(self, tmp_path, monkeypatch):
+        """Endpoints from __init__ and from configure_app() are both on the served card."""
+        source = textwrap.dedent(DECLARING_AGENT).replace(
+            "    async def extra(self, request):",
+            "    def configure_app(self, app):\n"
+            '        self.add_http_endpoint("/api/late", self.extra, endpoint_id="late")\n\n'
+            "    async def extra(self, request):",
+        )
+        entry = write_agent(tmp_path / "app", source)
+        out = tmp_path / "out"
+        apps = []
+        assemble = PrometheusAgent._assemble_app
+
+        def keep_app(self, **kwargs):
+            apps.append(assemble(self, **kwargs))
+            return apps[-1]
+
+        monkeypatch.setattr(PrometheusAgent, "_assemble_app", keep_app)
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+        card = read_description(out)[0]
+        # The app describe built, asked for its card the way the orchestrator asks.
+        (app,) = apps
+        served = TestClient(app).get("/api/agent-card").json()
+
+        assert [endpoint["id"] for endpoint in card["endpoints"]] == ["extra", "late"]
+        served.pop("url", None)
+        for interface in served["supportedInterfaces"]:
+            interface.pop("url", None)
+        assert card == served
+
+    def test_app_that_cannot_be_built_fails_the_build(self, tmp_path, capsys):
+        """What would stop the agent at startup stops the image build instead."""
+        source = textwrap.dedent(PLAIN_AGENT).replace(
+            "    async def _execute",
+            "    def configure_app(self, app):\n"
+            '        self.add_static_endpoint("/ui", "not-copied", endpoint_id="ui")\n\n'
+            "    async def _execute",
+        )
+        entry = write_agent(tmp_path / "app", source)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 1
+
+        assert "agent.py failed while loading" in capsys.readouterr().err
+        assert not out.exists()
+
     def test_output_is_the_same_bytes_on_every_run(self, tmp_path):
         entry = write_agent(tmp_path / "app", DECLARING_AGENT)
 
@@ -391,14 +439,17 @@ class TestDescribe:
         assert read_description(tmp_path / "out")[1]["agent_name"] == "sample-test-agent"
         assert str(app) not in sys.path
 
-    def test_the_agent_is_not_served_and_patches_are_undone(self, tmp_path):
+    def test_the_agent_is_not_served_and_patches_are_undone(self, tmp_path, monkeypatch):
         run_before, uvicorn_run_before = PrometheusAgent.run, uvicorn.run
         entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        # Building the app for serving needs AGENT_SECRET; describing it does not.
+        monkeypatch.delenv("AGENT_SECRET", raising=False)
+        monkeypatch.delenv("AGENT_SECRET_REQUIRED", raising=False)
 
         agent = describe.load_agent(entry)
 
-        # No app was built: the agent never got as far as serving.
-        assert agent.executor is None
+        # The app was built, as at startup, and nothing served it.
+        assert agent.executor is not None
         assert agent.agent_card is not None
         assert PrometheusAgent.run is run_before
         assert uvicorn.run is uvicorn_run_before

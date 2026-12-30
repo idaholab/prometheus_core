@@ -22,8 +22,9 @@ That writes ``card.json`` (the agent card, without an address) and
 code, so they can't drift from it.
 
 The command runs the agent's entry point (``agent.py`` by default) the way
-``python agent.py`` does, with ``PrometheusAgent.run()`` replaced: the agent is
-built and its card loaded exactly as at startup, but no server starts and
+``python agent.py`` does, with ``PrometheusAgent.run()`` replaced: the agent and
+its app are built by the code that builds them at startup, so the card is the one
+the agent would serve, but the app gets no authentication, no server starts and
 nothing is registered. It needs no platform credentials.
 """
 
@@ -72,7 +73,7 @@ def _agent_traceback(exc: BaseException) -> str:
 def load_agent(entry: Path) -> PrometheusAgent:
     """Run the entry point up to ``PrometheusAgent.run()`` and return that agent.
 
-    The agent's card is loaded while the entry point is still ``__main__``, so a
+    The agent's app is built while the entry point is still ``__main__``, so a
     relative card path resolves next to it, as it does when the agent starts.
 
     Raises:
@@ -97,9 +98,12 @@ def load_agent(entry: Path) -> PrometheusAgent:
                 "port, or pass it the value of AGENT_PORT."
             )
         if not captured:
-            self.agent_card = self.load_agent_card()
-            # Endpoints added in __init__ are part of the card the agent serves.
-            self._insert_custom_endpoint_metadata()
+            # Build the app as run() does, so the card is the one it would serve:
+            # configure_app() and the custom endpoints complete it. The app has no
+            # authentication (a build has no AGENT_SECRET) and is never served.
+            self._assemble_app(
+                register_on_startup=False, max_content_length=None, authenticate=False
+            )
         captured.append(self)
 
     def refuse(*args: Any, **kwargs: Any) -> None:

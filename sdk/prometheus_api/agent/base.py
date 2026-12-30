@@ -2770,6 +2770,27 @@ class PrometheusAgent:
             max_content_length: Maximum A2A request-body size in bytes. Set to
                 ``None`` to disable the default 10 MiB limit.
         """
+        return self._assemble_app(
+            register_on_startup=register_on_startup,
+            max_content_length=max_content_length,
+            authenticate=True,
+        )
+
+    def _assemble_app(
+        self,
+        *,
+        register_on_startup: bool,
+        max_content_length: Optional[int],
+        authenticate: bool,
+    ):
+        """Build the app, with or without its bearer-token authentication.
+
+        ``build_app()`` and ``prometheus_api.agent.describe`` both build the app
+        here, so the card describe writes is the card this app serves: the card
+        is complete only once ``configure_app()`` and the custom endpoints have
+        run. describe passes ``authenticate=False``, because an image build has
+        no ``AGENT_SECRET``, and never serves the app.
+        """
         logger.info(f"Starting {self.agent_name}")
 
         # Load agent card
@@ -2898,7 +2919,8 @@ class PrometheusAgent:
                 A2AContentSizeLimitMiddleware,
                 max_content_length=max_content_length,
             )
-        self._configure_auth(app)
+        if authenticate:
+            self._configure_auth(app)
 
         return app
 

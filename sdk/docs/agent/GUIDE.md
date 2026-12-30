@@ -376,12 +376,13 @@ RUN python -m prometheus_api.agent.describe --out /prometheus/agent
 ```
 
 The command runs `agent.py` the way `python agent.py` does, up to
-`PrometheusAgent.run()`. The agent is built and its card loaded as at startup, but no
-server starts and nothing is registered, so the build needs no credentials. Keep the
-agent's start under `if __name__ == "__main__":` and call `run()` there. Code that
-runs when `agent.py` is imported or when the agent is constructed also runs during
-the build, so it must not need the network or a secret. Use `--entry` if the image
-starts a script other than `agent.py`.
+`PrometheusAgent.run()`. The agent and its app are built as at startup, so the card is
+the one the agent serves, but no server starts and nothing is registered, so the build
+needs no credentials. Keep the agent's start under `if __name__ == "__main__":` and
+call `run()` there. Code that runs when `agent.py` is imported, when the agent is
+constructed, or in `configure_app()` also runs during the build, so it must not need
+the network or a secret. Use `--entry` if the image starts a script other than
+`agent.py`.
 
 If that code raises, the build stops and its log shows the traceback and the error
 message, so don't put a secret in the text of an exception.

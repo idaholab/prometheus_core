@@ -48,8 +48,9 @@ What to check:
 1. `agent.py` builds the agent and calls `run()` under `if __name__ == "__main__":`,
    as the template does. The command runs the script up to `run()` and stops there. Pass
    `--entry <script>` if the image starts a different script.
-2. Importing `agent.py` and constructing the agent need no network and no secret. That
-   code now also runs during the image build, where neither exists.
+2. Importing `agent.py`, constructing the agent and its `configure_app()` need no
+   network and no secret. That code now also runs during the image build, where
+   neither exists.
 3. The agent's registry name (the card's `name`, lowercased, with spaces as hyphens) is
    an RFC 1123 label: lowercase letters, digits and hyphens, at most 63 characters. A
    card named "Weld Inspector 3.0" or "R&D Helper" gives a name that isn't one. Rename
