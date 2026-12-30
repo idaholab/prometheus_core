@@ -387,6 +387,13 @@ the network or a secret. Use `--entry` if the image starts a script other than
 If that code raises, the build stops and its log shows the traceback and the error
 message, so don't put a secret in the text of an exception.
 
+To try the command before building an image, run it in the agent's directory with a
+directory you can write to:
+
+```bash
+python -m prometheus_api.agent.describe --out /tmp/describe
+```
+
 Nothing may come after the line, and it must not write anything else into the image:
 the platform refuses an image whose last layer isn't the description.
 

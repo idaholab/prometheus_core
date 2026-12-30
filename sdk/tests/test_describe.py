@@ -454,7 +454,7 @@ class TestDescribe:
 
         monkeypatch.setattr(describe.tempfile, "mkstemp", fail_on_manifest)
 
-        with pytest.raises(OSError, match="no space left"):
+        with pytest.raises(describe.DescribeError, match="no space left"):
             describe.write_description(agent, out)
 
         assert list(out.iterdir()) == []
@@ -465,11 +465,26 @@ class TestDescribe:
         # A file can't be moved onto a directory, so the second move fails after the first.
         (out / "manifest.json").mkdir(parents=True)
 
-        with pytest.raises(OSError):
+        with pytest.raises(describe.DescribeError, match="cannot write"):
             describe.write_description(agent, out)
 
         assert [path.name for path in out.iterdir()] == ["manifest.json"]
         assert (out / "manifest.json").is_dir()
+
+    def test_output_directory_that_cannot_be_made_fails_with_one_line(self, tmp_path, capsys):
+        """The default --out on a laptop: a message, not a traceback from the SDK."""
+        entry = write_agent(tmp_path / "app", PLAIN_AGENT)
+        blocker = tmp_path / "blocker"
+        blocker.write_text("a file, where a directory is needed", encoding="utf-8")
+        out = blocker / "agent"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 1
+
+        captured = capsys.readouterr()
+        (line,) = captured.err.splitlines()
+        assert line.startswith(f"describe: cannot write card.json and manifest.json to {out}: ")
+        assert line.endswith("pass --out with a directory you can write to.")
+        assert captured.out == ""
 
     def test_relative_entry_and_imports_beside_it_work(self, tmp_path, monkeypatch):
         app = tmp_path / "app"

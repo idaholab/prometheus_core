@@ -205,8 +205,8 @@ def write_description(agent: PrometheusAgent, out: Path) -> List[Path]:
     Both files are written, or neither is.
 
     Raises:
-        DescribeError: If the agent's manifest declaration is not valid.
-        OSError: If a file can't be written.
+        DescribeError: If the agent's manifest declaration is not valid, or a
+            file can't be written.
     """
     card = describe_card(agent)
     try:
@@ -215,8 +215,14 @@ def write_description(agent: PrometheusAgent, out: Path) -> List[Path]:
         raise DescribeError(f"the agent's manifest is not valid: {exc}") from exc
     contents = {CARD_FILE: _to_json(card), MANIFEST_FILE: _to_json(manifest)}
 
-    out.mkdir(parents=True, exist_ok=True)
-    return _write_files(out, contents)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        return _write_files(out, contents)
+    except OSError as exc:
+        raise DescribeError(
+            f"cannot write {CARD_FILE} and {MANIFEST_FILE} to {out}: {exc}. To try the "
+            "command outside an image build, pass --out with a directory you can write to."
+        ) from exc
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
