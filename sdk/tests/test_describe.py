@@ -41,7 +41,7 @@ DESIGN_EXAMPLE = {
     "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
     "accepts_tags": ["sensitive"],
     "egress": ["api.anthropic.com:443"],
-    "cache": {"mount_path": "/models", "size": "10Gi"},
+    "cache": {"size": "10Gi"},
     "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}},
 }
 
@@ -83,7 +83,7 @@ DECLARING_AGENT = """
             services=[{"service_type": "deeplynx", "actions": ["read_artifact"]}],
             accepts_tags=["sensitive"],
             egress=["api.example.com:443"],
-            cache={"mount_path": "/models", "size": "10Gi"},
+            cache={"size": "10Gi"},
             resources={"requests": {"cpu": "250m"}},
         )
 
@@ -165,15 +165,59 @@ class TestManifest:
             {"egress": ["api.example.com"]},
             # The platform chooses the port, so the manifest has none.
             {"port": 8000},
-            {"cache": {"mount_path": "models", "size": "1Gi"}},
+            {"egress": ["api.example.com:0"]},
+            {"egress": ["api.example.com:99999"]},
+            {"egress": ["api..example.com:443"]},
+            {"egress": ["-api.example.com:443"]},
+            {"egress": ["api.example.com:443\n"]},
+            {"egress": ["a" * 64 + ".example.com:443"]},
+            {"egress": [".".join(["a" * 63] * 4) + ":443"]},
+            {"egress": [f"host{n}.example.com:443" for n in range(33)]},
+            # The platform chooses where the cache is mounted.
+            {"cache": {"mount_path": "/models", "size": "1Gi"}},
+            {"cache": {"size": "lots"}},
+            {"cache": {"size": "1Gi; rm -rf /"}},
+            {"cache": {"size": "-1Gi"}},
+            {"cache": {}},
+            {"resources": {"requests": {"cpu": "-5"}}},
+            {"resources": {"requests": {"cpu\nmemory": "1"}}},
             {"services": [{"actions": ["read_artifact"]}]},
+            {"services": [{"service_type": "deep lynx"}]},
+            {"services": [{"service_type": "deeplynx", "actions": ["read\nartifact"]}]},
+            {"services": [{"service_type": "s" * 64}]},
+            {"accepts_tags": [""]},
+            {"accepts_tags": ["t" * 64]},
+            {"accepts_tags": [f"tag{n}" for n in range(33)]},
+            {"manifest_version": True},
             {"surprise": True},
         ],
-        ids=lambda change: next(iter(change)) + "=" + json.dumps(next(iter(change.values()))),
+        ids=lambda change: (next(iter(change)) + "=" + json.dumps(next(iter(change.values()))))[
+            :60
+        ],
     )
     def test_invalid_manifest_is_rejected(self, change):
         with pytest.raises(ValidationError):
             AgentManifest.model_validate({**DESIGN_EXAMPLE, **change})
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"egress": ["api.example.com:1", "xn--bcher-kva.example:65535", "10.0.0.7:443"]},
+            {"egress": [".".join(["a" * 63] * 3) + ":443"]},
+            {"cache": {"size": "500Mi"}},
+            {"cache": {"size": "0.5"}},
+            {"resources": {"requests": {"cpu": "2", "nvidia.com/gpu": "1"}}},
+            {"services": [{"service_type": "deeplynx", "actions": ["read_artifact", "a.b:c-d"]}]},
+            {"accepts_tags": [f"tag{n}" for n in range(32)]},
+        ],
+        ids=lambda change: (next(iter(change)) + "=" + json.dumps(next(iter(change.values()))))[
+            :60
+        ],
+    )
+    def test_valid_manifest_values_are_accepted(self, change):
+        manifest = {**DESIGN_EXAMPLE, **change}
+
+        assert AgentManifest.model_validate(manifest).to_json_dict() == manifest
 
     def test_default_name_that_is_not_a_label_is_rejected(self):
         with pytest.raises(ValidationError, match="agent_name"):
@@ -278,7 +322,7 @@ class TestDescribe:
             "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
             "accepts_tags": ["sensitive"],
             "egress": ["api.example.com:443"],
-            "cache": {"mount_path": "/models", "size": "10Gi"},
+            "cache": {"size": "10Gi"},
             "resources": {"requests": {"cpu": "250m"}},
         }
         assert AgentManifest.model_validate(manifest).to_json_dict() == manifest

@@ -410,9 +410,13 @@ class MyAgent(PrometheusAgent):
 | `scopes` | `["shared"]` | Which of `shared`, `user` and `conversation` the agent supports: one instance for everyone, one per user, or one per conversation. The administrator picks one |
 | `services` | `[]` | Platform services the agent wants, each with its `service_type` and `actions` |
 | `accepts_tags` | `[]` | Content tags the agent is able to handle |
-| `egress` | `[]` | Hosts outside the platform the agent needs to reach, as `host:port` |
-| `cache` | none | A read-only volume shared by the agent's instances: `{"mount_path": "/models", "size": "10Gi"}` |
+| `egress` | `[]` | Hosts outside the platform the agent needs to reach, as `host:port`: a DNS name and a port from 1 to 65535 |
+| `cache` | none | A read-only volume shared by the agent's instances, by size: `{"size": "10Gi"}`. The platform chooses where to mount it and sets `PROMETHEUS_CACHE_DIR` to that path |
 | `resources` | none | What the agent expects to need, for example `{"requests": {"cpu": "250m", "memory": "512Mi"}}`. A hint for the administrator |
+
+Sizes and resource amounts are Kubernetes quantities, such as `10Gi`, `250m` or `0.5`.
+Service types, actions and tags are names of at most 63 characters: letters, digits,
+`.`, `_`, `:` and `-`. A list holds at most 32 entries.
 
 Everything in the manifest is a request. A platform administrator decides what the
 agent gets when approving the image, and the manifest can narrow that but never widen

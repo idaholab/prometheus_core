@@ -90,7 +90,7 @@ by the SDK), with two files:
   "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
   "accepts_tags": ["sensitive"],
   "egress": ["api.anthropic.com:443"],
-  "cache": {"mount_path": "/models", "size": "10Gi"},
+  "cache": {"size": "10Gi"},
   "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}}
 }
 ```
@@ -234,8 +234,9 @@ cannot start a pod under the backend's ServiceAccount. Pull credentials for priv
 registries are a Secret only the registrar's Role can attach to instances.
 
 **Cache volumes.** One volume per agent, shared read-only by its instances, filled
-by a one-off job when the agent is approved. An instance has no persistent volume of
-its own.
+by a one-off job when the agent is approved. The manifest asks only for a size: the
+platform chooses where the volume is mounted and gives the agent that path in
+`PROMETHEUS_CACHE_DIR`. An instance has no persistent volume of its own.
 
 **Ready.** An instance is `ready` when its pod passes its readiness probe
 (`/healthz`). The registrar writes the instance row, including `workload_identity`

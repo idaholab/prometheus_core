@@ -33,7 +33,14 @@ with (:class:`AgentManifest`, or :func:`manifest_json_schema` for the JSON schem
 
 from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
 #: The manifest format this SDK writes.
 MANIFEST_VERSION = 1
@@ -43,11 +50,52 @@ Scope = Literal["shared", "user", "conversation"]
 
 # An RFC 1123 label, as the platform requires of an agent name.
 AgentName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")]
-# An outside host the agent wants to reach, as "host:port".
+
+# The platform reads a manifest from an image it has not approved yet, and turns
+# what it asks for into network policy, volumes and grants. So every value has one
+# narrow form and every string and list has a limit.
+
+#: The most entries a list or mapping in a manifest may have.
+MAX_ITEMS = 32
+
+_DNS_LABEL = r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+
+
+def _check_egress(value: str) -> str:
+    host, _, port = value.rpartition(":")
+    if len(host) > 253:
+        raise ValueError("the host is longer than 253 characters")
+    if not 1 <= int(port) <= 65535:
+        raise ValueError("the port is not between 1 and 65535")
+    return value
+
+
+# An outside host the agent wants to reach, as "host:port": a DNS name and a port.
 EgressHost = Annotated[
-    str, StringConstraints(pattern=r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$")
+    str,
+    StringConstraints(pattern=rf"^{_DNS_LABEL}(\.{_DNS_LABEL})*:[0-9]{{1,5}}$"),
+    AfterValidator(_check_egress),
 ]
-NonEmpty = Annotated[str, StringConstraints(min_length=1)]
+# The name of a service type, an action or a tag.
+Name = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=63)]
+# The name of a resource, such as "cpu", "memory" or "nvidia.com/gpu".
+ResourceName = Annotated[
+    str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$", max_length=128)
+]
+# A Kubernetes quantity, such as "10Gi", "250m" or "0.5".
+Quantity = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$", max_length=32
+    ),
+]
+
+
+def _not_a_bool(value: Any) -> Any:
+    # JSON `true` equals 1 in Python, and would otherwise pass as version 1.
+    if isinstance(value, bool):
+        raise ValueError("manifest_version is a number, not true or false")
+    return value
 
 
 class _Strict(BaseModel):
@@ -58,22 +106,25 @@ class _Strict(BaseModel):
 class ServiceRequest(_Strict):
     """A platform service the agent wants to use, and the actions it wants on it."""
 
-    service_type: NonEmpty
+    service_type: Name
     #: Empty means the service's implied ``use`` action.
-    actions: List[NonEmpty] = Field(default_factory=list)
+    actions: List[Name] = Field(default_factory=list, max_length=MAX_ITEMS)
 
 
 class CacheRequest(_Strict):
-    """A read-only volume shared by the agent's instances, for example for models."""
+    """A read-only volume shared by the agent's instances, for example for models.
 
-    mount_path: Annotated[str, StringConstraints(pattern=r"^/.+")]
-    size: NonEmpty
+    The agent asks only for a size. The platform chooses where to mount the volume
+    and gives the agent that path in ``PROMETHEUS_CACHE_DIR``.
+    """
+
+    size: Quantity
 
 
 class ResourceHints(_Strict):
     """What the agent expects to need. A hint shown to the administrator, never a limit."""
 
-    requests: Dict[NonEmpty, NonEmpty] = Field(default_factory=dict)
+    requests: Dict[ResourceName, Quantity] = Field(default_factory=dict, max_length=MAX_ITEMS)
 
 
 def _default_scopes() -> List[Scope]:
@@ -85,10 +136,10 @@ class ManifestDeclaration(_Strict):
 
     #: Defaults to the name the agent registers under (from its card).
     agent_name: Optional[AgentName] = None
-    scopes: List[Scope] = Field(default_factory=_default_scopes, min_length=1)
-    services: List[ServiceRequest] = Field(default_factory=list)
-    accepts_tags: List[NonEmpty] = Field(default_factory=list)
-    egress: List[EgressHost] = Field(default_factory=list)
+    scopes: List[Scope] = Field(default_factory=_default_scopes, min_length=1, max_length=3)
+    services: List[ServiceRequest] = Field(default_factory=list, max_length=MAX_ITEMS)
+    accepts_tags: List[Name] = Field(default_factory=list, max_length=MAX_ITEMS)
+    egress: List[EgressHost] = Field(default_factory=list, max_length=MAX_ITEMS)
     cache: Optional[CacheRequest] = None
     resources: Optional[ResourceHints] = None
 
@@ -96,7 +147,7 @@ class ManifestDeclaration(_Strict):
 class AgentManifest(ManifestDeclaration):
     """The content of ``manifest.json``."""
 
-    manifest_version: Literal[1] = 1
+    manifest_version: Annotated[Literal[1], BeforeValidator(_not_a_bool)] = 1
     agent_name: AgentName  # type: ignore[assignment]
 
     def to_json_dict(self) -> Dict[str, Any]:
