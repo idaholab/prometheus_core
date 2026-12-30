@@ -58,6 +58,10 @@ What to check:
 4. Nothing else follows the line, and nothing else is written by it.
 5. The agent calls `run()` without a port, or with the value of `AGENT_PORT`. The
    platform chooses the port and sets `AGENT_PORT`, so the build fails on any other.
+6. The agent has no attribute of its own named `manifest`, on the class or set in
+   `__init__`. The SDK now reads that attribute as what the agent asks of the platform
+   (below), so the build fails on anything else there and says so. Rename the agent's
+   own attribute.
 
 An agent that meets those points needs no code change. An agent that declares nothing gets a manifest that
 matches how agents run today: one shared instance and nothing else

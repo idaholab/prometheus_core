@@ -151,8 +151,45 @@ class TestManifest:
         )
 
         assert (manifest.scopes, manifest.egress) == (["user"], ["a.example:443"])
-        with pytest.raises(ValidationError, match="scope"):
-            build_manifest({"scope": "user"}, default_agent_name="a")
+        with pytest.raises(ValidationError, match="scopes"):
+            build_manifest({"scopes": ["tenant"]}, default_agent_name="a")
+
+    @pytest.mark.parametrize(
+        ("declaration", "kind"),
+        [
+            (5, "int"),
+            (["shared"], "list"),
+            ("shared", "str"),
+            (ManifestDeclaration, "ModelMetaclass"),
+        ],
+    )
+    def test_declaration_of_another_type_is_rejected_by_name(self, declaration, kind):
+        with pytest.raises(ValueError) as error:
+            build_manifest(declaration, default_agent_name="a")
+
+        message = str(error.value)
+        assert (
+            f'the agent\'s "manifest" attribute is a {kind}, not a ManifestDeclaration' in message
+        )
+        assert "rename the attribute if the agent uses it for something else" in message
+
+    def test_mapping_with_the_agents_own_fields_says_the_name_is_taken(self):
+        """An agent written before 0.21.0 that kept its own data in `manifest`."""
+        own = {"weights": "model.bin", "scope": "user", 3: "three"}
+
+        with pytest.raises(ValueError) as error:
+            build_manifest(own, default_agent_name="a")
+
+        message = str(error.value)
+        assert "has fields a manifest does not have: 3, scope, weights." in message
+        assert "Since SDK 0.21.0 the SDK reads that attribute" in message
+        assert not isinstance(error.value, ValidationError)
+
+    def test_bad_value_in_a_known_field_does_not_suggest_a_rename(self):
+        with pytest.raises(ValidationError) as error:
+            build_manifest({"scopes": ["tenant"]}, default_agent_name="a")
+
+        assert "rename" not in str(error.value)
 
     @pytest.mark.parametrize(
         "change",
@@ -612,6 +649,27 @@ class TestDescribe:
                 CARD,
                 "the agent's manifest is not valid",
                 id="bad declaration",
+            ),
+            pytest.param(
+                PLAIN_AGENT.replace(
+                    "async def _execute",
+                    "manifest = 5\n        async def _execute",
+                ),
+                CARD,
+                "the agent's manifest is not valid: the agent's \"manifest\" attribute is a int",
+                id="declaration of another type",
+            ),
+            pytest.param(
+                PLAIN_AGENT.replace(
+                    "async def _execute",
+                    "def __init__(self, **kwargs):\n"
+                    "            super().__init__(**kwargs)\n"
+                    "            self.manifest = {'weights': 'model.bin'}\n"
+                    "        async def _execute",
+                ),
+                CARD,
+                "has fields a manifest does not have: weights. Since SDK 0.21.0",
+                id="agent keeps its own data in manifest",
             ),
         ],
     )

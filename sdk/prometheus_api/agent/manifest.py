@@ -157,6 +157,16 @@ class AgentManifest(ManifestDeclaration):
         return self.model_dump(mode="json", exclude_none=True)
 
 
+_DECLARATION_FIELDS = frozenset(ManifestDeclaration.model_fields)
+
+# An agent written before 0.21.0 may hold something of its own in "manifest".
+_RESERVED_HINT = (
+    "Since SDK 0.21.0 the SDK reads that attribute as what the agent asks of the "
+    "platform. Set manifest = ManifestDeclaration(...), or rename the attribute if the "
+    "agent uses it for something else."
+)
+
+
 def build_manifest(
     declaration: Union[ManifestDeclaration, Mapping[str, Any], None],
     *,
@@ -171,17 +181,31 @@ def build_manifest(
         default_agent_name: The name to use when the declaration sets none.
 
     Raises:
-        ValueError: If a field is unknown or has a bad value (a
-            ``pydantic.ValidationError``, which is a ``ValueError``), or if no
-            name is declared and the default one is not an RFC 1123 label. That
-            message says where the name came from and how to set one.
+        ValueError: If the declaration is not one of those types or has a field
+            a manifest does not have (the message says the SDK reads the
+            attribute, for an agent that used the name for something else), if
+            a field has a bad value (a ``pydantic.ValidationError``, which is a
+            ``ValueError``), or if no name is declared and the default one is
+            not an RFC 1123 label. That message says where the name came from
+            and how to set one.
     """
     if declaration is None:
         declared = ManifestDeclaration()
     elif isinstance(declaration, ManifestDeclaration):
         declared = declaration
-    else:
+    elif isinstance(declaration, Mapping):
+        unknown = sorted(str(key) for key in declaration if key not in _DECLARATION_FIELDS)
+        if unknown:
+            raise ValueError(
+                'the agent\'s "manifest" attribute has fields a manifest does not have: '
+                f"{', '.join(unknown)}. {_RESERVED_HINT}"
+            )
         declared = ManifestDeclaration.model_validate(dict(declaration))
+    else:
+        raise ValueError(
+            f'the agent\'s "manifest" attribute is a {type(declaration).__name__}, not a '
+            f"ManifestDeclaration. {_RESERVED_HINT}"
+        )
     fields = declared.model_dump(exclude_none=True)
     if "agent_name" not in fields:
         if not re.fullmatch(AGENT_NAME_PATTERN, default_agent_name):
