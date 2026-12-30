@@ -90,7 +90,6 @@ by the SDK), with two files:
   "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
   "accepts_tags": ["sensitive"],
   "egress": ["api.anthropic.com:443"],
-  "port": 8000,
   "cache": {"mount_path": "/models", "size": "10Gi"},
   "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}}
 }
@@ -100,6 +99,10 @@ Everything in the manifest is a **request**. The administrator's approval decide
 ([section 6](#6-approval)), and the card and manifest can narrow the approval but
 never widen it, which is ADR-007 J-14's rule. `resources` is a hint shown to the
 administrator.
+
+The manifest names no port. The platform chooses the port an instance listens on and
+sets `AGENT_PORT` when it starts it, which the SDK's `run()` reads. An image whose
+agent passes `run()` any other port fails its build.
 
 **How the files get there.** The agent's Dockerfile ends with one step that writes
 them from the agent's own code, so they can't drift from it:

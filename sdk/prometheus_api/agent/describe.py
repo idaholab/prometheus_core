@@ -30,6 +30,7 @@ nothing is registered. It needs no platform credentials.
 import argparse
 import copy
 import json
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -57,7 +58,8 @@ def load_agent(entry: Path) -> PrometheusAgent:
 
     Raises:
         DescribeError: If the entry point is missing, fails, starts a server
-            itself, or ends without calling ``PrometheusAgent.run()``.
+            itself, ends without calling ``PrometheusAgent.run()``, or calls it
+            with a port other than ``AGENT_PORT``.
     """
     entry = entry.resolve()
     if not entry.is_file():
@@ -65,7 +67,16 @@ def load_agent(entry: Path) -> PrometheusAgent:
 
     captured: List[PrometheusAgent] = []
 
-    def capture(self: PrometheusAgent, *args: Any, **kwargs: Any) -> None:
+    def capture(self: PrometheusAgent, host: str = "0.0.0.0", port: Optional[int] = None) -> None:
+        # run() without a port listens on AGENT_PORT, which the platform sets when
+        # it starts the agent. A port from anywhere else would ignore the platform.
+        platform_port = int(os.getenv("AGENT_PORT", "8000"))
+        if port is not None and port != platform_port:
+            raise DescribeError(
+                f"{entry.name} calls run(port={port}), but the platform chooses the port "
+                "and sets AGENT_PORT when it starts the agent. Call run() without a "
+                "port, or pass it the value of AGENT_PORT."
+            )
         if not captured:
             self.agent_card = self.load_agent_card()
             # Endpoints added in __init__ are part of the card the agent serves.

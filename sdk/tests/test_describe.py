@@ -41,7 +41,6 @@ DESIGN_EXAMPLE = {
     "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
     "accepts_tags": ["sensitive"],
     "egress": ["api.anthropic.com:443"],
-    "port": 8000,
     "cache": {"mount_path": "/models", "size": "10Gi"},
     "resources": {"requests": {"cpu": "250m", "memory": "512Mi"}},
 }
@@ -84,7 +83,6 @@ DECLARING_AGENT = """
             services=[{"service_type": "deeplynx", "actions": ["read_artifact"]}],
             accepts_tags=["sensitive"],
             egress=["api.example.com:443"],
-            port=9000,
             cache={"mount_path": "/models", "size": "10Gi"},
             resources={"requests": {"cpu": "250m"}},
         )
@@ -100,7 +98,7 @@ DECLARING_AGENT = """
             return {}
 
     if __name__ == "__main__":
-        SampleAgent().run(port=9000)
+        SampleAgent().run()
 """
 
 
@@ -134,7 +132,6 @@ class TestManifest:
             "services": [],
             "accepts_tags": [],
             "egress": [],
-            "port": 8000,
         }
 
     def test_design_example_is_valid_and_unchanged_by_a_round_trip(self):
@@ -148,9 +145,11 @@ class TestManifest:
         assert manifest.agent_name == "declared"
 
     def test_mapping_declaration_is_validated_like_the_model(self):
-        manifest = build_manifest({"scopes": ["user"], "port": 8080}, default_agent_name="a")
+        manifest = build_manifest(
+            {"scopes": ["user"], "egress": ["a.example:443"]}, default_agent_name="a"
+        )
 
-        assert (manifest.scopes, manifest.port) == (["user"], 8080)
+        assert (manifest.scopes, manifest.egress) == (["user"], ["a.example:443"])
         with pytest.raises(ValidationError, match="scope"):
             build_manifest({"scope": "user"}, default_agent_name="a")
 
@@ -164,7 +163,8 @@ class TestManifest:
             {"agent_name": "under_score"},
             {"egress": ["https://api.example.com"]},
             {"egress": ["api.example.com"]},
-            {"port": 0},
+            # The platform chooses the port, so the manifest has none.
+            {"port": 8000},
             {"cache": {"mount_path": "models", "size": "1Gi"}},
             {"services": [{"actions": ["read_artifact"]}]},
             {"surprise": True},
@@ -185,7 +185,7 @@ class TestManifest:
         card_path.write_text(json.dumps(CARD), encoding="utf-8")
 
         class SampleAgent(PrometheusAgent):
-            manifest = {"port": 9000}
+            manifest = {"scopes": ["user"]}
 
             async def _execute(self, params, context, event_queue):
                 return {}
@@ -196,7 +196,7 @@ class TestManifest:
         manifest = agent.build_manifest()
 
         assert manifest.agent_name == "sample-test-agent"
-        assert manifest.port == 9000
+        assert manifest.scopes == ["user"]
         assert agent.agent_card is not None
 
     def test_json_schema_names_every_field_and_forbids_others(self):
@@ -226,7 +226,6 @@ class TestDescribe:
             "services": [],
             "accepts_tags": [],
             "egress": [],
-            "port": 8000,
         }
         assert card["name"] == "Sample Test Agent"
         # Prometheus extensions survive, as on the card the agent serves.
@@ -279,12 +278,30 @@ class TestDescribe:
             "services": [{"service_type": "deeplynx", "actions": ["read_artifact"]}],
             "accepts_tags": ["sensitive"],
             "egress": ["api.example.com:443"],
-            "port": 9000,
             "cache": {"mount_path": "/models", "size": "10Gi"},
             "resources": {"requests": {"cpu": "250m"}},
         }
         assert AgentManifest.model_validate(manifest).to_json_dict() == manifest
         assert [endpoint["id"] for endpoint in card["endpoints"]] == ["extra"]
+
+    @pytest.mark.parametrize("agent_port", [None, "9000"])
+    def test_agent_that_passes_run_the_platform_port_is_described(
+        self, tmp_path, monkeypatch, agent_port
+    ):
+        """The platform sets AGENT_PORT; an agent may read it and pass it on."""
+        if agent_port is None:
+            monkeypatch.delenv("AGENT_PORT", raising=False)
+        else:
+            monkeypatch.setenv("AGENT_PORT", agent_port)
+        source = "import os\n" + textwrap.dedent(PLAIN_AGENT).replace(
+            ".run()", '.run(port=int(os.getenv("AGENT_PORT", "8000")))'
+        )
+        entry = write_agent(tmp_path / "app", source)
+        out = tmp_path / "out"
+
+        assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        assert "port" not in read_description(out)[1]
 
     def test_output_is_the_same_bytes_on_every_run(self, tmp_path):
         entry = write_agent(tmp_path / "app", DECLARING_AGENT)
@@ -362,6 +379,12 @@ class TestDescribe:
                 id="exits",
             ),
             pytest.param(PLAIN_AGENT, None, "FileNotFoundError", id="no card"),
+            pytest.param(
+                PLAIN_AGENT.replace(".run()", ".run(port=9000)"),
+                CARD,
+                "calls run(port=9000), but the platform chooses the port",
+                id="chooses its own port",
+            ),
             pytest.param(
                 PLAIN_AGENT,
                 {**CARD, "name": "Bad_Name Agent"},

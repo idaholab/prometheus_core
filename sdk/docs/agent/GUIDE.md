@@ -389,7 +389,7 @@ the platform refuses an image whose last layer isn't the description.
 ### Declaring what the agent asks for
 
 An agent that declares nothing gets the defaults, which describe an agent as it runs
-today: one shared instance on port 8000, with no services, tags or outside hosts
+today: one shared instance, with no services, tags or outside hosts
 requested. To ask for something else, set `manifest` on the class:
 
 ```python
@@ -411,13 +411,17 @@ class MyAgent(PrometheusAgent):
 | `services` | `[]` | Platform services the agent wants, each with its `service_type` and `actions` |
 | `accepts_tags` | `[]` | Content tags the agent is able to handle |
 | `egress` | `[]` | Hosts outside the platform the agent needs to reach, as `host:port` |
-| `port` | `8000` | The port the agent listens on |
 | `cache` | none | A read-only volume shared by the agent's instances: `{"mount_path": "/models", "size": "10Gi"}` |
 | `resources` | none | What the agent expects to need, for example `{"requests": {"cpu": "250m", "memory": "512Mi"}}`. A hint for the administrator |
 
 Everything in the manifest is a request. A platform administrator decides what the
 agent gets when approving the image, and the manifest can narrow that but never widen
 it. The build fails if a field is unknown or a value isn't valid.
+
+The manifest has no port. The platform chooses the port and sets `AGENT_PORT` when it
+starts the agent, and `run()` listens there (8000 when it isn't set). Call `run()`
+without a port, or pass it the value of `AGENT_PORT`. The build fails if the agent
+passes `run()` any other port.
 
 ---
 

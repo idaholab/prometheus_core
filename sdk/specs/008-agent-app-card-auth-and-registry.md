@@ -23,11 +23,11 @@ Let specialist agents become hosted A2A services with minimal boilerplate while 
 - REQ-008-13: Registry retry counts MUST resolve from explicit args or `REGISTRY_MAX_RETRIES`, ignore invalid values without blocking startup, clamp negative values to zero, and use exponential backoff up to `max_delay`.
 - REQ-008-14: App lifespan MUST run subclass `lifespan(app)` and start registry registration as a background task when `register_on_startup=True`.
 - REQ-008-15: `/api/chat` MUST accept `{"params": {...}}`, `{"message": {...}}`, or string `message`, execute the standard executor with local task/context IDs, and optionally return serialized events and artifact catalog entries.
-- REQ-008-16: `AgentManifest` MUST accept only `manifest_version` 1, an RFC 1123 label as `agent_name`, a non-empty `scopes` list drawn from `shared`, `user` and `conversation`, `host:port` entries in `egress`, a `port` from 1 to 65535 and an absolute `cache.mount_path`, and MUST reject a field it does not define. `manifest_json_schema()` MUST return its JSON schema.
-- REQ-008-17: An agent declares its manifest with the `manifest` class attribute (a `ManifestDeclaration`, a mapping with its fields, or `None`). `PrometheusAgent.build_manifest()` MUST fill what is not declared with the defaults: `agent_name` from the registry route key of the card (REQ-008-11), `scopes` `["shared"]`, `port` 8000, empty `services`, `accepts_tags` and `egress`, and no `cache` or `resources`.
+- REQ-008-16: `AgentManifest` MUST accept only `manifest_version` 1, an RFC 1123 label as `agent_name`, a non-empty `scopes` list drawn from `shared`, `user` and `conversation`, `host:port` entries in `egress` and an absolute `cache.mount_path`, and MUST reject a field it does not define. It defines no port: the platform chooses the port and sets `AGENT_PORT`, which `run()` reads (REQ-008-03). `manifest_json_schema()` MUST return its JSON schema.
+- REQ-008-17: An agent declares its manifest with the `manifest` class attribute (a `ManifestDeclaration`, a mapping with its fields, or `None`). `PrometheusAgent.build_manifest()` MUST fill what is not declared with the defaults: `agent_name` from the registry route key of the card (REQ-008-11), `scopes` `["shared"]`, empty `services`, `accepts_tags` and `egress`, and no `cache` or `resources`.
 - REQ-008-18: `python -m prometheus_api.agent.describe --out DIR [--entry agent.py]` MUST run the entry point as `__main__` up to `PrometheusAgent.run()`, without building the app, starting a server or contacting the registry, and MUST work with no platform settings or credentials in the environment.
 - REQ-008-19: `describe` MUST write `DIR/card.json`, the raw card the agent serves (extensions, workflows and custom endpoint metadata included) without a top-level `url` and without the `url` of its JSON-RPC interface, and `DIR/manifest.json`, the manifest of REQ-008-17. It MUST write nothing else, and the same code MUST give the same bytes.
-- REQ-008-20: `describe` MUST exit 1 with a message on stderr, and write no file, when the entry point is missing, raises, exits, starts a server itself, or ends without calling `PrometheusAgent.run()`, or when the manifest is not valid. It MUST restore `PrometheusAgent.run` and `uvicorn.run` afterwards.
+- REQ-008-20: `describe` MUST exit 1 with a message on stderr, and write no file, when the entry point is missing, raises, exits, starts a server itself, ends without calling `PrometheusAgent.run()`, or calls it with a port other than `AGENT_PORT` (8000 when unset), or when the manifest is not valid. It MUST restore `PrometheusAgent.run` and `uvicorn.run` afterwards.
 
 ## Behavior
 - BEH-008-01: GIVEN workflow YAML next to `agent_card.json` WHEN the app serves `/api/agent-card` THEN the workflow metadata appears in the response and the card remains A2A-valid.
@@ -56,7 +56,7 @@ Let specialist agents become hosted A2A services with minimal boilerplate while 
 - `add_debug_chat_route(app, *, agent: Any, executor: Any) -> None`
 - `PrometheusAgent.manifest: ManifestDeclaration | Mapping[str, Any] | None` (class attribute)
 - `PrometheusAgent.build_manifest() -> AgentManifest`
-- `ManifestDeclaration(agent_name=None, scopes=["shared"], services=[], accepts_tags=[], egress=[], port=8000, cache=None, resources=None)`
+- `ManifestDeclaration(agent_name=None, scopes=["shared"], services=[], accepts_tags=[], egress=[], cache=None, resources=None)`
 - `AgentManifest` (`ManifestDeclaration` plus `manifest_version`), `AgentManifest.to_json_dict() -> dict`
 - `ServiceRequest(service_type, actions=[])`, `CacheRequest(mount_path, size)`, `ResourceHints(requests={})`
 - `build_manifest(declaration, *, default_agent_name: str) -> AgentManifest`, `manifest_json_schema() -> dict`

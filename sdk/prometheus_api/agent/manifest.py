@@ -24,6 +24,9 @@ An agent declares its requests with a class attribute::
 
 An agent that declares nothing gets the defaults of :class:`ManifestDeclaration`.
 
+The manifest names no port. The platform chooses the port an instance listens on
+and sets ``AGENT_PORT`` when it starts it, which ``PrometheusAgent.run()`` reads.
+
 The platform backend validates a manifest with the same model the SDK writes it
 with (:class:`AgentManifest`, or :func:`manifest_json_schema` for the JSON schema).
 """
@@ -86,7 +89,6 @@ class ManifestDeclaration(_Strict):
     services: List[ServiceRequest] = Field(default_factory=list)
     accepts_tags: List[NonEmpty] = Field(default_factory=list)
     egress: List[EgressHost] = Field(default_factory=list)
-    port: int = Field(default=8000, ge=1, le=65535)
     cache: Optional[CacheRequest] = None
     resources: Optional[ResourceHints] = None
 
