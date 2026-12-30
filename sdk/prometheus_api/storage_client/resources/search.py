@@ -13,6 +13,9 @@
 """Search resource for synchronous operations."""
 
 from typing import Any, Dict, List, Optional
+from deeplynx_nexus_client.api.record import api_get_records_by_tags
+from deeplynx_nexus_client.models import QueryRecordViewResponseDto
+from ..exceptions import StorageClientError
 from ..models.item import Item
 from ..models.pagination import Page, PageInfo
 from .. import paging
@@ -110,14 +113,23 @@ class SearchResource(BaseResource):
     ) -> Page[Item]:
         """Search for items by tags.
 
+        Looks the tag names up among the project's tags (it never creates a tag) and asks
+        ``GET .../records/by-tags`` for the records with those tag IDs. That route returns every
+        match and has no paging of its own, so the pages are cut here, ordered by item ID.
+
         Args:
-            tags: List of tag names to search for
+            tags: List of tag names to search for. Blank and repeated names are ignored.
             match_all: If True, items must have all tags; if False, any tag matches
             page: Page number (1-indexed)
-            page_size: Number of results per page
+            page_size: Number of results per page (at least 1; the server's 500 cap does not apply)
 
         Returns:
-            Paginated search results
+            Paginated search results. A name that is not a tag of the project matches nothing:
+            it is skipped when any tag may match, and makes the result empty when ``match_all``.
+            An empty ``tags`` list gives an empty page.
+
+        Raises:
+            ValueError: If ``page`` or ``page_size`` is less than 1
 
         Example:
             ```python
@@ -128,18 +140,28 @@ class SearchResource(BaseResource):
             results = client.search.by_tags(["important", "urgent"], match_all=True)
             ```
         """
-        params = {
-            "tags": ",".join(tags),
-            "match_all": "true" if match_all else "false",
-            "page": page,
-            "limit": page_size,
-        }
+        paging.check_client_paging(page, page_size)
+        names = paging.clean_tag_names(tags)
+        ids: List[int] = []
+        if names:
+            project_tags = self._client.tags.list()
+            ids = paging.tag_ids_to_query(names, project_tags, match_all)
 
-        response = self._client._request(
-            "GET", f"{self._base_path}/records/search/tags", params=params
-        )
+        records: List[Any] = []
+        for group in paging.tag_id_groups(ids, match_all):
+            response = api_get_records_by_tags.sync_detailed(
+                self._client.config.organization_id,
+                self._client.config.project_id,
+                client=self._generated(),
+                tag_ids=list(group),
+            )
+            if not isinstance(response.parsed, list):
+                raise StorageClientError(
+                    f"Unexpected tag search response (HTTP {int(response.status_code)})"
+                )
+            records.extend(response.parsed)
 
-        return self._parse_search_results(response.json(), page, page_size)
+        return paging.records_page(records, page, page_size)
 
     def recent(self, limit: int = 100) -> List[Item]:
         """Get the most recently updated items in the active project, newest first.
@@ -189,24 +211,11 @@ class SearchResource(BaseResource):
 
         return items[:limit]
 
-    def _parse_search_results(self, data: Any, page: int, page_size: int) -> Page[Item]:
-        """Parse search results into a Page object.
-
-        Args:
-            data: Raw API response data (list or dict)
-            page: Current page number
-            page_size: Page size
-
-        Returns:
-            Paginated results
-        """
-        # Handle both list and dict responses
-        if isinstance(data, list):
-            item_list = data
-            total_count = len(data)
-        else:
-            item_list = data.get("records", [])
-            total_count = data.get("total", len(item_list))
+    def _parse_search_results(
+        self, item_list: List[Dict[str, Any]], page: int, page_size: int
+    ) -> Page[Item]:
+        """Parse a list of search results into a Page (the total is the list's length)."""
+        total_count = len(item_list)
 
         items = [self._parse_item(item_data) for item_data in item_list]
 
@@ -225,63 +234,9 @@ class SearchResource(BaseResource):
         return parse_paginated(data, "query/records/paginated", self._parse_item)
 
     def _parse_item(self, data: Dict[str, Any]) -> Item:
-        """Parse item data from search results.
+        """Parse one search result through the generated ``QueryRecordViewResponseDto``.
 
-        Args:
-            data: Raw item data
-
-        Returns:
-            Parsed Item object
-
-        Note:
-            DeepLynx API returns camelCase field names.
+        Search results carry ``properties`` and ``tags`` as JSON strings; ``Item.from_generated``
+        decodes both.
         """
-        from ..models.item import Tag
-        from datetime import datetime
-        import json as json_lib
-
-        # Parse timestamp
-        timestamp_str = data.get("lastUpdatedAt")
-        if timestamp_str:
-            try:
-                timestamp = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-            except ValueError:
-                timestamp = datetime.now()
-        else:
-            timestamp = datetime.now()
-
-        # Parse properties (API returns as JSON string)
-        properties = data.get("properties", {})
-        if isinstance(properties, str):
-            try:
-                properties = json_lib.loads(properties)
-            except (TypeError, ValueError):
-                properties = {}
-
-        # Parse tags (API returns as JSON string)
-        tags_data = data.get("tags")
-        tags = []
-        if tags_data:
-            if isinstance(tags_data, str):
-                try:
-                    tags_list = json_lib.loads(tags_data)
-                    tags = [Tag(id=t.get("id"), name=t.get("name", "")) for t in tags_list]
-                except (TypeError, ValueError):
-                    tags = []
-            elif isinstance(tags_data, list):
-                tags = [Tag(id=t.get("id"), name=t.get("name", "")) for t in tags_data]
-
-        return Item(
-            id=data["id"],
-            name=data.get("name", ""),
-            description=data.get("description"),
-            properties=properties,
-            class_id=data.get("classId"),
-            original_id=data.get("originalId"),
-            created_at=timestamp,
-            updated_at=timestamp,
-            tags=tags,
-            metatype_id=data.get("classId"),
-            metatype_name=data.get("className"),
-            data_source_id=data.get("dataSourceId"),
-        )
+        return Item.from_generated(QueryRecordViewResponseDto.from_dict(data))
