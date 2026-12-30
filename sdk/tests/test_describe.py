@@ -407,6 +407,43 @@ class TestDescribe:
         assert "agent.py failed while loading" in capsys.readouterr().err
         assert not out.exists()
 
+    def test_secrets_in_the_environment_stay_out_of_the_files_and_the_output(
+        self, tmp_path, monkeypatch, capsys, caplog
+    ):
+        """The files go into the image and the output into the build log, which others read."""
+        secrets = {
+            "AGENT_SECRET": "sentinel-agent-secret",
+            "DEEPLYNX_KEY": "sentinel-deeplynx-key",
+            "DEEPLYNX_SECRET": "sentinel-deeplynx-secret",
+            "DEEPLYNX_JWT_TOKEN": "sentinel-deeplynx-jwt",
+            "REDIS_PASSWORD": "sentinel-redis-password",
+        }
+        for name, value in secrets.items():
+            monkeypatch.setenv(name, value)
+        entry = write_agent(tmp_path / "app", DECLARING_AGENT)
+        out = tmp_path / "out"
+
+        with caplog.at_level("DEBUG"):
+            assert describe.main(["--entry", str(entry), "--out", str(out)]) == 0
+
+        captured = capsys.readouterr()
+        seen = {
+            "card.json": (out / "card.json").read_text(encoding="utf-8"),
+            "manifest.json": (out / "manifest.json").read_text(encoding="utf-8"),
+            "stdout": captured.out,
+            "stderr": captured.err,
+            "log": "\n".join(record.getMessage() for record in caplog.records),
+        }
+        leaks = [
+            (name, place)
+            for name, value in secrets.items()
+            for place, text in seen.items()
+            if value in text
+        ]
+        assert leaks == []
+        # The run did write output to look through.
+        assert "describe: wrote" in seen["stdout"]
+
     def test_output_is_the_same_bytes_on_every_run(self, tmp_path):
         entry = write_agent(tmp_path / "app", DECLARING_AGENT)
 
